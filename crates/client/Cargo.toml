@@ -12,7 +12,8 @@ path = "src/main.rs"
 
 [dependencies]
 sukid_shared.workspace = true
-bevy = { workspace = true, features = ["default"] }
+# No audio: the game has no sound, and an audio stream that breaks floods the log with errors.
+bevy = { workspace = true, features = ["2d", "3d", "ui"] }
 lightyear = { workspace = true, features = [
   "client",
   "netcode",

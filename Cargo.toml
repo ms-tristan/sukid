@@ -38,6 +38,10 @@ type_complexity = "allow"
 # renderer/simulation runs too slowly to judge gameplay or netcode.
 [profile.dev]
 opt-level = 1
+# Enough for readable panic backtraces in our crates, without full debug info.
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3
+# Dependency debug info made the client binary ~2 GB and the link step take minutes.
+debug = false

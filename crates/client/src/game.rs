@@ -34,7 +34,10 @@ enum PresentationSystems {
 pub(crate) fn plugin(app: &mut App) {
     app.add_sub_state::<GameState>();
     // Smooths the predicted player between fixed ticks (rendering runs at the display rate).
-    app.add_plugins(FrameInterpolationPlugin);
+    // Lightyear already adds it when the protocol registers a correction function.
+    if !app.is_plugin_added::<FrameInterpolationPlugin>() {
+        app.add_plugins(FrameInterpolationPlugin);
+    }
     app.configure_sets(
         PostUpdate,
         (PresentationSystems::SyncTransforms, PresentationSystems::Camera)
