@@ -5,9 +5,9 @@ use crate::auth::{self, CONNECTION_TIMEOUT_SECS, TokenIssuer};
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
 use core::net::SocketAddr;
+use core::time::Duration;
 use lightyear::prelude::server::*;
 use lightyear::prelude::*;
-use core::time::Duration;
 use std::io;
 use sukid_shared::config::{PROTOCOL_ID, TICK_DURATION};
 
@@ -44,7 +44,9 @@ fn start(mut commands: Commands, settings: Res<ServerSettings>, mut exit: Messag
         }
     };
     let issuer = TokenIssuer::new(settings.private_key, addr);
-    commands.insert_resource(TokenEndpoint(IoTaskPool::get().spawn(auth::serve(listener, issuer))));
+    commands.insert_resource(TokenEndpoint(
+        IoTaskPool::get().spawn(auth::serve(listener, issuer)),
+    ));
     commands.insert_resource(ServerListenAddr(addr));
 
     let server = commands
@@ -66,7 +68,10 @@ fn start(mut commands: Commands, settings: Res<ServerSettings>, mut exit: Messag
 
 fn bind_token_listener(addr: SocketAddr) -> io::Result<(SocketAddr, async_net::TcpListener)> {
     let listener = std::net::TcpListener::bind(addr)?;
-    Ok((listener.local_addr()?, async_net::TcpListener::try_from(listener)?))
+    Ok((
+        listener.local_addr()?,
+        async_net::TcpListener::try_from(listener)?,
+    ))
 }
 
 /// The UDP socket is bound when the server starts: exit if that failed.

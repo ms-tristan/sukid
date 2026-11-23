@@ -17,9 +17,9 @@
 //! an HTTPS backend (account / matchmaking service) that shares the private key with the servers.
 
 use async_io::Timer;
-use futures_lite::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, future};
 use core::net::SocketAddr;
 use core::time::Duration;
+use futures_lite::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, future};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -61,7 +61,10 @@ pub enum DenyReason {
 }
 
 /// Writes one length-prefixed message.
-pub async fn send(stream: &mut (impl AsyncWrite + Unpin), message: &impl Serialize) -> io::Result<()> {
+pub async fn send(
+    stream: &mut (impl AsyncWrite + Unpin),
+    message: &impl Serialize,
+) -> io::Result<()> {
     let payload = postcard::to_stdvec(message).map_err(invalid_data)?;
     let len = u16::try_from(payload.len())
         .ok()
@@ -116,7 +119,10 @@ mod tests {
         let mut buffer = Cursor::new(Vec::new());
         block_on(send(&mut buffer, &request)).unwrap();
         buffer.set_position(0);
-        assert_eq!(block_on(receive::<TokenRequest>(&mut buffer)).unwrap(), request);
+        assert_eq!(
+            block_on(receive::<TokenRequest>(&mut buffer)).unwrap(),
+            request
+        );
     }
 
     #[test]

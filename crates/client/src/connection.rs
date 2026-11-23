@@ -67,7 +67,10 @@ pub enum ConnectionStatus {
 impl ConnectionStatus {
     /// Whether an attempt is in progress or a session is active.
     pub fn is_active(&self) -> bool {
-        matches!(self, Self::RequestingToken | Self::Connecting | Self::Connected)
+        matches!(
+            self,
+            Self::RequestingToken | Self::Connecting | Self::Connected
+        )
     }
 }
 
@@ -102,7 +105,8 @@ impl Plugin for ConnectionPlugin {
             Client,
             ReplicationReceiver,
             UdpIo::default(),
-            Link::default().with_conditioner(self.link_conditions.clone().map(RecvLinkConditioner::new)),
+            Link::default()
+                .with_conditioner(self.link_conditions.clone().map(RecvLinkConditioner::new)),
         ));
         app.add_observer(join)
             .add_observer(leave)
@@ -177,7 +181,10 @@ fn finish_token_request(
                 continue;
             }
         };
-        match NetcodeClient::new(Authentication::Token(ticket.token), NetcodeConfig::default()) {
+        match NetcodeClient::new(
+            Authentication::Token(ticket.token),
+            NetcodeConfig::default(),
+        ) {
             Ok(netcode) => {
                 commands
                     .entity(client)
@@ -237,17 +244,31 @@ fn on_disconnected(
 /// The server marks the player we control as [`Controlled`]: mark it in turn, so that Lightyear
 /// buffers our inputs for it and sends them to the server.
 fn take_control(
-    players: Query<Entity, (With<PlayerId>, With<Controlled>, Without<InputMarker<PlayerInput>>)>,
+    players: Query<
+        Entity,
+        (
+            With<PlayerId>,
+            With<Controlled>,
+            Without<InputMarker<PlayerInput>>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for player in &players {
-        commands.entity(player).insert(InputMarker::<PlayerInput>::default());
+        commands
+            .entity(player)
+            .insert(InputMarker::<PlayerInput>::default());
     }
 }
 
 async fn request_token(server: ServerAddress) -> Result<Ticket, JoinError> {
     // Also accept IPv6 addresses written between brackets, as in URLs.
-    let host = server.host.trim().trim_start_matches('[').trim_end_matches(']').to_owned();
+    let host = server
+        .host
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_owned();
     let candidates = async_net::resolve((host.clone(), server.port))
         .await
         .map_err(|source| JoinError::Resolve { host, source })?;
@@ -271,8 +292,8 @@ async fn request_token(server: ServerAddress) -> Result<Ticket, JoinError> {
     .map_err(JoinError::Handshake)?;
     match response {
         TokenResponse::Granted { connect_token } if connect_token.len() == CONNECT_TOKEN_BYTES => {
-            let token =
-                ConnectToken::try_from_bytes(&connect_token).map_err(|_| JoinError::InvalidToken)?;
+            let token = ConnectToken::try_from_bytes(&connect_token)
+                .map_err(|_| JoinError::InvalidToken)?;
             Ok(Ticket { token, server_addr })
         }
         TokenResponse::Granted { .. } => Err(JoinError::InvalidToken),

@@ -140,7 +140,8 @@ mod tests {
 
     #[test]
     fn grants_compatible_clients_a_token_for_their_address() {
-        let TokenResponse::Granted { connect_token } = issuer().respond(&request(PROTOCOL_ID)) else {
+        let TokenResponse::Granted { connect_token } = issuer().respond(&request(PROTOCOL_ID))
+        else {
             panic!("token denied");
         };
         assert!(ConnectToken::try_from_bytes(&connect_token).is_ok());
