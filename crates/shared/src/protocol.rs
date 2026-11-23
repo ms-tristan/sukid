@@ -34,6 +34,15 @@ impl Plugin for ProtocolPlugin {
             .with_rollback_condition(Heading::should_rollback)
             .add_linear_interpolation()
             .add_correction();
+        // Only the owner needs it, to roll a jump back and replay it; nobody displays it.
+        app.component::<VerticalVelocity>()
+            .replicate()
+            .predict()
+            .with_rollback_condition(VerticalVelocity::should_rollback);
+        app.component::<Stance>()
+            .replicate()
+            .predict()
+            .add_interpolation_with(Stance::interpolate);
     }
 }
 
@@ -43,7 +52,17 @@ pub struct PlayerId(pub PeerId);
 
 /// Where an entity stands on the arena floor, in meters.
 #[derive(
-    Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Reflect, Deref, DerefMut,
+    Component,
+    Serialize,
+    Deserialize,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Reflect,
+    Deref,
+    DerefMut,
 )]
 pub struct Position(pub Vec3);
 
@@ -81,7 +100,17 @@ impl Diffable for Position {
 ///
 /// `0` faces Bevy's forward direction (`-Z`).
 #[derive(
-    Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Reflect, Deref, DerefMut,
+    Component,
+    Serialize,
+    Deserialize,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Reflect,
+    Deref,
+    DerefMut,
 )]
 pub struct Heading(pub f32);
 
@@ -122,7 +151,9 @@ impl Ease for Heading {
     fn interpolating_curve_unbounded(start: Self, end: Self) -> impl Curve<Self> {
         // Interpolate along the shortest arc, so that turning across ±π doesn't spin the long way.
         let delta = wrap_angle(end.0 - start.0);
-        FunctionCurve::new(Interval::EVERYWHERE, move |t| Self::new(start.0 + delta * t))
+        FunctionCurve::new(Interval::EVERYWHERE, move |t| {
+            Self::new(start.0 + delta * t)
+        })
     }
 }
 
@@ -140,6 +171,48 @@ impl Diffable for Heading {
     }
 }
 
+/// How fast an entity moves up (positive) or down, in meters per second. Zero on the ground.
+#[derive(
+    Component,
+    Serialize,
+    Deserialize,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Reflect,
+    Deref,
+    DerefMut,
+)]
+pub struct VerticalVelocity(pub f32);
+
+impl VerticalVelocity {
+    const TOLERANCE: f32 = 1e-3;
+
+    fn should_rollback(confirmed: &Self, predicted: &Self) -> bool {
+        (confirmed.0 - predicted.0).abs() > Self::TOLERANCE
+    }
+}
+
+/// The posture of a player's body.
+#[derive(
+    Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Reflect,
+)]
+pub enum Stance {
+    #[default]
+    Standing,
+    Crouching,
+}
+
+impl Stance {
+    /// A stance can't be blended: it switches when the interpolation timeline reaches the tick of
+    /// the change, in step with the interpolated position.
+    fn interpolate(start: Self, end: Self, t: f32) -> Self {
+        if t < 1.0 { start } else { end }
+    }
+}
+
 /// Wraps an angle into `[-π, π)`.
 fn wrap_angle(radians: f32) -> f32 {
     (radians + PI).rem_euclid(TAU) - PI
@@ -147,34 +220,105 @@ fn wrap_angle(radians: f32) -> f32 {
 
 /// What a player wants to do during one tick. This is the only data clients send to the server.
 ///
-/// The movement intent is a world-space direction on the ground plane, quantized to one byte per
-/// axis. Besides being compact (and therefore cheap to send redundantly every tick), integers make
-/// non-finite values unrepresentable, and [`PlayerInput::direction`] clamps the decoded vector to
-/// the unit disc: no input, however crafted, can move a player faster than allowed.
+/// It takes 3 bytes. The movement intent is a world-space direction on the ground plane, quantized
+/// to one byte per axis, and the held buttons take one bit each. Besides being compact (and
+/// therefore cheap to send redundantly every tick), integers make non-finite values
+/// unrepresentable, and [`PlayerInput::direction`] clamps the decoded vector to the unit disc: no
+/// input, however crafted, can move a player faster than allowed.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Reflect)]
 pub struct PlayerInput {
     move_x: i8,
     move_z: i8,
+    actions: Actions,
 }
 
 impl PlayerInput {
     const SCALE: f32 = i8::MAX as f32;
 
-    /// Encodes a movement direction on the ground plane (`x`, `z`), clamped to a length of 1.
-    pub fn from_direction(direction: Vec2) -> Self {
+    /// Encodes a movement direction on the ground plane (`x`, `z`), clamped to a length of 1, and
+    /// the held buttons.
+    pub fn new(direction: Vec2, actions: Actions) -> Self {
         let scaled = direction.clamp_length_max(1.0) * Self::SCALE;
         // `as` saturates and maps NaN to 0, so this never panics or wraps.
         Self {
             move_x: scaled.x.round() as i8,
             move_z: scaled.y.round() as i8,
+            actions,
         }
+    }
+
+    /// Encodes a movement direction, without any button held.
+    pub fn from_direction(direction: Vec2) -> Self {
+        Self::new(direction, Actions::NONE)
     }
 
     /// The requested movement direction (`x`, `z`), with a length of at most 1.
     pub fn direction(self) -> Vec2 {
         (Vec2::new(self.move_x.into(), self.move_z.into()) / Self::SCALE).clamp_length_max(1.0)
     }
+
+    /// The buttons held during the tick.
+    pub fn actions(self) -> Actions {
+        self.actions
+    }
 }
+
+/// A set of buttons held during a tick, one bit each.
+///
+/// Decoding rejects unknown bits: only a modified client sends them, so the server drops the
+/// message instead of guessing what it meant.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Reflect)]
+#[serde(try_from = "u8", into = "u8")]
+pub struct Actions(u8);
+
+impl Actions {
+    pub const NONE: Self = Self(0);
+    pub const RUN: Self = Self(1);
+    pub const JUMP: Self = Self(1 << 1);
+    pub const CROUCH: Self = Self(1 << 2);
+    const KNOWN_BITS: u8 = Self::RUN.0 | Self::JUMP.0 | Self::CROUCH.0;
+
+    /// Whether every button of `actions` is held.
+    pub const fn contains(self, actions: Self) -> bool {
+        self.0 & actions.0 == actions.0
+    }
+
+    /// These buttons, plus `actions` if `held`.
+    pub const fn with(self, actions: Self, held: bool) -> Self {
+        if held { Self(self.0 | actions.0) } else { self }
+    }
+}
+
+impl core::ops::BitOr for Actions {
+    type Output = Self;
+
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+impl TryFrom<u8> for Actions {
+    type Error = UnknownActions;
+
+    fn try_from(bits: u8) -> Result<Self, Self::Error> {
+        if bits & !Self::KNOWN_BITS == 0 {
+            Ok(Self(bits))
+        } else {
+            Err(UnknownActions(bits))
+        }
+    }
+}
+
+impl From<Actions> for u8 {
+    fn from(actions: Actions) -> Self {
+        actions.0
+    }
+}
+
+/// A received [`Actions`] byte has bits that no action uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("unknown action bits in {0:#010b}")]
+pub struct UnknownActions(u8);
 
 // Inputs must support entity mapping; this one doesn't reference any entity.
 impl MapEntities for PlayerInput {
@@ -189,7 +333,10 @@ mod tests {
     fn input_round_trips_directions() {
         for direction in [Vec2::ZERO, Vec2::X, Vec2::NEG_Y, Vec2::new(0.6, -0.8)] {
             let decoded = PlayerInput::from_direction(direction).direction();
-            assert!(decoded.distance(direction) < 0.01, "{direction} -> {decoded}");
+            assert!(
+                decoded.distance(direction) < 0.01,
+                "{direction} -> {decoded}"
+            );
         }
     }
 
@@ -199,19 +346,65 @@ mod tests {
         let crafted = PlayerInput {
             move_x: i8::MIN,
             move_z: i8::MIN,
+            actions: Actions::NONE,
         };
         assert!(crafted.direction().length() <= 1.0 + f32::EPSILON);
-        assert!(PlayerInput::from_direction(Vec2::splat(1e9)).direction().length() <= 1.0 + 1e-6);
-        assert_eq!(PlayerInput::from_direction(Vec2::NAN), PlayerInput::default());
+        assert!(
+            PlayerInput::from_direction(Vec2::splat(1e9))
+                .direction()
+                .length()
+                <= 1.0 + 1e-6
+        );
+        assert_eq!(
+            PlayerInput::from_direction(Vec2::NAN),
+            PlayerInput::default()
+        );
+    }
+
+    #[test]
+    fn input_takes_three_bytes_and_round_trips_actions() {
+        let input = PlayerInput::new(Vec2::new(-0.6, 0.8), Actions::RUN | Actions::JUMP);
+        let bytes = postcard::to_stdvec(&input).unwrap();
+        assert_eq!(bytes.len(), 3);
+        let decoded: PlayerInput = postcard::from_bytes(&bytes).unwrap();
+        assert_eq!(decoded, input);
+        assert!(decoded.actions().contains(Actions::RUN));
+        assert!(!decoded.actions().contains(Actions::CROUCH));
+    }
+
+    #[test]
+    fn input_with_unknown_action_bits_is_rejected() {
+        assert!(postcard::from_bytes::<PlayerInput>(&[0, 0, 0b1000]).is_err());
+        assert!(postcard::from_bytes::<PlayerInput>(&[0, 0, 0xff]).is_err());
+        assert_eq!(
+            Actions::try_from(0b111),
+            Ok(Actions::RUN | Actions::JUMP | Actions::CROUCH)
+        );
+    }
+
+    #[test]
+    fn stance_switches_at_the_end_of_interpolation() {
+        let (start, end) = (Stance::Standing, Stance::Crouching);
+        assert_eq!(Stance::interpolate(start, end, 0.99), start);
+        assert_eq!(Stance::interpolate(start, end, 1.0), end);
     }
 
     #[test]
     fn heading_faces_movement_direction() {
-        for direction in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y, Vec2::new(1.0, 1.0)] {
+        for direction in [
+            Vec2::X,
+            Vec2::NEG_X,
+            Vec2::Y,
+            Vec2::NEG_Y,
+            Vec2::new(1.0, 1.0),
+        ] {
             let forward = Heading::facing(direction).to_quat() * Vec3::NEG_Z;
             let expected = direction.normalize();
             let forward_on_ground = Vec2::new(forward.x, forward.z);
-            assert!(forward_on_ground.distance(expected) < 1e-5, "{direction}: {forward}");
+            assert!(
+                forward_on_ground.distance(expected) < 1e-5,
+                "{direction}: {forward}"
+            );
         }
     }
 
@@ -238,6 +431,17 @@ mod tests {
         let b = Position(a.0 + Vec3::splat(1e-5));
         assert!(!Position::should_rollback(&a, &b));
         assert!(Position::should_rollback(&a, &Position(a.0 + Vec3::X)));
-        assert!(!Heading::should_rollback(&Heading::new(PI - 1e-5), &Heading::new(-PI)));
+        assert!(!Heading::should_rollback(
+            &Heading::new(PI - 1e-5),
+            &Heading::new(-PI)
+        ));
+        assert!(!VerticalVelocity::should_rollback(
+            &VerticalVelocity(2.0),
+            &VerticalVelocity(2.0 + 1e-5)
+        ));
+        assert!(VerticalVelocity::should_rollback(
+            &VerticalVelocity(2.0),
+            &VerticalVelocity(2.1)
+        ));
     }
 }

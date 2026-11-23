@@ -1,6 +1,7 @@
 //! The arena's visuals. Its rules (size, boundaries) live in [`sukid_shared::arena`].
 
 use crate::AppState;
+use crate::settings::Settings;
 use bevy::prelude::*;
 use core::f32::consts::FRAC_PI_2;
 use sukid_shared::arena::HALF_EXTENT;
@@ -13,7 +14,18 @@ const WALL_THICKNESS: f32 = 0.4;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(OnEnter(AppState::InGame), spawn_arena);
-    app.add_systems(Update, draw_grid.run_if(in_state(AppState::InGame)));
+    app.add_systems(
+        Update,
+        (draw_grid, apply_shadow_setting).run_if(in_state(AppState::InGame)),
+    );
+}
+
+fn apply_shadow_setting(settings: Res<Settings>, mut lights: Query<&mut DirectionalLight>) {
+    for mut light in &mut lights {
+        if light.shadow_maps_enabled != settings.video.shadows {
+            light.shadow_maps_enabled = settings.video.shadows;
+        }
+    }
 }
 
 fn spawn_arena(
@@ -37,9 +49,18 @@ fn spawn_arena(
     let wall_material = materials.add(WALL_COLOR);
     let offset = HALF_EXTENT + WALL_THICKNESS / 2.0;
     let walls = [
-        (Vec3::new(0.0, 0.0, -offset), Vec2::new(size + 2.0 * WALL_THICKNESS, WALL_THICKNESS)),
-        (Vec3::new(0.0, 0.0, offset), Vec2::new(size + 2.0 * WALL_THICKNESS, WALL_THICKNESS)),
-        (Vec3::new(-offset, 0.0, 0.0), Vec2::new(WALL_THICKNESS, size)),
+        (
+            Vec3::new(0.0, 0.0, -offset),
+            Vec2::new(size + 2.0 * WALL_THICKNESS, WALL_THICKNESS),
+        ),
+        (
+            Vec3::new(0.0, 0.0, offset),
+            Vec2::new(size + 2.0 * WALL_THICKNESS, WALL_THICKNESS),
+        ),
+        (
+            Vec3::new(-offset, 0.0, 0.0),
+            Vec2::new(WALL_THICKNESS, size),
+        ),
         (Vec3::new(offset, 0.0, 0.0), Vec2::new(WALL_THICKNESS, size)),
     ];
     for (center, footprint) in walls {

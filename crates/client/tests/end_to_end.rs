@@ -11,8 +11,10 @@ use std::time::Instant;
 use sukid_client::ClientNetworkPlugin;
 use sukid_client::connection::{ConnectionStatus, JoinServer, LeaveServer, ServerAddress};
 use sukid_server::{ServerListenAddr, ServerPlugin, ServerSettings};
-use sukid_shared::player::MOVE_SPEED;
-use sukid_shared::protocol::{PlayerId, PlayerInput, Position};
+use sukid_shared::player::{RUN_SPEED, WALK_SPEED};
+// 0.7 × RUN_SPEED is above WALK_SPEED: walking could not cover it.
+const _: () = assert!(0.7 * RUN_SPEED > 1.1 * WALK_SPEED);
+use sukid_shared::protocol::{Actions, PlayerId, PlayerInput, Position, Stance};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -111,10 +113,27 @@ impl Harness {
     }
 
     fn set_input(&mut self, client: usize, direction: Vec2) {
+        self.set_input_with_actions(client, direction, Actions::NONE);
+    }
+
+    fn set_input_with_actions(&mut self, client: usize, direction: Vec2, actions: Actions) {
         self.clients[client]
             .world_mut()
             .resource_mut::<TestInput>()
-            .0 = PlayerInput::from_direction(direction);
+            .0 = PlayerInput::new(direction, actions);
+    }
+
+    /// The stance of a player, as seen by the server, or by a client.
+    fn stance(&mut self, client: Option<usize>, peer: PeerId) -> Option<Stance> {
+        let world = match client {
+            Some(client) => self.clients[client].world_mut(),
+            None => self.server.world_mut(),
+        };
+        let mut query = world.query::<(&PlayerId, &Stance)>();
+        query
+            .iter(world)
+            .find(|(id, _)| id.0 == peer)
+            .map(|(_, stance)| *stance)
     }
 
     /// The id the server assigned to a client.
@@ -169,7 +188,7 @@ fn players_join_move_see_each_other_and_cannot_drive_others() {
     let (_, moved) = harness.server_player(peer_a).unwrap();
     let travelled = moved - start;
     assert!(
-        travelled.x > 0.5 * MOVE_SPEED && travelled.x < 1.5 * MOVE_SPEED,
+        travelled.x > 0.5 * WALK_SPEED && travelled.x < 1.5 * WALK_SPEED,
         "unexpected movement: {travelled}"
     );
     assert!(travelled.z.abs() < 0.01, "unexpected movement: {travelled}");
@@ -219,6 +238,67 @@ fn players_join_move_see_each_other_and_cannot_drive_others() {
     harness.run_until("A to disconnect", |h| h.status(a) == ConnectionStatus::Idle);
     harness.run_until("A's player to be despawned", |h| {
         h.server_player(peer_a).is_none() && h.client_player(b, peer_a).is_none()
+    });
+}
+
+#[test]
+fn players_jump_crouch_and_run() {
+    let mut harness = Harness::new();
+    let a = harness.add_client();
+    harness.run_until("A to connect", |h| {
+        h.status(a) == ConnectionStatus::Connected
+    });
+    let peer_a = harness.peer_id(a).unwrap();
+    harness.run_until("A to receive its predicted player", |h| {
+        h.client_player(a, peer_a)
+            .is_some_and(|(_, _, predicted)| predicted)
+    });
+    let b = harness.add_client();
+    harness.run_until("B to connect", |h| {
+        h.status(b) == ConnectionStatus::Connected
+    });
+    harness.run_until("B to see A", |h| h.client_player(b, peer_a).is_some());
+
+    // Jumping lifts the player off the floor on the server, then it lands.
+    harness.set_input_with_actions(a, Vec2::ZERO, Actions::JUMP);
+    harness.run_until("A's player to jump on the server", |h| {
+        h.server_player(peer_a)
+            .is_some_and(|(_, position)| position.y > 0.5)
+    });
+    harness.set_input(a, Vec2::ZERO);
+    harness.run_until("A's player to land", |h| {
+        h.server_player(peer_a)
+            .is_some_and(|(_, position)| position.y == 0.0)
+    });
+
+    // Crouching is replicated, to the other clients too.
+    harness.set_input_with_actions(a, Vec2::ZERO, Actions::CROUCH);
+    harness.run_until("B to see A crouch", |h| {
+        h.stance(None, peer_a) == Some(Stance::Crouching)
+            && h.stance(Some(b), peer_a) == Some(Stance::Crouching)
+    });
+    harness.set_input(a, Vec2::ZERO);
+    harness.run_until("A to stand up", |h| {
+        h.stance(Some(b), peer_a) == Some(Stance::Standing)
+    });
+
+    // Running is faster than walking.
+    let (_, start) = harness.server_player(peer_a).unwrap();
+    harness.set_input_with_actions(a, Vec2::Y, Actions::RUN);
+    harness.run_for(Duration::from_secs(1));
+    harness.set_input(a, Vec2::ZERO);
+    harness.run_for(Duration::from_millis(300));
+    let (_, end) = harness.server_player(peer_a).unwrap();
+    let travelled = end.z - start.z;
+    assert!(
+        travelled > 0.7 * RUN_SPEED && travelled < 1.3 * RUN_SPEED,
+        "ran {travelled} m in a second"
+    );
+
+    // The prediction ends up where the server is, through all of it.
+    harness.run_until("A's prediction to match the server", |h| {
+        h.client_player(a, peer_a)
+            .is_some_and(|(_, predicted, _)| predicted.distance(end) < 0.01)
     });
 }
 

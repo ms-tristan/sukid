@@ -7,7 +7,7 @@ use lightyear::prelude::input::native::NativeStateSequence;
 use lightyear::prelude::server::input::{InputValidationAppExt, authorize_controlled_targets};
 use lightyear::prelude::server::*;
 use lightyear::prelude::*;
-use sukid_shared::protocol::{Heading, PlayerId, PlayerInput, Position};
+use sukid_shared::protocol::{Heading, PlayerId, PlayerInput, Position, Stance, VerticalVelocity};
 
 pub(crate) fn plugin(app: &mut App) {
     // Lightyear applies inputs to whatever entity a message targets: without this validator, a
@@ -32,6 +32,8 @@ fn spawn_player(
             PlayerId(peer),
             Position(spawn_point(peer.to_bits())),
             Heading::default(),
+            VerticalVelocity::default(),
+            Stance::default(),
             Replicate::to_clients(NetworkTarget::All),
             // The owner predicts its player to hide latency; others see it interpolated.
             PredictionTarget::to_clients(NetworkTarget::Single(peer)),

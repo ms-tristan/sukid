@@ -14,16 +14,29 @@ pub const TICK_DURATION: Duration = Duration::from_nanos(1_000_000_000 / TICK_RA
 /// port number (see [`crate::auth`]), so a server is reachable with a single address.
 pub const DEFAULT_PORT: u16 = 7777;
 
+/// Revision of the network protocol. Bump it whenever the wire format or the replicated components
+/// change incompatibly (2: run, jump and crouch).
+const PROTOCOL_REVISION: u32 = 2;
+
 /// Identifies this version of the network protocol.
 ///
-/// It is derived from the crate version: clients and servers built from different releases refuse
-/// each other during the connect-token handshake instead of misinterpreting each other's packets.
-/// Lightyear additionally checks, once connected, that both sides registered the same protocol.
-pub const PROTOCOL_ID: u64 = fnv1a_64(concat!("sukid@", env!("CARGO_PKG_VERSION")).as_bytes());
+/// It is derived from the crate version and [`PROTOCOL_REVISION`]: clients and servers built from
+/// different releases or revisions refuse each other during the connect-token handshake instead of
+/// misinterpreting each other's packets. Lightyear additionally checks, once connected, that both
+/// sides registered the same protocol.
+pub const PROTOCOL_ID: u64 = fnv1a_64(
+    fnv1a_64(
+        FNV_OFFSET_BASIS,
+        concat!("sukid@", env!("CARGO_PKG_VERSION")).as_bytes(),
+    ),
+    &PROTOCOL_REVISION.to_le_bytes(),
+);
 
-/// 64-bit FNV-1a hash, usable in constants.
-const fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+
+/// 64-bit FNV-1a hash of `bytes`, usable in constants. Start from [`FNV_OFFSET_BASIS`], or from a
+/// previous hash to append more bytes to it.
+const fn fnv1a_64(mut hash: u64, bytes: &[u8]) -> u64 {
     let mut i = 0;
     while i < bytes.len() {
         hash ^= bytes[i] as u64;
@@ -44,7 +57,12 @@ mod tests {
 
     #[test]
     fn fnv1a_matches_reference_vectors() {
-        assert_eq!(fnv1a_64(b""), 0xcbf2_9ce4_8422_2325);
-        assert_eq!(fnv1a_64(b"a"), 0xaf63_dc4c_8601_ec8c);
+        assert_eq!(fnv1a_64(FNV_OFFSET_BASIS, b""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(fnv1a_64(FNV_OFFSET_BASIS, b"a"), 0xaf63_dc4c_8601_ec8c);
+        // Hashing in several parts is the same as hashing everything at once.
+        assert_eq!(
+            fnv1a_64(fnv1a_64(FNV_OFFSET_BASIS, b"ab"), b"c"),
+            fnv1a_64(FNV_OFFSET_BASIS, b"abc")
+        );
     }
 }

@@ -3,10 +3,13 @@
 mod camera;
 mod hud;
 mod input;
+mod player_sounds;
 mod players;
 mod world;
 
 use crate::AppState;
+use crate::audio::{PlaySound, SoundEffect};
+use crate::settings_menu::SettingsMenu;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use bevy::window::WindowFocused;
@@ -40,7 +43,10 @@ pub(crate) fn plugin(app: &mut App) {
     }
     app.configure_sets(
         PostUpdate,
-        (PresentationSystems::SyncTransforms, PresentationSystems::Camera)
+        (
+            PresentationSystems::SyncTransforms,
+            PresentationSystems::Camera,
+        )
             .chain()
             .after(FrameInterpolationSystems::Interpolate)
             .after(RollbackSystems::VisualCorrection)
@@ -52,10 +58,16 @@ pub(crate) fn plugin(app: &mut App) {
         camera::plugin,
         input::plugin,
         hud::plugin,
+        player_sounds::plugin,
     ));
     app.add_systems(
         Update,
-        (toggle_pause, pause_when_unfocused).run_if(in_state(AppState::InGame)),
+        (
+            // Over the pause menu, Escape closes the settings instead.
+            toggle_pause.run_if(in_state(SettingsMenu::Closed)),
+            pause_when_unfocused,
+        )
+            .run_if(in_state(AppState::InGame)),
     );
 }
 
@@ -63,12 +75,16 @@ fn toggle_pause(
     keys: Res<ButtonInput<KeyCode>>,
     state: Res<State<GameState>>,
     mut next_state: ResMut<NextState<GameState>>,
+    mut commands: Commands,
 ) {
     if keys.just_pressed(KeyCode::Escape) {
-        next_state.set(match state.get() {
-            GameState::Playing => GameState::Paused,
-            GameState::Paused => GameState::Playing,
-        });
+        match state.get() {
+            GameState::Playing => next_state.set(GameState::Paused),
+            GameState::Paused => {
+                next_state.set(GameState::Playing);
+                commands.trigger(PlaySound::new(SoundEffect::Back));
+            }
+        }
     }
 }
 

@@ -2,13 +2,17 @@
 //!
 //! - [`ClientNetworkPlugin`] is the networking core (Lightyear, protocol, connection lifecycle).
 //!   It doesn't render anything, so it can also drive headless clients (tests, bots).
-//! - [`ClientPlugin`] is the full game: networking, main menu and the 3D game.
+//! - [`ClientPlugin`] is the full game: networking, menus, settings, sound and the 3D game.
 
+mod audio;
 pub mod connection;
 mod game;
 mod menu;
+mod settings;
+mod settings_menu;
 mod ui;
 
+use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
 use bevy::prelude::*;
 use connection::{ConnectionPlugin, JoinServer, ServerAddress};
 use lightyear::prelude::LinkConditionerConfig;
@@ -58,11 +62,26 @@ pub struct ClientPlugin {
 impl Plugin for ClientPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(self.network.clone());
-        app.add_plugins((ui::plugin, menu::plugin, game::plugin));
+        // Measures the frame rate shown in the HUD.
+        if !app.is_plugin_added::<FrameTimeDiagnosticsPlugin>() {
+            app.add_plugins(FrameTimeDiagnosticsPlugin::default());
+        }
+        // Settings first: the other plugins read them.
+        app.add_plugins((
+            settings::plugin,
+            audio::plugin,
+            ui::plugin,
+            settings_menu::plugin,
+            menu::plugin,
+            game::plugin,
+        ));
         if self.auto_connect {
-            app.add_systems(Startup, |address: Res<ServerAddress>, mut commands: Commands| {
-                commands.trigger(JoinServer(address.clone()));
-            });
+            app.add_systems(
+                Startup,
+                |address: Res<ServerAddress>, mut commands: Commands| {
+                    commands.trigger(JoinServer(address.clone()));
+                },
+            );
         }
     }
 }

@@ -1,17 +1,20 @@
-//! In-game overlays: controls reminder, network stats and the pause menu.
+//! In-game overlays: performance and network stats, and the pause menu.
 
 use super::GameState;
 use crate::AppState;
 use crate::connection::LeaveServer;
-use crate::ui::{self, palette};
+use crate::settings::{HudSettings, Settings};
+use crate::settings_menu::{self, CoveredBySettings, SettingsMenu};
+use crate::ui::{self, BackButton, palette};
+use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::input_focus::AutoFocus;
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::prelude::*;
 use bevy::time::common_conditions::on_timer;
 use bevy::ui_widgets::{Activate, observe};
 use core::time::Duration;
-use lightyear::prelude::client::Client;
 use lightyear::prelude::PingManager;
+use lightyear::prelude::client::Client;
 use sukid_shared::protocol::PlayerId;
 
 pub(super) fn plugin(app: &mut App) {
@@ -19,41 +22,60 @@ pub(super) fn plugin(app: &mut App) {
     app.add_systems(OnEnter(GameState::Paused), spawn_pause_menu);
     app.add_systems(
         Update,
-        update_network_stats
-            .run_if(in_state(AppState::InGame))
-            .run_if(on_timer(Duration::from_millis(250))),
+        update_stats.run_if(in_state(AppState::InGame)).run_if(
+            // Refreshing a few times per second keeps the numbers readable.
+            on_timer(Duration::from_millis(250)).or_else(resource_changed::<Settings>),
+        ),
     );
 }
 
 #[derive(Component)]
-struct NetworkStats;
+struct Stats;
 
 fn spawn_hud(mut commands: Commands) {
     commands.spawn((
         DespawnOnExit(AppState::InGame),
         Node {
             width: percent(100),
-            justify_content: JustifyContent::SpaceBetween,
+            justify_content: JustifyContent::End,
             padding: px(12).all(),
             ..default()
         },
-        children![
-            ui::caption("WASD: move · Mouse: look · Wheel: zoom · Esc: menu"),
-            (ui::caption(""), NetworkStats),
-        ],
+        children![(ui::caption(""), Stats)],
     ));
 }
 
-fn update_network_stats(
+fn update_stats(
+    settings: Res<Settings>,
+    diagnostics: Res<DiagnosticsStore>,
     client: Single<&PingManager, With<Client>>,
     players: Query<(), With<PlayerId>>,
-    mut text: Single<&mut Text, With<NetworkStats>>,
+    mut text: Single<&mut Text, With<Stats>>,
 ) {
-    text.0 = format!(
-        "{} online · {} ms",
-        players.iter().count(),
-        client.rtt().as_millis()
-    );
+    let fps = diagnostics
+        .get(&FrameTimeDiagnosticsPlugin::FPS)
+        .and_then(|fps| fps.smoothed());
+    let stats = format_stats(&settings.hud, fps, players.iter().count(), client.rtt());
+    if text.0 != stats {
+        text.0 = stats;
+    }
+}
+
+/// The stats line, with only the parts the player chose to see.
+fn format_stats(hud: &HudSettings, fps: Option<f64>, players: usize, rtt: Duration) -> String {
+    let mut parts = Vec::with_capacity(3);
+    if hud.show_fps
+        && let Some(fps) = fps
+    {
+        parts.push(format!("{fps:.0} FPS"));
+    }
+    if hud.show_player_count {
+        parts.push(format!("{players} online"));
+    }
+    if hud.show_latency {
+        parts.push(format!("{} ms", rtt.as_millis()));
+    }
+    parts.join(" · ")
 }
 
 fn spawn_pause_menu(mut commands: Commands) {
@@ -62,19 +84,31 @@ fn spawn_pause_menu(mut commands: Commands) {
         ui::screen(),
         BackgroundColor(palette::OVERLAY),
         TabGroup::new(0),
+        CoveredBySettings,
         children![(
             ui::panel(),
             children![
                 ui::title("Paused"),
                 (
                     ui::button("Resume"),
+                    BackButton,
                     AutoFocus,
-                    observe(|_: On<Activate>, mut next_state: ResMut<NextState<GameState>>| {
-                        next_state.set(GameState::Playing);
-                    }),
+                    observe(
+                        |_: On<Activate>, mut next_state: ResMut<NextState<GameState>>| {
+                            next_state.set(GameState::Playing);
+                        }
+                    ),
                 ),
                 (
-                    ui::button("Leave server"),
+                    ui::secondary_button("Settings"),
+                    observe(
+                        |_: On<Activate>, next_state: ResMut<NextState<SettingsMenu>>| {
+                            settings_menu::open(next_state);
+                        }
+                    ),
+                ),
+                (
+                    ui::secondary_button("Leave server"),
                     observe(|_: On<Activate>, mut commands: Commands| {
                         commands.trigger(LeaveServer);
                     }),
@@ -82,4 +116,32 @@ fn spawn_pause_menu(mut commands: Commands) {
             ],
         )],
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stats_show_only_enabled_parts() {
+        let rtt = Duration::from_millis(42);
+        let all = HudSettings::default();
+        assert_eq!(
+            format_stats(&all, Some(59.6), 3, rtt),
+            "60 FPS · 3 online · 42 ms"
+        );
+        // No FPS measurement yet: the rest still shows.
+        assert_eq!(format_stats(&all, None, 3, rtt), "3 online · 42 ms");
+        let latency_only = HudSettings {
+            show_fps: false,
+            show_player_count: false,
+            ..all
+        };
+        assert_eq!(format_stats(&latency_only, Some(60.0), 3, rtt), "42 ms");
+        let nothing = HudSettings {
+            show_latency: false,
+            ..latency_only
+        };
+        assert_eq!(format_stats(&nothing, Some(60.0), 3, rtt), "");
+    }
 }

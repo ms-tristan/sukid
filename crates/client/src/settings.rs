@@ -1,0 +1,286 @@
+//! Player preferences, edited in the settings menu and kept between sessions.
+//!
+//! [`Settings`] is a resource read by the systems each setting affects: camera, input, HUD, audio,
+//! window. It is loaded at startup from a RON file in the OS config directory (see
+//! [`SettingsFile`]), and saved when [`SaveSettings`] is triggered. Players may edit the file by
+//! hand: missing fields take their default value and out-of-range values are clamped.
+
+mod bindings;
+mod storage;
+
+pub(crate) use bindings::{Action, KeyBindings, Slot, key_name};
+pub(crate) use storage::SettingsFile;
+
+use bevy::prelude::*;
+use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
+use core::ops::RangeInclusive;
+use serde::{Deserialize, Serialize};
+
+pub(crate) const MOUSE_SENSITIVITY_RANGE: RangeInclusive<f32> = 0.1..=3.0;
+pub(crate) const INTERFACE_SCALE_RANGE: RangeInclusive<f32> = 0.75..=2.0;
+/// Vertical field of view, in degrees.
+pub(crate) const FIELD_OF_VIEW_RANGE: RangeInclusive<f32> = 35.0..=90.0;
+pub(crate) const VOLUME_RANGE: RangeInclusive<f32> = 0.0..=1.0;
+
+#[derive(Resource, Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub(crate) struct Settings {
+    pub gameplay: GameplaySettings,
+    pub bindings: KeyBindings,
+    pub hud: HudSettings,
+    pub video: VideoSettings,
+    pub audio: AudioSettings,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(default)]
+pub(crate) struct GameplaySettings {
+    /// Multiplies the camera's base rotation speed.
+    pub mouse_sensitivity: f32,
+    pub invert_vertical_look: bool,
+    pub run_mode: ButtonMode,
+    pub crouch_mode: ButtonMode,
+}
+
+impl Default for GameplaySettings {
+    fn default() -> Self {
+        Self {
+            mouse_sensitivity: 1.0,
+            invert_vertical_look: false,
+            run_mode: ButtonMode::Hold,
+            crouch_mode: ButtonMode::Hold,
+        }
+    }
+}
+
+/// Whether an action lasts while its key is held, or switches on and off with each press.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ButtonMode {
+    #[default]
+    Hold,
+    Toggle,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(default)]
+pub(crate) struct HudSettings {
+    pub show_fps: bool,
+    pub show_latency: bool,
+    pub show_player_count: bool,
+    /// Scales the whole interface (HUD and menus).
+    pub interface_scale: f32,
+}
+
+impl Default for HudSettings {
+    fn default() -> Self {
+        Self {
+            show_fps: true,
+            show_latency: true,
+            show_player_count: true,
+            interface_scale: 1.0,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(default)]
+pub(crate) struct VideoSettings {
+    pub display_mode: DisplayMode,
+    pub vsync: bool,
+    /// Vertical field of view, in degrees.
+    pub field_of_view: f32,
+    pub shadows: bool,
+    pub anti_aliasing: bool,
+}
+
+impl Default for VideoSettings {
+    fn default() -> Self {
+        Self {
+            display_mode: DisplayMode::Windowed,
+            vsync: true,
+            // Bevy's default perspective.
+            field_of_view: 45.0,
+            shadows: true,
+            anti_aliasing: true,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum DisplayMode {
+    #[default]
+    Windowed,
+    /// Borderless, covering the monitor the window is on.
+    Fullscreen,
+}
+
+/// Volumes are slider positions between 0 and 1 (see [`AudioSettings::gain`]).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(default)]
+pub(crate) struct AudioSettings {
+    pub master_volume: f32,
+    /// Gameplay sounds: footsteps, jumps, landings.
+    pub effects_volume: f32,
+    /// Menu sounds.
+    pub interface_volume: f32,
+    /// Silence the game while its window isn't focused.
+    pub mute_in_background: bool,
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        Self {
+            master_volume: 0.8,
+            effects_volume: 1.0,
+            interface_volume: 1.0,
+            mute_in_background: false,
+        }
+    }
+}
+
+impl AudioSettings {
+    /// The amplitude factor of a volume slider position.
+    ///
+    /// Loudness is perceived logarithmically: squaring the position makes the middle of the
+    /// slider sound about half as loud as the top, instead of barely quieter.
+    pub fn gain(volume: f32) -> f32 {
+        volume * volume
+    }
+}
+
+impl Settings {
+    /// Brings hand-edited values back into their valid range.
+    fn sanitized(mut self) -> Self {
+        let defaults = Self::default();
+        let gameplay = &mut self.gameplay;
+        gameplay.mouse_sensitivity = clamp(
+            gameplay.mouse_sensitivity,
+            MOUSE_SENSITIVITY_RANGE,
+            defaults.gameplay.mouse_sensitivity,
+        );
+        let hud = &mut self.hud;
+        hud.interface_scale = clamp(
+            hud.interface_scale,
+            INTERFACE_SCALE_RANGE,
+            defaults.hud.interface_scale,
+        );
+        let video = &mut self.video;
+        video.field_of_view = clamp(
+            video.field_of_view,
+            FIELD_OF_VIEW_RANGE,
+            defaults.video.field_of_view,
+        );
+        let audio = &mut self.audio;
+        for (volume, default) in [
+            (&mut audio.master_volume, defaults.audio.master_volume),
+            (&mut audio.effects_volume, defaults.audio.effects_volume),
+            (&mut audio.interface_volume, defaults.audio.interface_volume),
+        ] {
+            *volume = clamp(*volume, VOLUME_RANGE, default);
+        }
+        self.bindings = self.bindings.sanitized();
+        self
+    }
+}
+
+/// Clamps `value` into `range`, falling back to `default` for NaN or infinity.
+fn clamp(value: f32, range: RangeInclusive<f32>, default: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(*range.start(), *range.end())
+    } else {
+        default
+    }
+}
+
+/// Writes the current [`Settings`] to the [`SettingsFile`].
+#[derive(Event, Clone, Copy, Debug, Default)]
+pub(crate) struct SaveSettings;
+
+pub(crate) fn plugin(app: &mut App) {
+    let file = SettingsFile::in_config_dir();
+    let settings = match file.load() {
+        Ok(settings) => settings,
+        Err(error) => {
+            warn!("{error}. Using the default settings; the file will be replaced once saved.");
+            Settings::default()
+        }
+    };
+    app.insert_resource(settings).insert_resource(file);
+    app.add_observer(save);
+    app.add_systems(
+        Update,
+        apply_window_settings.run_if(resource_changed::<Settings>),
+    );
+}
+
+fn save(_: On<SaveSettings>, settings: Res<Settings>, file: Res<SettingsFile>) {
+    match file.save(&settings) {
+        Ok(()) => debug!("Saved the settings"),
+        Err(error) => warn!("Could not save the settings: {error}"),
+    }
+}
+
+fn apply_window_settings(
+    settings: Res<Settings>,
+    mut window: Single<&mut Window, With<PrimaryWindow>>,
+) {
+    let video = &settings.video;
+    let mode = match video.display_mode {
+        DisplayMode::Windowed => WindowMode::Windowed,
+        DisplayMode::Fullscreen => WindowMode::BorderlessFullscreen(MonitorSelection::Current),
+    };
+    if window.mode != mode {
+        window.mode = mode;
+    }
+    // `Fifo` is Bevy's default: always synchronized, supported everywhere.
+    let present_mode = if video.vsync {
+        PresentMode::Fifo
+    } else {
+        PresentMode::AutoNoVsync
+    };
+    if window.present_mode != present_mode {
+        window.present_mode = present_mode;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn out_of_range_values_are_clamped() {
+        let mut settings = Settings::default();
+        settings.gameplay.mouse_sensitivity = 100.0;
+        settings.hud.interface_scale = f32::NAN;
+        settings.video.field_of_view = -5.0;
+        settings.audio.master_volume = f32::INFINITY;
+        settings.audio.effects_volume = 1.5;
+        let settings = settings.sanitized();
+        assert_eq!(
+            settings.gameplay.mouse_sensitivity,
+            *MOUSE_SENSITIVITY_RANGE.end()
+        );
+        assert_eq!(
+            settings.hud.interface_scale,
+            HudSettings::default().interface_scale
+        );
+        assert_eq!(settings.video.field_of_view, *FIELD_OF_VIEW_RANGE.start());
+        assert_eq!(
+            settings.audio.master_volume,
+            AudioSettings::default().master_volume
+        );
+        assert_eq!(settings.audio.effects_volume, 1.0);
+    }
+
+    #[test]
+    fn defaults_are_valid() {
+        assert_eq!(Settings::default().sanitized(), Settings::default());
+    }
+
+    #[test]
+    fn volume_gain_is_perceptual() {
+        assert_eq!(AudioSettings::gain(0.0), 0.0);
+        assert_eq!(AudioSettings::gain(1.0), 1.0);
+        assert_eq!(AudioSettings::gain(0.5), 0.25);
+    }
+}

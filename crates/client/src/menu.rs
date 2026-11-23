@@ -2,6 +2,7 @@
 
 use crate::AppState;
 use crate::connection::{ConnectionStatus, JoinServer, LeaveServer, ServerAddress};
+use crate::settings_menu::{self, CoveredBySettings, SettingsMenu};
 use crate::ui::{self, palette};
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::tab_navigation::TabGroup;
@@ -43,7 +44,11 @@ struct Submit;
 #[derive(Resource, Default)]
 struct FormError(Option<String>);
 
-fn spawn_menu(mut commands: Commands, server: Res<ServerAddress>, mut form_error: ResMut<FormError>) {
+fn spawn_menu(
+    mut commands: Commands,
+    server: Res<ServerAddress>,
+    mut form_error: ResMut<FormError>,
+) {
     form_error.0 = None;
     commands.spawn((Camera2d, DespawnOnExit(AppState::Menu)));
     commands.spawn((
@@ -51,6 +56,7 @@ fn spawn_menu(mut commands: Commands, server: Res<ServerAddress>, mut form_error
         ui::screen(),
         BackgroundColor(palette::BACKGROUND),
         TabGroup::new(0),
+        CoveredBySettings,
         observe(submit_on_enter),
         children![(
             ui::panel(),
@@ -71,6 +77,20 @@ fn spawn_menu(mut commands: Commands, server: Res<ServerAddress>, mut form_error
                 ),
                 (ui::button("Join"), JoinButton, observe(on_join_button)),
                 (ui::caption(""), StatusText),
+                (
+                    ui::secondary_button("Settings"),
+                    observe(
+                        |_: On<Activate>, next_state: ResMut<NextState<SettingsMenu>>| {
+                            settings_menu::open(next_state);
+                        }
+                    ),
+                ),
+                (
+                    ui::secondary_button("Quit"),
+                    observe(|_: On<Activate>, mut exit: MessageWriter<AppExit>| {
+                        exit.write(AppExit::Success);
+                    }),
+                ),
             ],
         )],
     ));
@@ -139,9 +159,13 @@ fn update_status_text(
     text: Single<(&mut Text, &mut TextColor), With<StatusText>>,
 ) {
     let (message, color) = match (&form_error.0, &*status) {
-        (Some(error), _) | (None, ConnectionStatus::Failed(error)) => (error.as_str(), palette::ERROR),
+        (Some(error), _) | (None, ConnectionStatus::Failed(error)) => {
+            (error.as_str(), palette::ERROR)
+        }
         (None, ConnectionStatus::Idle) => ("", palette::TEXT_MUTED),
-        (None, ConnectionStatus::RequestingToken) => ("Contacting the server…", palette::TEXT_MUTED),
+        (None, ConnectionStatus::RequestingToken) => {
+            ("Contacting the server…", palette::TEXT_MUTED)
+        }
         (None, ConnectionStatus::Connecting) => ("Connecting…", palette::TEXT_MUTED),
         (None, ConnectionStatus::Connected) => ("Connected", palette::TEXT_MUTED),
     };
