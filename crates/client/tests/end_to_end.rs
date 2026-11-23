@@ -104,12 +104,17 @@ impl Harness {
     }
 
     fn status(&self, client: usize) -> ConnectionStatus {
-        self.clients[client].world().resource::<ConnectionStatus>().clone()
+        self.clients[client]
+            .world()
+            .resource::<ConnectionStatus>()
+            .clone()
     }
 
     fn set_input(&mut self, client: usize, direction: Vec2) {
-        self.clients[client].world_mut().resource_mut::<TestInput>().0 =
-            PlayerInput::from_direction(direction);
+        self.clients[client]
+            .world_mut()
+            .resource_mut::<TestInput>()
+            .0 = PlayerInput::from_direction(direction);
     }
 
     /// The id the server assigned to a client.
@@ -146,10 +151,13 @@ fn players_join_move_see_each_other_and_cannot_drive_others() {
 
     // Client A joins: token handshake over TCP, then netcode over UDP.
     let a = harness.add_client();
-    harness.run_until("A to connect", |h| h.status(a) == ConnectionStatus::Connected);
+    harness.run_until("A to connect", |h| {
+        h.status(a) == ConnectionStatus::Connected
+    });
     let peer_a = harness.peer_id(a).unwrap();
     harness.run_until("A to receive its predicted player", |h| {
-        h.client_player(a, peer_a).is_some_and(|(_, _, predicted)| predicted)
+        h.client_player(a, peer_a)
+            .is_some_and(|(_, _, predicted)| predicted)
     });
 
     // The server moves A's player according to A's inputs.
@@ -166,13 +174,19 @@ fn players_join_move_see_each_other_and_cannot_drive_others() {
     );
     assert!(travelled.z.abs() < 0.01, "unexpected movement: {travelled}");
 
-    // A's prediction agrees with the server once A stops.
-    let (_, predicted, _) = harness.client_player(a, peer_a).unwrap();
-    assert!(predicted.distance(moved) < 0.01, "prediction {predicted} != server {moved}");
+    // A's prediction agrees with the server once A stops. If a rollback corrected it on the way,
+    // the rendered position eases towards the corrected one (half the error every 200 ms) instead
+    // of snapping: wait for it to converge rather than for a fixed delay.
+    harness.run_until("A's prediction to match the server", |h| {
+        h.client_player(a, peer_a)
+            .is_some_and(|(_, predicted, _)| predicted.distance(moved) < 0.01)
+    });
 
     // Client B joins, and sees A's player interpolated at its authoritative position.
     let b = harness.add_client();
-    harness.run_until("B to connect", |h| h.status(b) == ConnectionStatus::Connected);
+    harness.run_until("B to connect", |h| {
+        h.status(b) == ConnectionStatus::Connected
+    });
     let peer_b = harness.peer_id(b).unwrap();
     assert_ne!(peer_a, peer_b);
     harness.run_until("B to see A's player at its position", |h| {
@@ -181,7 +195,9 @@ fn players_join_move_see_each_other_and_cannot_drive_others() {
     });
 
     // A modified client B tries to drive A's player: the server must ignore it.
-    harness.run_until("B to receive its own player", |h| h.client_player(b, peer_b).is_some());
+    harness.run_until("B to receive its own player", |h| {
+        h.client_player(b, peer_b).is_some()
+    });
     let (a_on_b, ..) = harness.client_player(b, peer_a).unwrap();
     harness.clients[b]
         .world_mut()
@@ -191,7 +207,10 @@ fn players_join_move_see_each_other_and_cannot_drive_others() {
     harness.set_input(b, Vec2::NEG_X);
     harness.run_for(Duration::from_secs(1));
     let (_, b_moved) = harness.server_player(peer_b).unwrap();
-    assert!(b_moved.x < b_start.x - 1.0, "B's own inputs should still work");
+    assert!(
+        b_moved.x < b_start.x - 1.0,
+        "B's own inputs should still work"
+    );
     let (_, a_now) = harness.server_player(peer_a).unwrap();
     assert_eq!(a_now, moved, "the server applied B's inputs to A's player");
 
