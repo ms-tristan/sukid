@@ -1,0 +1,327 @@
+//! Connection lifecycle of the client.
+//!
+//! ```text
+//!  Idle ─JoinServer─▶ RequestingToken ─token─▶ Connecting ─netcode─▶ Connected
+//!   ▲                     │ error                 │ failure              │ disconnection
+//!   └─────────────────────┴───────────────────────┴──────────────────────┘
+//! ```
+//!
+//! The app has a single, persistent Lightyear client entity. Each attempt first asks the server
+//! for a connect token over TCP (see [`sukid_shared::auth`]), then starts the netcode connection
+//! with it. [`ConnectionStatus`] reflects the progress, and drives [`AppState`].
+
+use crate::AppState;
+use bevy::prelude::*;
+use bevy::tasks::futures::check_ready;
+use bevy::tasks::{IoTaskPool, Task};
+use core::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use lightyear::netcode::{CONNECT_TOKEN_BYTES, ConnectToken};
+use lightyear::prelude::client::*;
+use lightyear::prelude::input::native::InputMarker;
+use lightyear::prelude::*;
+use std::io;
+use sukid_shared::auth::{self, DenyReason, HANDSHAKE_TIMEOUT, TokenRequest, TokenResponse};
+use sukid_shared::config::{DEFAULT_PORT, PROTOCOL_ID};
+use sukid_shared::protocol::{PlayerId, PlayerInput};
+
+/// The address of a game server. As a resource: the server proposed in the menu.
+#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+pub struct ServerAddress {
+    /// Host name, IPv4 or IPv6 address.
+    pub host: String,
+    pub port: u16,
+}
+
+impl Default for ServerAddress {
+    fn default() -> Self {
+        Self {
+            host: Ipv4Addr::LOCALHOST.to_string(),
+            port: DEFAULT_PORT,
+        }
+    }
+}
+
+/// Joins a server. Ignored while already connecting or connected.
+#[derive(Event, Clone, Debug)]
+pub struct JoinServer(pub ServerAddress);
+
+/// Leaves the server, or cancels the ongoing connection attempt.
+#[derive(Event, Clone, Copy, Debug, Default)]
+pub struct LeaveServer;
+
+/// Where the client is in the connection lifecycle.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub enum ConnectionStatus {
+    /// Not connected, nothing in progress.
+    #[default]
+    Idle,
+    /// Asking the server for a connect token.
+    RequestingToken,
+    /// Netcode handshake in progress.
+    Connecting,
+    Connected,
+    /// The last attempt or session failed, for the given reason.
+    Failed(String),
+}
+
+impl ConnectionStatus {
+    /// Whether an attempt is in progress or a session is active.
+    pub fn is_active(&self) -> bool {
+        matches!(self, Self::RequestingToken | Self::Connecting | Self::Connected)
+    }
+}
+
+/// Why a connection attempt failed before reaching the game server.
+#[derive(Debug, thiserror::Error)]
+pub enum JoinError {
+    #[error("Unknown server \"{host}\" ({source})")]
+    Resolve { host: String, source: io::Error },
+    #[error("Could not reach the server ({0})")]
+    Unreachable(io::Error),
+    #[error("The server did not answer properly ({0})")]
+    Handshake(io::Error),
+    #[error("The server refused to let you in: {0}")]
+    Denied(DenyReason),
+    #[error("The server sent an invalid connect token")]
+    InvalidToken,
+}
+
+pub(crate) struct ConnectionPlugin {
+    pub server: ServerAddress,
+    pub link_conditions: Option<LinkConditionerConfig>,
+}
+
+impl Plugin for ConnectionPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(self.server.clone());
+        app.init_resource::<ConnectionStatus>();
+        // Lightyear only runs client-side prediction when this resource exists.
+        app.insert_resource(PredictionManager::default());
+        app.world_mut().spawn((
+            Name::new("Client"),
+            Client,
+            ReplicationReceiver,
+            UdpIo::default(),
+            Link::default().with_conditioner(self.link_conditions.clone().map(RecvLinkConditioner::new)),
+        ));
+        app.add_observer(join)
+            .add_observer(leave)
+            .add_observer(on_connected)
+            .add_observer(on_disconnected);
+        app.add_systems(Update, finish_token_request);
+        app.add_systems(PreUpdate, take_control.after(ReplicationSystems::Receive));
+    }
+}
+
+/// An in-flight connect token request.
+#[derive(Component)]
+struct PendingToken(Task<Result<Ticket, JoinError>>);
+
+/// A connect token, and the address of the game server it was issued for.
+struct Ticket {
+    token: ConnectToken,
+    server_addr: SocketAddr,
+}
+
+fn join(
+    trigger: On<JoinServer>,
+    client: Single<Entity, With<Client>>,
+    mut status: ResMut<ConnectionStatus>,
+    mut proposed_server: ResMut<ServerAddress>,
+    mut commands: Commands,
+) {
+    if status.is_active() {
+        return;
+    }
+    let server = trigger.0.clone();
+    info!("Joining {}:{}", server.host, server.port);
+    *proposed_server = server.clone();
+    let request = IoTaskPool::get().spawn(request_token(server));
+    commands.entity(*client).insert(PendingToken(request));
+    *status = ConnectionStatus::RequestingToken;
+}
+
+fn leave(
+    _: On<LeaveServer>,
+    client: Single<(Entity, Has<PendingToken>), With<Client>>,
+    mut status: ResMut<ConnectionStatus>,
+    mut commands: Commands,
+) {
+    let (client, requesting_token) = *client;
+    if requesting_token {
+        // Dropping the task cancels the request.
+        commands.entity(client).remove::<PendingToken>();
+        *status = ConnectionStatus::Idle;
+    } else {
+        // The outcome is reported by `on_disconnected`.
+        commands.trigger(Disconnect { entity: client });
+    }
+}
+
+/// Starts the netcode connection once the server granted a connect token.
+fn finish_token_request(
+    mut clients: Query<(Entity, &mut PendingToken), With<Client>>,
+    mut status: ResMut<ConnectionStatus>,
+    mut commands: Commands,
+) {
+    for (client, mut request) in &mut clients {
+        let Some(result) = check_ready(&mut request.0) else {
+            continue;
+        };
+        commands.entity(client).remove::<PendingToken>();
+        let ticket = match result {
+            Ok(ticket) => ticket,
+            Err(error) => {
+                warn!("Could not join the server: {error}");
+                *status = ConnectionStatus::Failed(error.to_string());
+                continue;
+            }
+        };
+        match NetcodeClient::new(Authentication::Token(ticket.token), NetcodeConfig::default()) {
+            Ok(netcode) => {
+                commands
+                    .entity(client)
+                    .insert((netcode, LocalAddr(unspecified_addr(ticket.server_addr))));
+                commands.trigger(Connect { entity: client });
+                *status = ConnectionStatus::Connecting;
+            }
+            Err(error) => {
+                error!("Invalid connect token: {error}");
+                *status = ConnectionStatus::Failed(JoinError::InvalidToken.to_string());
+            }
+        }
+    }
+}
+
+fn on_connected(
+    trigger: On<Add<Connected>>,
+    clients: Query<(), With<Client>>,
+    mut status: ResMut<ConnectionStatus>,
+    mut next_state: ResMut<NextState<AppState>>,
+) {
+    if clients.contains(trigger.entity) {
+        info!("Connected to the server");
+        *status = ConnectionStatus::Connected;
+        next_state.set(AppState::InGame);
+    }
+}
+
+fn on_disconnected(
+    trigger: On<Add<Disconnected>>,
+    clients: Query<&Disconnected, With<Client>>,
+    mut status: ResMut<ConnectionStatus>,
+    mut next_state: ResMut<NextState<AppState>>,
+    mut commands: Commands,
+) {
+    let Ok(Disconnected { reason }) = clients.get(trigger.entity) else {
+        return;
+    };
+    // `Unknown` is the initial state of a client that never connected: nothing ended.
+    if *reason == DisconnectedReason::Unknown {
+        return;
+    }
+    info!("Disconnected from the server: {reason}");
+    *status = match reason {
+        DisconnectedReason::UserRequested(_) => ConnectionStatus::Idle,
+        reason => ConnectionStatus::Failed(describe(reason)),
+    };
+    // Netcode leaves the socket open: close it, so that the next attempt starts afresh with a new
+    // port (the server may not have noticed the end of this session yet) and the right IP version.
+    commands.trigger(Unlink {
+        entity: trigger.entity,
+        reason: UnlinkReason::UserRequested(None),
+    });
+    next_state.set(AppState::Menu);
+}
+
+/// The server marks the player we control as [`Controlled`]: mark it in turn, so that Lightyear
+/// buffers our inputs for it and sends them to the server.
+fn take_control(
+    players: Query<Entity, (With<PlayerId>, With<Controlled>, Without<InputMarker<PlayerInput>>)>,
+    mut commands: Commands,
+) {
+    for player in &players {
+        commands.entity(player).insert(InputMarker::<PlayerInput>::default());
+    }
+}
+
+async fn request_token(server: ServerAddress) -> Result<Ticket, JoinError> {
+    // Also accept IPv6 addresses written between brackets, as in URLs.
+    let host = server.host.trim().trim_start_matches('[').trim_end_matches(']').to_owned();
+    let candidates = async_net::resolve((host.clone(), server.port))
+        .await
+        .map_err(|source| JoinError::Resolve { host, source })?;
+    let mut stream = auth::with_timeout(
+        HANDSHAKE_TIMEOUT,
+        async_net::TcpStream::connect(candidates.as_slice()),
+    )
+    .await
+    .map_err(JoinError::Unreachable)?;
+    // Of all the resolved addresses, use the one that answered for the game connection too.
+    let server_addr = stream.peer_addr().map_err(JoinError::Unreachable)?;
+    let response = auth::with_timeout(HANDSHAKE_TIMEOUT, async {
+        let request = TokenRequest {
+            protocol_id: PROTOCOL_ID,
+            server_addr,
+        };
+        auth::send(&mut stream, &request).await?;
+        auth::receive::<TokenResponse>(&mut stream).await
+    })
+    .await
+    .map_err(JoinError::Handshake)?;
+    match response {
+        TokenResponse::Granted { connect_token } if connect_token.len() == CONNECT_TOKEN_BYTES => {
+            let token =
+                ConnectToken::try_from_bytes(&connect_token).map_err(|_| JoinError::InvalidToken)?;
+            Ok(Ticket { token, server_addr })
+        }
+        TokenResponse::Granted { .. } => Err(JoinError::InvalidToken),
+        TokenResponse::Denied(reason) => Err(JoinError::Denied(reason)),
+    }
+}
+
+/// The local address to bind the game socket to: any port, same IP version as the server.
+fn unspecified_addr(server: SocketAddr) -> SocketAddr {
+    match server {
+        SocketAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, 0).into(),
+        SocketAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, 0).into(),
+    }
+}
+
+/// Explains to the player why a session ended.
+fn describe(reason: &DisconnectedReason) -> String {
+    match reason {
+        DisconnectedReason::ByPeer(_) => "The server closed the connection.".into(),
+        // Netcode reports the name of the state its client ended in.
+        DisconnectedReason::TransportError(state) => match state.as_str() {
+            "ConnectionDenied" => "The server refused the connection (it may be full).".into(),
+            "ConnectionRequestTimedOut" | "ChallengeResponseTimedOut" => {
+                "The game server did not answer (is its UDP port open?).".into()
+            }
+            "ConnectionTimedOut" => "Lost the connection to the server.".into(),
+            "ConnectTokenExpired" => "The connection attempt took too long.".into(),
+            _ => format!("Connection error: {state}."),
+        },
+        reason => format!("Disconnected: {reason}."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn netcode_failures_are_explained() {
+        let denied = DisconnectedReason::TransportError("ConnectionDenied".into());
+        assert!(describe(&denied).contains("refused"));
+        let timeout = DisconnectedReason::TransportError("ConnectionTimedOut".into());
+        assert!(describe(&timeout).contains("Lost"));
+        assert!(describe(&DisconnectedReason::ByPeer(None)).contains("closed"));
+    }
+
+    #[test]
+    fn game_socket_matches_server_ip_version() {
+        assert!(unspecified_addr("10.0.0.1:7777".parse().unwrap()).is_ipv4());
+        assert!(unspecified_addr("[::1]:7777".parse().unwrap()).is_ipv6());
+    }
+}

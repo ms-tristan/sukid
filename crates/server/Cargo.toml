@@ -1,0 +1,34 @@
+[package]
+name = "sukid_server"
+description = "Authoritative, headless Sukid game server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "server"
+path = "src/main.rs"
+
+[dependencies]
+sukid_shared.workspace = true
+# Headless: no window, renderer or audio.
+bevy = { workspace = true, features = [
+  "std",
+  "multi_threaded",
+  "async_executor",
+  "bevy_log",
+  "bevy_state",
+] }
+lightyear = { workspace = true, features = ["server", "netcode", "udp"] }
+async-io.workspace = true
+async-net.workspace = true
+clap.workspace = true
+# Not used directly: enabling `termination` makes Bevy's Ctrl+C handler also catch SIGTERM, so
+# that the server shuts down gracefully when stopped by a process manager or a container runtime.
+ctrlc = { workspace = true, features = ["termination"] }
+rand.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

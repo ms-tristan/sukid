@@ -1,0 +1,68 @@
+//! The Sukid game client.
+//!
+//! - [`ClientNetworkPlugin`] is the networking core (Lightyear, protocol, connection lifecycle).
+//!   It doesn't render anything, so it can also drive headless clients (tests, bots).
+//! - [`ClientPlugin`] is the full game: networking, main menu and the 3D game.
+
+pub mod connection;
+mod game;
+mod menu;
+mod ui;
+
+use bevy::prelude::*;
+use connection::{ConnectionPlugin, JoinServer, ServerAddress};
+use lightyear::prelude::LinkConditionerConfig;
+use lightyear::prelude::client::ClientPlugins;
+use sukid_shared::SharedPlugin;
+use sukid_shared::config::TICK_DURATION;
+
+/// The screen the client is on. The connection lifecycle drives the transitions.
+#[derive(States, Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum AppState {
+    #[default]
+    Menu,
+    InGame,
+}
+
+/// Networking core of the client, independent of rendering.
+#[derive(Clone)]
+pub struct ClientNetworkPlugin {
+    /// The server proposed by default in the menu.
+    pub server: ServerAddress,
+    /// Simulates degraded network conditions on received packets, to test the netcode.
+    pub link_conditions: Option<LinkConditionerConfig>,
+}
+
+impl Plugin for ClientNetworkPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(ClientPlugins {
+            tick_duration: TICK_DURATION,
+        });
+        // The protocol must be registered after Lightyear's plugins.
+        app.add_plugins(SharedPlugin);
+        app.init_state::<AppState>();
+        app.add_plugins(ConnectionPlugin {
+            server: self.server.clone(),
+            link_conditions: self.link_conditions.clone(),
+        });
+    }
+}
+
+/// The complete game client. Requires Bevy's `DefaultPlugins`.
+pub struct ClientPlugin {
+    pub network: ClientNetworkPlugin,
+    /// Join the default server right away instead of waiting in the menu.
+    pub auto_connect: bool,
+}
+
+impl Plugin for ClientPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(self.network.clone());
+        app.add_plugins((ui::plugin, menu::plugin, game::plugin));
+        if self.auto_connect {
+            app.add_systems(Startup, |address: Res<ServerAddress>, mut commands: Commands| {
+                commands.trigger(JoinServer(address.clone()));
+            });
+        }
+    }
+}

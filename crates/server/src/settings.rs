@@ -1,0 +1,93 @@
+use bevy::prelude::*;
+use core::net::SocketAddr;
+use lightyear::netcode::{Key, PRIVATE_KEY_BYTES, generate_key};
+
+/// Environment variable holding the netcode private key, as 64 hexadecimal characters.
+pub const PRIVATE_KEY_ENV: &str = "SUKID_PRIVATE_KEY";
+
+/// Configuration of a game server.
+#[derive(Resource, Clone)]
+pub struct ServerSettings {
+    /// Address to listen on: UDP for the game, TCP (same port) for connect tokens.
+    /// Port `0` lets the OS pick a free port, see [`ServerListenAddr`](crate::ServerListenAddr).
+    pub bind: SocketAddr,
+    /// Maximum number of players connected at the same time.
+    pub max_players: usize,
+    /// Key signing and encrypting connect tokens. Whoever knows it can let anyone in: keep it secret.
+    pub private_key: Key,
+}
+
+impl ServerSettings {
+    /// Reads the private key from [`PRIVATE_KEY_ENV`], or generates a random one.
+    ///
+    /// Since this server issues its own connect tokens, a random key per process is the safest
+    /// default: there is no secret to store or leak. Set the variable when tokens are issued by an
+    /// external backend (e.g. a matchmaker shared by several servers), which must use the same key.
+    pub fn private_key_from_env() -> Result<Key, SettingsError> {
+        match std::env::var(PRIVATE_KEY_ENV) {
+            Ok(hex) => parse_private_key(&hex),
+            Err(std::env::VarError::NotPresent) => Ok(generate_key()),
+            Err(std::env::VarError::NotUnicode(_)) => Err(SettingsError::InvalidPrivateKey),
+        }
+    }
+}
+
+// Never print the private key, even in debug logs.
+impl core::fmt::Debug for ServerSettings {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ServerSettings")
+            .field("bind", &self.bind)
+            .field("max_players", &self.max_players)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SettingsError {
+    #[error("{PRIVATE_KEY_ENV} must contain exactly {} hexadecimal characters", 2 * PRIVATE_KEY_BYTES)]
+    InvalidPrivateKey,
+}
+
+/// Parses a private key written as hexadecimal characters.
+pub fn parse_private_key(hex: &str) -> Result<Key, SettingsError> {
+    let hex = hex.trim().as_bytes();
+    if hex.len() != 2 * PRIVATE_KEY_BYTES {
+        return Err(SettingsError::InvalidPrivateKey);
+    }
+    let mut key = [0; PRIVATE_KEY_BYTES];
+    for (byte, pair) in key.iter_mut().zip(hex.chunks_exact(2)) {
+        let pair = core::str::from_utf8(pair).map_err(|_| SettingsError::InvalidPrivateKey)?;
+        *byte = u8::from_str_radix(pair, 16).map_err(|_| SettingsError::InvalidPrivateKey)?;
+    }
+    Ok(key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_hex_keys() {
+        let hex = "00ff10".repeat(10) + "abcd";
+        let key = parse_private_key(&hex).unwrap();
+        assert_eq!(&key[..3], &[0x00, 0xff, 0x10]);
+        assert_eq!(&key[30..], &[0xab, 0xcd]);
+    }
+
+    #[test]
+    fn rejects_invalid_keys() {
+        assert!(parse_private_key("abcd").is_err());
+        assert!(parse_private_key(&"zz".repeat(32)).is_err());
+        assert!(parse_private_key(&"é".repeat(32)).is_err());
+    }
+
+    #[test]
+    fn debug_output_hides_the_key() {
+        let settings = ServerSettings {
+            bind: "0.0.0.0:7777".parse().unwrap(),
+            max_players: 8,
+            private_key: [0xab; PRIVATE_KEY_BYTES],
+        };
+        assert!(!format!("{settings:?}").contains("171"));
+    }
+}

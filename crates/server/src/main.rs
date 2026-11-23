@@ -1,0 +1,61 @@
+use bevy::app::{ScheduleRunnerPlugin, TerminalCtrlCHandlerPlugin};
+use bevy::log::LogPlugin;
+use bevy::prelude::*;
+use bevy::state::app::StatesPlugin;
+use clap::Parser;
+use core::net::{Ipv4Addr, SocketAddr};
+use sukid_server::{PRIVATE_KEY_ENV, ServerPlugin, ServerSettings};
+use sukid_shared::config::{DEFAULT_PORT, TICK_DURATION};
+
+/// Authoritative Sukid game server.
+///
+/// The game uses UDP on the given port, and connect tokens are issued over TCP on the same port:
+/// open both in your firewall.
+#[derive(Parser, Debug)]
+#[command(version, after_help = format!(
+    "The netcode private key is generated randomly at startup, unless set (64 hex characters) \
+     in the {PRIVATE_KEY_ENV} environment variable."
+))]
+struct Cli {
+    /// Address to listen on.
+    #[arg(long, env = "SUKID_BIND", default_value_t = SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), DEFAULT_PORT))]
+    bind: SocketAddr,
+
+    /// Maximum number of players connected at the same time.
+    #[arg(long, env = "SUKID_MAX_PLAYERS", default_value_t = 32)]
+    max_players: usize,
+}
+
+fn main() -> AppExit {
+    let cli = Cli::parse();
+    let private_key = match ServerSettings::private_key_from_env() {
+        Ok(key) => key,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return AppExit::error();
+        }
+    };
+
+    App::new()
+        // A failing system must not take the whole server (and every player) down.
+        .set_error_handler(bevy::ecs::error::error)
+        .add_plugins((
+            // Run the main loop at the tick rate instead of spinning a CPU core.
+            MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(TICK_DURATION)),
+            LogPlugin {
+                // `lightyear_debug` traces are very verbose, and include events clients can trigger.
+                filter: "info,lightyear_debug=off".into(),
+                ..default()
+            },
+            StatesPlugin,
+            TerminalCtrlCHandlerPlugin,
+        ))
+        .add_plugins(ServerPlugin {
+            settings: ServerSettings {
+                bind: cli.bind,
+                max_players: cli.max_players,
+                private_key,
+            },
+        })
+        .run()
+}

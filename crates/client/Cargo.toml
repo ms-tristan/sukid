@@ -1,0 +1,30 @@
+[package]
+name = "sukid_client"
+description = "Sukid game client: main menu and third-person 3D game"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "client"
+path = "src/main.rs"
+
+[dependencies]
+sukid_shared.workspace = true
+bevy = { workspace = true, features = ["default"] }
+lightyear = { workspace = true, features = [
+  "client",
+  "netcode",
+  "udp",
+  "frame_interpolation",
+] }
+async-net.workspace = true
+clap.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+sukid_server.workspace = true
+
+[lints]
+workspace = true

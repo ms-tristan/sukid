@@ -1,0 +1,34 @@
+//! The authoritative Sukid game server.
+//!
+//! The server owns the game state: it simulates every player from the inputs the clients send,
+//! and replicates the result to them. Add [`ServerPlugin`] to a headless app (see `main.rs`).
+
+mod auth;
+mod network;
+mod players;
+mod settings;
+
+pub use network::ServerListenAddr;
+pub use settings::{PRIVATE_KEY_ENV, ServerSettings, SettingsError, parse_private_key};
+
+use bevy::prelude::*;
+use lightyear::prelude::server::ServerPlugins;
+use sukid_shared::SharedPlugin;
+use sukid_shared::config::TICK_DURATION;
+
+/// The complete game server: networking, connect-token issuing and gameplay.
+pub struct ServerPlugin {
+    pub settings: ServerSettings,
+}
+
+impl Plugin for ServerPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(ServerPlugins {
+            tick_duration: TICK_DURATION,
+        });
+        // The protocol must be registered after Lightyear's plugins.
+        app.add_plugins(SharedPlugin);
+        app.insert_resource(self.settings.clone());
+        app.add_plugins((network::plugin, players::plugin));
+    }
+}

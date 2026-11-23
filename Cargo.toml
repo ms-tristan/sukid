@@ -1,0 +1,43 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+publish = false
+
+[workspace.dependencies]
+sukid_shared = { path = "crates/shared" }
+sukid_server = { path = "crates/server" }
+
+# Each crate enables only the features it needs: the server must stay headless.
+bevy = { version = "0.20.1", default-features = false }
+lightyear = { version = "0.31.0", default-features = false, features = ["std"] }
+
+async-io = "2.6"
+async-net = "2.0"
+clap = { version = "4.5", features = ["derive", "env"] }
+ctrlc = "3.4"
+futures-lite = "2.6"
+postcard = { version = "1.1", default-features = false, features = ["use-std"] }
+rand = "0.10"
+serde = { version = "1.0", features = ["derive"] }
+thiserror = "2.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# Bevy systems routinely take many parameters and complex query types.
+too_many_arguments = "allow"
+type_complexity = "allow"
+
+# Bevy recommends optimizing dependencies even in development builds: an unoptimized
+# renderer/simulation runs too slowly to judge gameplay or netcode.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
