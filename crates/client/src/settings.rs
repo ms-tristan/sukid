@@ -6,9 +6,11 @@
 //! hand: missing fields take their default value and out-of-range values are clamped.
 
 mod bindings;
+mod buttons;
 mod storage;
 
-pub(crate) use bindings::{Action, KeyBindings, Slot, key_name};
+pub(crate) use bindings::{Action, KeyBindings, Slot};
+pub(crate) use buttons::{InputButton, InputButtonSystems, WheelNotches};
 pub(crate) use storage::SettingsFile;
 
 use bevy::prelude::*;
@@ -119,7 +121,7 @@ pub(crate) enum DisplayMode {
 #[serde(default)]
 pub(crate) struct AudioSettings {
     pub master_volume: f32,
-    /// Gameplay sounds: footsteps, jumps, landings.
+    /// Gameplay sounds: movement and items.
     pub effects_volume: f32,
     /// Menu sounds.
     pub interface_volume: f32,
@@ -206,6 +208,7 @@ pub(crate) fn plugin(app: &mut App) {
         }
     };
     app.insert_resource(settings).insert_resource(file);
+    app.add_plugins(buttons::plugin);
     app.add_observer(save);
     app.add_systems(
         Update,

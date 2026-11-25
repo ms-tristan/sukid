@@ -11,10 +11,14 @@ use std::time::Instant;
 use sukid_client::ClientNetworkPlugin;
 use sukid_client::connection::{ConnectionStatus, JoinServer, LeaveServer, ServerAddress};
 use sukid_server::{ServerListenAddr, ServerPlugin, ServerSettings};
-use sukid_shared::player::{RUN_SPEED, WALK_SPEED};
+use sukid_shared::aim::Aim;
+use sukid_shared::inventory::{HotbarSlot, Inventory, SLOT_COUNT, SelectedSlot};
+use sukid_shared::items::{ItemKind, LastUse};
+use sukid_shared::player::{RADIUS, RUN_SPEED, WALK_SPEED, eye_position};
+use sukid_shared::props::{Grabbed, PropKind};
 // 0.7 × RUN_SPEED is above WALK_SPEED: walking could not cover it.
 const _: () = assert!(0.7 * RUN_SPEED > 1.1 * WALK_SPEED);
-use sukid_shared::protocol::{Actions, PlayerId, PlayerInput, Position, Stance};
+use sukid_shared::protocol::{Actions, Orientation, PlayerId, PlayerInput, Position, Stance};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -123,17 +127,120 @@ impl Harness {
             .0 = PlayerInput::new(direction, actions);
     }
 
-    /// The stance of a player, as seen by the server, or by a client.
-    fn stance(&mut self, client: Option<usize>, peer: PeerId) -> Option<Stance> {
-        let world = match client {
+    fn send(&mut self, client: usize, input: PlayerInput) {
+        self.clients[client]
+            .world_mut()
+            .resource_mut::<TestInput>()
+            .0 = input;
+    }
+
+    /// The world of a client, or of the server.
+    fn world_mut(&mut self, client: Option<usize>) -> &mut World {
+        match client {
             Some(client) => self.clients[client].world_mut(),
             None => self.server.world_mut(),
-        };
-        let mut query = world.query::<(&PlayerId, &Stance)>();
+        }
+    }
+
+    /// A component of a player, as seen by the server, or by a client.
+    fn player<C: Component + Clone>(&mut self, client: Option<usize>, peer: PeerId) -> Option<C> {
+        let world = self.world_mut(client);
+        let mut query = world.query::<(&PlayerId, &C)>();
         query
             .iter(world)
             .find(|(id, _)| id.0 == peer)
-            .map(|(_, stance)| *stance)
+            .map(|(_, component)| component.clone())
+    }
+
+    /// The stance of a player, as seen by the server, or by a client.
+    fn stance(&mut self, client: Option<usize>, peer: PeerId) -> Option<Stance> {
+        self.player(client, peer)
+    }
+
+    /// Connects a client, and waits for it to control its player.
+    fn join(&mut self) -> (usize, PeerId) {
+        let client = self.add_client();
+        self.run_until("the client to connect", |h| {
+            h.status(client) == ConnectionStatus::Connected
+        });
+        let peer = self.peer_id(client).unwrap();
+        self.run_until("the client to receive its predicted player", |h| {
+            h.client_player(client, peer)
+                .is_some_and(|(_, _, predicted)| predicted)
+        });
+        (client, peer)
+    }
+
+    /// Moves a player on the server, and waits for its client to know.
+    fn teleport(&mut self, client: usize, peer: PeerId, position: Vec3) {
+        let (entity, _) = self.server_player(peer).unwrap();
+        self.server
+            .world_mut()
+            .entity_mut(entity)
+            .get_mut::<Position>()
+            .unwrap()
+            .0 = position;
+        self.run_until("the client to know where its player is", |h| {
+            h.client_player(client, peer)
+                .is_some_and(|(_, predicted, _)| predicted.distance(position) < 0.02)
+        });
+    }
+
+    /// Every prop of a kind, as seen by the server, or by a client.
+    fn props(&mut self, client: Option<usize>, kind: PropKind) -> Vec<(Entity, Vec3)> {
+        let world = self.world_mut(client);
+        let mut query = world.query::<(Entity, &PropKind, &Position)>();
+        query
+            .iter(world)
+            .filter(|(_, prop, _)| **prop == kind)
+            .map(|(entity, _, position)| (entity, position.0))
+            .collect()
+    }
+
+    /// The prop of a kind that is closest to a point, as seen by the server, or by a client.
+    fn prop_near(
+        &mut self,
+        client: Option<usize>,
+        kind: PropKind,
+        point: Vec3,
+    ) -> Option<(Entity, Vec3)> {
+        self.props(client, kind)
+            .into_iter()
+            .min_by(|(_, a), (_, b)| a.distance(point).total_cmp(&b.distance(point)))
+    }
+
+    /// Where the server has a given prop.
+    fn server_prop(&mut self, prop: Entity) -> Vec3 {
+        self.server.world().get::<Position>(prop).unwrap().0
+    }
+
+    /// Who holds a prop, according to the server.
+    fn holder(&mut self, prop: Entity) -> Option<PeerId> {
+        self.server
+            .world()
+            .get::<Grabbed>(prop)
+            .map(|grabbed| grabbed.by)
+    }
+
+    /// The input of a player standing still and aiming at a point.
+    fn aiming_at(&mut self, client: usize, peer: PeerId, point: Vec3) -> PlayerInput {
+        let (_, feet, _) = self.client_player(client, peer).unwrap();
+        let eye = eye_position(feet, Stance::Standing);
+        PlayerInput::default().with_aim(Aim::from_direction(point - eye))
+    }
+
+    /// Presses a button for a moment, keeping the rest of the input.
+    fn press(&mut self, client: usize, input: PlayerInput, actions: Actions) {
+        self.send(client, input.holding(actions));
+        self.run_for(Duration::from_millis(100));
+        self.send(client, input);
+        self.run_for(Duration::from_millis(200));
+    }
+
+    fn held_item(&mut self, client: Option<usize>, peer: PeerId) -> Option<ItemKind> {
+        let inventory: Inventory = self.player(client, peer)?;
+        let selected: SelectedSlot = self.player(client, peer)?;
+        inventory.get(selected.0)
     }
 
     /// The id the server assigned to a client.
@@ -318,4 +425,332 @@ fn unreachable_servers_are_reported() {
         unreachable!()
     };
     assert!(reason.starts_with("Could not reach the server"), "{reason}");
+}
+
+fn slot(index: usize) -> HotbarSlot {
+    HotbarSlot::new(index).unwrap()
+}
+
+/// The same input, holding buttons down.
+trait HoldingButtons {
+    fn holding(self, actions: Actions) -> PlayerInput;
+}
+
+impl HoldingButtons for PlayerInput {
+    fn holding(self, actions: Actions) -> PlayerInput {
+        PlayerInput::new(self.direction(), actions)
+            .with_aim(self.aim())
+            .with_slot(self.slot())
+    }
+}
+
+#[test]
+fn props_settle_and_are_replicated() {
+    let mut harness = Harness::new();
+    let (a, _) = harness.join();
+    harness.run_for(Duration::from_secs(2));
+    for kind in PropKind::all() {
+        let on_server = harness.props(None, kind);
+        assert!(!on_server.is_empty(), "{kind:?}");
+        for (_, position) in &on_server {
+            assert!(position.y > 0.0, "{kind:?} at {position}");
+        }
+        // Once at rest, clients see props exactly where they are.
+        harness.run_until("the client to see props where they are", |h| {
+            on_server.iter().all(|(_, expected)| {
+                h.prop_near(Some(a), kind, *expected)
+                    .is_some_and(|(_, position)| position.distance(*expected) < 1e-3)
+            })
+        });
+        assert_eq!(harness.props(Some(a), kind).len(), on_server.len());
+    }
+    // And they cost no bandwidth: only changes are sent.
+    let changes = |h: &mut Harness| -> Vec<_> {
+        let world = h.server.world_mut();
+        let mut props = world.query_filtered::<(Ref<Position>, Ref<Orientation>), With<PropKind>>();
+        props
+            .iter(world)
+            .map(|(position, orientation)| (position.last_changed(), orientation.last_changed()))
+            .collect()
+    };
+    let before = changes(&mut harness);
+    harness.run_for(Duration::from_millis(500));
+    assert_eq!(changes(&mut harness), before, "props still move");
+}
+
+#[test]
+fn players_pick_up_use_and_throw_items() {
+    let mut harness = Harness::new();
+    let (a, peer_a) = harness.join();
+    let (b, peer_b) = harness.join();
+    harness.run_for(Duration::from_secs(1));
+    let kind = PropKind::Item(ItemKind::Blaster);
+    let (blaster, position) = harness
+        .prop_near(None, kind, Vec3::new(6.5, 0.0, 4.0))
+        .unwrap();
+    let count = harness.props(None, kind).len();
+
+    // Too far to be picked up.
+    let input = harness.aiming_at(a, peer_a, position);
+    harness.press(a, input, Actions::PICK_UP);
+    assert_eq!(harness.props(None, kind).len(), count);
+
+    // Close enough: the item leaves the world, for everyone, and ends up in A's hands.
+    let beside = Vec3::new(position.x - 1.5, 0.0, position.z);
+    harness.teleport(a, peer_a, beside);
+    let input = harness.aiming_at(a, peer_a, position);
+    harness.press(a, input, Actions::PICK_UP);
+    harness.run_until("everyone to see A hold the blaster", |h| {
+        [None, Some(a), Some(b)].into_iter().all(|world| {
+            h.held_item(world, peer_a) == Some(ItemKind::Blaster)
+                && h.props(world, kind).len() == count - 1
+        })
+    });
+    assert!(harness.server.world().get_entity(blaster).is_err());
+    assert_eq!(harness.held_item(None, peer_b), None);
+
+    // Selecting another slot empties A's hands, and the others see it.
+    harness.send(a, input.with_slot(slot(3)));
+    harness.run_until("everyone to see A's empty hands", |h| {
+        [None, Some(a), Some(b)]
+            .into_iter()
+            .all(|world| h.held_item(world, peer_a).is_none())
+    });
+    harness.send(a, input);
+
+    // Shooting a ball pushes it away, and everyone sees the shot.
+    harness.teleport(a, peer_a, Vec3::new(-3.0, 0.0, 2.0));
+    let (ball, start) = harness
+        .prop_near(None, PropKind::Ball, Vec3::new(-8.0, 0.3, 2.0))
+        .unwrap();
+    let input = harness.aiming_at(a, peer_a, start);
+    harness.press(a, input, Actions::USE);
+    let moved = harness.server_prop(ball);
+    assert!(moved.x < start.x - 0.3, "{start} -> {moved}");
+    harness.run_until("everyone to see the shot", |h| {
+        let last_use: LastUse = h.player(None, peer_a).unwrap();
+        assert!(last_use.is_some_and(|last| last.item == ItemKind::Blaster));
+        [Some(a), Some(b)]
+            .into_iter()
+            .all(|world| h.player::<LastUse>(world, peer_a) == Some(last_use))
+    });
+
+    // With an item in hand, the button doesn't grab.
+    let (crate_entity, position) = harness
+        .prop_near(None, PropKind::Crate, Vec3::new(0.9, 0.4, -9.0))
+        .unwrap();
+    harness.teleport(a, peer_a, Vec3::new(0.9, 0.0, -7.0));
+    let input = harness.aiming_at(a, peer_a, position);
+    harness.send(a, input.holding(Actions::USE));
+    harness.run_for(Duration::from_millis(150));
+    assert_eq!(harness.holder(crate_entity), None);
+    harness.send(a, PlayerInput::default());
+
+    // Throwing it puts it back in the world, where A aims.
+    harness.teleport(a, peer_a, Vec3::new(0.0, 0.0, 5.0));
+    let right = PlayerInput::default().with_aim(Aim::from_direction(Vec3::X));
+    harness.press(a, right, Actions::THROW);
+    harness.run_until("everyone to see the thrown blaster", |h| {
+        [None, Some(a), Some(b)].into_iter().all(|world| {
+            h.held_item(world, peer_a).is_none() && h.props(world, kind).len() == count
+        })
+    });
+    harness.run_for(Duration::from_secs(1));
+    let (_, thrown) = harness
+        .prop_near(None, kind, Vec3::new(4.0, 0.0, 5.0))
+        .unwrap();
+    assert!(thrown.x > 1.0 && thrown.y < 1.0, "thrown to {thrown}");
+    // There's nothing left to throw.
+    harness.press(a, PlayerInput::default(), Actions::THROW);
+    assert_eq!(harness.props(None, kind).len(), count);
+}
+
+#[test]
+fn players_with_empty_hands_drag_props_within_their_strength() {
+    let mut harness = Harness::new();
+    let (a, peer_a) = harness.join();
+    let (b, peer_b) = harness.join();
+    harness.run_for(Duration::from_secs(1));
+
+    // A light crate is lifted, and follows where A aims.
+    let top = Vec3::new(0.0, 2.0, -9.0);
+    let (crate_entity, position) = harness.prop_near(None, PropKind::Crate, top).unwrap();
+    harness.teleport(a, peer_a, Vec3::new(0.0, 0.0, -6.5));
+    let input = harness.aiming_at(a, peer_a, position);
+    harness.send(a, input.holding(Actions::USE));
+    harness.run_until("A to hold the crate", |h| {
+        h.holder(crate_entity) == Some(peer_a)
+    });
+    let up = Aim::from_direction(Vec3::new(1.0, 0.7, 0.0));
+    harness.send(a, input.with_aim(up).holding(Actions::USE));
+    harness.run_for(Duration::from_secs(1));
+    let (_, feet, _) = harness.client_player(a, peer_a).unwrap();
+    let eye = eye_position(feet, Stance::Standing);
+    let lifted = harness.server_prop(crate_entity);
+    let distance = lifted.distance(eye);
+    assert!(
+        lifted.distance(eye + up.direction() * distance) < 0.15,
+        "{lifted} isn't where A aims"
+    );
+
+    // Someone else sees it there, and can't take it.
+    harness.run_until("B to see the crate where A holds it", |h| {
+        h.prop_near(Some(b), PropKind::Crate, lifted)
+            .is_some_and(|(_, position)| position.distance(lifted) < 0.1)
+    });
+    harness.teleport(b, peer_b, Vec3::new(lifted.x + 1.5, 0.0, lifted.z));
+    let steal = harness.aiming_at(b, peer_b, lifted);
+    harness.send(b, steal.holding(Actions::USE));
+    harness.run_for(Duration::from_millis(300));
+    assert_eq!(harness.holder(crate_entity), Some(peer_a));
+    harness.send(b, PlayerInput::default());
+
+    // Letting the button go drops it.
+    harness.send(a, input.with_aim(up));
+    harness.run_until("A to let the crate go", |h| {
+        h.holder(crate_entity).is_none()
+    });
+    harness.run_for(Duration::from_secs(1));
+    let dropped = harness.server_prop(crate_entity);
+    assert!(dropped.y < 1.0, "still at {dropped}");
+
+    // A block that is too heavy doesn't move, however long A pulls it.
+    let (block, position) = harness.props(None, PropKind::SteelBlock)[0];
+    harness.teleport(a, peer_a, Vec3::new(position.x, 0.0, position.z - 2.5));
+    let input = harness.aiming_at(a, peer_a, position);
+    harness.send(a, input.holding(Actions::USE));
+    harness.run_until("A to hold the block", |h| h.holder(block) == Some(peer_a));
+    harness.send(a, input.with_aim(up).holding(Actions::USE));
+    harness.run_for(Duration::from_secs(1));
+    let pulled = harness.server_prop(block);
+    assert!(pulled.distance(position) < 0.05, "{position} -> {pulled}");
+
+    // A heavy crate is dragged, but stays on the floor.
+    harness.send(a, PlayerInput::default());
+    harness.run_for(Duration::from_millis(200));
+    let (heavy, position) = harness
+        .prop_near(None, PropKind::HeavyCrate, Vec3::new(-3.0, 0.5, 10.0))
+        .unwrap();
+    harness.teleport(a, peer_a, Vec3::new(position.x, 0.0, position.z - 3.0));
+    let input = harness.aiming_at(a, peer_a, position);
+    harness.send(a, input.holding(Actions::USE));
+    harness.run_until("A to hold the heavy crate", |h| {
+        h.holder(heavy) == Some(peer_a)
+    });
+    let left = Aim::from_direction(Vec3::new(-1.0, 0.3, 0.2));
+    harness.send(a, input.with_aim(left).holding(Actions::USE));
+    harness.run_for(Duration::from_millis(1500));
+    let dragged = harness.server_prop(heavy);
+    assert!(dragged.x < position.x - 0.3, "{position} -> {dragged}");
+    assert!(dragged.y < position.y + 0.3, "{position} -> {dragged}");
+
+    // Leaving the game lets go too.
+    harness.clients[a].world_mut().trigger(LeaveServer);
+    harness.run_until("the crate to be let go", |h| h.holder(heavy).is_none());
+}
+
+#[test]
+fn an_item_is_only_picked_up_once_and_dropped_when_leaving() {
+    let mut harness = Harness::new();
+    let (a, peer_a) = harness.join();
+    let (b, peer_b) = harness.join();
+    harness.run_for(Duration::from_secs(1));
+    let kind = PropKind::Item(ItemKind::Hammer);
+    let count = harness.props(None, kind).len();
+    let (_, position) = harness
+        .prop_near(None, kind, Vec3::new(-6.5, 0.0, 4.0))
+        .unwrap();
+
+    // Both players go for the same item, at the same time.
+    harness.teleport(a, peer_a, Vec3::new(position.x - 1.3, 0.0, position.z));
+    harness.teleport(b, peer_b, Vec3::new(position.x + 1.3, 0.0, position.z));
+    for (client, peer) in [(a, peer_a), (b, peer_b)] {
+        let input = harness.aiming_at(client, peer, position);
+        harness.send(client, input.holding(Actions::PICK_UP));
+    }
+    harness.run_for(Duration::from_millis(500));
+    let held = [peer_a, peer_b].map(|peer| harness.held_item(None, peer));
+    assert_eq!(held.iter().flatten().count(), 1, "{held:?}");
+    assert_eq!(harness.props(None, kind).len(), count - 1);
+
+    // Whoever has it leaves: the item stays in the game.
+    let (leaving, staying) = if held[0].is_some() { (a, b) } else { (b, a) };
+    harness.clients[leaving].world_mut().trigger(LeaveServer);
+    harness.run_until("the hammer to be back in the world", |h| {
+        h.props(None, kind).len() == count && h.props(Some(staying), kind).len() == count
+    });
+    harness.run_for(Duration::from_secs(1));
+    let (_, dropped) = harness.prop_near(None, kind, position).unwrap();
+    assert!(dropped.distance(position) < 3.0, "dropped at {dropped}");
+}
+
+#[test]
+fn full_inventories_leave_items_in_the_world() {
+    let mut harness = Harness::new();
+    let (a, peer_a) = harness.join();
+    let (entity, _) = harness.server_player(peer_a).unwrap();
+    let mut inventory = Inventory::default();
+    for _ in 0..SLOT_COUNT {
+        inventory.insert(ItemKind::Bat, slot(0));
+    }
+    harness
+        .server
+        .world_mut()
+        .entity_mut(entity)
+        .insert(inventory.clone());
+    let kind = PropKind::Item(ItemKind::Blaster);
+    let count = harness.props(None, kind).len();
+    let (_, position) = harness
+        .prop_near(None, kind, Vec3::new(6.5, 0.0, 4.0))
+        .unwrap();
+    harness.teleport(a, peer_a, Vec3::new(position.x - 1.5, 0.0, position.z));
+    let input = harness.aiming_at(a, peer_a, position);
+    harness.press(a, input, Actions::PICK_UP);
+    assert_eq!(harness.props(None, kind).len(), count);
+    assert_eq!(harness.player::<Inventory>(None, peer_a), Some(inventory));
+}
+
+#[test]
+fn heavy_props_block_players_as_predicted() {
+    let mut harness = Harness::new();
+    let (a, peer_a) = harness.join();
+    harness.run_for(Duration::from_secs(1));
+    // Straight in front of the player: it would slide around an obstacle at an angle.
+    let (block, position) = harness
+        .prop_near(None, PropKind::HeavyCrate, Vec3::new(0.0, 0.5, 10.0))
+        .unwrap();
+    // Run into it.
+    harness.teleport(a, peer_a, Vec3::new(position.x, 0.0, position.z - 4.0));
+    harness.set_input_with_actions(a, Vec2::Y, Actions::RUN);
+    let mut furthest = f32::MIN;
+    let deadline = Instant::now() + Duration::from_millis(1500);
+    while Instant::now() < deadline {
+        harness.update();
+        let (_, predicted, _) = harness.client_player(a, peer_a).unwrap();
+        furthest = furthest.max(predicted.z);
+    }
+    // Neither the server nor the prediction went through it.
+    assert!(furthest < position.z, "predicted up to {furthest}");
+    let (_, stopped) = harness.server_player(peer_a).unwrap();
+    assert!(stopped.z < position.z - RADIUS, "{stopped}");
+    assert_eq!(stopped.y, 0.0);
+    harness.run_until("A's prediction to match the server", |h| {
+        h.client_player(a, peer_a)
+            .is_some_and(|(_, predicted, _)| predicted.distance(stopped) < 0.02)
+    });
+    // And the player doesn't move it.
+    let pushed = harness.server_prop(block);
+    assert!(pushed.distance(position) < 0.01, "{position} -> {pushed}");
+
+    // Light props are pushed away instead.
+    let (ball, start) = harness
+        .prop_near(None, PropKind::Ball, Vec3::new(-8.0, 0.3, 0.0))
+        .unwrap();
+    harness.set_input(a, Vec2::ZERO);
+    harness.run_for(Duration::from_millis(200));
+    harness.teleport(a, peer_a, Vec3::new(start.x + 2.0, 0.0, start.z));
+    harness.set_input(a, Vec2::NEG_X);
+    harness.run_for(Duration::from_millis(800));
+    let pushed = harness.server_prop(ball);
+    assert!(pushed.x < start.x - 0.5, "{start} -> {pushed}");
 }

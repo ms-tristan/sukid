@@ -2,17 +2,24 @@
 //!
 //! - [`config`]: tick rate, default port and protocol version.
 //! - [`protocol`]: the replicated components and the input type.
-//! - [`player`] and [`arena`]: the deterministic gameplay rules. The server runs them to simulate
-//!   the authoritative world, and each client runs the exact same code to predict its own player.
+//! - [`player`], [`obstacles`], [`items`], [`inventory`] and [`arena`]: the deterministic gameplay
+//!   rules. The server runs them to simulate the authoritative world, and each client runs the exact
+//!   same code to predict its own player.
+//! - [`props`]: the physical objects of the world. Only the server simulates them.
 //! - [`auth`]: the connect-token handshake that precedes the game connection.
 //!
 //! Both sides must add [`SharedPlugin`] *after* Lightyear's `ClientPlugins` / `ServerPlugins`, so
 //! that they register the same protocol in the same order.
 
+pub mod aim;
 pub mod arena;
 pub mod auth;
 pub mod config;
+pub mod inventory;
+pub mod items;
+pub mod obstacles;
 pub mod player;
+pub mod props;
 pub mod protocol;
 
 use bevy::prelude::*;
@@ -22,6 +29,11 @@ pub struct SharedPlugin;
 
 impl Plugin for SharedPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((protocol::ProtocolPlugin, player::PlayerMovementPlugin));
+        app.add_plugins((
+            protocol::ProtocolPlugin,
+            props::PropPlugin,
+            items::ItemPlugin,
+            player::PlayerMovementPlugin,
+        ));
     }
 }

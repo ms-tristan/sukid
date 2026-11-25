@@ -1,0 +1,194 @@
+//! What players carry: a hotbar of a few slots, one of which is in their hands.
+
+use crate::items::ItemKind;
+use crate::protocol::PlayerInput;
+use bevy::prelude::*;
+use lightyear::prelude::input::native::ActionState;
+use serde::{Deserialize, Serialize};
+
+/// Number of slots of the hotbar.
+pub const SLOT_COUNT: usize = 5;
+
+/// One of the slots of the hotbar.
+///
+/// Decoding rejects slots that don't exist: only a modified client sends them.
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Reflect,
+)]
+#[serde(try_from = "u8", into = "u8")]
+pub struct HotbarSlot(u8);
+
+impl HotbarSlot {
+    /// Every slot, in the order they're displayed.
+    pub fn all() -> impl ExactSizeIterator<Item = Self> {
+        (0..SLOT_COUNT).map(|index| Self(index as u8))
+    }
+
+    /// The slot at `index`, from 0.
+    pub fn new(index: usize) -> Option<Self> {
+        (index < SLOT_COUNT).then_some(Self(index as u8))
+    }
+
+    pub fn index(self) -> usize {
+        self.0.into()
+    }
+
+    /// The slot `steps` further on the hotbar (backwards if negative), wrapping around its ends.
+    pub fn cycled(self, steps: i32) -> Self {
+        let index = (i32::from(self.0) + steps).rem_euclid(SLOT_COUNT as i32);
+        Self(index as u8)
+    }
+}
+
+impl TryFrom<u8> for HotbarSlot {
+    type Error = UnknownSlot;
+
+    fn try_from(index: u8) -> Result<Self, Self::Error> {
+        Self::new(index.into()).ok_or(UnknownSlot(index))
+    }
+}
+
+impl From<HotbarSlot> for u8 {
+    fn from(slot: HotbarSlot) -> Self {
+        slot.0
+    }
+}
+
+/// A received [`HotbarSlot`] doesn't exist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("unknown hotbar slot {0}")]
+pub struct UnknownSlot(u8);
+
+/// The items a player carries.
+#[derive(Component, Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq, Reflect)]
+pub struct Inventory {
+    slots: [Option<ItemKind>; SLOT_COUNT],
+}
+
+impl Inventory {
+    /// The item in a slot, if any.
+    pub fn get(&self, slot: HotbarSlot) -> Option<ItemKind> {
+        self.slots.get(slot.index()).copied().flatten()
+    }
+
+    /// Where a new item would go: in the player's hands (the `selected` slot) if they're empty,
+    /// otherwise in the first empty slot. `None` if the inventory is full.
+    pub fn free_slot(&self, selected: HotbarSlot) -> Option<HotbarSlot> {
+        core::iter::once(selected)
+            .chain(HotbarSlot::all())
+            .find(|slot| self.get(*slot).is_none())
+    }
+
+    /// Adds an item (see [`Inventory::free_slot`]). Returns whether there was room for it.
+    pub fn insert(&mut self, item: ItemKind, selected: HotbarSlot) -> bool {
+        let Some(slot) = self.free_slot(selected) else {
+            return false;
+        };
+        self.slots[slot.index()] = Some(item);
+        true
+    }
+
+    /// Removes and returns the item of a slot.
+    pub fn take(&mut self, slot: HotbarSlot) -> Option<ItemKind> {
+        self.slots.get_mut(slot.index()).and_then(Option::take)
+    }
+
+    /// Every carried item.
+    pub fn items(&self) -> impl Iterator<Item = ItemKind> {
+        self.slots.iter().copied().flatten()
+    }
+}
+
+/// The slot whose item the player has in its hands. Its hands are empty if the slot is.
+#[derive(
+    Component,
+    Serialize,
+    Deserialize,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    Reflect,
+    Deref,
+)]
+pub struct SelectedSlot(pub HotbarSlot);
+
+/// Selects the slots players ask for.
+///
+/// Inputs carry the selected slot itself rather than "next" or "previous": it's idempotent, so a
+/// lost input can't leave the client and the server on different slots.
+pub(crate) fn select_slots(mut players: Query<(&ActionState<PlayerInput>, &mut SelectedSlot)>) {
+    for (input, mut selected) in &mut players {
+        selected.set_if_neq(SelectedSlot(input.0.slot()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn slot(index: usize) -> HotbarSlot {
+        HotbarSlot::new(index).unwrap()
+    }
+
+    #[test]
+    fn slots_cycle_around_the_hotbar() {
+        assert_eq!(slot(0).cycled(1), slot(1));
+        assert_eq!(slot(4).cycled(1), slot(0));
+        assert_eq!(slot(0).cycled(-1), slot(4));
+        assert_eq!(slot(2).cycled(-12), slot(0));
+    }
+
+    #[test]
+    fn unknown_slots_are_rejected() {
+        assert_eq!(HotbarSlot::new(SLOT_COUNT), None);
+        assert!(postcard::from_bytes::<HotbarSlot>(&[SLOT_COUNT as u8]).is_err());
+        assert!(postcard::from_bytes::<HotbarSlot>(&[0xff]).is_err());
+        assert_eq!(postcard::from_bytes(&[4]), Ok(slot(4)));
+    }
+
+    #[test]
+    fn items_go_in_hand_first_then_in_the_first_free_slot() {
+        let mut inventory = Inventory::default();
+        assert!(inventory.insert(ItemKind::Bat, slot(2)));
+        assert_eq!(inventory.get(slot(2)), Some(ItemKind::Bat));
+        assert!(inventory.insert(ItemKind::Hammer, slot(2)));
+        assert_eq!(inventory.get(slot(0)), Some(ItemKind::Hammer));
+        assert_eq!(inventory.items().count(), 2);
+    }
+
+    #[test]
+    fn full_inventories_refuse_items() {
+        let mut inventory = Inventory::default();
+        for _ in 0..SLOT_COUNT {
+            assert!(inventory.insert(ItemKind::Blaster, slot(0)));
+        }
+        let full = inventory.clone();
+        assert_eq!(inventory.free_slot(slot(0)), None);
+        assert!(!inventory.insert(ItemKind::Bat, slot(0)));
+        assert_eq!(inventory, full);
+    }
+
+    #[test]
+    fn taking_an_item_empties_its_slot() {
+        let mut inventory = Inventory::default();
+        inventory.insert(ItemKind::Bat, slot(1));
+        assert_eq!(inventory.take(slot(1)), Some(ItemKind::Bat));
+        assert_eq!(inventory.take(slot(1)), None);
+        assert_eq!(inventory, Inventory::default());
+    }
+}

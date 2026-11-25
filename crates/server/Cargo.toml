@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 sukid_shared.workspace = true
+avian3d.workspace = true
 # Headless: no window, renderer or audio.
 bevy = { workspace = true, features = [
   "std",

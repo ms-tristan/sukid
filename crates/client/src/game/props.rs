@@ -1,0 +1,70 @@
+//! Shows the props where the server says they are.
+//!
+//! They're interpolated: [`Position`] and [`Orientation`] hold the value to display (see
+//! [`super::players`]), slightly in the past.
+
+use super::PresentationSystems;
+use super::models::Models;
+use super::players::{Hand, PlayerVisuals};
+use crate::AppState;
+use bevy::prelude::*;
+use sukid_shared::props::{Grabbed, PropKind};
+use sukid_shared::protocol::{Orientation, PlayerId, Position};
+
+/// The line between a player and the prop it holds.
+const GRAB_COLOR: Color = Color::srgba(0.55, 0.85, 1.0, 0.45);
+
+/// Marks the props whose visuals were spawned.
+#[derive(Component)]
+struct PropVisuals;
+
+pub(super) fn plugin(app: &mut App) {
+    app.init_resource::<Models>();
+    app.add_systems(Update, spawn_visuals);
+    app.add_systems(
+        PostUpdate,
+        sync_transforms.in_set(PresentationSystems::SyncTransforms),
+    );
+    app.add_systems(Update, draw_grabs.run_if(in_state(AppState::InGame)));
+}
+
+/// Gives props a model once their state is known (interpolated entities get their first state a
+/// little after being spawned, when the interpolation timeline reaches it).
+fn spawn_visuals(
+    props: Query<(Entity, &PropKind, &Position, &Orientation), Without<PropVisuals>>,
+    models: Res<Models>,
+    mut commands: Commands,
+) {
+    for (entity, kind, position, orientation) in &props {
+        commands.entity(entity).insert((
+            PropVisuals,
+            Transform::from_translation(position.0).with_rotation(orientation.0),
+            Visibility::default(),
+        ));
+        models.attach(&mut commands, entity, *kind);
+    }
+}
+
+fn sync_transforms(mut props: Query<(&Position, &Orientation, &mut Transform), With<PropVisuals>>) {
+    for (position, orientation, mut transform) in &mut props {
+        // Interpolation writes the state on every frame, even of props at rest.
+        transform.set_if_neq(Transform::from_translation(position.0).with_rotation(orientation.0));
+    }
+}
+
+/// Shows who holds what.
+fn draw_grabs(
+    props: Query<(&Grabbed, &Transform), With<PropVisuals>>,
+    players: Query<(&PlayerId, &Hand), With<PlayerVisuals>>,
+    hands: Query<&GlobalTransform>,
+    mut gizmos: Gizmos,
+) {
+    for (grabbed, prop) in &props {
+        let holder = players.iter().find(|(id, _)| id.0 == grabbed.by);
+        if let Some((_, hand)) = holder
+            && let Ok(hand) = hands.get(hand.0)
+        {
+            gizmos.line(hand.translation(), prop.translation, GRAB_COLOR);
+        }
+    }
+}

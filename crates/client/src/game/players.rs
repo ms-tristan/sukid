@@ -35,6 +35,19 @@ struct Body;
 #[derive(Component)]
 struct Visor;
 
+/// The hand of a player: what it holds is shown there.
+#[derive(Component, Clone, Copy, Debug)]
+pub(super) struct Hand(pub Entity);
+
+impl Hand {
+    /// Where the hand of a standing player is: on its right, in front of it.
+    pub const OFFSET: Vec3 = Vec3::new(0.48, 1.05, -0.32);
+}
+
+/// Marks the entity of a [`Hand`].
+#[derive(Component)]
+struct HandPart;
+
 /// Filter matching the player controlled by this client.
 pub(super) type LocalPlayer = (With<PlayerVisuals>, With<Controlled>);
 
@@ -113,6 +126,17 @@ fn spawn_visuals(
                 ),
             ],
         ));
+        // After the other parts: inserting `children!` replaces the existing children.
+        let hand = commands
+            .spawn((
+                Name::new("Hand"),
+                ChildOf(entity),
+                HandPart,
+                Transform::from_translation(Hand::OFFSET),
+                Visibility::default(),
+            ))
+            .id();
+        commands.entity(entity).insert(Hand(hand));
     }
 }
 
@@ -145,13 +169,13 @@ fn sync_transforms(
 fn animate_stance(
     time: Res<Time>,
     mut players: Query<(&Stance, &mut BodyHeight, &Children)>,
-    mut parts: Query<(&mut Transform, Has<Visor>), Or<(With<Body>, With<Visor>)>>,
+    mut parts: Query<
+        (&mut Transform, Has<Visor>, Has<HandPart>),
+        Or<(With<Body>, With<Visor>, With<HandPart>)>,
+    >,
 ) {
     for (stance, mut height, children) in &mut players {
-        let target = match stance {
-            Stance::Standing => player::HEIGHT,
-            Stance::Crouching => player::CROUCH_HEIGHT,
-        };
+        let target = player::body_height(*stance);
         if height.0 == target {
             continue;
         }
@@ -163,11 +187,14 @@ fn animate_stance(
             target + remaining
         };
         for child in children.iter() {
-            let Ok((mut transform, is_visor)) = parts.get_mut(child) else {
+            let Ok((mut transform, is_visor, is_hand)) = parts.get_mut(child) else {
                 continue;
             };
+            let lowered = player::HEIGHT - height.0;
             if is_visor {
-                transform.translation.y = VISOR_HEIGHT - (player::HEIGHT - height.0);
+                transform.translation.y = VISOR_HEIGHT - lowered;
+            } else if is_hand {
+                transform.translation.y = Hand::OFFSET.y - lowered;
             } else {
                 transform.translation.y = height.0 / 2.0;
                 transform.scale.y = height.0 / player::HEIGHT;

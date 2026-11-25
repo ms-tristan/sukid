@@ -3,11 +3,20 @@
 use bevy::math::ops;
 use bevy::prelude::*;
 use core::f32::consts::TAU;
-use lightyear::prelude::input::native::NativeStateSequence;
+use lightyear::prelude::input::native::{ActionState, NativeStateSequence};
 use lightyear::prelude::server::input::{InputValidationAppExt, authorize_controlled_targets};
 use lightyear::prelude::server::*;
 use lightyear::prelude::*;
-use sukid_shared::protocol::{Heading, PlayerId, PlayerInput, Position, Stance, VerticalVelocity};
+use sukid_shared::inventory::{Inventory, SelectedSlot};
+use sukid_shared::items::LastUse;
+use sukid_shared::player::PlayerMovementSystems;
+use sukid_shared::protocol::{
+    Actions, Heading, PlayerId, PlayerInput, Position, Stance, VerticalVelocity,
+};
+
+/// The system set where players act on the world, once they moved.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct PlayerActionSystems;
 
 pub(crate) fn plugin(app: &mut App) {
     // Lightyear applies inputs to whatever entity a message targets: without this validator, a
@@ -15,6 +24,53 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_input_validator(authorize_controlled_targets::<NativeStateSequence<PlayerInput>>);
     app.add_observer(spawn_player);
     app.add_observer(log_disconnection);
+    app.configure_sets(
+        FixedUpdate,
+        PlayerActionSystems.after(PlayerMovementSystems),
+    );
+    app.add_systems(
+        FixedUpdate,
+        (detect_presses, measure_motion)
+            .after(PlayerMovementSystems)
+            .before(PlayerActionSystems),
+    );
+}
+
+/// The buttons a player pressed on this tick: actions that happen once per press react to these.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub(crate) struct JustPressed {
+    pressed: Actions,
+    /// The buttons held on the last tick.
+    held: Actions,
+}
+
+impl JustPressed {
+    pub fn contains(&self, actions: Actions) -> bool {
+        self.pressed.contains(actions)
+    }
+}
+
+fn detect_presses(mut players: Query<(&ActionState<PlayerInput>, &mut JustPressed)>) {
+    for (input, mut buttons) in &mut players {
+        let held = input.0.actions();
+        buttons.pressed = held.without(buttons.held);
+        buttons.held = held;
+    }
+}
+
+/// How a player moves, as measured from one tick to the next.
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct Motion {
+    /// In meters per second.
+    pub velocity: Vec3,
+    last_position: Vec3,
+}
+
+fn measure_motion(time: Res<Time<Fixed>>, mut players: Query<(&Position, &mut Motion)>) {
+    for (position, mut motion) in &mut players {
+        motion.velocity = (position.0 - motion.last_position) / time.delta_secs();
+        motion.last_position = position.0;
+    }
 }
 
 /// Spawns the player of a client once netcode has authenticated it.
@@ -26,14 +82,29 @@ fn spawn_player(
     let Ok(&RemoteId(peer)) = clients.get(trigger.entity) else {
         return;
     };
+    let position = spawn_point(peer.to_bits());
     let player = commands
         .spawn((
             Name::new(format!("Player {peer}")),
             PlayerId(peer),
-            Position(spawn_point(peer.to_bits())),
-            Heading::default(),
-            VerticalVelocity::default(),
-            Stance::default(),
+            (
+                Position(position),
+                Heading::default(),
+                VerticalVelocity::default(),
+                Stance::default(),
+            ),
+            (
+                Inventory::default(),
+                SelectedSlot::default(),
+                LastUse::default(),
+            ),
+            (
+                JustPressed::default(),
+                Motion {
+                    velocity: Vec3::ZERO,
+                    last_position: position,
+                },
+            ),
             Replicate::to_clients(NetworkTarget::All),
             // The owner predicts its player to hide latency; others see it interpolated.
             PredictionTarget::to_clients(NetworkTarget::Single(peer)),
@@ -65,4 +136,35 @@ fn spawn_point(seed: u64) -> Vec3 {
     let turns = (seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as f32 / (1 << 24) as f32;
     let (sin, cos) = ops::sin_cos(turns * TAU);
     Vec3::new(cos * RADIUS, 0.0, sin * RADIUS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn holding_a_button_is_a_single_press() {
+        let mut app = App::new();
+        app.add_systems(Update, detect_presses);
+        let player = app
+            .world_mut()
+            .spawn((
+                ActionState::<PlayerInput>::default(),
+                JustPressed::default(),
+            ))
+            .id();
+        let mut presses = |actions: Actions| {
+            let mut entity = app.world_mut().entity_mut(player);
+            entity.get_mut::<ActionState<PlayerInput>>().unwrap().0 =
+                PlayerInput::new(Vec2::ZERO, actions);
+            app.update();
+            let pressed = app.world().entity(player).get::<JustPressed>().unwrap();
+            pressed.pressed
+        };
+        assert_eq!(presses(Actions::USE), Actions::USE);
+        assert_eq!(presses(Actions::USE), Actions::NONE);
+        assert_eq!(presses(Actions::USE | Actions::THROW), Actions::THROW);
+        assert_eq!(presses(Actions::NONE), Actions::NONE);
+        assert_eq!(presses(Actions::USE), Actions::USE);
+    }
 }
