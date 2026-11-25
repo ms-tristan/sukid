@@ -201,6 +201,15 @@ impl PropShape {
         }
     }
 
+    /// The size of the box around the shape, in meters.
+    pub fn size(self) -> Vec3 {
+        match self {
+            Self::Cuboid { size } => size,
+            Self::Sphere { radius } => Vec3::splat(2.0 * radius),
+            Self::Cylinder { radius, height } => Vec3::new(2.0 * radius, height, 2.0 * radius),
+        }
+    }
+
     /// In cubic meters.
     pub fn volume(self) -> f32 {
         match self {

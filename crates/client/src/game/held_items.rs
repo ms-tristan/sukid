@@ -1,6 +1,7 @@
 //! Shows what players have in their hands, and what they do with it.
 
-use super::models::Models;
+use super::camera::OrbitCamera;
+use super::models::{ModelStyle, Models};
 use super::players::{Hand, LocalPlayer, PlayerVisuals};
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect};
@@ -125,7 +126,8 @@ fn show_held_items(
             let model = commands
                 .spawn((ChildOf(hand.entity), grip(item), Visibility::default()))
                 .id();
-            models.attach(&mut commands, model, PropKind::Item(item));
+            let style = ModelStyle::default();
+            models.attach(&mut commands, model, PropKind::Item(item), &style);
         }
     }
 }
@@ -141,7 +143,7 @@ fn show_uses(
         Has<lightyear::prelude::Controlled>,
     )>,
     hands: Query<&GlobalTransform>,
-    camera: Single<&Transform, With<Camera3d>>,
+    camera: Single<&Transform, With<OrbitCamera>>,
     props: PropCaster,
     mut commands: Commands,
 ) {

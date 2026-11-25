@@ -1,6 +1,7 @@
 //! The hotbar: choosing a slot, and showing what they contain.
 
 use super::GameState;
+use super::item_icons::ItemIcons;
 use super::players::LocalPlayer;
 use crate::AppState;
 use crate::settings::{Action, InputButton, InputButtonSystems, Settings, WheelNotches};
@@ -10,6 +11,8 @@ use bevy::prelude::*;
 use sukid_shared::inventory::{HotbarSlot, Inventory, SelectedSlot};
 
 const SLOT_SIZE: f32 = 76.0;
+/// Leaves room for the button selecting the slot, in a corner.
+const ICON_SIZE: f32 = 62.0;
 
 /// The slot the player asks for, sent in its inputs.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -57,11 +60,11 @@ struct SlotView(HotbarSlot);
 #[derive(Component, Clone, Copy)]
 struct SlotKey(HotbarSlot);
 
-/// The item in a slot.
+/// The picture of the item in a slot, hidden if there is none.
 #[derive(Component, Clone, Copy)]
 struct SlotItem(HotbarSlot);
 
-fn spawn(mut commands: Commands) {
+fn spawn(icons: Res<ItemIcons>, mut commands: Commands) {
     let hotbar = commands
         .spawn((
             Name::new("Hotbar"),
@@ -95,6 +98,17 @@ fn spawn(mut commands: Commands) {
             Pickable::IGNORE,
             children![
                 (
+                    SlotItem(slot),
+                    ImageNode::new(icons.image()),
+                    Node {
+                        width: px(ICON_SIZE),
+                        height: px(ICON_SIZE),
+                        ..default()
+                    },
+                    Visibility::Hidden,
+                    Pickable::IGNORE,
+                ),
+                (
                     SlotKey(slot),
                     Text::default(),
                     TextFont::from_font_size(12.0),
@@ -107,13 +121,6 @@ fn spawn(mut commands: Commands) {
                     },
                     Pickable::IGNORE,
                 ),
-                (
-                    SlotItem(slot),
-                    Text::default(),
-                    TextFont::from_font_size(13.0),
-                    TextColor(palette::TEXT),
-                    Pickable::IGNORE,
-                ),
             ],
         ));
     }
@@ -123,8 +130,8 @@ fn update(
     player: Query<(&Inventory, &SelectedSlot), LocalPlayer>,
     settings: Res<Settings>,
     mut views: Query<(&SlotView, &mut BorderColor, &mut BackgroundColor)>,
-    mut keys: Query<(&SlotKey, &mut Text), Without<SlotItem>>,
-    mut items: Query<(&SlotItem, &mut Text), Without<SlotKey>>,
+    mut keys: Query<(&SlotKey, &mut Text)>,
+    mut items: Query<(&SlotItem, &mut ImageNode, &mut Visibility)>,
 ) {
     let player = player.single().ok();
     for (view, mut border, mut background) in &mut views {
@@ -138,21 +145,20 @@ fn update(
         background.set_if_neq(BackgroundColor(background_color));
     }
     for (key, mut text) in &mut keys {
-        set_text(
-            &mut text,
-            &settings.bindings.label(Action::select_slot(key.0)),
-        );
+        let label = settings.bindings.label(Action::select_slot(key.0));
+        if text.0 != label {
+            text.0 = label;
+        }
     }
-    for (item, mut text) in &mut items {
-        let label = player
-            .and_then(|(inventory, _)| inventory.get(item.0))
-            .map_or("", |item| item.definition().prop.label);
-        set_text(&mut text, label);
-    }
-}
-
-fn set_text(text: &mut Mut<Text>, value: &str) {
-    if text.0 != value {
-        text.0 = value.to_owned();
+    for (slot, mut image, mut visibility) in &mut items {
+        let Some(item) = player.and_then(|(inventory, _)| inventory.get(slot.0)) else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        visibility.set_if_neq(Visibility::Inherited);
+        let rect = Some(ItemIcons::rect(item));
+        if image.rect != rect {
+            image.rect = rect;
+        }
     }
 }

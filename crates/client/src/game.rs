@@ -8,6 +8,7 @@ mod held_items;
 mod hotbar;
 mod hud;
 mod input;
+mod item_icons;
 mod models;
 mod player_sounds;
 mod players;
@@ -74,6 +75,7 @@ pub(crate) fn plugin(app: &mut App) {
         input::plugin,
         hud::plugin,
         crosshair::plugin,
+        item_icons::plugin,
         hotbar::plugin,
         player_sounds::plugin,
     ));

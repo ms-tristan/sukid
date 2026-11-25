@@ -4,6 +4,7 @@
 //! [definition](sukid_shared::props::PropDefinition), which is the same on every side.
 
 use super::render::{INK, ToonMaterial, emissive, flat};
+use bevy::camera::visibility::RenderLayers;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy_mod_outline::{
@@ -229,21 +230,45 @@ impl FromWorld for Models {
     }
 }
 
+/// How a model is drawn.
+#[derive(Clone, Debug)]
+pub(super) struct ModelStyle {
+    pub layers: RenderLayers,
+    /// In logical pixels.
+    pub outline_width: f32,
+}
+
+impl Default for ModelStyle {
+    fn default() -> Self {
+        Self {
+            layers: RenderLayers::default(),
+            outline_width: 2.0,
+        }
+    }
+}
+
 impl Models {
     /// Adds the parts of a model to `parent`, which must have a `Transform` and a `Visibility`.
-    pub fn attach(&self, commands: &mut Commands, parent: Entity, kind: PropKind) {
+    pub fn attach(
+        &self,
+        commands: &mut Commands,
+        parent: Entity,
+        kind: PropKind,
+        style: &ModelStyle,
+    ) {
         for part in self.0.get(&kind).into_iter().flatten() {
             let mut spawned = commands.spawn((
                 ChildOf(parent),
                 Mesh3d(part.mesh.clone()),
                 MeshMaterial3d(part.material.clone()),
                 Transform::from_translation(part.center),
+                style.layers.clone(),
             ));
             if part.outlined {
                 spawned.insert((
                     OutlineVolume {
                         visible: true,
-                        width: 2.0,
+                        width: style.outline_width,
                         colour: INK,
                     },
                     // Not a flood outline, as on the scenery: each would cost several passes over

@@ -157,7 +157,8 @@ Before going to production:
 - **New actions:** add fields to `PlayerInput`. Keep them compact and validate them on the server.
 - **New props:** add a `PropKind` and its `PropDefinition` in `props.rs`, its model in
   `game/models.rs`, and place it in the server's `level.rs`.
-- **New items:** likewise, with an `ItemKind` and its `ItemDefinition` in `items.rs`.
+- **New items:** likewise, with an `ItemKind` and its `ItemDefinition` in `items.rs`. Its icon is
+  rendered from its model: only choose how it's turned, in `game/item_icons.rs`.
 - **Predicted physics:** [`lightyear_avian3d`](https://github.com/cBournhonesque/lightyear/tree/main/examples/avian_3d)
   integrates Avian with prediction and rollback, at the cost of simulating it on every client.
 - **Interest management:** Lightyear's rooms and visibility only replicate relevant entities.

@@ -4,7 +4,7 @@
 //! [`super::players`]), slightly in the past.
 
 use super::PresentationSystems;
-use super::models::Models;
+use super::models::{ModelStyle, Models};
 use super::players::{Hand, PlayerVisuals};
 use crate::AppState;
 use bevy::prelude::*;
@@ -41,7 +41,7 @@ fn spawn_visuals(
             Transform::from_translation(position.0).with_rotation(orientation.0),
             Visibility::default(),
         ));
-        models.attach(&mut commands, entity, *kind);
+        models.attach(&mut commands, entity, *kind, &ModelStyle::default());
     }
 }
 
