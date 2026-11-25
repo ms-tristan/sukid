@@ -1,0 +1,108 @@
+//! Street furniture: trees, street lamps, fountains, market stalls.
+
+use std::f32::consts::TAU;
+
+use bevy::prelude::*;
+
+use super::Element;
+use crate::city::builder::CityBuilder;
+
+/// A town tree (one of the Blender variants), turned and sized at random.
+#[derive(Clone, Copy)]
+pub struct Tree {
+    pub at: Vec2,
+}
+
+impl Element for Tree {
+    fn build(&self, b: &mut CityBuilder) {
+        let variant = ["tree_0", "tree_1", "tree_2"][b.rng.pick(3)];
+        let t = Transform::from_xyz(self.at.x, 0.0, self.at.y)
+            .with_rotation(Quat::from_rotation_y(b.rng.range(0.0, TAU)))
+            .with_scale(Vec3::splat(b.rng.range(0.9, 1.25)));
+        b.prop(variant, t);
+        b.round_solid(self.at, 0.4);
+    }
+}
+
+/// A street lamp; `lit` means it really lights its surroundings (a light has a cost, so they are limited).
+#[derive(Clone, Copy)]
+pub struct Lantern {
+    pub at: Vec2,
+    pub lit: bool,
+}
+
+impl Element for Lantern {
+    fn build(&self, b: &mut CityBuilder) {
+        let g = b.prop("lantern", Transform::from_xyz(self.at.x, 0.0, self.at.y));
+        b.round_solid(self.at, 0.35);
+        if self.lit {
+            b.light(g, 350_000.0, 14.0, Transform::from_xyz(0.0, 4.8, 0.0));
+        }
+    }
+}
+
+/// An octagonal fountain with a basin on a column.
+#[derive(Clone, Copy)]
+pub struct Fountain {
+    pub center: Vec2,
+}
+
+impl Element for Fountain {
+    fn build(&self, b: &mut CityBuilder) {
+        b.prop(
+            "fountain",
+            Transform::from_xyz(self.center.x, 0.0, self.center.y),
+        );
+        b.round_solid(self.center, 7.15);
+    }
+}
+
+/// The colour of a stall's canvas.
+#[derive(Clone, Copy)]
+pub enum Canvas {
+    Red,
+    Ochre,
+}
+
+/// A market stall under its canvas.
+#[derive(Clone, Copy)]
+pub struct Stall {
+    pub at: Vec2,
+    pub canvas: Canvas,
+}
+
+impl Element for Stall {
+    fn build(&self, b: &mut CityBuilder) {
+        let name = match self.canvas {
+            Canvas::Red => "stall_red",
+            Canvas::Ochre => "stall_ochre",
+        };
+        b.prop(name, Transform::from_xyz(self.at.x, 0.0, self.at.y));
+        // A few barrels and crates behind the stall, never twice the same
+        for _ in 0..b.rng.pick(3) + 1 {
+            let prop = if b.rng.chance(0.5) { "barrel" } else { "crate" };
+            let at = self.at + Vec2::new(b.rng.range(-1.6, 1.6), b.rng.range(1.0, 1.6));
+            let turn = Quat::from_rotation_y(b.rng.range(0.0, TAU));
+            b.prop(
+                prop,
+                Transform::from_xyz(at.x, 0.0, at.y).with_rotation(turn),
+            );
+        }
+        b.solid(self.at + Vec2::new(0.0, 0.4), Vec2::new(1.9, 1.3));
+    }
+}
+
+/// A stone bench, facing `facing`.
+#[derive(Clone, Copy)]
+pub struct Bench {
+    pub at: Vec2,
+    pub facing: Vec2,
+}
+
+impl Element for Bench {
+    fn build(&self, b: &mut CityBuilder) {
+        let t = Transform::from_xyz(self.at.x, 0.15, self.at.y)
+            .with_rotation(Quat::from_rotation_y(self.facing.x.atan2(self.facing.y)));
+        b.prop("bench", t);
+    }
+}

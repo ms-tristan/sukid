@@ -11,6 +11,7 @@
 
 pub mod arena;
 pub mod auth;
+pub mod city;
 pub mod config;
 pub mod player;
 pub mod protocol;

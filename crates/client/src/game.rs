@@ -1,10 +1,12 @@
 //! The 3D game: arena, players, third-person camera, controls and HUD.
 
 mod camera;
+mod city;
 mod hud;
 mod input;
 mod player_sounds;
 mod players;
+mod render;
 mod world;
 
 use crate::AppState;
@@ -53,6 +55,8 @@ pub(crate) fn plugin(app: &mut App) {
             .before(TransformSystems::Propagate),
     );
     app.add_plugins((
+        render::plugin,
+        city::plugin,
         world::plugin,
         players::plugin,
         camera::plugin,
