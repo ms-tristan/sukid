@@ -5,6 +5,9 @@ use lightyear::prelude::input::native::NativeStateSequence;
 use lightyear::prelude::server::input::{InputValidationAppExt, authorize_controlled_targets};
 use lightyear::prelude::server::*;
 use lightyear::prelude::*;
+use sukid_shared::protocol::{
+    Heading, Health, PlayerId, PlayerInput, Position, Stance, VerticalVelocity,
+};
 use sukid_shared::arena;
 use sukid_shared::protocol::{Heading, PlayerId, PlayerInput, Position, Stance, VerticalVelocity};
 
@@ -33,6 +36,7 @@ fn spawn_player(
             Heading::default(),
             VerticalVelocity::default(),
             Stance::default(),
+            Health::full(),
             Replicate::to_clients(NetworkTarget::All),
             // The owner predicts its player to hide latency; others see it interpolated.
             PredictionTarget::to_clients(NetworkTarget::Single(peer)),

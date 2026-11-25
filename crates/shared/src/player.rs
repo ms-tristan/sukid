@@ -27,6 +27,8 @@ pub const RADIUS: f32 = 0.4;
 pub const HEIGHT: f32 = 1.8;
 /// Height of a crouching player's body, in meters.
 pub const CROUCH_HEIGHT: f32 = 1.1;
+/// Health points a player spawns with and can never exceed.
+pub const MAX_HEALTH: f32 = 100.0;
 
 /// The system set moving players, to order gameplay systems relative to it.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]

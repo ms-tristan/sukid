@@ -11,10 +11,10 @@ use std::time::Instant;
 use sukid_client::ClientNetworkPlugin;
 use sukid_client::connection::{ConnectionStatus, JoinServer, LeaveServer, ServerAddress};
 use sukid_server::{ServerListenAddr, ServerPlugin, ServerSettings};
-use sukid_shared::player::{RUN_SPEED, WALK_SPEED};
+use sukid_shared::player::{MAX_HEALTH, RUN_SPEED, WALK_SPEED};
 // 0.7 × RUN_SPEED is above WALK_SPEED: walking could not cover it.
 const _: () = assert!(0.7 * RUN_SPEED > 1.1 * WALK_SPEED);
-use sukid_shared::protocol::{Actions, PlayerId, PlayerInput, Position, Stance};
+use sukid_shared::protocol::{Actions, Health, PlayerId, PlayerInput, Position, Stance};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -153,6 +153,26 @@ impl Harness {
             .map(|(entity, _, position)| (entity, position.0))
     }
 
+    /// A player's health as seen by the server.
+    fn server_health(&mut self, peer: PeerId) -> Option<f32> {
+        let world = self.server.world_mut();
+        let mut query = world.query::<(&PlayerId, &Health)>();
+        query
+            .iter(world)
+            .find(|(id, _)| id.0 == peer)
+            .map(|(_, health)| health.current())
+    }
+
+    /// A player's health as seen by a client.
+    fn client_health(&mut self, client: usize, peer: PeerId) -> Option<f32> {
+        let world = self.clients[client].world_mut();
+        let mut query = world.query::<(&PlayerId, &Health)>();
+        query
+            .iter(world)
+            .find(|(id, _)| id.0 == peer)
+            .map(|(_, health)| health.current())
+    }
+
     /// A player as seen by a client: its entity, position, and whether it's predicted.
     fn client_player(&mut self, client: usize, peer: PeerId) -> Option<(Entity, Vec3, bool)> {
         let world = self.clients[client].world_mut();
@@ -177,6 +197,12 @@ fn players_join_move_see_each_other_and_cannot_drive_others() {
     harness.run_until("A to receive its predicted player", |h| {
         h.client_player(a, peer_a)
             .is_some_and(|(_, _, predicted)| predicted)
+    });
+
+    // Health is spawned full on the server and replicated to the client.
+    assert_eq!(harness.server_health(peer_a), Some(MAX_HEALTH));
+    harness.run_until("A's health to replicate", |h| {
+        h.client_health(a, peer_a) == Some(MAX_HEALTH)
     });
 
     // The server moves A's player according to A's inputs.
