@@ -5,11 +5,8 @@ use lightyear::prelude::input::native::NativeStateSequence;
 use lightyear::prelude::server::input::{InputValidationAppExt, authorize_controlled_targets};
 use lightyear::prelude::server::*;
 use lightyear::prelude::*;
-use sukid_shared::protocol::{
-    Heading, Health, PlayerId, PlayerInput, Position, Stance, VerticalVelocity,
-};
 use sukid_shared::arena;
-use sukid_shared::protocol::{Heading, PlayerId, PlayerInput, Position, Stance, VerticalVelocity};
+use sukid_shared::protocol::{Heading, Health, PlayerId, PlayerInput, Position, Stance, VerticalVelocity};
 
 pub(crate) fn plugin(app: &mut App) {
     // Lightyear applies inputs to whatever entity a message targets: without this validator, a
