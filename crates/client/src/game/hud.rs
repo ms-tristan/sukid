@@ -13,9 +13,9 @@ use bevy::prelude::*;
 use bevy::time::common_conditions::on_timer;
 use bevy::ui_widgets::{Activate, observe};
 use core::time::Duration;
-use lightyear::prelude::PingManager;
 use lightyear::prelude::client::Client;
-use sukid_shared::protocol::PlayerId;
+use lightyear::prelude::{Controlled, PingManager};
+use sukid_shared::protocol::{Health, PlayerId};
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(OnEnter(AppState::InGame), spawn_hud);
@@ -27,21 +27,51 @@ pub(super) fn plugin(app: &mut App) {
             on_timer(Duration::from_millis(250)).or_else(resource_changed::<Settings>),
         ),
     );
+    app.add_systems(Update, update_health_bar.run_if(in_state(AppState::InGame)));
 }
 
 #[derive(Component)]
 struct Stats;
+
+/// The green fill of the local player's life bar.
+#[derive(Component)]
+struct HealthBar;
 
 fn spawn_hud(mut commands: Commands) {
     commands.spawn((
         DespawnOnExit(AppState::InGame),
         Node {
             width: percent(100),
-            justify_content: JustifyContent::End,
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            column_gap: px(12),
             padding: px(12).all(),
             ..default()
         },
-        children![(ui::caption(""), Stats)],
+        children![
+            (
+                Node {
+                    width: px(220),
+                    height: px(14),
+                    border: px(1).all(),
+                    border_radius: BorderRadius::all(px(7)),
+                    ..default()
+                },
+                BackgroundColor(palette::OVERLAY),
+                BorderColor::all(palette::BORDER),
+                children![(
+                    Node {
+                        width: percent(100),
+                        height: percent(100),
+                        border_radius: BorderRadius::all(px(6)),
+                        ..default()
+                    },
+                    BackgroundColor(palette::HEALTH),
+                    HealthBar,
+                )],
+            ),
+            (ui::caption(""), Stats),
+        ],
     ));
 }
 
@@ -76,6 +106,19 @@ fn format_stats(hud: &HudSettings, fps: Option<f64>, players: usize, rtt: Durati
         parts.push(format!("{} ms", rtt.as_millis()));
     }
     parts.join(" · ")
+}
+
+fn update_health_bar(
+    player: Query<&Health, (With<PlayerId>, With<Controlled>)>,
+    mut bar: Query<&mut Node, With<HealthBar>>,
+) {
+    let Ok(health) = player.single() else {
+        return;
+    };
+    let Ok(mut bar) = bar.single_mut() else {
+        return;
+    };
+    bar.width = percent(health.fraction().clamp(0.0, 1.0) * 100.0);
 }
 
 fn spawn_pause_menu(mut commands: Commands) {

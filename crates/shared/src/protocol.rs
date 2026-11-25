@@ -3,6 +3,7 @@
 //! The server is the only authority. Clients never replicate anything: the only way they can act
 //! on the world is by sending a [`PlayerInput`] every tick, which the server validates and applies.
 
+use crate::player;
 use bevy::curve::{Curve, Ease, FunctionCurve, Interval};
 use bevy::ecs::entity::MapEntities;
 use bevy::math::ops;
@@ -22,6 +23,8 @@ impl Plugin for ProtocolPlugin {
         // Server -> clients. The owning client predicts its player (rolling back when the server
         // disagrees, with a smoothed visual correction); other clients interpolate between updates.
         app.component::<PlayerId>().replicate_once();
+        // Server-authoritative: replicated as-is, never predicted nor written by a client.
+        app.component::<Health>().replicate();
         app.component::<Position>()
             .replicate()
             .predict()
@@ -49,6 +52,41 @@ impl Plugin for ProtocolPlugin {
 /// Identifies the client controlling a player entity (its id is assigned by the server).
 #[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Reflect)]
 pub struct PlayerId(pub PeerId);
+
+/// A player's remaining health, in health points.
+///
+/// The server is the only writer: the value is replicated but not predicted, and future damage
+/// systems must mutate it on the server. The field is private so that health stays within
+/// `0..=MAX_HEALTH`.
+#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Reflect)]
+pub struct Health(f32);
+
+impl Health {
+    /// A freshly spawned player's health.
+    pub fn full() -> Self {
+        Self(player::MAX_HEALTH)
+    }
+
+    /// The current health points, in `0..=MAX_HEALTH`.
+    pub fn current(self) -> f32 {
+        self.0
+    }
+
+    /// The remaining health as a fraction of the maximum, for the life bar.
+    pub fn fraction(self) -> f32 {
+        self.0 / player::MAX_HEALTH
+    }
+
+    /// Applies `amount` damage, ignoring non-positive or non-finite amounts and clamping at zero.
+    pub fn damage(&mut self, amount: f32) {
+        self.0 = (self.0 - amount.max(0.0)).clamp(0.0, player::MAX_HEALTH);
+    }
+
+    /// Whether the player has no health left.
+    pub fn is_dead(self) -> bool {
+        self.0 <= 0.0
+    }
+}
 
 /// Where an entity stands on the arena floor, in meters.
 #[derive(
@@ -423,6 +461,28 @@ mod tests {
         let curve = Heading::interpolating_curve_unbounded(Heading::new(3.0), Heading::new(-3.0));
         let midpoint = curve.sample_unchecked(0.5);
         assert!(wrap_angle(midpoint.0 - PI).abs() < 1e-5, "{midpoint:?}");
+    }
+
+    #[test]
+    fn health_is_clamped_and_damage_is_safe() {
+        let mut health = Health::full();
+        assert_eq!(health.current(), player::MAX_HEALTH);
+        assert_eq!(health.fraction(), 1.0);
+        assert!(!health.is_dead());
+
+        health.damage(30.0);
+        assert_eq!(health.current(), 70.0);
+        assert_eq!(health.fraction(), 0.7);
+
+        // Healing is not damage, and non-finite input must not corrupt the value.
+        health.damage(-5.0);
+        health.damage(f32::NAN);
+        assert_eq!(health.current(), 70.0);
+
+        health.damage(f32::INFINITY);
+        assert_eq!(health.current(), 0.0);
+        assert_eq!(health.fraction(), 0.0);
+        assert!(health.is_dead());
     }
 
     #[test]
