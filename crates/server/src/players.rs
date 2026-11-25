@@ -1,17 +1,16 @@
 //! Spawns a player for each connected client and enforces who controls what.
 
-use bevy::math::ops;
 use bevy::prelude::*;
-use core::f32::consts::TAU;
 use lightyear::prelude::input::native::{ActionState, NativeStateSequence};
 use lightyear::prelude::server::input::{InputValidationAppExt, authorize_controlled_targets};
 use lightyear::prelude::server::*;
 use lightyear::prelude::*;
+use sukid_shared::arena;
 use sukid_shared::inventory::{Inventory, SelectedSlot};
 use sukid_shared::items::LastUse;
 use sukid_shared::player::PlayerMovementSystems;
 use sukid_shared::protocol::{
-    Actions, Heading, PlayerId, PlayerInput, Position, Stance, VerticalVelocity,
+    Actions, Heading, Health, PlayerId, PlayerInput, Position, Stance, VerticalVelocity,
 };
 
 /// The system set where players act on the world, once they moved.
@@ -94,6 +93,7 @@ fn spawn_player(
                 Stance::default(),
             ),
             (
+                Health::full(),
                 Inventory::default(),
                 SelectedSlot::default(),
                 LastUse::default(),
@@ -129,13 +129,12 @@ fn log_disconnection(
     }
 }
 
-/// Where a player appears: on a circle around the center, at an angle derived from `seed`.
+/// Where a player appears: one of the map's spawn points, picked from `seed`.
 fn spawn_point(seed: u64) -> Vec3 {
-    const RADIUS: f32 = 4.0;
-    // Fibonacci hashing spreads any kind of id evenly around the circle.
-    let turns = (seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as f32 / (1 << 24) as f32;
-    let (sin, cos) = ops::sin_cos(turns * TAU);
-    Vec3::new(cos * RADIUS, 0.0, sin * RADIUS)
+    let spawns: Vec<Vec3> = arena::spawn_points().collect();
+    // Fibonacci hashing spreads any kind of id evenly over the spawn points.
+    let index = (seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 32) as usize % spawns.len();
+    spawns[index]
 }
 
 #[cfg(test)]

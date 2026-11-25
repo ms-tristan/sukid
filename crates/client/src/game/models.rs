@@ -3,8 +3,10 @@
 //! Models are assembled from simple shapes. They're only looks: collisions follow the prop's
 //! [definition](sukid_shared::props::PropDefinition), which is the same on every side.
 
+use super::render::{INK, ToonMaterial, emissive, flat};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use bevy_mod_outline::{OutlineMode, OutlineVolume};
 use sukid_shared::items::ItemKind;
 use sukid_shared::props::{PropKind, PropShape};
 
@@ -16,6 +18,8 @@ const RED: Color = Color::srgb(0.72, 0.2, 0.16);
 const ORANGE: Color = Color::srgb(0.95, 0.5, 0.15);
 const GREEN: Color = Color::srgb(0.25, 0.36, 0.28);
 const YELLOW: Color = Color::srgb(0.9, 0.72, 0.15);
+/// How bright glowing parts are.
+const GLOW: f32 = 60.0;
 const CYAN: Color = Color::srgb(0.2, 0.85, 0.95);
 
 /// A shape of a model, centered on `center`, in the local space of the prop.
@@ -44,8 +48,9 @@ enum PartShape {
 }
 
 enum Finish {
+    /// Cel-shaded and outlined, like the rest of the game.
     Matte,
-    Metal,
+    /// A light source.
     Glowing,
 }
 
@@ -99,23 +104,10 @@ impl Part {
         }
     }
 
-    fn material(&self) -> StandardMaterial {
-        let material = StandardMaterial {
-            base_color: self.color,
-            perceptual_roughness: 0.85,
-            ..default()
-        };
+    fn material(&self) -> ToonMaterial {
         match self.finish {
-            Finish::Matte => material,
-            Finish::Metal => StandardMaterial {
-                metallic: 0.6,
-                perceptual_roughness: 0.4,
-                ..material
-            },
-            Finish::Glowing => StandardMaterial {
-                emissive: self.color.to_linear() * 4.0,
-                ..material
-            },
+            Finish::Matte => flat(self.color),
+            Finish::Glowing => emissive(self.color.to_linear() * GLOW),
         }
     }
 }
@@ -133,7 +125,7 @@ fn parts(kind: PropKind) -> Vec<Part> {
             band(0.82, 0.1, -0.34, DARK_WOOD),
         ],
         PropKind::Barrel => vec![
-            Part::whole(kind, RED).finish(Finish::Metal),
+            Part::whole(kind, RED),
             Part::cylinder(0.365, 0.05, Vec3::Y * 0.3, DARK_STEEL),
             Part::cylinder(0.365, 0.05, Vec3::Y * -0.3, DARK_STEEL),
             Part::cylinder(0.3, 0.01, Vec3::Y * 0.5, DARK_STEEL),
@@ -145,12 +137,12 @@ fn parts(kind: PropKind) -> Vec<Part> {
         ],
         PropKind::Plank => vec![Part::whole(kind, WOOD)],
         PropKind::HeavyCrate => vec![
-            Part::whole(kind, GREEN).finish(Finish::Metal),
+            Part::whole(kind, GREEN),
             band(1.12, 0.12, 0.48, DARK_STEEL),
             band(1.12, 0.12, -0.48, DARK_STEEL),
             band(1.11, 0.14, 0.0, YELLOW),
         ],
-        PropKind::SteelBlock => vec![Part::whole(kind, STEEL).finish(Finish::Metal)],
+        PropKind::SteelBlock => vec![Part::whole(kind, STEEL)],
         PropKind::Item(ItemKind::Bat) => vec![
             Part::new(
                 PartShape::Frustum {
@@ -166,7 +158,7 @@ fn parts(kind: PropKind) -> Vec<Part> {
         ],
         PropKind::Item(ItemKind::Hammer) => vec![
             Part::cylinder(0.035, 0.95, Vec3::Y * -0.02, DARK_WOOD),
-            Part::cuboid(Vec3::new(0.36, 0.18, 0.18), Vec3::Y * 0.41, STEEL).finish(Finish::Metal),
+            Part::cuboid(Vec3::new(0.36, 0.18, 0.18), Vec3::Y * 0.41, STEEL),
             Part::cuboid(Vec3::new(0.06, 0.19, 0.19), Vec3::Y * 0.41, DARK_STEEL),
         ],
         PropKind::Item(ItemKind::Blaster) => vec![
@@ -174,8 +166,7 @@ fn parts(kind: PropKind) -> Vec<Part> {
                 Vec3::new(0.1, 0.13, 0.5),
                 Vec3::new(0.0, 0.07, -0.03),
                 DARK_STEEL,
-            )
-            .finish(Finish::Metal),
+            ),
             Part::cuboid(
                 Vec3::new(0.08, 0.2, 0.11),
                 Vec3::new(0.0, -0.05, 0.15),
@@ -199,8 +190,9 @@ fn parts(kind: PropKind) -> Vec<Part> {
 
 struct PartAssets {
     mesh: Handle<Mesh>,
-    material: Handle<StandardMaterial>,
+    material: Handle<ToonMaterial>,
     center: Vec3,
+    outlined: bool,
 }
 
 /// The models of every kind of prop: the ones of a kind share their meshes and materials.
@@ -216,9 +208,10 @@ impl FromWorld for Models {
                 .map(|part| PartAssets {
                     mesh: world.resource_mut::<Assets<Mesh>>().add(part.mesh()),
                     material: world
-                        .resource_mut::<Assets<StandardMaterial>>()
+                        .resource_mut::<Assets<ToonMaterial>>()
                         .add(part.material()),
                     center: part.center,
+                    outlined: matches!(part.finish, Finish::Matte),
                 })
                 .collect();
             models.insert(kind, assets);
@@ -231,12 +224,22 @@ impl Models {
     /// Adds the parts of a model to `parent`, which must have a `Transform` and a `Visibility`.
     pub fn attach(&self, commands: &mut Commands, parent: Entity, kind: PropKind) {
         for part in self.0.get(&kind).into_iter().flatten() {
-            commands.spawn((
+            let mut spawned = commands.spawn((
                 ChildOf(parent),
                 Mesh3d(part.mesh.clone()),
                 MeshMaterial3d(part.material.clone()),
                 Transform::from_translation(part.center),
             ));
+            if part.outlined {
+                spawned.insert((
+                    OutlineVolume {
+                        visible: true,
+                        width: 2.0,
+                        colour: INK,
+                    },
+                    OutlineMode::FloodFlat,
+                ));
+            }
         }
     }
 }

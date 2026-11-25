@@ -62,7 +62,7 @@ fn draw_grabs(
     for (grabbed, prop) in &props {
         let holder = players.iter().find(|(id, _)| id.0 == grabbed.by);
         if let Some((_, hand)) = holder
-            && let Ok(hand) = hands.get(hand.0)
+            && let Ok(hand) = hands.get(hand.entity)
         {
             gizmos.line(hand.translation(), prop.translation, GRAB_COLOR);
         }

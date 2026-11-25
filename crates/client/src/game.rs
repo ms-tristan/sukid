@@ -2,6 +2,7 @@
 
 mod aiming;
 mod camera;
+mod city;
 mod crosshair;
 mod held_items;
 mod hotbar;
@@ -11,6 +12,7 @@ mod models;
 mod player_sounds;
 mod players;
 mod props;
+mod render;
 mod world;
 
 use crate::AppState;
@@ -59,6 +61,8 @@ pub(crate) fn plugin(app: &mut App) {
             .before(TransformSystems::Propagate),
     );
     app.add_plugins((
+        render::plugin,
+        city::plugin,
         world::plugin,
         players::plugin,
         props::plugin,

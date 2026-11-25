@@ -40,7 +40,7 @@ pub fn player_body(feet: Vec3, stance: Stance) -> (&'static Collider, Vec3) {
     (body, feet + Vec3::Y * player::body_height(stance) / 2.0)
 }
 
-/// Something solid, besides the arena itself.
+/// Something solid, besides the city itself (see [`crate::arena`]).
 #[derive(Clone, Copy, Debug)]
 pub struct Obstacle<'a> {
     pub collider: &'a Collider,

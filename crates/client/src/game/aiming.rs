@@ -107,17 +107,10 @@ impl Crosshair {
         }
     }
 
-    /// The first point of the line on a prop or on the floor.
+    /// The first point of the line on a prop or on the city.
     fn point_on_surface(&self, props: &PropCaster) -> Vec3 {
-        let prop = props
-            .cast(self.start, self.direction, MAX_AIM_DISTANCE, 0.0)
-            .map(|hit| hit.distance);
-        let floor = (self.direction.y < 0.0).then(|| -self.start.y / self.direction.y);
-        let distance = [prop, floor]
-            .into_iter()
-            .flatten()
-            .fold(MAX_AIM_DISTANCE, f32::min);
-        self.start + self.direction * distance.max(0.0)
+        let length = props.line_length(self.start, self.direction, MAX_AIM_DISTANCE);
+        self.start + self.direction * length
     }
 
     /// The point of the line at some distance from the eyes (or the closest to it).
@@ -160,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn the_player_aims_at_the_prop_or_the_floor_under_the_crosshair() {
+    fn the_player_aims_at_the_prop_or_the_ground_under_the_crosshair() {
         use bevy::ecs::system::RunSystemOnce;
         use sukid_shared::props::{PropKind, PropPlugin};
         use sukid_shared::protocol::Orientation;
@@ -186,11 +179,10 @@ mod tests {
             "{on_crate}"
         );
         let camera = Transform::from_xyz(0.6, 3.0, 4.0);
-        let on_floor = point(camera.looking_at(Vec3::new(3.0, 0.0, -3.0), Vec3::Y));
-        assert!(
-            on_floor.distance(Vec3::new(3.0, 0.0, -3.0)) < 1e-3,
-            "{on_floor}"
-        );
+        // The square is raised.
+        let ground = Vec3::new(3.0, 0.15, -3.0);
+        let on_ground = point(camera.looking_at(ground, Vec3::Y));
+        assert!(on_ground.distance(ground) < 1e-3, "{on_ground}");
         let nothing = point(camera.looking_at(Vec3::new(0.6, 9.0, 0.0), Vec3::Y));
         assert!(nothing.length() > 50.0, "{nothing}");
     }

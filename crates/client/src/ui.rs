@@ -39,6 +39,7 @@ pub(crate) mod palette {
     pub const TEXT: Color = Color::Srgba(SLATE_100);
     pub const TEXT_MUTED: Color = Color::Srgba(SLATE_400);
     pub const ERROR: Color = Color::Srgba(RED_400);
+    pub const HEALTH: Color = Color::Srgba(GREEN_500);
     pub const ACCENT: Color = Color::Srgba(SKY_600);
     pub const ACCENT_HOVERED: Color = Color::Srgba(SKY_500);
     pub const ACCENT_PRESSED: Color = Color::Srgba(SKY_700);

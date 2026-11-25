@@ -12,13 +12,16 @@ use sukid_client::ClientNetworkPlugin;
 use sukid_client::connection::{ConnectionStatus, JoinServer, LeaveServer, ServerAddress};
 use sukid_server::{ServerListenAddr, ServerPlugin, ServerSettings};
 use sukid_shared::aim::Aim;
+use sukid_shared::arena;
 use sukid_shared::inventory::{HotbarSlot, Inventory, SLOT_COUNT, SelectedSlot};
 use sukid_shared::items::{ItemKind, LastUse};
-use sukid_shared::player::{RADIUS, RUN_SPEED, WALK_SPEED, eye_position};
+use sukid_shared::player::{MAX_HEALTH, RADIUS, RUN_SPEED, WALK_SPEED, eye_position};
 use sukid_shared::props::{Grabbed, PropKind};
 // 0.7 × RUN_SPEED is above WALK_SPEED: walking could not cover it.
 const _: () = assert!(0.7 * RUN_SPEED > 1.1 * WALK_SPEED);
-use sukid_shared::protocol::{Actions, Orientation, PlayerId, PlayerInput, Position, Stance};
+use sukid_shared::protocol::{
+    Actions, Health, Orientation, PlayerId, PlayerInput, Position, Stance,
+};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -171,8 +174,9 @@ impl Harness {
         (client, peer)
     }
 
-    /// Moves a player on the server, and waits for its client to know.
+    /// Moves a player on the server, onto the ground, and waits for its client to know.
     fn teleport(&mut self, client: usize, peer: PeerId, position: Vec3) {
+        let position = position.with_y(arena::ground(position));
         let (entity, _) = self.server_player(peer).unwrap();
         self.server
             .world_mut()
@@ -260,6 +264,26 @@ impl Harness {
             .map(|(entity, _, position)| (entity, position.0))
     }
 
+    /// A player's health as seen by the server.
+    fn server_health(&mut self, peer: PeerId) -> Option<f32> {
+        let world = self.server.world_mut();
+        let mut query = world.query::<(&PlayerId, &Health)>();
+        query
+            .iter(world)
+            .find(|(id, _)| id.0 == peer)
+            .map(|(_, health)| health.current())
+    }
+
+    /// A player's health as seen by a client.
+    fn client_health(&mut self, client: usize, peer: PeerId) -> Option<f32> {
+        let world = self.clients[client].world_mut();
+        let mut query = world.query::<(&PlayerId, &Health)>();
+        query
+            .iter(world)
+            .find(|(id, _)| id.0 == peer)
+            .map(|(_, health)| health.current())
+    }
+
     /// A player as seen by a client: its entity, position, and whether it's predicted.
     fn client_player(&mut self, client: usize, peer: PeerId) -> Option<(Entity, Vec3, bool)> {
         let world = self.clients[client].world_mut();
@@ -284,6 +308,12 @@ fn players_join_move_see_each_other_and_cannot_drive_others() {
     harness.run_until("A to receive its predicted player", |h| {
         h.client_player(a, peer_a)
             .is_some_and(|(_, _, predicted)| predicted)
+    });
+
+    // Health is spawned full on the server and replicated to the client.
+    assert_eq!(harness.server_health(peer_a), Some(MAX_HEALTH));
+    harness.run_until("A's health to replicate", |h| {
+        h.client_health(a, peer_a) == Some(MAX_HEALTH)
     });
 
     // The server moves A's player according to A's inputs.
@@ -733,7 +763,7 @@ fn heavy_props_block_players_as_predicted() {
     assert!(furthest < position.z, "predicted up to {furthest}");
     let (_, stopped) = harness.server_player(peer_a).unwrap();
     assert!(stopped.z < position.z - RADIUS, "{stopped}");
-    assert_eq!(stopped.y, 0.0);
+    assert_eq!(stopped.y, arena::ground(stopped));
     harness.run_until("A's prediction to match the server", |h| {
         h.client_player(a, peer_a)
             .is_some_and(|(_, predicted, _)| predicted.distance(stopped) < 0.02)

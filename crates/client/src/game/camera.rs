@@ -1,15 +1,22 @@
 //! Third-person camera, over the shoulder of the local player.
 
 use super::players::{BodyHeight, LocalPlayer};
+use super::render::EV100;
 use super::{GameState, PresentationSystems};
 use crate::AppState;
 use crate::settings::Settings;
+use bevy::camera::{Exposure, Hdr};
 use bevy::input::InputSystems;
 use bevy::input::mouse::AccumulatedMouseMotion;
+use bevy::light::ShadowFilteringMethod;
+use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
+use bevy::render::view::Tonemapping;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
+use sukid_shared::arena;
 
-const SKY_COLOR: Color = Color::srgb(0.53, 0.68, 0.84);
+/// Behind the sky dome, only seen if it fails to load.
+const SKY_COLOR: Color = Color::srgb(0.16, 0.13, 0.20);
 /// Radians per pixel of mouse motion, at a sensitivity setting of 1.
 const BASE_MOUSE_SENSITIVITY: f32 = 0.003;
 const PITCH_RANGE: (f32, f32) = (-1.3, 0.9);
@@ -19,7 +26,7 @@ const DISTANCE: f32 = 4.5;
 /// crouching), and on its right, so that the player isn't in front of the crosshair.
 const FOCUS_BELOW_TOP: f32 = 0.2;
 const SHOULDER_OFFSET: f32 = 0.75;
-/// Keeps the camera above the floor when looking up.
+/// Keeps the camera above the ground when looking up.
 const MIN_CAMERA_HEIGHT: f32 = 0.3;
 
 /// Where the camera orbits around the local player.
@@ -42,16 +49,18 @@ impl Default for OrbitCamera {
 
 impl OrbitCamera {
     /// Where the camera is, and how it's turned, when looking over the shoulder of a player.
-    fn transform(&self, feet: Vec3, height: f32) -> Transform {
+    ///
+    /// `ground` is the height of the ground under the player.
+    fn transform(&self, feet: Vec3, height: f32, ground: f32) -> Transform {
         let shoulder = Quat::from_rotation_y(self.yaw) * Vec3::X * SHOULDER_OFFSET;
         let focus = feet + Vec3::Y * (height - FOCUS_BELOW_TOP) + shoulder;
         let rotation = Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch, 0.0);
         let backwards = rotation * Vec3::Z;
-        // The floor brings the camera closer instead of lifting it: the crosshair must stay where
+        // The ground brings the camera closer instead of lifting it: the crosshair must stay where
         // the player points it.
         let distance = if backwards.y < 0.0 {
-            let until_floor = (focus.y - MIN_CAMERA_HEIGHT).max(0.0) / -backwards.y;
-            DISTANCE.min(until_floor)
+            let until_ground = (focus.y - ground - MIN_CAMERA_HEIGHT).max(0.0) / -backwards.y;
+            DISTANCE.min(until_ground)
         } else {
             DISTANCE
         };
@@ -89,8 +98,33 @@ fn spawn_camera(mut commands: Commands) {
             clear_color: ClearColorConfig::Custom(SKY_COLOR),
             ..default()
         },
+        // The toon shader is tuned for this exposure (see `render`).
+        Hdr,
+        Tonemapping::TonyMcMapface,
+        Exposure { ev100: EV100 },
+        Bloom {
+            intensity: 0.02,
+            ..Bloom::NATURAL
+        },
+        // A soft shadow filter, cut sharp again by the cel shader: a hard but smooth edge.
+        ShadowFilteringMethod::Gaussian,
+        Projection::Perspective(PerspectiveProjection {
+            far: 3000.0,
+            ..default()
+        }),
+        // Evening haze: the distance melts into the sky.
+        DistanceFog {
+            color: Color::srgb(0.17, 0.14, 0.20),
+            falloff: FogFalloff::from_visibility_colors(
+                1500.0,
+                Color::srgb(0.15, 0.13, 0.20),
+                Color::srgb(0.45, 0.27, 0.20),
+            ),
+            ..default()
+        },
         AmbientLight {
-            brightness: 400.0,
+            color: Color::srgb(0.55, 0.58, 0.85),
+            brightness: 250.0,
             ..default()
         },
         OrbitCamera::default(),
@@ -123,7 +157,7 @@ fn follow_local_player(
         (Vec3::ZERO, sukid_shared::player::HEIGHT),
         |(player, height)| (player.translation, height.0),
     );
-    *transform = orbit.transform(feet, height);
+    *transform = orbit.transform(feet, height, arena::ground(feet));
 }
 
 fn apply_video_settings(
@@ -165,7 +199,7 @@ mod tests {
     #[test]
     fn the_player_is_on_the_left_of_the_crosshair() {
         for yaw in [0.0, 1.0, -2.5] {
-            let camera = OrbitCamera { yaw, pitch: -0.2 }.transform(Vec3::ZERO, HEIGHT);
+            let camera = OrbitCamera { yaw, pitch: -0.2 }.transform(Vec3::ZERO, HEIGHT, 0.0);
             // In the space of the camera, the line of the crosshair is the -Z axis.
             let head = camera
                 .to_matrix()
@@ -181,8 +215,9 @@ mod tests {
         for height in [HEIGHT, CROUCH_HEIGHT] {
             for pitch in [PITCH_RANGE.0, -0.3, 0.0, 0.4, PITCH_RANGE.1] {
                 let camera = OrbitCamera { yaw: 0.7, pitch };
-                let transform = camera.transform(Vec3::ZERO, height);
-                assert!(transform.translation.y >= MIN_CAMERA_HEIGHT - 1e-4);
+                // As on the floor of a building.
+                let transform = camera.transform(Vec3::Y * 61.0, height, 61.0);
+                assert!(transform.translation.y >= 61.0 + MIN_CAMERA_HEIGHT - 1e-3);
                 let expected = Quat::from_euler(EulerRot::YXZ, 0.7, pitch, 0.0) * Vec3::NEG_Z;
                 assert!(transform.forward().distance(expected) < 1e-5);
             }

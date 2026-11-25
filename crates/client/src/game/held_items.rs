@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use core::f32::consts::PI;
 use lightyear::prelude::Tick;
 use sukid_shared::inventory::{Inventory, SelectedSlot};
-use sukid_shared::items::{ItemKind, ItemUse, LastUse, UseStyle};
+use sukid_shared::items::{ItemKind, LastUse, UseStyle};
 use sukid_shared::player;
 use sukid_shared::props::{PropCaster, PropKind};
 use sukid_shared::protocol::{Position, Stance};
@@ -24,6 +24,9 @@ const SWING_ANGLE: f32 = 1.9;
 const RECOIL_DISTANCE: f32 = 0.12;
 const RECOIL_ANGLE: f32 = 0.35;
 const TRACER_COLOR: LinearRgba = LinearRgba::new(0.4, 1.0, 1.0, 1.0);
+/// Items are held a little up and away from the hand of the (arms down) animations, so that the
+/// body doesn't hide them from the camera behind it.
+const HOLD_OFFSET: Vec3 = Vec3::new(0.14, 0.18, -0.22);
 /// Where shots leave the hand, in front of it.
 const MUZZLE: Vec3 = Vec3::new(0.0, 0.08, -0.45);
 /// Uses by other players can't be heard from further than this, in meters.
@@ -32,7 +35,7 @@ const HEARING_DISTANCE: f32 = 40.0;
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        (show_held_items, show_uses, animate_uses)
+        (show_held_items, show_uses, pose_hands)
             .chain()
             .run_if(in_state(AppState::InGame)),
     );
@@ -108,19 +111,19 @@ fn show_held_items(
                 tick: last_use.map(|last| last.tick),
                 animation: None,
             });
-            commands.entity(hand.0).insert(ShownItem::default());
+            commands.entity(hand.entity).insert(ShownItem::default());
         }
-        let Ok(mut shown) = hands.get_mut(hand.0) else {
+        let Ok(mut shown) = hands.get_mut(hand.entity) else {
             continue; // Just inserted.
         };
         let held = inventory.get(selected.0);
         if !shown.set_if_neq(ShownItem(held)) {
             continue;
         }
-        commands.entity(hand.0).despawn_children();
+        commands.entity(hand.entity).despawn_children();
         if let Some(item) = held {
             let model = commands
-                .spawn((ChildOf(hand.0), grip(item), Visibility::default()))
+                .spawn((ChildOf(hand.entity), grip(item), Visibility::default()))
                 .id();
             models.attach(&mut commands, model, PropKind::Item(item));
         }
@@ -164,13 +167,13 @@ fn show_uses(
             UseStyle::Swing => SoundEffect::Swing,
             UseStyle::Shot => {
                 let from = hands
-                    .get(hand.0)
+                    .get(hand.entity)
                     .map_or(eye, |hand| hand.transform_point(MUZZLE));
                 commands.spawn((
                     DespawnOnExit(AppState::InGame),
                     Tracer {
                         from,
-                        to: eye + direction * shot_distance(item_use, eye, &props),
+                        to: eye + direction * props.line_length(eye, direction, usage.range),
                         age: 0.0,
                     },
                 ));
@@ -188,72 +191,52 @@ fn show_uses(
     }
 }
 
-/// How far a shot goes before it hits a prop or the floor.
-fn shot_distance(item_use: ItemUse, eye: Vec3, props: &PropCaster) -> f32 {
-    let usage = item_use.item.definition().usage;
-    let direction = item_use.aim.direction();
-    let prop = props
-        .cast(eye, direction, usage.range, usage.radius)
-        .map(|hit| hit.distance);
-    let floor = (direction.y < 0.0).then(|| -eye.y / direction.y);
-    [prop, floor]
-        .into_iter()
-        .flatten()
-        .fold(usage.range, f32::min)
-}
-
-/// Moves the hands of players who use items.
-fn animate_uses(
+/// Moves the hands of players: with their skeleton, and as they use items.
+fn pose_hands(
     time: Res<Time>,
     mut players: Query<(&mut ShownUse, &Hand)>,
     mut hands: Query<&mut Transform>,
 ) {
     for (mut shown, hand) in &mut players {
-        let Some(animation) = &mut shown.animation else {
-            continue;
-        };
-        animation.elapsed += time.delta_secs();
-        let (rotation, offset, finished) = animation.pose();
-        if finished {
-            shown.animation = None;
+        let (mut rotation, mut offset) = (Quat::IDENTITY, 0.0);
+        if let Some(animation) = &mut shown.animation {
+            animation.elapsed += time.delta_secs();
+            match animation.pose() {
+                Some(pose) => (rotation, offset) = pose,
+                None => shown.animation = None,
+            }
         }
-        if let Ok(mut transform) = hands.get_mut(hand.0) {
+        if let Ok(mut transform) = hands.get_mut(hand.entity) {
             transform.rotation = rotation;
-            // The height of the hand follows the body (see `players::animate_stance`).
-            transform.translation.x = Hand::OFFSET.x;
-            transform.translation.z = Hand::OFFSET.z + offset;
+            transform.translation = hand.position + HOLD_OFFSET + Vec3::Z * offset;
         }
     }
 }
 
 impl UseAnimation {
-    /// The rotation of the hand, how far back it is, and whether the animation is over.
-    fn pose(&self) -> (Quat, f32, bool) {
+    /// The rotation of the hand, and how far back it is; `None` once the animation is over.
+    fn pose(&self) -> Option<(Quat, f32)> {
         let duration = match self.style {
             UseStyle::Swing => SWING_DURATION,
             UseStyle::Shot => RECOIL_DURATION,
         };
         let progress = self.elapsed / duration;
         if progress >= 1.0 {
-            return (Quat::IDENTITY, 0.0, true);
+            return None;
         }
-        match self.style {
+        Some(match self.style {
             UseStyle::Swing => {
                 // Fast down, slower back up.
                 let swing = ops::sin(ops::sqrt(progress) * PI);
                 let angle = -swing * SWING_ANGLE + self.pitch * swing;
-                (Quat::from_rotation_x(angle), -0.2 * swing, false)
+                (Quat::from_rotation_x(angle), -0.2 * swing)
             }
             UseStyle::Shot => {
                 let recoil = 1.0 - progress;
                 let angle = self.pitch + recoil * RECOIL_ANGLE;
-                (
-                    Quat::from_rotation_x(angle),
-                    recoil * RECOIL_DISTANCE,
-                    false,
-                )
+                (Quat::from_rotation_x(angle), recoil * RECOIL_DISTANCE)
             }
-        }
+        })
     }
 }
 
@@ -314,23 +297,20 @@ mod tests {
     }
 
     #[test]
-    fn animations_end_where_they_started() {
+    fn animations_end() {
         for (style, duration) in [
             (UseStyle::Swing, SWING_DURATION),
             (UseStyle::Shot, RECOIL_DURATION),
         ] {
-            let (.., finished) = animation(style, duration * 0.99).pose();
-            assert!(!finished);
-            let (rotation, offset, finished) = animation(style, duration).pose();
-            assert!(finished);
-            assert_eq!((rotation, offset), (Quat::IDENTITY, 0.0));
+            assert!(animation(style, duration * 0.99).pose().is_some());
+            assert!(animation(style, duration).pose().is_none());
         }
     }
 
     #[test]
     fn swings_go_down_and_shots_kick_up() {
         let forward = |style| {
-            let (rotation, ..) = animation(style, 0.06).pose();
+            let (rotation, _) = animation(style, 0.06).pose().unwrap();
             rotation * Vec3::NEG_Z
         };
         assert!(forward(UseStyle::Swing).y < -0.5);

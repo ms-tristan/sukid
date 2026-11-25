@@ -6,6 +6,7 @@
 //! Adding a prop is adding a [`PropKind`] and its [`PropDefinition`] (and its model on the client).
 
 use crate::aim::Aim;
+use crate::arena;
 use crate::items::ItemKind;
 use crate::player;
 use crate::protocol::{Orientation, Position};
@@ -256,7 +257,9 @@ pub struct PropCaster<'w, 's> {
 
 impl PropCaster<'_, '_> {
     /// The first prop within `radius` of the line from `origin` along `direction` (a unit vector).
+    /// The line doesn't go through the city.
     pub fn cast(&self, origin: Vec3, direction: Vec3, range: f32, radius: f32) -> Option<PropHit> {
+        let range = arena::raycast(origin, direction, range).unwrap_or(range);
         self.props
             .iter()
             .filter_map(|(entity, kind, position, orientation, collider)| {
@@ -300,6 +303,15 @@ impl PropCaster<'_, '_> {
             .min_by(|a, b| a.distance.total_cmp(&b.distance))
     }
 
+    /// How far the line from `origin` along `direction` (a unit vector) goes before it meets a prop
+    /// or the city, up to `range`.
+    pub fn line_length(&self, origin: Vec3, direction: Vec3, range: f32) -> f32 {
+        let prop = self.cast(origin, direction, range, 0.0);
+        prop.map(|hit| hit.distance)
+            .or_else(|| arena::raycast(origin, direction, range))
+            .unwrap_or(range)
+    }
+
     /// The prop that a player whose eyes are at `eye` can grab or pick up, if any.
     ///
     /// The server decides with this, and clients show the player what the server would decide.
@@ -320,6 +332,9 @@ fn distance_to_segment(point: Vec3, start: Vec3, extent: Vec3) -> f32 {
 mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
+
+    /// In the open, in the middle of the square.
+    const EYE: Vec3 = Vec3::new(0.0, 1.5, 0.0);
 
     fn world_with(props: &[(PropKind, Vec3)]) -> World {
         let mut app = App::new();
@@ -368,37 +383,58 @@ mod tests {
             (PropKind::Ball, Vec3::new(0.0, 1.5, -1.5)),
             (PropKind::Crate, Vec3::new(0.0, 1.5, 1.5)),
         ]);
-        let eye = Vec3::Y * 1.5;
-        assert_eq!(target(&mut world, eye, Vec3::NEG_Z), Some(PropKind::Ball));
-        assert_eq!(target(&mut world, eye, Vec3::Z), Some(PropKind::Crate));
-        assert_eq!(target(&mut world, eye, Vec3::X), None);
+        assert_eq!(target(&mut world, EYE, Vec3::NEG_Z), Some(PropKind::Ball));
+        assert_eq!(target(&mut world, EYE, Vec3::Z), Some(PropKind::Crate));
+        assert_eq!(target(&mut world, EYE, Vec3::X), None);
     }
 
     #[test]
     fn props_out_of_reach_are_not_targeted() {
         let beyond = player::REACH + 0.5;
-        let mut world = world_with(&[(PropKind::Ball, Vec3::NEG_Z * beyond)]);
-        assert_eq!(target(&mut world, Vec3::ZERO, Vec3::NEG_Z), None);
-        let mut world = world_with(&[(PropKind::Ball, Vec3::NEG_Z * (player::REACH - 0.1))]);
-        assert_eq!(
-            target(&mut world, Vec3::ZERO, Vec3::NEG_Z),
-            Some(PropKind::Ball)
-        );
+        let mut world = world_with(&[(PropKind::Ball, EYE + Vec3::NEG_Z * beyond)]);
+        assert_eq!(target(&mut world, EYE, Vec3::NEG_Z), None);
+        let within = player::REACH - 0.1;
+        let mut world = world_with(&[(PropKind::Ball, EYE + Vec3::NEG_Z * within)]);
+        assert_eq!(target(&mut world, EYE, Vec3::NEG_Z), Some(PropKind::Ball));
     }
 
     #[test]
     fn aiming_is_tolerant_unless_something_is_exactly_aimed_at() {
         let bat = PropKind::Item(ItemKind::Bat);
         // Just outside of the bat's 6 cm radius.
-        let near_miss = Vec3::new(0.15, 0.0, -2.0);
+        let near_miss = EYE + Vec3::new(0.15, 0.0, -2.0);
         let mut world = world_with(&[(bat, near_miss)]);
-        assert_eq!(target(&mut world, Vec3::ZERO, Vec3::NEG_Z), Some(bat));
+        assert_eq!(target(&mut world, EYE, Vec3::NEG_Z), Some(bat));
         // A crate right behind it is what the player actually aims at.
-        let mut world = world_with(&[(bat, near_miss), (PropKind::Crate, Vec3::NEG_Z * 2.6)]);
-        assert_eq!(
-            target(&mut world, Vec3::ZERO, Vec3::NEG_Z),
-            Some(PropKind::Crate)
-        );
+        let mut world = world_with(&[(bat, near_miss), (PropKind::Crate, EYE + Vec3::NEG_Z * 2.6)]);
+        assert_eq!(target(&mut world, EYE, Vec3::NEG_Z), Some(PropKind::Crate));
+    }
+
+    #[test]
+    fn nothing_is_aimed_at_through_the_city() {
+        // On either side of the edge of the eastern fountain.
+        let eye = Vec3::new(21.5, 1.5, 0.0);
+        let before = Vec3::new(22.2, 1.5, 0.0);
+        let inside = Vec3::new(24.0, 1.5, 0.0);
+        let mut world = world_with(&[(PropKind::Ball, inside)]);
+        assert_eq!(target(&mut world, eye, Vec3::X), None);
+        let mut world = world_with(&[(PropKind::Ball, before)]);
+        assert_eq!(target(&mut world, eye, Vec3::X), Some(PropKind::Ball));
+    }
+
+    #[test]
+    fn lines_end_at_the_first_prop_or_at_the_city() {
+        let mut world = world_with(&[(PropKind::Crate, EYE + Vec3::X * 5.4)]);
+        let mut length = |direction: Vec3, range: f32| {
+            world
+                .run_system_once(move |caster: PropCaster| {
+                    caster.line_length(EYE, direction, range)
+                })
+                .unwrap()
+        };
+        assert!((length(Vec3::X, 50.0) - 5.0).abs() < 1e-3);
+        assert!((length(Vec3::NEG_Y, 50.0) - 1.35).abs() < 1e-3);
+        assert_eq!(length(Vec3::NEG_X, 8.0), 8.0);
     }
 
     #[test]

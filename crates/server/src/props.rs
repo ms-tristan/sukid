@@ -8,7 +8,7 @@ use avian3d::prelude::{
 };
 use bevy::prelude::*;
 use lightyear::prelude::*;
-use sukid_shared::arena::HALF_EXTENT;
+use sukid_shared::arena::{self, HALF_EXTENT};
 use sukid_shared::obstacles::Obstacle;
 use sukid_shared::player::{HEIGHT, STRENGTH};
 use sukid_shared::props::{Grabbed, PlayerContact, PropKind};
@@ -129,8 +129,8 @@ fn push_props(
     }
 }
 
-/// Props can't leave the arena, short of a bug in the physics simulation. Bring back those that
-/// would: an item lost under the floor is lost for the whole game.
+/// Props can't leave the city, short of a bug in the physics simulation. Bring back those that
+/// would to the closest spawn point: an item lost under the ground is lost for the whole game.
 fn rescue_lost_props(
     mut props: Query<
         (
@@ -146,29 +146,26 @@ fn rescue_lost_props(
         if is_inside(position.0) {
             continue;
         }
-        warn!(
-            "{kind:?} left the arena at {}: bringing it back",
-            position.0
-        );
-        let limit = HALF_EXTENT - kind.definition().shape.bounding_radius();
-        // Positions may not even be numbers anymore.
-        let back = |coordinate: f32| {
-            if coordinate.is_finite() {
-                coordinate.clamp(-limit, limit)
-            } else {
-                0.0
-            }
-        };
-        position.0 = Vec3::new(back(position.x), HEIGHT, back(position.z));
+        warn!("{kind:?} left the city at {}: bringing it back", position.0);
+        // Positions may not even be numbers anymore: any spawn point does, then.
+        let closest = arena::spawn_points()
+            .min_by(|a, b| {
+                let distance = |spawn: &Vec3| spawn.distance_squared(position.0);
+                distance(a).total_cmp(&distance(b))
+            })
+            .unwrap_or_default();
+        position.0 = closest + Vec3::Y * HEIGHT;
         velocity.0 = Vec3::ZERO;
         angular_velocity.0 = Vec3::ZERO;
     }
 }
 
-/// Whether a prop centered at `position` is in the arena. False for NaN.
+/// Whether a prop centered at `position` is in the city. False for NaN.
 fn is_inside(position: Vec3) -> bool {
-    let inside = -HALF_EXTENT..=HALF_EXTENT;
-    inside.contains(&position.x) && inside.contains(&position.z) && position.y >= -0.5
+    position.x.abs() <= HALF_EXTENT.x
+        && position.z.abs() <= HALF_EXTENT.y
+        && position.y >= -0.5
+        && position.y.is_finite()
 }
 
 #[cfg(test)]
@@ -193,6 +190,42 @@ mod tests {
         app
     }
 
+    /// Houses, pillars and limits stop props, however fast.
+    #[test]
+    fn props_do_not_go_through_the_city() {
+        let mut app = simulation();
+        let props: Vec<_> = arena::spawn_points()
+            .flat_map(|spawn| {
+                [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].map(|direction| PropSpawn {
+                    velocity: direction * MAX_SPEED,
+                    ..PropSpawn::new(PropKind::Ball, spawn + Vec3::Y)
+                })
+            })
+            .map(|spawn| {
+                let (start, direction) = (spawn.position, spawn.velocity.normalize());
+                let wall = arena::raycast(start, direction, 1_000.0).expect("a wall");
+                (
+                    app.world_mut().spawn(spawn.bundle()).id(),
+                    start,
+                    direction,
+                    wall,
+                )
+            })
+            .collect();
+        for _ in 0..64 * 6 {
+            app.update();
+            for &(prop, start, direction, wall) in &props {
+                let position = app.world().get::<Position>(prop).unwrap().0;
+                let travelled = (position - start).dot(direction);
+                assert!(
+                    travelled < wall + 0.1,
+                    "{start} towards {direction}: {position}"
+                );
+                assert!(position.y > 0.0, "{start} towards {direction}: {position}");
+            }
+        }
+    }
+
     /// Props at rest sleep: they cost neither simulation nor bandwidth.
     #[test]
     fn shoved_props_come_to_rest() {
@@ -206,11 +239,13 @@ mod tests {
                     .enumerate()
                     .map(move |(side, orientation)| {
                         let radius = kind.definition().shape.bounding_radius();
-                        let z = index as f32 * 4.0 - 16.0;
-                        let position = Vec3::new(side as f32 * 20.0 - 16.0, radius, z);
+                        // On an avenue, with room to roll along it.
+                        let x = index as f32 * 2.0 - 8.0;
+                        let z = 110.0 + side as f32 * 30.0;
+                        let position = Vec3::new(x, radius, z);
                         PropSpawn {
                             orientation,
-                            velocity: Vec3::X * 3.0,
+                            velocity: Vec3::Z * 3.0,
                             ..PropSpawn::new(kind, position)
                         }
                     })
@@ -231,16 +266,17 @@ mod tests {
                 prop.contains::<Sleeping>(),
                 "{kind:?} still moves at {position:?}"
             );
-            assert!(position.x > start.x, "{kind:?} didn't move");
+            assert!(position.z > start.z, "{kind:?} didn't move");
             assert!(is_inside(position.0), "{kind:?} at {position:?}");
         }
     }
 
     #[test]
-    fn props_outside_of_the_arena_are_lost() {
+    fn props_outside_of_the_city_are_lost() {
         assert!(is_inside(Vec3::new(1.0, 0.5, -3.0)));
-        assert!(is_inside(Vec3::new(-HALF_EXTENT + 0.5, 30.0, 0.0)));
-        assert!(!is_inside(Vec3::new(HALF_EXTENT + 0.5, 1.0, 0.0)));
+        assert!(is_inside(Vec3::new(-HALF_EXTENT.x + 0.5, 30.0, 0.0)));
+        assert!(!is_inside(Vec3::new(HALF_EXTENT.x + 0.5, 1.0, 0.0)));
+        assert!(!is_inside(Vec3::new(0.0, 1.0, -HALF_EXTENT.y - 0.5)));
         assert!(!is_inside(Vec3::NEG_Y));
         assert!(!is_inside(Vec3::NAN));
         assert!(!is_inside(Vec3::INFINITY));

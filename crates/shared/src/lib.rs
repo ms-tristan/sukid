@@ -14,6 +14,7 @@
 pub mod aim;
 pub mod arena;
 pub mod auth;
+pub mod city;
 pub mod config;
 pub mod inventory;
 pub mod items;

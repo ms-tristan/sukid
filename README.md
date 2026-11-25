@@ -75,7 +75,7 @@ crates/
 │   ├── props.rs      spawns props, players pushing them
 │   ├── grabs.rs      players dragging props
 │   ├── items.rs      picking up, throwing, and the effects of items
-│   ├── level.rs      which props the arena contains
+│   ├── level.rs      which props the city contains
 │   └── settings.rs   configuration, private key
 └── client/     game client
     ├── connection.rs connection lifecycle (token request, connect, disconnect)
