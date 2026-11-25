@@ -1,0 +1,162 @@
+//! The city builder: elements add shapes, models, colliders and lights to it. Shapes are placed in
+//! groups (a house, a monument) sharing a transform, then handed to the canvas in world space.
+
+use bevy::math::{Quat, Vec2, Vec3};
+use bevy::transform::components::Transform;
+
+use super::rng::Rng;
+use super::{Canvas, HouseKind, Model, Paint, Shape};
+
+/// An obstacle. Those standing on the ground ([`Solid::Box`], [`Solid::Cylinder`]) are too high
+/// to jump over.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Solid {
+    /// A box on the ground, `half` its half size on the xz plane.
+    Box {
+        center: Vec2,
+        half: Vec2,
+    },
+    Cylinder {
+        center: Vec2,
+        radius: f32,
+    },
+    /// A box anywhere in space (the raised square, floors, galleries, steps).
+    Block {
+        center: Vec3,
+        size: Vec3,
+    },
+}
+
+/// An index into the builder's groups: a shared transform for several shapes.
+#[derive(Clone, Copy)]
+pub struct Group(usize);
+
+impl Group {
+    /// The world itself.
+    pub const WORLD: Group = Group(0);
+}
+
+pub struct CityBuilder<'a> {
+    pub rng: Rng,
+    canvas: &'a mut dyn Canvas,
+    groups: Vec<Transform>,
+    pub solids: Vec<Solid>,
+}
+
+impl<'a> CityBuilder<'a> {
+    pub fn new(canvas: &'a mut dyn Canvas) -> Self {
+        Self {
+            rng: Rng::new(0xA0E1),
+            canvas,
+            groups: vec![Transform::IDENTITY],
+            solids: Vec::new(),
+        }
+    }
+
+    pub fn houses(&self) -> &[HouseKind] {
+        self.canvas.houses()
+    }
+
+    /// A group of shapes placed together (a house, a monument).
+    pub fn group(&mut self, t: Transform) -> Group {
+        self.groups.push(t);
+        Group(self.groups.len() - 1)
+    }
+
+    fn world(&self, group: Group, t: Transform) -> Transform {
+        self.groups[group.0].mul_transform(t)
+    }
+
+    /// A shape outlined in ink.
+    pub fn shape(&mut self, group: Group, paint: Paint, shape: Shape, t: Transform) {
+        let world = self.world(group, t);
+        self.canvas.shape(paint, shape, world, true);
+    }
+
+    /// A shape with neither outline nor shadow (ground, water, far scenery).
+    pub fn flat_shape(&mut self, group: Group, paint: Paint, shape: Shape, t: Transform) {
+        let world = self.world(group, t);
+        self.canvas.shape(paint, shape, world, false);
+    }
+
+    pub fn block(&mut self, group: Group, paint: Paint, center: Vec3, size: Vec3) {
+        self.block_at(group, paint, Transform::from_translation(center), size);
+    }
+
+    pub fn block_at(&mut self, group: Group, paint: Paint, t: Transform, size: Vec3) {
+        self.shape(group, paint, Shape::Cuboid(size), t);
+    }
+
+    /// A pointed-arch opening standing on `bottom`, on a facade (z pointing outwards).
+    pub fn pointed_arch(
+        &mut self,
+        group: Group,
+        paint: Paint,
+        bottom: Vec3,
+        width: f32,
+        height: f32,
+    ) {
+        let shape = Shape::PointedArch { width, height };
+        self.shape(group, paint, shape, Transform::from_translation(bottom));
+    }
+
+    /// A two-slope roof over a gable of base `width` and height `height`, laid at `y`, facade at `z`.
+    pub fn roof(
+        &mut self,
+        group: Group,
+        paint: Paint,
+        y: f32,
+        z: f32,
+        width: f32,
+        height: f32,
+        depth: f32,
+    ) {
+        let a = height.atan2(width / 2.0);
+        let slope = (width / 2.0).hypot(height) + 0.8;
+        let thickness = 0.35;
+        for s in [-1.0f32, 1.0] {
+            let normal = Vec3::new(s * a.sin(), a.cos(), 0.0);
+            let center = Vec3::new(s * width / 4.0, y + height / 2.0, z - depth / 2.0 + 0.3)
+                + normal * thickness / 2.0;
+            let t =
+                Transform::from_translation(center).with_rotation(Quat::from_rotation_z(-s * a));
+            self.block_at(group, paint, t, Vec3::new(slope, thickness, depth + 1.2));
+        }
+    }
+
+    /// Places a Blender model in a group.
+    pub fn model(&mut self, group: Group, model: Model) {
+        let world = self.world(group, Transform::IDENTITY);
+        self.canvas.model(model, world);
+    }
+
+    /// Places a street prop at `t`.
+    pub fn prop(&mut self, name: &'static str, t: Transform) -> Group {
+        let group = self.group(t);
+        self.model(group, Model::Prop(name));
+        group
+    }
+
+    pub fn solid(&mut self, center: Vec2, half: Vec2) {
+        self.solids.push(Solid::Box { center, half });
+    }
+
+    /// A box obstacle anywhere in space, `center` given in `group` coordinates.
+    pub fn solid_block(&mut self, group: Group, center: Vec3, size: Vec3) {
+        let world = self.groups[group.0].transform_point(center);
+        self.solids.push(Solid::Block {
+            center: world,
+            size,
+        });
+    }
+
+    /// A round obstacle (fountain basin, tree trunk, lamp post).
+    pub fn round_solid(&mut self, center: Vec2, radius: f32) {
+        self.solids.push(Solid::Cylinder { center, radius });
+    }
+
+    pub fn light(&mut self, group: Group, intensity: f32, range: f32, t: Transform) {
+        let world = self.world(group, t);
+        self.canvas.light(world, intensity, range);
+    }
+}

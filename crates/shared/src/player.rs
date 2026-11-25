@@ -53,9 +53,10 @@ pub struct PlayerState {
 }
 
 impl PlayerState {
-    /// Whether the player stands on the floor (the arena keeps it from going lower).
+    /// Whether the player stands on the floor or on top of an obstacle (the arena keeps it from
+    /// going lower).
     pub fn is_grounded(&self) -> bool {
-        self.position.y <= 0.0
+        self.position.y <= arena::ground(self.position.0)
     }
 }
 
@@ -147,6 +148,16 @@ mod tests {
 
     const DT: f32 = 1.0 / 64.0;
 
+    /// Open, flat ground: the south avenue, beside the tree at the edge of the square.
+    const START: Vec3 = Vec3::new(2.0, 0.0, 110.0);
+
+    fn on_avenue() -> PlayerState {
+        PlayerState {
+            position: Position(START),
+            ..default()
+        }
+    }
+
     fn run(input: PlayerInput, mut state: PlayerState, ticks: usize) -> PlayerState {
         for _ in 0..ticks {
             state = step(input, state, DT);
@@ -157,14 +168,14 @@ mod tests {
     /// Ground distance covered in one tick.
     fn ground_speed(actions: Actions) -> f32 {
         let input = PlayerInput::new(Vec2::X, actions);
-        let next = step(input, PlayerState::default(), DT);
-        next.position.length() / DT
+        let next = step(input, on_avenue(), DT);
+        next.position.distance(START) / DT
     }
 
     #[test]
     fn idle_players_do_not_move() {
         let state = PlayerState {
-            position: Position(Vec3::new(1.0, 0.0, 2.0)),
+            position: Position(START + Vec3::new(1.0, 0.0, 2.0)),
             heading: Heading::new(0.5),
             ..default()
         };
@@ -175,9 +186,9 @@ mod tests {
     fn players_move_at_most_at_walk_speed() {
         assert_eq!(TICK_DURATION.as_secs_f32(), DT);
         let input = PlayerInput::from_direction(Vec2::new(1.0, 1.0));
-        let next = step(input, PlayerState::default(), DT);
-        assert!(next.position.length() <= WALK_SPEED * DT + 1e-6);
-        assert!(next.position.length() > 0.99 * WALK_SPEED * DT);
+        let next = step(input, on_avenue(), DT);
+        assert!(next.position.distance(START) <= WALK_SPEED * DT + 1e-6);
+        assert!(next.position.distance(START) > 0.99 * WALK_SPEED * DT);
     }
 
     #[test]
@@ -191,7 +202,11 @@ mod tests {
 
     #[test]
     fn crouching_lasts_while_held() {
-        let crouched = step(PlayerInput::new(Vec2::ZERO, Actions::CROUCH), default(), DT);
+        let crouched = step(
+            PlayerInput::new(Vec2::ZERO, Actions::CROUCH),
+            on_avenue(),
+            DT,
+        );
         assert_eq!(crouched.stance, Stance::Crouching);
         let released = step(PlayerInput::default(), crouched, DT);
         assert_eq!(released.stance, Stance::Standing);
@@ -199,22 +214,41 @@ mod tests {
 
     #[test]
     fn players_turn_towards_their_movement() {
-        let state = run(PlayerInput::from_direction(Vec2::X), default(), 64);
+        let state = run(PlayerInput::from_direction(Vec2::X), on_avenue(), 64);
         let forward = state.heading.to_quat() * Vec3::NEG_Z;
         assert!(forward.distance(Vec3::X) < 0.02, "{forward}");
     }
 
     #[test]
     fn players_stay_inside_the_arena() {
-        let state = run(PlayerInput::from_direction(Vec2::NEG_Y), default(), 10_000);
-        assert_eq!(state.position.z, -(arena::HALF_EXTENT - RADIUS));
+        // North across the square, through the passage under the town hall, to the end of the north avenue.
+        let state = run(
+            PlayerInput::from_direction(Vec2::NEG_Y),
+            on_avenue(),
+            10_000,
+        );
+        assert!(state.position.z < -200.0, "{:?}", state.position);
+        assert_eq!(state.position.x, START.x);
         assert_eq!(state.position.y, 0.0);
+    }
+
+    #[test]
+    fn players_walk_up_onto_the_square() {
+        // From the south avenue to the raised square (15 cm up), which starts 43 m south of the center.
+        let state = run(
+            PlayerInput::from_direction(Vec2::NEG_Y),
+            on_avenue(),
+            64 * 12,
+        );
+        assert!(state.position.z < 40.0, "{:?}", state.position);
+        assert_eq!(state.position.y, 0.15);
+        assert!(state.is_grounded());
     }
 
     #[test]
     fn jumps_rise_and_land() {
         let jump = PlayerInput::new(Vec2::ZERO, Actions::JUMP);
-        let mut state = step(jump, PlayerState::default(), DT);
+        let mut state = step(jump, on_avenue(), DT);
         assert!(!state.is_grounded());
         let mut apex = 0.0_f32;
         let mut ticks = 1;
@@ -238,7 +272,7 @@ mod tests {
     #[test]
     fn players_cannot_jump_in_the_air() {
         let jump = PlayerInput::new(Vec2::ZERO, Actions::JUMP);
-        let mut state = step(jump, PlayerState::default(), DT);
+        let mut state = step(jump, on_avenue(), DT);
         // Holding jump in the air doesn't push the player up again: it only slows down.
         for _ in 0..10 {
             let next = step(jump, state, DT);
@@ -250,7 +284,7 @@ mod tests {
     #[test]
     fn holding_jump_jumps_again_on_landing() {
         let jump = PlayerInput::new(Vec2::ZERO, Actions::JUMP);
-        let mut state = step(jump, PlayerState::default(), DT);
+        let mut state = step(jump, on_avenue(), DT);
         let mut landings = 0;
         for _ in 0..200 {
             let next = step(jump, state, DT);
@@ -265,8 +299,8 @@ mod tests {
     #[test]
     fn players_move_horizontally_in_the_air() {
         let input = PlayerInput::new(Vec2::X, Actions::JUMP);
-        let state = run(input, default(), 10);
+        let state = run(input, on_avenue(), 10);
         assert!(!state.is_grounded());
-        assert!((state.position.x - 10.0 * WALK_SPEED * DT).abs() < 1e-4);
+        assert!((state.position.x - START.x - 10.0 * WALK_SPEED * DT).abs() < 1e-4);
     }
 }
