@@ -1,7 +1,7 @@
 # Status
 
 - **Feature:** `health-and-damage`
-- **Phase:** Design Complete — spec and ADR approved; implementation next.
+- **Phase:** Implementation Complete — verification in progress.
 - **Repo:** `sukid` (Rust workspace: `sukid_shared`, `sukid_server`, `sukid_client`)
 
 ## Phases
@@ -9,7 +9,7 @@
 - [x] Discovery (`.10x` created, findings in `decisions/*/_index.md`, tagged `[DISCOVERED]`)
 - [x] Brainstorming + spec (`.10x/specs/2026-11-26-health-bar-design.md`)
 - [x] Design + ADR (`.10x/adrs/001-server-authoritative-health.md`, `decisions/architect/health-and-damage.md`)
-- [ ] Implementation
+- [x] Implementation (`decisions/sde/health-and-damage.md`)
 - [ ] Verification (tests + security review)
 - [ ] Delivery (local build/test only — no CI or deployment target exists)
 

@@ -2,25 +2,23 @@
 
 ## Current state — 2026-11-26
 
-- Feature: `health-and-damage`, phase 1 only (health model + HUD bar; no damage source).
+- Feature `health-and-damage` is implemented; verification docs are next.
 - Spec: `.10x/specs/2026-11-26-health-bar-design.md`
 - ADR: `.10x/adrs/001-server-authoritative-health.md` (Accepted)
-- Design: `.10x/decisions/architect/health-and-damage.md`
+- Architecture: `.10x/decisions/architect/health-and-damage.md`
+- Implementation: `.10x/decisions/sde/health-and-damage.md`
 
-## For the SDE
+## What changed
 
-Implement in this order:
+- `shared`: `MAX_HEALTH`, `Health` component replicated with `.replicate()` (never predicted).
+- `server`: players spawn with `Health::full()`.
+- `client`: HUD life bar fed by the local player's replicated health.
+- `client/tests/end_to_end.rs`: asserts full health reaches a joined client.
 
-1. `shared/src/player.rs`: `MAX_HEALTH = 100.0`.
-2. `shared/src/protocol.rs`: `Health` (private `f32`, `full/current/fraction/damage/is_dead`), register `.replicate()`, unit tests.
-3. `server/src/players.rs`: spawn `Health::full()`.
-4. `client/src/ui.rs`: `palette::HEALTH`.
-5. `client/src/game/hud.rs`: bar + update system.
-6. `client/tests/end_to_end.rs`: health replication assertion.
-7. `cargo test --workspace`.
+## For QA / Security
 
-Constraints:
-
-- Health is never predicted and never written by a client.
-- The HUD must tolerate a missing local player and missing health.
-- Keep changes confined to the files listed in the architect decision.
+- Unit test: `health_is_clamped_and_damage_is_safe`.
+- Verify clippy and unit tests; the e2e suite has a pre-existing prediction assertion failure
+  in this environment (also fails on the untouched commit) — do not attribute it to this
+  feature.
+- Security: confirm health is server-write-only and cannot leave `0..=MAX_HEALTH`.
