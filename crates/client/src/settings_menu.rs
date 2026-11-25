@@ -287,6 +287,16 @@ const VIDEO: &[SettingSpec] = &[
         },
     },
     SettingSpec {
+        label: "Render scale",
+        control: Control::Slider {
+            get: |settings| settings.video.render_scale,
+            set: |settings, value| settings.video.render_scale = value,
+            range: settings::RENDER_SCALE_RANGE,
+            step: 0.05,
+            format: percentage,
+        },
+    },
+    SettingSpec {
         label: "Shadows",
         control: Control::Toggle {
             get: |settings| settings.video.shadows,

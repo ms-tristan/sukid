@@ -6,7 +6,9 @@
 use super::render::{INK, ToonMaterial, emissive, flat};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use bevy_mod_outline::{OutlineMode, OutlineVolume};
+use bevy_mod_outline::{
+    GenerateOutlineNormalsSettings, OutlineMeshExt, OutlineMode, OutlineVolume,
+};
 use sukid_shared::items::ItemKind;
 use sukid_shared::props::{PropKind, PropShape};
 
@@ -87,7 +89,7 @@ impl Part {
     }
 
     fn mesh(&self) -> Mesh {
-        match self.shape {
+        let mut mesh: Mesh = match self.shape {
             PartShape::Cuboid(size) => Cuboid::from_size(size).into(),
             PartShape::Sphere { radius } => Sphere::new(radius).into(),
             PartShape::Cylinder { radius, height } => Cylinder::new(radius, height).into(),
@@ -101,7 +103,14 @@ impl Part {
                 height,
             }
             .into(),
+        };
+        // Extruding along the normals of a hard edge would split the outline there.
+        if let Err(error) =
+            mesh.generate_outline_normals(&GenerateOutlineNormalsSettings::default())
+        {
+            warn!("Cannot outline a model: {error}");
         }
+        mesh
     }
 
     fn material(&self) -> ToonMaterial {
@@ -237,7 +246,9 @@ impl Models {
                         width: 2.0,
                         colour: INK,
                     },
-                    OutlineMode::FloodFlat,
+                    // Not a flood outline, as on the scenery: each would cost several passes over
+                    // the whole screen, and there can be hundreds of props.
+                    OutlineMode::ExtrudeReal,
                 ));
             }
         }

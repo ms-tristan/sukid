@@ -13,6 +13,7 @@ mod player_sounds;
 mod players;
 mod props;
 mod render;
+mod render_scale;
 mod world;
 
 use crate::AppState;
@@ -68,6 +69,7 @@ pub(crate) fn plugin(app: &mut App) {
         props::plugin,
         held_items::plugin,
         camera::plugin,
+        render_scale::plugin,
         aiming::plugin,
         input::plugin,
         hud::plugin,

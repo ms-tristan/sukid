@@ -22,6 +22,8 @@ pub(crate) const MOUSE_SENSITIVITY_RANGE: RangeInclusive<f32> = 0.1..=3.0;
 pub(crate) const INTERFACE_SCALE_RANGE: RangeInclusive<f32> = 0.75..=2.0;
 /// Vertical field of view, in degrees.
 pub(crate) const FIELD_OF_VIEW_RANGE: RangeInclusive<f32> = 35.0..=90.0;
+/// How many pixels the world is drawn with, compared to the window, on each axis.
+pub(crate) const RENDER_SCALE_RANGE: RangeInclusive<f32> = 0.5..=1.0;
 pub(crate) const VOLUME_RANGE: RangeInclusive<f32> = 0.0..=1.0;
 
 #[derive(Resource, Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -91,6 +93,8 @@ pub(crate) struct VideoSettings {
     pub vsync: bool,
     /// Vertical field of view, in degrees.
     pub field_of_view: f32,
+    /// The resolution of the world, compared to the window's: lower is faster but blurrier.
+    pub render_scale: f32,
     pub shadows: bool,
     pub anti_aliasing: bool,
 }
@@ -102,6 +106,7 @@ impl Default for VideoSettings {
             vsync: true,
             // Bevy's default perspective.
             field_of_view: 45.0,
+            render_scale: 1.0,
             shadows: true,
             anti_aliasing: true,
         }
@@ -171,6 +176,11 @@ impl Settings {
             video.field_of_view,
             FIELD_OF_VIEW_RANGE,
             defaults.video.field_of_view,
+        );
+        video.render_scale = clamp(
+            video.render_scale,
+            RENDER_SCALE_RANGE,
+            defaults.video.render_scale,
         );
         let audio = &mut self.audio;
         for (volume, default) in [
@@ -256,6 +266,7 @@ mod tests {
         settings.gameplay.mouse_sensitivity = 100.0;
         settings.hud.interface_scale = f32::NAN;
         settings.video.field_of_view = -5.0;
+        settings.video.render_scale = 0.01;
         settings.audio.master_volume = f32::INFINITY;
         settings.audio.effects_volume = 1.5;
         let settings = settings.sanitized();
@@ -268,6 +279,7 @@ mod tests {
             HudSettings::default().interface_scale
         );
         assert_eq!(settings.video.field_of_view, *FIELD_OF_VIEW_RANGE.start());
+        assert_eq!(settings.video.render_scale, *RENDER_SCALE_RANGE.start());
         assert_eq!(
             settings.audio.master_volume,
             AudioSettings::default().master_volume
