@@ -8,4 +8,4 @@
 
 ## Features
 
-- [health-and-damage](health-and-damage.md) — unit + e2e coverage; pre-existing e2e prediction failure documented.
+- [health-and-damage](health-and-damage.md) — unit + e2e coverage; all tests pass after rebasing onto master.

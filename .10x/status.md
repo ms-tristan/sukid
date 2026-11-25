@@ -15,11 +15,10 @@
 
 ## Test status
 
-- Unit: `cargo test --workspace --lib` — 17 passed.
+- Unit: `cargo test --workspace --lib` — 27 passed.
 - Lint: `cargo clippy --workspace --all-targets` — clean.
-- End-to-end: health replication assertion passes. The suite still fails at a **pre-existing**
-  prediction-agreement assertion that also fails on the untouched commit in this environment;
-  documented in the QA decision.
+- End-to-end: `cargo test -p sukid_client --test end_to_end` — 3 passed, including the health
+  replication assertion. (Rebased onto `origin/master`, which fixed the old prediction test.)
 
 ## Scope decision
 

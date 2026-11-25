@@ -15,18 +15,15 @@
 
 ## Results
 
-- `cargo test --workspace --lib` — **17 passed, 0 failed** (includes the new health test).
+Run after rebasing onto `origin/master` (`77134ef`), which fixed the prediction-convergence
+test:
+
+- `cargo test --workspace --lib` — **27 passed, 0 failed** (includes the new health test).
 - `cargo clippy --workspace --all-targets` — **clean**, no warnings.
-- `cargo test -p sukid_client --test end_to_end` —
-  - `unreachable_servers_are_reported` — passed.
-  - `players_join_move_see_each_other_and_cannot_drive_others` — the new health assertion
-    **passed**, then the test fails at the pre-existing prediction-agreement assertion
-    (`prediction [...] != server [...]`, ~2–14 cm on X). Verified as **pre-existing**: the
-    same test fails on the untouched commit with the changes stashed. It does not touch
-    health and is a timing-sensitive assertion in this environment.
+- `cargo test -p sukid_client --test end_to_end` — **3 passed, 0 failed**, including the new
+  health replication assertion in `players_join_move_see_each_other_and_cannot_drive_others`.
 
 ## Quality gate
 
-New code is covered by unit and end-to-end tests, and lints are clean. The workspace test
-suite as a whole is not green because of the unrelated, pre-existing prediction assertion.
-No bug was found in the health bar implementation.
+New code is covered by unit and end-to-end tests, lints are clean, and the workspace suite is
+green. No bug was found in the health bar implementation.

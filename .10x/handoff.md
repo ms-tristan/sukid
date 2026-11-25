@@ -3,6 +3,7 @@
 ## Current state — 2026-11-26
 
 - Feature `health-and-damage` is complete: health model, replication, HUD life bar.
+- Rebased onto `origin/master`; all unit, e2e and lint checks pass.
 - No damage source exists (user decision). The bar stays full during play.
 
 ## Artifacts
@@ -25,9 +26,8 @@ cargo run -p sukid_server
 cargo run -p sukid_client
 ```
 
-Known pre-existing issue: `players_join_move_see_each_other_and_cannot_drive_others` fails
-its prediction-agreement assertion on this machine (also on the untouched commit). The new
-health assertion in the same test passes before that point.
+Known issue: none. The old prediction-agreement failure was fixed upstream
+(`a69c9d1`) and the e2e suite is green after the rebase.
 
 ## To add a damage source next
 
