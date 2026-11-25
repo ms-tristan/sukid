@@ -1,19 +1,175 @@
-//! The play area: a flat, square floor at `y = 0`, centered on the origin.
+//! The play area: the town square and its avenues (see [`crate::city`]).
+//!
+//! This turns the city's colliders into movement rules: players are pushed out of obstacles, and
+//! stand on the highest one under their feet (the raised square, a floor). It must stay
+//! deterministic, like [`crate::player`].
 
+use std::sync::OnceLock;
+
+use crate::city::{self, AVENUE_END, Solid};
 use crate::player;
-use bevy::math::Vec3;
+use bevy::math::{Vec2, Vec3};
 
-/// Half the side length of the arena, in meters.
-pub const HALF_EXTENT: f32 = 25.0;
+/// Half the size of the playable area, in meters: the ends of the avenues.
+pub const HALF_EXTENT: Vec2 = Vec2::splat(AVENUE_END);
 
-/// Keeps a player inside the arena: between its walls, and on or above its floor.
+/// Height of the obstacles standing on the ground: nobody jumps over them.
+const OBSTACLE_HEIGHT: f32 = 6.0;
+
+/// How far below an obstacle's top a player still gets onto it, in meters: enough to walk up a
+/// curb or land after more than a tick of falling at full speed, too little to climb anything.
+const STEP_UP: f32 = 0.25;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Footprint {
+    /// `half` is the half size on the ground plane (x, z).
+    Box {
+        center: Vec2,
+        half: Vec2,
+    },
+    Cylinder {
+        center: Vec2,
+        radius: f32,
+    },
+}
+
+/// A city collider, as a footprint between two heights.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Obstacle {
+    footprint: Footprint,
+    bottom: f32,
+    top: f32,
+}
+
+impl From<Solid> for Obstacle {
+    fn from(solid: Solid) -> Self {
+        let (footprint, bottom, top) = match solid {
+            Solid::Box { center, half } => (Footprint::Box { center, half }, 0.0, OBSTACLE_HEIGHT),
+            Solid::Cylinder { center, radius } => {
+                (Footprint::Cylinder { center, radius }, 0.0, OBSTACLE_HEIGHT)
+            }
+            Solid::Block { center, size } => (
+                Footprint::Box {
+                    center: Vec2::new(center.x, center.z),
+                    half: Vec2::new(size.x, size.z) / 2.0,
+                },
+                center.y - size.y / 2.0,
+                center.y + size.y / 2.0,
+            ),
+        };
+        Self {
+            footprint,
+            bottom,
+            top,
+        }
+    }
+}
+
+impl Obstacle {
+    /// Whether feet at `y` are high enough to stand on it rather than bump into it.
+    fn is_below(&self, y: f32) -> bool {
+        y > self.top - STEP_UP
+    }
+
+    /// Whether a player with feet at `y` bumps into it.
+    fn blocks(&self, y: f32) -> bool {
+        !self.is_below(y) && y + player::HEIGHT > self.bottom
+    }
+
+    /// Whether the point `p` is on its footprint.
+    fn contains(&self, p: Vec2) -> bool {
+        match self.footprint {
+            Footprint::Box { center, half } => (p - center).abs().cmple(half).all(),
+            Footprint::Cylinder { center, radius } => p.distance(center) <= radius,
+        }
+    }
+
+    /// Pushes a circle of `radius` at `p` out of its footprint.
+    fn push_out(&self, p: Vec2, radius: f32) -> Vec2 {
+        match self.footprint {
+            Footprint::Cylinder { center, radius: r } => {
+                let offset = p - center;
+                let min = r + radius;
+                let distance = offset.length();
+                if distance >= min {
+                    p
+                } else if distance > 1e-6 {
+                    center + offset / distance * min
+                } else {
+                    center + Vec2::new(min, 0.0)
+                }
+            }
+            Footprint::Box { center, half } => {
+                let offset = p - center;
+                let closest = offset.clamp(-half, half);
+                let outside = offset - closest;
+                let distance = outside.length();
+                if distance >= radius {
+                    p
+                } else if distance > 1e-6 {
+                    center + closest + outside / distance * radius
+                } else {
+                    // The center is inside the box: leave by the nearest side.
+                    let depth = half - offset.abs();
+                    if depth.x < depth.y {
+                        Vec2::new(center.x + offset.x.signum() * (half.x + radius), p.y)
+                    } else {
+                        Vec2::new(p.x, center.y + offset.y.signum() * (half.y + radius))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// shortcut: every query scans all the city's colliders (about a thousand); add a spatial grid if
+/// the simulation shows up in profiles (many players, long rollbacks).
+fn obstacles() -> &'static [Obstacle] {
+    static OBSTACLES: OnceLock<Vec<Obstacle>> = OnceLock::new();
+    OBSTACLES.get_or_init(|| city::solids().iter().map(|&s| s.into()).collect())
+}
+
+/// Where players appear: in the middle of the avenues, all around the square.
+const SPAWNS: [Vec2; 6] = [
+    Vec2::new(0.0, 110.0),
+    Vec2::new(0.0, -170.0),
+    Vec2::new(110.0, 0.0),
+    Vec2::new(-110.0, 0.0),
+    Vec2::new(0.0, 160.0),
+    Vec2::new(-160.0, 0.0),
+];
+
+/// Free ground around every spawn point, in meters: nobody spawns against a wall.
+#[cfg(test)]
+const SPAWN_ROOM: f32 = 9.0;
+
+/// Every spawn point.
+pub fn spawn_points() -> impl Iterator<Item = Vec3> {
+    SPAWNS.into_iter().map(|p| Vec3::new(p.x, 0.0, p.y))
+}
+
+/// The height of the ground under a player: the top of what it stands on, or the floor.
+pub fn ground(position: Vec3) -> f32 {
+    let p = Vec2::new(position.x, position.z);
+    obstacles()
+        .iter()
+        .filter(|o| o.is_below(position.y) && o.contains(p))
+        .fold(0.0, |ground, o| ground.max(o.top))
+}
+
+/// Keeps a player inside the city, out of every obstacle, and on or above the ground.
 pub fn clamp(position: Vec3) -> Vec3 {
-    let limit = HALF_EXTENT - player::RADIUS;
-    Vec3::new(
-        position.x.clamp(-limit, limit),
-        position.y.max(0.0),
-        position.z.clamp(-limit, limit),
-    )
+    let mut p = Vec2::new(position.x, position.z);
+    // Twice, so a push out of one obstacle into a neighbour is corrected.
+    for _ in 0..2 {
+        for obstacle in obstacles().iter().filter(|o| o.blocks(position.y)) {
+            p = obstacle.push_out(p, player::RADIUS);
+        }
+    }
+    let limit = HALF_EXTENT - Vec2::splat(player::RADIUS);
+    p = p.clamp(-limit, limit);
+    let p = Vec3::new(p.x, position.y, p.y);
+    Vec3::new(p.x, p.y.max(ground(p)), p.z)
 }
 
 #[cfg(test)]
@@ -21,12 +177,49 @@ mod tests {
     use super::*;
 
     #[test]
-    fn players_stay_between_the_walls_and_above_the_floor() {
-        let limit = HALF_EXTENT - player::RADIUS;
-        assert_eq!(
-            clamp(Vec3::new(100.0, -1.0, -100.0)),
-            Vec3::new(limit, 0.0, -limit)
-        );
-        assert_eq!(clamp(Vec3::new(1.0, 2.0, 3.0)), Vec3::new(1.0, 2.0, 3.0));
+    fn players_are_pushed_out_of_obstacles() {
+        // Straight into the eastern fountain (radius 7.15 m, centered on (30, 0)) from the west
+        let p = clamp(Vec3::new(23.0, 0.15, 0.0));
+        assert!((p.x - (30.0 - 7.15 - player::RADIUS)).abs() < 1e-4, "{p}");
+    }
+
+    #[test]
+    fn players_step_onto_the_raised_square_and_off_it() {
+        assert_eq!(clamp(Vec3::new(0.0, 0.0, 0.0)), Vec3::new(0.0, 0.15, 0.0));
+        assert_eq!(ground(Vec3::new(0.0, 0.15, 0.0)), 0.15);
+        // Off the square, on the south avenue
+        assert_eq!(ground(Vec3::new(0.0, 0.15, 60.0)), 0.0);
+    }
+
+    #[test]
+    fn players_stay_inside_the_city_and_above_the_floor() {
+        let p = clamp(Vec3::new(0.0, -1.0, 500.0));
+        assert_eq!(p.y, 0.0);
+        assert!(p.z < AVENUE_END, "{p}");
+    }
+
+    #[test]
+    fn spawn_points_are_free() {
+        for spawn in spawn_points() {
+            assert_eq!(clamp(spawn), spawn, "spawn {spawn} is blocked");
+        }
+    }
+
+    #[test]
+    fn spawn_points_have_room_in_every_direction() {
+        for spawn in spawn_points() {
+            for direction in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y] {
+                let step = Vec3::new(direction.x, 0.0, direction.y) * 0.05;
+                let mut p = spawn;
+                for _ in 0..(SPAWN_ROOM / 0.05) as usize {
+                    p = clamp(p + step);
+                }
+                let expected = spawn + step * (SPAWN_ROOM / 0.05).floor();
+                assert!(
+                    p.distance(expected) < 0.01,
+                    "spawn {spawn} is blocked towards {direction}: {p}"
+                );
+            }
+        }
     }
 }

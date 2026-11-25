@@ -1,0 +1,92 @@
+[
+  {
+    "file": "house_00.glb",
+    "width": 7.0,
+    "storeys": 2,
+    "style": "timber"
+  },
+  {
+    "file": "house_01.glb",
+    "width": 7.0,
+    "storeys": 2,
+    "style": "stone"
+  },
+  {
+    "file": "house_02.glb",
+    "width": 7.0,
+    "storeys": 3,
+    "style": "timber"
+  },
+  {
+    "file": "house_03.glb",
+    "width": 7.0,
+    "storeys": 3,
+    "style": "stone"
+  },
+  {
+    "file": "house_04.glb",
+    "width": 7.0,
+    "storeys": 4,
+    "style": "timber"
+  },
+  {
+    "file": "house_05.glb",
+    "width": 8.5,
+    "storeys": 2,
+    "style": "timber"
+  },
+  {
+    "file": "house_06.glb",
+    "width": 8.5,
+    "storeys": 2,
+    "style": "stone"
+  },
+  {
+    "file": "house_07.glb",
+    "width": 8.5,
+    "storeys": 3,
+    "style": "timber"
+  },
+  {
+    "file": "house_08.glb",
+    "width": 8.5,
+    "storeys": 3,
+    "style": "stone"
+  },
+  {
+    "file": "house_09.glb",
+    "width": 8.5,
+    "storeys": 4,
+    "style": "timber"
+  },
+  {
+    "file": "house_10.glb",
+    "width": 10.0,
+    "storeys": 2,
+    "style": "timber"
+  },
+  {
+    "file": "house_11.glb",
+    "width": 10.0,
+    "storeys": 2,
+    "style": "stone"
+  },
+  {
+    "file": "house_12.glb",
+    "width": 10.0,
+    "storeys": 3,
+    "style": "timber"
+  },
+  {
+    "file": "house_13.glb",
+    "width": 10.0,
+    "storeys": 3,
+    "style": "stone"
+  },
+  {
+    "file": "house_14.glb",
+    "width": 10.0,
+    "storeys": 4,
+    "style": "timber"
+  }
+]

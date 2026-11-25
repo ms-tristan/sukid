@@ -1,15 +1,21 @@
 //! Third-person camera orbiting the local player.
 
 use super::players::{BodyHeight, LocalPlayer};
+use super::render::EV100;
 use super::{GameState, PresentationSystems};
 use crate::AppState;
 use crate::settings::Settings;
+use bevy::camera::{Exposure, Hdr};
 use bevy::input::InputSystems;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
+use bevy::light::ShadowFilteringMethod;
+use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
+use bevy::render::view::Tonemapping;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
-const SKY_COLOR: Color = Color::srgb(0.53, 0.68, 0.84);
+/// Behind the sky dome, only seen if it fails to load.
+const SKY_COLOR: Color = Color::srgb(0.16, 0.13, 0.20);
 /// Radians per pixel of mouse motion, at a sensitivity setting of 1.
 const BASE_MOUSE_SENSITIVITY: f32 = 0.003;
 const PITCH_RANGE: (f32, f32) = (-1.3, 0.25);
@@ -69,8 +75,33 @@ fn spawn_camera(mut commands: Commands) {
             clear_color: ClearColorConfig::Custom(SKY_COLOR),
             ..default()
         },
+        // The toon shader is tuned for this exposure (see `render`).
+        Hdr,
+        Tonemapping::TonyMcMapface,
+        Exposure { ev100: EV100 },
+        Bloom {
+            intensity: 0.02,
+            ..Bloom::NATURAL
+        },
+        // A soft shadow filter, cut sharp again by the cel shader: a hard but smooth edge.
+        ShadowFilteringMethod::Gaussian,
+        Projection::Perspective(PerspectiveProjection {
+            far: 3000.0,
+            ..default()
+        }),
+        // Evening haze: the distance melts into the sky.
+        DistanceFog {
+            color: Color::srgb(0.17, 0.14, 0.20),
+            falloff: FogFalloff::from_visibility_colors(
+                1500.0,
+                Color::srgb(0.15, 0.13, 0.20),
+                Color::srgb(0.45, 0.27, 0.20),
+            ),
+            ..default()
+        },
         AmbientLight {
-            brightness: 400.0,
+            color: Color::srgb(0.55, 0.58, 0.85),
+            brightness: 250.0,
             ..default()
         },
         OrbitCamera::default(),
