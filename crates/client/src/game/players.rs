@@ -27,8 +27,6 @@ const CHARACTER_MODEL: &str = "models/characters/character.glb";
 const HAND_BONE: &str = "mixamorig:RightHand";
 /// The glTF animation names of the character's clips, in the order of [`Clip`].
 const CLIPS: [&str; 4] = ["idle", "walk", "run", "jump"];
-/// How fast the body reaches its new height when crouching or standing up, per second: the
-/// stance changes at once in the simulation, but snapping the body would look jarring.
 /// Where the jump clip is when the feet leave the ground, in seconds: before that, the character
 /// crouches to push off, but the simulation lifts the player at once. The clip's own takeoff and
 /// touchdown (read from its knee bending) are 0.65 s and 1.35 s, as long as a jump on flat ground.
@@ -36,6 +34,8 @@ const JUMP_CLIP_TAKEOFF: f32 = 0.65;
 /// How long a player must be on the ground before the jump clip gives way: when jump is held,
 /// players touch the ground for a tick or two between jumps, and the clip must go on, to restart.
 const LANDING_GRACE: f32 = 0.08;
+/// How fast the body reaches its new height when crouching or standing up, per second: the
+/// stance changes at once in the simulation, but snapping the body would look jarring.
 const STANCE_SMOOTHING: f32 = 18.0;
 /// The speed that picks the clip is the distance covered over this many seconds. Frames don't
 /// cover equal distances (the simulation ticks at a fixed rate, whatever the frame rate), so a
@@ -49,6 +49,12 @@ const RUN_HYSTERESIS: f32 = 0.7;
 /// Below this speed a walking player stops; above [`WALK_START_SPEED`] an idle one starts walking.
 const WALK_STOP_SPEED: f32 = 0.6;
 const WALK_START_SPEED: f32 = 1.0;
+/// How far above the ground a player still counts as on it, in meters.
+const GROUND_MARGIN: f32 = 0.01;
+/// A player is going up when it rises by more than this in a frame, in meters.
+const RISE_THRESHOLD: f32 = 0.001;
+/// How long one clip takes to give way to the next.
+const CLIP_BLEND: Duration = Duration::from_millis(200);
 
 /// Marks the player entities whose visuals were spawned.
 #[derive(Component)]
@@ -98,6 +104,33 @@ impl Motion {
         // Until a full window has been seen, the missing time counts as standing still.
         self.window.1 / self.window.0.max(SPEED_WINDOW)
     }
+
+    /// Records whether a frame ends on the ground, and whether the player went up during it.
+    fn footing(&mut self, dt: f32, on_ground: bool, lifted: bool) -> Footing {
+        self.grounded_for = if on_ground {
+            self.grounded_for + dt
+        } else {
+            0.0
+        };
+        // Only the jump clip waits before giving way: other clips react at once.
+        let grounded =
+            self.grounded_for >= LANDING_GRACE || (on_ground && self.clip != Clip::Jump);
+        let jump_started = lifted && !self.rising;
+        self.rising = lifted;
+        Footing {
+            grounded,
+            jump_started,
+        }
+    }
+}
+
+/// What the animation makes of a player's relation to the ground.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Footing {
+    /// Whether to play a clip of the ground rather than the jump.
+    grounded: bool,
+    /// Whether the player just began to go up.
+    jump_started: bool,
 }
 
 /// The clip for a player moving at `speed`; `previous` is the clip it was playing. Changing clip
@@ -332,21 +365,19 @@ fn animate(
         let moved = motion
             .last
             .map_or(0.0, |last| (position - last).xz().length());
-        let lifted = motion.last.is_some_and(|last| position.y - last.y > 0.001);
+        let lifted = motion
+            .last
+            .is_some_and(|last| position.y - last.y > RISE_THRESHOLD);
         motion.last = Some(position);
         let speed = motion.observe(dt, moved);
 
         // Players also stand on props, which aren't part of the ground.
-        let on_ground = vertical_velocity.0 == 0.0 || position.y <= arena::ground(position) + 0.01;
-        motion.grounded_for = if on_ground {
-            motion.grounded_for + dt
-        } else {
-            0.0
-        };
-        let grounded =
-            motion.grounded_for >= LANDING_GRACE || (on_ground && motion.clip != Clip::Jump);
-        let jump_started = lifted && !motion.rising;
-        motion.rising = lifted;
+        let on_ground = vertical_velocity.0 == 0.0
+            || position.y <= arena::ground(position) + GROUND_MARGIN;
+        let Footing {
+            grounded,
+            jump_started,
+        } = motion.footing(dt, on_ground, lifted);
         let clip = choose_clip(motion.clip, speed, grounded);
         motion.clip = clip;
         let node = character.nodes[clip as usize];
@@ -354,7 +385,7 @@ fn animate(
             continue;
         };
         if !animation_player.is_playing_animation(node) {
-            let active = transitions.play(&mut animation_player, node, Duration::from_millis(200));
+            let active = transitions.play(&mut animation_player, node, CLIP_BLEND);
             if clip == Clip::Jump {
                 active.seek_to(JUMP_CLIP_TAKEOFF);
             } else {
@@ -515,5 +546,70 @@ mod tests {
         let middle = (player::WALK_SPEED + player::RUN_SPEED) / 2.0;
         assert_eq!(choose_clip(Clip::Run, middle, true), Clip::Run);
         assert_eq!(choose_clip(Clip::Walk, middle, true), Clip::Walk);
+    }
+
+    const FRAME: f32 = 1.0 / 60.0;
+
+    /// Plays frames of `(on the ground, going up)` and returns the clip of each, standing still,
+    /// along with whether a jump started on it.
+    fn jumps(motion: &mut Motion, frames: &[(bool, bool)]) -> Vec<(Clip, bool)> {
+        frames
+            .iter()
+            .map(|&(on_ground, lifted)| {
+                let footing = motion.footing(FRAME, on_ground, lifted);
+                motion.clip = choose_clip(motion.clip, 0.0, footing.grounded);
+                (motion.clip, footing.jump_started)
+            })
+            .collect()
+    }
+
+    const STANDING: (bool, bool) = (true, false);
+    const GOING_UP: (bool, bool) = (false, true);
+    const FALLING: (bool, bool) = (false, false);
+
+    #[test]
+    fn each_jump_starts_once() {
+        let mut motion = Motion::default();
+        let mut frames = vec![STANDING; 10];
+        frames.extend([GOING_UP; 20]);
+        frames.extend([FALLING; 20]);
+        let played = jumps(&mut motion, &frames);
+        let starts: Vec<usize> = (0..played.len()).filter(|&i| played[i].1).collect();
+        assert_eq!(starts, [10]);
+        assert!(played[10..].iter().all(|&(clip, _)| clip == Clip::Jump));
+    }
+
+    #[test]
+    fn jumps_in_a_row_keep_the_jump_clip_and_each_one_starts() {
+        let mut motion = Motion::default();
+        let mut frames = Vec::new();
+        for _ in 0..3 {
+            frames.extend([GOING_UP; 20]);
+            frames.extend([FALLING; 20]);
+            // Jump is held: the player barely touches the ground.
+            frames.push(STANDING);
+        }
+        let played = jumps(&mut motion, &frames);
+        assert_eq!(played.iter().filter(|&&(_, started)| started).count(), 3);
+        assert!(played.iter().all(|&(clip, _)| clip == Clip::Jump));
+    }
+
+    #[test]
+    fn the_jump_clip_gives_way_once_the_player_has_landed_for_a_moment() {
+        let mut motion = Motion::default();
+        jumps(&mut motion, &[GOING_UP; 10]);
+        let landed = jumps(&mut motion, &[STANDING; 12]);
+        let first_idle = landed.iter().position(|&(clip, _)| clip == Clip::Idle);
+        // The first frame at which the time on the ground reaches the grace period.
+        let expected = (LANDING_GRACE / FRAME).ceil() as usize - 1;
+        assert_eq!(first_idle, Some(expected), "{landed:?}");
+    }
+
+    #[test]
+    fn players_who_are_not_jumping_are_on_the_ground_at_once() {
+        let mut motion = Motion::default();
+        assert!(motion.footing(FRAME, true, false).grounded);
+        // Going up a step or a ramp doesn't start the jump clip.
+        assert!(motion.footing(FRAME, true, true).grounded);
     }
 }
