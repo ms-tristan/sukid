@@ -11,6 +11,8 @@ confidence-threshold = 0.9
 allow = [
   "MIT",
   "MIT-0",
+  # File-level copyleft, no obligation for our binaries (option-ext, through dirs).
+  "MPL-2.0",
   "Apache-2.0",
   "Apache-2.0 WITH LLVM-exception",
   "BSD-2-Clause",
