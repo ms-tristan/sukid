@@ -59,6 +59,17 @@ README).
 - Only master saves Rust caches (they are large); PRs restore them.
 - Windows minutes cost double on this private repo: don't add Windows or macOS jobs to PRs.
 
+## Skills (`.claude/skills/`)
+
+- `ponytail`: smallest complete change.
+- `rust-best-practices`, `rust-review` (from [BeautifulRust](https://github.com/morganlinton/BeautifulRust)):
+  idiomatic Rust and reviews; `rust-best-practices/references/bevy.md` lists Bevy bugs that compile.
+- `bevy` and `bevy-*` (from [bevy-skills](https://github.com/chrisgliddon/bevy-skills)), for
+  Bevy 0.20. Read `bevy` first. Its table also names skills not vendored here (physics is Rapier,
+  not Avian: ignore it). The `bevy-migration-*` skills catch pre-0.20 APIs from training data.
+- Vendored copies, MIT (each folder keeps its `LICENSE`). Update by copying again from upstream.
+- None covers Lightyear or Avian: follow this file and the README's Netcode section.
+
 ## Other files
 
 - `.10x/`: specs, ADRs and decision logs from earlier feature work (status in `.10x/status.md`).
