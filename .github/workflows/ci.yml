@@ -9,7 +9,19 @@ on:
     branches: [master]
     tags: ["v*"]
     # Files that never change the build: a change touching only these skips the CI.
-    paths-ignore: &docs ["**.md", ".10x/**", ".claude/**", "tools/**", "LICENSE", ".gitignore", ".github/dependabot.yml"]
+    paths-ignore: &docs
+      - "**.md"
+      - .10x/**
+      - .claude/**
+      - tools/**
+      - LICENSE
+      - .gitignore
+      - .github/dependabot.yml
+      - .github/CODEOWNERS
+      - .github/workflows/protocol.yml
+      - .github/workflows/release-please.yml
+      - release-please-config.json
+      - .release-please-manifest.json
   pull_request:
     paths-ignore: *docs
   workflow_dispatch:
@@ -191,5 +203,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" sukid-linux.tar.gz sukid-windows.zip \
-            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+          # Release Please already created the release, with the changelog: only attach the files.
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" sukid-linux.tar.gz sukid-windows.zip \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" sukid-linux.tar.gz sukid-windows.zip \
+              --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+          fi
