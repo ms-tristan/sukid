@@ -7,14 +7,13 @@
 
 use std::collections::HashMap;
 
-use super::render::{INK, Pattern, ShadowArea, ToonMaterial, emissive, flat, patterned};
+use super::render::{InkHull, Pattern, ShadowArea, ToonMaterial, emissive, flat, patterned};
 use crate::AppState;
 use bevy::asset::RenderAssetUsages;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
-use bevy_mod_outline::{OutlineMode, OutlineVolume};
 use sukid_shared::city::{self, Canvas, HouseKind, Model, PLASTERS, Paint, Shape};
 
 const ZONE: f32 = 80.0;
@@ -141,6 +140,7 @@ fn build_city(
     models: Res<CityModels>,
     gltfs: Res<Assets<Gltf>>,
     gltf_meshes: Res<Assets<GltfMesh>>,
+    ink: Res<InkHull>,
 ) {
     let mut canvas = CityCanvas {
         houses: models.houses.iter().map(|(kind, _)| *kind).collect(),
@@ -160,7 +160,7 @@ fn build_city(
         lights: Vec::new(),
     };
     city::build(&mut canvas);
-    canvas.finish(&mut commands, &mut meshes);
+    canvas.finish(&mut commands, &mut meshes, &ink);
 }
 
 /// The scenery materials, created once.
@@ -383,7 +383,7 @@ impl CityCanvas {
     }
 
     /// Spawns the merged meshes (outlined with bevy_mod_outline) and the lights.
-    fn finish(self, commands: &mut Commands, meshes: &mut Assets<Mesh>) {
+    fn finish(self, commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &InkHull) {
         // The sun's shadow map covers exactly what casts a shadow.
         let (min, max) = self
             .batches
@@ -395,21 +395,19 @@ impl CityCanvas {
             });
         commands.insert_resource(ShadowArea { min, max });
         for (key, (material, batch)) in self.batches {
+            let mesh = meshes.add(batch.into_mesh());
             let mut e = commands.spawn((
                 CityPart,
                 DespawnOnExit(AppState::InGame),
-                Mesh3d(meshes.add(batch.into_mesh())),
+                Mesh3d(mesh.clone()),
                 MeshMaterial3d(material),
-                // The ink line, computed in screen space (jump flood): the same width everywhere.
-                OutlineVolume {
-                    visible: key.outlined,
-                    width: 2.0,
-                    colour: INK,
-                },
-                OutlineMode::FloodFlat,
             ));
             if !key.casts_shadow {
                 e.insert(NotShadowCaster);
+            }
+            if key.outlined {
+                // The ink line, a constant number of pixels wide.
+                commands.spawn((CityPart, DespawnOnExit(AppState::InGame), ink.outline(mesh)));
             }
         }
         for (transform, intensity, range) in self.lights {

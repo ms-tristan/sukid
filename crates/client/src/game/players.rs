@@ -10,12 +10,12 @@
 //! the end of the frame, so a single system copies them into the `Transform`.
 
 use super::PresentationSystems;
-use super::render::{INK, ToonMaterial, flat};
+use super::render::{InkHull, ToonMaterial, flat};
 use bevy::gltf::GltfMaterialName;
 use bevy::math::ops;
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
-use bevy_mod_outline::{OutlineMode, OutlineVolume};
+use bevy::mesh::skinning::SkinnedMesh;
 use core::f32::consts::PI;
 use core::time::Duration;
 use lightyear::prelude::{Controlled, FrameInterpolate, Predicted};
@@ -128,7 +128,8 @@ fn setup_character(
     ready: On<WorldInstanceReady>,
     bodies: Query<(&Body, &ChildOf)>,
     children: Query<&Children>,
-    zones: Query<&GltfMaterialName, With<Mesh3d>>,
+    zones: Query<(&GltfMaterialName, &Mesh3d, Option<&SkinnedMesh>)>,
+    ink: Res<InkHull>,
     drawn: Query<&MeshMaterial3d<StandardMaterial>>,
     animation_players: Query<(), With<AnimationPlayer>>,
     gltfs: Res<Assets<Gltf>>,
@@ -153,7 +154,7 @@ fn setup_character(
         character.nodes = nodes;
     }
     for entity in children.iter_descendants(ready.entity) {
-        if let Ok(zone) = zones.get(entity) {
+        if let Ok((zone, mesh, skin)) = zones.get(entity) {
             // The face keeps its drawing, unshaded like an anime face, cut out along its transparency.
             if matches!(zone.0.as_str(), "eyes" | "mouth") {
                 if let Ok(face) = drawn.get(entity)
@@ -172,15 +173,13 @@ fn setup_character(
             commands
                 .entity(entity)
                 .remove::<MeshMaterial3d<StandardMaterial>>()
-                .insert((
-                    MeshMaterial3d(materials.add(flat(color))),
-                    OutlineVolume {
-                        visible: true,
-                        width: 2.0,
-                        colour: INK,
-                    },
-                    OutlineMode::FloodFlat,
-                ));
+                .insert(MeshMaterial3d(materials.add(flat(color))));
+            // The ink line: a second copy of the mesh, deformed by the same skeleton.
+            let hull = commands.spawn(ink.outline(mesh.0.clone())).id();
+            if let Some(skin) = skin {
+                commands.entity(hull).insert(skin.clone());
+            }
+            commands.entity(entity).add_child(hull);
         }
         if animation_players.contains(entity) {
             commands.entity(entity).insert((

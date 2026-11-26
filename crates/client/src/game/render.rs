@@ -7,7 +7,10 @@ use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
-use bevy_mod_outline::OutlinePlugin;
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
+use bevy::render::render_resource::{Face, RenderPipelineDescriptor, SpecializedMeshPipelineError};
+use bevy::light::NotShadowCaster;
 
 /// Lighting is tuned so the shader knows what "full sunlight" means.
 pub(super) const SUN_ILLUMINANCE: f32 = 10_000.0;
@@ -97,8 +100,14 @@ pub(super) fn emissive(colour: LinearRgba) -> ToonMaterial {
 pub(super) fn plugin(app: &mut App) {
     app.add_plugins((
         MaterialPlugin::<ToonMaterial>::default(),
-        OutlinePlugin::JUMP_FLOOD,
+        MaterialPlugin::<Hull>::default(),
     ))
+    .add_systems(Startup, |mut commands: Commands, mut hulls: ResMut<Assets<Hull>>| {
+        commands.insert_resource(InkHull(hulls.add(Hull {
+            colour: INK.into(),
+            width: 2.0,
+        })));
+    })
     // One 8192 px sun shadow map over the whole city: about 7 cm per texel.
     .insert_resource(DirectionalLightShadowMap { size: 8192 })
     .add_systems(
@@ -164,5 +173,54 @@ fn fix_sun_shadow(
         for view in cascades.cascades.values_mut() {
             *view = vec![cascade.clone()];
         }
+    }
+}
+
+/// The ink outline material: see hull.wesl.
+#[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
+pub(super) struct Hull {
+    #[uniform(0)]
+    colour: LinearRgba,
+    /// Half of the line's width, in pixels.
+    #[uniform(0)]
+    width: f32,
+}
+
+impl Material for Hull {
+    fn vertex_shader() -> ShaderRef {
+        "shaders/hull.wesl".into()
+    }
+
+    fn fragment_shader() -> ShaderRef {
+        "shaders/hull.wesl".into()
+    }
+
+    fn enable_prepass() -> bool {
+        false
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        // Only the back of the shell is drawn: its rim shows around the model.
+        descriptor.primitive.cull_mode = Some(Face::Front);
+        Ok(())
+    }
+}
+
+#[derive(Resource)]
+pub(super) struct InkHull(Handle<Hull>);
+
+impl InkHull {
+    /// The components of an entity drawing the outline of `mesh`.
+    pub(super) fn outline(&self, mesh: Handle<Mesh>) -> impl Bundle {
+        (Mesh3d(mesh), MeshMaterial3d(self.0.clone()), NotShadowCaster)
     }
 }
