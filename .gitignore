@@ -1,1 +1,3 @@
 /target
+# Personal Claude Code settings; the shared ones are .claude/settings.json.
+/.claude/settings.local.json
