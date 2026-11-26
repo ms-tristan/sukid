@@ -7,7 +7,8 @@
 
 use std::collections::HashMap;
 
-use super::render::{Inked, Pattern, ShadowArea, ToonMaterial, emissive, flat, patterned};
+use super::outline::Inked;
+use super::render::{Pattern, ShadowArea, ToonMaterial, emissive, flat, patterned};
 use crate::AppState;
 use bevy::asset::RenderAssetUsages;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};

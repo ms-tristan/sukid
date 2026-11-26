@@ -3,7 +3,8 @@
 //! Models are assembled from simple shapes. They're only looks: collisions follow the prop's
 //! [definition](sukid_shared::props::PropDefinition), which is the same on every side.
 
-use super::render::{Inked, ToonMaterial, emissive, flat, smoothed};
+use super::outline::{Inked, smoothed};
+use super::render::{ToonMaterial, emissive, flat};
 use bevy::camera::visibility::RenderLayers;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
