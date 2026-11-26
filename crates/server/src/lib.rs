@@ -1,11 +1,16 @@
 //! The authoritative Sukid game server.
 //!
-//! The server owns the game state: it simulates every player from the inputs the clients send,
-//! and replicates the result to them. Add [`ServerPlugin`] to a headless app (see `main.rs`).
+//! The server owns the game state: it simulates every player from the inputs the clients send, and
+//! the physics of every prop, and replicates the result to them. Add [`ServerPlugin`] to a headless app (see `main.rs`).
 
 mod auth;
+mod grabs;
+mod items;
+mod level;
 mod network;
+mod physics;
 mod players;
+mod props;
 mod settings;
 
 pub use network::ServerListenAddr;
@@ -29,6 +34,14 @@ impl Plugin for ServerPlugin {
         // The protocol must be registered after Lightyear's plugins.
         app.add_plugins(SharedPlugin);
         app.insert_resource(self.settings.clone());
-        app.add_plugins((network::plugin, players::plugin));
+        app.add_plugins((
+            network::plugin,
+            players::plugin,
+            physics::plugin,
+            props::plugin,
+            level::plugin,
+            grabs::plugin,
+            items::plugin,
+        ));
     }
 }

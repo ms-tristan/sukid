@@ -19,10 +19,12 @@ use bevy_mod_outline::{OutlineMode, OutlineVolume};
 use core::f32::consts::PI;
 use core::time::Duration;
 use lightyear::prelude::{Controlled, FrameInterpolate, Predicted};
-use sukid_shared::protocol::{Heading, PlayerId, Position, Stance};
+use sukid_shared::protocol::{Heading, PlayerId, Position, Stance, VerticalVelocity};
 use sukid_shared::{arena, player};
 
 const CHARACTER_MODEL: &str = "models/characters/character.glb";
+/// The bone of the character's skeleton that holds items.
+const HAND_BONE: &str = "mixamorig:RightHand";
 /// The glTF animation names of the character's clips, in the order of [`Clip`].
 const CLIPS: [&str; 4] = ["idle", "walk", "run", "jump"];
 /// How fast the body reaches its new height when crouching or standing up, per second: the
@@ -65,12 +67,38 @@ enum Clip {
     Jump,
 }
 
+/// The right hand of a player, where what it holds is shown.
+#[derive(Component, Clone, Copy, Debug)]
+pub(super) struct Hand {
+    /// A child of the player entity.
+    pub entity: Entity,
+    /// Where the skeleton has it, relative to the player.
+    pub position: Vec3,
+}
+
+impl Hand {
+    /// Until the model is loaded.
+    const DEFAULT_POSITION: Vec3 = Vec3::new(0.4, 0.9, -0.1);
+}
+
+/// The bone of a player's skeleton that its [`Hand`] follows.
+#[derive(Component, Clone, Copy, Debug)]
+struct HandBone(Entity);
+
 /// Filter matching the player controlled by this client.
 pub(super) type LocalPlayer = (With<PlayerVisuals>, With<Controlled>);
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(Startup, load_character);
-    app.add_systems(Update, (spawn_visuals, enable_frame_interpolation, animate));
+    app.add_systems(
+        Update,
+        (
+            spawn_visuals,
+            enable_frame_interpolation,
+            animate,
+            follow_hand_bones,
+        ),
+    );
     app.add_systems(
         PostUpdate,
         (sync_transforms, animate_stance).in_set(PresentationSystems::SyncTransforms),
@@ -119,6 +147,19 @@ fn spawn_visuals(
                 Transform::from_rotation(Quat::from_rotation_y(PI)),
             )],
         ));
+        // After the body: inserting `children!` replaces the existing children.
+        let hand = commands
+            .spawn((
+                Name::new("Hand"),
+                ChildOf(entity),
+                Transform::from_translation(Hand::DEFAULT_POSITION),
+                Visibility::default(),
+            ))
+            .id();
+        commands.entity(entity).insert(Hand {
+            entity: hand,
+            position: Hand::DEFAULT_POSITION,
+        });
     }
 }
 
@@ -128,6 +169,7 @@ fn setup_character(
     ready: On<WorldInstanceReady>,
     bodies: Query<(&Body, &ChildOf)>,
     children: Query<&Children>,
+    names: Query<&Name>,
     zones: Query<&GltfMaterialName, With<Mesh3d>>,
     drawn: Query<&MeshMaterial3d<StandardMaterial>>,
     animation_players: Query<(), With<AnimationPlayer>>,
@@ -182,6 +224,12 @@ fn setup_character(
                     OutlineMode::FloodFlat,
                 ));
         }
+        if names
+            .get(entity)
+            .is_ok_and(|name| name.as_str() == HAND_BONE)
+        {
+            commands.entity(player).insert(HandBone(entity));
+        }
         if animation_players.contains(entity) {
             commands.entity(entity).insert((
                 AnimationGraphHandle(character.graph.clone()),
@@ -210,14 +258,14 @@ fn zone_color(zone: &str) -> Color {
 fn animate(
     time: Res<Time>,
     character: Res<CharacterAssets>,
-    mut players: Query<(&Transform, &mut Motion, &Rig)>,
+    mut players: Query<(&Transform, &VerticalVelocity, &mut Motion, &Rig)>,
     mut animation_players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 || character.nodes.is_empty() {
         return;
     }
-    for (transform, mut motion, &Rig(rig)) in &mut players {
+    for (transform, vertical_velocity, mut motion, &Rig(rig)) in &mut players {
         let position = transform.translation;
         let moved = motion
             .last
@@ -225,7 +273,8 @@ fn animate(
         motion.last = Some(position);
         motion.speed += (moved / dt - motion.speed) * (SPEED_SMOOTHING * dt).min(1.0);
 
-        let grounded = position.y <= arena::ground(position) + 0.01;
+        // Players also stand on props, which aren't part of the ground.
+        let grounded = vertical_velocity.0 == 0.0 || position.y <= arena::ground(position) + 0.01;
         let clip = if !grounded {
             Clip::Jump
         } else if motion.speed > (player::WALK_SPEED + player::RUN_SPEED) / 2.0 {
@@ -244,6 +293,22 @@ fn animate(
             if clip != Clip::Jump {
                 active.repeat();
             }
+        }
+    }
+}
+
+/// Keeps the hands of players where their animated skeleton has them.
+///
+/// Only their position: items stay pointed where the player faces, whatever the arm does. Both
+/// transforms are those of the last frame, so the hand is consistent with the body.
+fn follow_hand_bones(
+    mut players: Query<(&GlobalTransform, &HandBone, &mut Hand)>,
+    bones: Query<&GlobalTransform>,
+) {
+    for (player, bone, mut hand) in &mut players {
+        if let Ok(bone) = bones.get(bone.0) {
+            let world_to_player = player.affine().inverse();
+            hand.position = world_to_player.transform_point3(bone.translation());
         }
     }
 }
@@ -281,10 +346,7 @@ fn animate_stance(
     mut bodies: Query<&mut Transform, With<Body>>,
 ) {
     for (stance, mut height, children) in &mut players {
-        let target = match stance {
-            Stance::Standing => player::HEIGHT,
-            Stance::Crouching => player::CROUCH_HEIGHT,
-        };
+        let target = player::body_height(*stance);
         if height.0 == target {
             continue;
         }

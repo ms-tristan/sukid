@@ -3,12 +3,15 @@
 //! This turns the city's colliders into movement rules: players are pushed out of obstacles, and
 //! stand on the highest one under their feet (the raised square, a floor). It must stay
 //! deterministic, like [`crate::player`].
+//!
+//! They're also turned into a single collision [`collider`], which stops props, aims and shots.
 
 use std::sync::OnceLock;
 
 use crate::city::{self, AVENUE_END, Solid};
 use crate::player;
-use bevy::math::{Vec2, Vec3};
+use avian3d::prelude::Collider;
+use bevy::math::{Quat, Vec2, Vec3};
 
 /// Half the size of the playable area, in meters: the ends of the avenues.
 pub const HALF_EXTENT: Vec2 = Vec2::splat(AVENUE_END);
@@ -19,6 +22,13 @@ const OBSTACLE_HEIGHT: f32 = 6.0;
 /// How far below an obstacle's top a player still gets onto it, in meters: enough to walk up a
 /// curb or land after more than a tick of falling at full speed, too little to climb anything.
 const STEP_UP: f32 = 0.25;
+
+/// How high the obstacles standing on the ground stop props, in meters: higher than anyone throws
+/// one, as it would be lost on top.
+const BARRIER_HEIGHT: f32 = 40.0;
+
+/// How thick the ground and the limits of the city are, in meters: enough to let nothing through.
+const BARRIER_THICKNESS: f32 = 10.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Footprint {
@@ -172,6 +182,60 @@ pub fn clamp(position: Vec3) -> Vec3 {
     Vec3::new(p.x, p.y.max(ground(p)), p.z)
 }
 
+/// The collision shape of the city, with its ground and its limits, in world space.
+pub fn collider() -> &'static Collider {
+    static COLLIDER: OnceLock<Collider> = OnceLock::new();
+    COLLIDER.get_or_init(|| {
+        let extent = 2.0 * (HALF_EXTENT + Vec2::splat(BARRIER_THICKNESS));
+        let ground = (
+            Vec3::NEG_Y * BARRIER_THICKNESS / 2.0,
+            Vec3::new(extent.x, BARRIER_THICKNESS, extent.y),
+        );
+        let limits = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].map(|outwards| {
+            let edge = Vec3::new(HALF_EXTENT.x, 0.0, HALF_EXTENT.y) * outwards;
+            let center = edge + outwards * BARRIER_THICKNESS / 2.0;
+            let size = if outwards.x == 0.0 {
+                Vec3::new(extent.x, BARRIER_HEIGHT, BARRIER_THICKNESS)
+            } else {
+                Vec3::new(BARRIER_THICKNESS, BARRIER_HEIGHT, extent.y)
+            };
+            (center + Vec3::Y * BARRIER_HEIGHT / 2.0, size)
+        });
+        let boundaries = core::iter::once(ground)
+            .chain(limits)
+            .map(|(center, size)| (center, Collider::cuboid(size.x, size.y, size.z)));
+        let shapes = boundaries
+            .chain(city::solids().iter().copied().map(solid_collider))
+            .map(|(center, collider)| (center, Quat::IDENTITY, collider))
+            .collect();
+        Collider::compound(shapes)
+    })
+}
+
+/// Where a city collider is centered, and its collision shape.
+fn solid_collider(solid: Solid) -> (Vec3, Collider) {
+    let standing = |center: Vec2| Vec3::new(center.x, BARRIER_HEIGHT / 2.0, center.y);
+    match solid {
+        Solid::Box { center, half } => (
+            standing(center),
+            Collider::cuboid(2.0 * half.x, BARRIER_HEIGHT, 2.0 * half.y),
+        ),
+        Solid::Cylinder { center, radius } => {
+            (standing(center), Collider::cylinder(radius, BARRIER_HEIGHT))
+        }
+        Solid::Block { center, size } => (center, Collider::cuboid(size.x, size.y, size.z)),
+    }
+}
+
+/// How far the line from `origin` along `direction` (a unit vector) goes before it meets the ground,
+/// an obstacle or the limits of the city. `None` if it's further than `range`.
+pub fn raycast(origin: Vec3, direction: Vec3, range: f32) -> Option<f32> {
+    collider()
+        // Not solid: a line starting inside an obstacle (as a camera against a wall) leaves it.
+        .cast_ray(Vec3::ZERO, Quat::IDENTITY, origin, direction, range, false)
+        .map(|(distance, _)| distance)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,6 +260,33 @@ mod tests {
         let p = clamp(Vec3::new(0.0, -1.0, 500.0));
         assert_eq!(p.y, 0.0);
         assert!(p.z < AVENUE_END, "{p}");
+    }
+
+    #[test]
+    fn lines_stop_at_the_ground_and_at_obstacles() {
+        // Down to the raised square, and to the avenue.
+        let square = raycast(Vec3::new(0.0, 2.0, 0.0), Vec3::NEG_Y, 10.0).unwrap();
+        assert!((square - 1.85).abs() < 1e-3, "{square}");
+        let avenue = raycast(Vec3::new(2.0, 2.0, 110.0), Vec3::NEG_Y, 10.0).unwrap();
+        assert!((avenue - 2.0).abs() < 1e-3, "{avenue}");
+        // Into the eastern fountain, where players are stopped too.
+        let fountain = raycast(Vec3::new(0.0, 1.6, 0.0), Vec3::X, 60.0).unwrap();
+        assert!((fountain - (30.0 - 7.15)).abs() < 0.2, "{fountain}");
+        // Nothing within range.
+        assert_eq!(raycast(Vec3::new(0.0, 1.6, 0.0), Vec3::X, 5.0), None);
+        assert_eq!(raycast(Vec3::new(0.0, 1.6, 0.0), Vec3::Y, 100.0), None);
+    }
+
+    #[test]
+    fn lines_stop_at_the_houses_and_at_the_limits() {
+        for spawn in spawn_points() {
+            for direction in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+                let distance = raycast(spawn + Vec3::Y, direction, 1_000.0);
+                let end = spawn + direction * distance.expect("a limit");
+                assert!(end.x.abs() <= HALF_EXTENT.x + 1e-2, "{spawn} -> {end}");
+                assert!(end.z.abs() <= HALF_EXTENT.y + 1e-2, "{spawn} -> {end}");
+            }
+        }
     }
 
     #[test]

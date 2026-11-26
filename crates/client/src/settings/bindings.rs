@@ -1,14 +1,16 @@
-//! Which keys trigger which action.
+//! Which buttons trigger which action: keys, mouse buttons or the mouse wheel.
 //!
-//! Bindings use physical key codes (where the key is on the keyboard, not what it types), so the
+//! Key bindings use physical key codes (where the key is on the keyboard, not what it types), so the
 //! defaults keep the same layout on every keyboard: WASD is ZQSD on an AZERTY keyboard.
 
+use super::buttons::{self, InputButton, WheelDirection, WheelNotches};
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use sukid_shared::inventory::{HotbarSlot, SLOT_COUNT};
 
-/// Something the player can do with a key.
+/// Something the player can do with a button.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Action {
     MoveForward,
@@ -18,11 +20,22 @@ pub(crate) enum Action {
     Run,
     Jump,
     Crouch,
+    /// Use the held item, or drag props with empty hands.
+    Use,
+    PickUp,
+    Throw,
+    SelectSlot1,
+    SelectSlot2,
+    SelectSlot3,
+    SelectSlot4,
+    SelectSlot5,
+    NextSlot,
+    PreviousSlot,
 }
 
 impl Action {
     /// Every action, in the order the settings menu lists them.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 17] = [
         Self::MoveForward,
         Self::MoveBackward,
         Self::MoveLeft,
@@ -30,7 +43,30 @@ impl Action {
         Self::Run,
         Self::Jump,
         Self::Crouch,
+        Self::Use,
+        Self::PickUp,
+        Self::Throw,
+        Self::SelectSlot1,
+        Self::SelectSlot2,
+        Self::SelectSlot3,
+        Self::SelectSlot4,
+        Self::SelectSlot5,
+        Self::NextSlot,
+        Self::PreviousSlot,
     ];
+
+    const SELECT_SLOT: [Self; SLOT_COUNT] = [
+        Self::SelectSlot1,
+        Self::SelectSlot2,
+        Self::SelectSlot3,
+        Self::SelectSlot4,
+        Self::SelectSlot5,
+    ];
+
+    /// The action selecting a slot of the hotbar.
+    pub fn select_slot(slot: HotbarSlot) -> Self {
+        Self::SELECT_SLOT[slot.index()]
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -41,18 +77,39 @@ impl Action {
             Self::Run => "Run",
             Self::Jump => "Jump",
             Self::Crouch => "Crouch",
+            Self::Use => "Use item / drag props",
+            Self::PickUp => "Pick up item",
+            Self::Throw => "Throw item",
+            Self::SelectSlot1 => "Select slot 1",
+            Self::SelectSlot2 => "Select slot 2",
+            Self::SelectSlot3 => "Select slot 3",
+            Self::SelectSlot4 => "Select slot 4",
+            Self::SelectSlot5 => "Select slot 5",
+            Self::NextSlot => "Next slot",
+            Self::PreviousSlot => "Previous slot",
         }
     }
 
     fn default_binding(self) -> Binding {
+        use InputButton::{Key, Mouse, Wheel};
         let (primary, secondary) = match self {
-            Self::MoveForward => (KeyCode::KeyW, Some(KeyCode::ArrowUp)),
-            Self::MoveBackward => (KeyCode::KeyS, Some(KeyCode::ArrowDown)),
-            Self::MoveLeft => (KeyCode::KeyA, Some(KeyCode::ArrowLeft)),
-            Self::MoveRight => (KeyCode::KeyD, Some(KeyCode::ArrowRight)),
-            Self::Run => (KeyCode::ShiftLeft, None),
-            Self::Jump => (KeyCode::Space, None),
-            Self::Crouch => (KeyCode::ControlLeft, Some(KeyCode::KeyC)),
+            Self::MoveForward => (Key(KeyCode::KeyW), Some(Key(KeyCode::ArrowUp))),
+            Self::MoveBackward => (Key(KeyCode::KeyS), Some(Key(KeyCode::ArrowDown))),
+            Self::MoveLeft => (Key(KeyCode::KeyA), Some(Key(KeyCode::ArrowLeft))),
+            Self::MoveRight => (Key(KeyCode::KeyD), Some(Key(KeyCode::ArrowRight))),
+            Self::Run => (Key(KeyCode::ShiftLeft), None),
+            Self::Jump => (Key(KeyCode::Space), None),
+            Self::Crouch => (Key(KeyCode::ControlLeft), Some(Key(KeyCode::KeyC))),
+            Self::Use => (Mouse(MouseButton::Left), None),
+            Self::PickUp => (Key(KeyCode::KeyE), None),
+            Self::Throw => (Key(KeyCode::KeyZ), None),
+            Self::SelectSlot1 => (Key(KeyCode::Digit1), None),
+            Self::SelectSlot2 => (Key(KeyCode::Digit2), None),
+            Self::SelectSlot3 => (Key(KeyCode::Digit3), None),
+            Self::SelectSlot4 => (Key(KeyCode::Digit4), None),
+            Self::SelectSlot5 => (Key(KeyCode::Digit5), None),
+            Self::NextSlot => (Wheel(WheelDirection::Down), None),
+            Self::PreviousSlot => (Wheel(WheelDirection::Up), None),
         };
         Binding {
             primary: Some(primary),
@@ -61,7 +118,7 @@ impl Action {
     }
 }
 
-/// One of the two keys an action can be bound to.
+/// One of the two buttons an action can be bound to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Slot {
     Primary,
@@ -72,38 +129,40 @@ impl Slot {
     pub const ALL: [Self; 2] = [Self::Primary, Self::Secondary];
 }
 
-/// The keys bound to an action: either triggers it.
+/// The buttons bound to an action: either triggers it.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(default)]
 pub(crate) struct Binding {
-    pub primary: Option<KeyCode>,
-    pub secondary: Option<KeyCode>,
+    pub primary: Option<InputButton>,
+    pub secondary: Option<InputButton>,
 }
 
 impl Binding {
-    pub fn get(&self, slot: Slot) -> Option<KeyCode> {
+    pub fn get(&self, slot: Slot) -> Option<InputButton> {
         match slot {
             Slot::Primary => self.primary,
             Slot::Secondary => self.secondary,
         }
     }
 
-    fn get_mut(&mut self, slot: Slot) -> &mut Option<KeyCode> {
+    fn get_mut(&mut self, slot: Slot) -> &mut Option<InputButton> {
         match slot {
             Slot::Primary => &mut self.primary,
             Slot::Secondary => &mut self.secondary,
         }
     }
 
-    fn keys(&self) -> impl Iterator<Item = KeyCode> {
+    fn buttons(&self) -> impl Iterator<Item = InputButton> {
         [self.primary, self.secondary].into_iter().flatten()
     }
 }
 
-/// Keys that can't be bound: Escape opens and closes the menus, and cancels rebinding.
-pub(crate) const RESERVED_KEYS: [KeyCode; 1] = [KeyCode::Escape];
+/// Whether a button can't be bound: Escape opens and closes the menus, and cancels rebinding.
+fn is_reserved(button: InputButton) -> bool {
+    button == InputButton::Key(KeyCode::Escape) || !button.is_bindable()
+}
 
-/// The binding of every action. A key triggers at most one action.
+/// The binding of every action. A button triggers at most one action.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub(crate) struct KeyBindings(BTreeMap<Action, Binding>);
 
@@ -126,35 +185,57 @@ impl KeyBindings {
             .unwrap_or_else(|| action.default_binding())
     }
 
-    pub fn pressed(&self, action: Action, keys: &ButtonInput<KeyCode>) -> bool {
-        keys.any_pressed(self.get(action).keys())
+    pub fn pressed(&self, action: Action, buttons: &ButtonInput<InputButton>) -> bool {
+        buttons.any_pressed(self.get(action).buttons())
     }
 
-    pub fn just_pressed(&self, action: Action, keys: &ButtonInput<KeyCode>) -> bool {
-        keys.any_just_pressed(self.get(action).keys())
+    pub fn just_pressed(&self, action: Action, buttons: &ButtonInput<InputButton>) -> bool {
+        buttons.any_just_pressed(self.get(action).buttons())
     }
 
-    /// Binds `key` to a slot of `action` (`None` clears the slot). The key is unbound from any
-    /// other action first, so that a key never triggers two actions. Reserved keys are ignored.
-    pub fn bind(&mut self, action: Action, slot: Slot, key: Option<KeyCode>) {
-        if key.is_some_and(|key| RESERVED_KEYS.contains(&key)) {
+    /// How many times an action was triggered on this frame: the mouse wheel can turn several
+    /// notches at once.
+    pub fn presses(
+        &self,
+        action: Action,
+        buttons: &ButtonInput<InputButton>,
+        notches: &WheelNotches,
+    ) -> u32 {
+        self.get(action)
+            .buttons()
+            .map(|button| buttons::presses(button, buttons, notches))
+            .sum()
+    }
+
+    /// The name of the button to press for an action, to tell the player.
+    pub fn label(&self, action: Action) -> String {
+        self.get(action)
+            .buttons()
+            .next()
+            .map_or_else(|| "Unbound".to_owned(), InputButton::label)
+    }
+
+    /// Binds `button` to a slot of `action` (`None` clears the slot). The button is unbound from
+    /// any other action first, so that it never triggers two. Reserved buttons are ignored.
+    pub fn bind(&mut self, action: Action, slot: Slot, button: Option<InputButton>) {
+        if button.is_some_and(is_reserved) {
             return;
         }
-        if let Some(key) = key {
+        if let Some(button) = button {
             for binding in self.0.values_mut() {
                 for slot in Slot::ALL {
-                    if binding.get(slot) == Some(key) {
+                    if binding.get(slot) == Some(button) {
                         *binding.get_mut(slot) = None;
                     }
                 }
             }
         }
         let mut binding = self.get(action);
-        *binding.get_mut(slot) = key;
+        *binding.get_mut(slot) = button;
         self.0.insert(action, binding);
     }
 
-    /// Lists every action, drops reserved keys and keys bound twice, as a hand-edited file may
+    /// Lists every action, drops reserved buttons and those bound twice, as a hand-edited file may
     /// have them. Bindings from the file win over the defaults of actions it doesn't mention
     /// (added in a later version, for instance).
     pub(super) fn sanitized(self) -> Self {
@@ -169,9 +250,9 @@ impl KeyBindings {
         for action in explicit.chain(defaulted) {
             let mut binding = self.get(action);
             for slot in Slot::ALL {
-                let key = binding.get_mut(slot);
-                if key.is_some_and(|key| RESERVED_KEYS.contains(&key) || !used.insert(key)) {
-                    *key = None;
+                let button = binding.get_mut(slot);
+                if button.is_some_and(|button| is_reserved(button) || !used.insert(button)) {
+                    *button = None;
                 }
             }
             sanitized.insert(action, binding);
@@ -180,57 +261,9 @@ impl KeyBindings {
     }
 }
 
-/// A short, readable name for a key, as printed on a US keyboard.
-pub(crate) fn key_name(key: KeyCode) -> String {
-    let debug = format!("{key:?}");
-    let name = match key {
-        KeyCode::Space => "Space",
-        KeyCode::Enter => "Enter",
-        KeyCode::Tab => "Tab",
-        KeyCode::Backspace => "Backspace",
-        KeyCode::ShiftLeft => "Left Shift",
-        KeyCode::ShiftRight => "Right Shift",
-        KeyCode::ControlLeft => "Left Ctrl",
-        KeyCode::ControlRight => "Right Ctrl",
-        KeyCode::AltLeft => "Left Alt",
-        KeyCode::AltRight => "Right Alt",
-        KeyCode::SuperLeft => "Left Super",
-        KeyCode::SuperRight => "Right Super",
-        KeyCode::ArrowUp => "Up",
-        KeyCode::ArrowDown => "Down",
-        KeyCode::ArrowLeft => "Left",
-        KeyCode::ArrowRight => "Right",
-        KeyCode::CapsLock => "Caps Lock",
-        KeyCode::Backquote => "`",
-        KeyCode::Minus => "-",
-        KeyCode::Equal => "=",
-        KeyCode::BracketLeft => "[",
-        KeyCode::BracketRight => "]",
-        KeyCode::Backslash => "\\",
-        KeyCode::Semicolon => ";",
-        KeyCode::Quote => "'",
-        KeyCode::Comma => ",",
-        KeyCode::Period => ".",
-        KeyCode::Slash => "/",
-        // `KeyA` → `A`, `Digit1` → `1`, `Numpad1` → `Numpad 1`, `F1` → `F1`.
-        _ => {
-            if let Some(letter) = debug.strip_prefix("Key") {
-                return letter.to_owned();
-            }
-            if let Some(digit) = debug.strip_prefix("Digit") {
-                return digit.to_owned();
-            }
-            if let Some(numpad) = debug.strip_prefix("Numpad") {
-                return format!("Numpad {numpad}");
-            }
-            return debug;
-        }
-    };
-    name.to_owned()
-}
-
 #[cfg(test)]
 mod tests {
+    use super::InputButton::{Key, Mouse, Wheel};
     use super::*;
 
     #[test]
@@ -254,20 +287,26 @@ mod tests {
     #[test]
     fn binding_a_key_unbinds_it_elsewhere() {
         let mut bindings = KeyBindings::default();
-        bindings.bind(Action::Jump, Slot::Secondary, Some(KeyCode::KeyW));
-        assert_eq!(bindings.get(Action::Jump).secondary, Some(KeyCode::KeyW));
+        bindings.bind(Action::Jump, Slot::Secondary, Some(Key(KeyCode::KeyW)));
+        assert_eq!(
+            bindings.get(Action::Jump).secondary,
+            Some(Key(KeyCode::KeyW))
+        );
         assert_eq!(bindings.get(Action::MoveForward).primary, None);
         assert_eq!(
             bindings.get(Action::MoveForward).secondary,
-            Some(KeyCode::ArrowUp)
+            Some(Key(KeyCode::ArrowUp))
         );
     }
 
     #[test]
     fn reserved_keys_cannot_be_bound() {
         let mut bindings = KeyBindings::default();
-        bindings.bind(Action::Jump, Slot::Primary, Some(KeyCode::Escape));
-        assert_eq!(bindings.get(Action::Jump).primary, Some(KeyCode::Space));
+        bindings.bind(Action::Jump, Slot::Primary, Some(Key(KeyCode::Escape)));
+        assert_eq!(
+            bindings.get(Action::Jump).primary,
+            Some(Key(KeyCode::Space))
+        );
         bindings.bind(Action::Jump, Slot::Primary, None);
         assert_eq!(bindings.get(Action::Jump).primary, None);
     }
@@ -277,34 +316,83 @@ mod tests {
         let mut map = BTreeMap::new();
         // Takes Crouch's default secondary key, and Escape is reserved.
         let jump = Binding {
-            primary: Some(KeyCode::KeyC),
-            secondary: Some(KeyCode::Escape),
+            primary: Some(Key(KeyCode::KeyC)),
+            secondary: Some(Key(KeyCode::Escape)),
         };
         map.insert(Action::Jump, jump);
         map.insert(Action::Run, jump);
         let bindings = KeyBindings(map).sanitized();
         // Bound twice in the file: the action listed first in the menu keeps the key.
-        assert_eq!(bindings.get(Action::Run).primary, Some(KeyCode::KeyC));
+        assert_eq!(bindings.get(Action::Run).primary, Some(Key(KeyCode::KeyC)));
         assert_eq!(bindings.get(Action::Run).secondary, None);
         assert_eq!(bindings.get(Action::Jump), Binding::default());
         // Crouch wasn't in the file: it gets its defaults, except the key Jump took.
         assert_eq!(
             bindings.get(Action::Crouch).primary,
-            Some(KeyCode::ControlLeft)
+            Some(Key(KeyCode::ControlLeft))
         );
         assert_eq!(bindings.get(Action::Crouch).secondary, None);
         assert_eq!(
             bindings.get(Action::MoveForward).primary,
-            Some(KeyCode::KeyW)
+            Some(Key(KeyCode::KeyW))
         );
     }
 
     #[test]
-    fn keys_have_readable_names() {
-        assert_eq!(key_name(KeyCode::KeyW), "W");
-        assert_eq!(key_name(KeyCode::Digit3), "3");
-        assert_eq!(key_name(KeyCode::ShiftLeft), "Left Shift");
-        assert_eq!(key_name(KeyCode::Numpad7), "Numpad 7");
-        assert_eq!(key_name(KeyCode::F5), "F5");
+    fn slots_are_selected_with_their_own_action() {
+        let mut actions: Vec<_> = HotbarSlot::all().map(Action::select_slot).collect();
+        assert_eq!(actions.len(), SLOT_COUNT);
+        actions.dedup();
+        assert_eq!(actions.len(), SLOT_COUNT);
+        assert!(actions.iter().all(|action| Action::ALL.contains(action)));
+    }
+
+    #[test]
+    fn mouse_buttons_and_wheel_can_be_bound() {
+        let mut bindings = KeyBindings::default();
+        bindings.bind(
+            Action::Jump,
+            Slot::Secondary,
+            Some(Mouse(MouseButton::Right)),
+        );
+        bindings.bind(
+            Action::Throw,
+            Slot::Primary,
+            Some(Wheel(WheelDirection::Up)),
+        );
+        assert_eq!(bindings.label(Action::Throw), "Wheel up");
+        assert_eq!(bindings.get(Action::PreviousSlot).primary, None);
+        assert_eq!(bindings.label(Action::PreviousSlot), "Unbound");
+        let mut buttons = ButtonInput::default();
+        buttons.press(Mouse(MouseButton::Right));
+        assert!(bindings.pressed(Action::Jump, &buttons));
+        assert!(!bindings.pressed(Action::Use, &buttons));
+        // It has no name to be saved with.
+        bindings.bind(
+            Action::Run,
+            Slot::Primary,
+            Some(Mouse(MouseButton::Other(12))),
+        );
+        assert_eq!(
+            bindings.get(Action::Run).primary,
+            Some(Key(KeyCode::ShiftLeft))
+        );
+    }
+
+    #[test]
+    fn settings_from_before_mouse_bindings_still_load() {
+        let text = "({
+            MoveForward: (primary: Some(KeyW), secondary: Some(ArrowUp)),
+            Jump: (primary: Some(KeyE), secondary: None),
+        })";
+        let bindings: KeyBindings = ron::from_str(text).unwrap();
+        let bindings = bindings.sanitized();
+        assert_eq!(bindings.label(Action::MoveForward), "W");
+        assert_eq!(bindings.label(Action::Jump), "E");
+        // New actions get their defaults, unless the player already uses them for something else.
+        assert_eq!(bindings.label(Action::Use), "Left click");
+        assert_eq!(bindings.label(Action::PickUp), "Unbound");
+        let saved = ron::to_string(&bindings).unwrap();
+        assert_eq!(ron::from_str::<KeyBindings>(&saved).unwrap(), bindings);
     }
 }

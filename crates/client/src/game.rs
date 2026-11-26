@@ -1,12 +1,20 @@
-//! The 3D game: arena, players, third-person camera, controls and HUD.
+//! The 3D game: arena, players, props, items, third-person camera, controls and HUD.
 
+mod aiming;
 mod camera;
 mod city;
+mod crosshair;
+mod held_items;
+mod hotbar;
 mod hud;
 mod input;
+mod item_icons;
+mod models;
 mod player_sounds;
 mod players;
+mod props;
 mod render;
+mod render_scale;
 mod world;
 
 use crate::AppState;
@@ -30,7 +38,7 @@ enum GameState {
 /// Order of the presentation systems, which turn the simulation state into what is rendered.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum PresentationSystems {
-    /// Write the players' `Transform` from their (interpolated) simulation state.
+    /// Write the `Transform` of players and props from their (interpolated) simulation state.
     SyncTransforms,
     /// Place the camera behind the local player.
     Camera,
@@ -59,9 +67,16 @@ pub(crate) fn plugin(app: &mut App) {
         city::plugin,
         world::plugin,
         players::plugin,
+        props::plugin,
+        held_items::plugin,
         camera::plugin,
+        render_scale::plugin,
+        aiming::plugin,
         input::plugin,
         hud::plugin,
+        crosshair::plugin,
+        item_icons::plugin,
+        hotbar::plugin,
         player_sounds::plugin,
     ));
     app.add_systems(

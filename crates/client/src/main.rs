@@ -1,9 +1,11 @@
+use bevy::asset::AssetPlugin;
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
 use bevy::render::settings::{WgpuFeatures, WgpuSettings};
 use clap::{Parser, ValueEnum};
 use lightyear::prelude::LinkConditionerConfig;
+use sukid_client::assets;
 use sukid_client::connection::ServerAddress;
 use sukid_client::{ClientNetworkPlugin, ClientPlugin};
 use sukid_shared::config::DEFAULT_PORT;
@@ -48,6 +50,13 @@ impl From<NetworkConditions> for LinkConditionerConfig {
 
 fn main() -> AppExit {
     let cli = Cli::parse();
+    let assets = match assets::directory() {
+        Ok(assets) => assets,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return AppExit::error();
+        }
+    };
     App::new()
         // Log failing systems instead of crashing the game.
         .set_error_handler(bevy::ecs::error::error)
@@ -70,6 +79,10 @@ fn main() -> AppExit {
                         ..default()
                     }
                     .into(),
+                    ..default()
+                })
+                .set(AssetPlugin {
+                    file_path: assets.to_string_lossy().into_owned(),
                     ..default()
                 })
                 .set(LogPlugin {

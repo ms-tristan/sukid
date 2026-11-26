@@ -4,6 +4,7 @@
 //!   It doesn't render anything, so it can also drive headless clients (tests, bots).
 //! - [`ClientPlugin`] is the full game: networking, menus, settings, sound and the 3D game.
 
+pub mod assets;
 mod audio;
 pub mod connection;
 mod game;
