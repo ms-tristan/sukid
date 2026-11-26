@@ -15,8 +15,9 @@ pub const TICK_DURATION: Duration = Duration::from_nanos(1_000_000_000 / TICK_RA
 pub const DEFAULT_PORT: u16 = 7777;
 
 /// Revision of the network protocol. Bump it whenever the wire format or the replicated components
-/// change incompatibly (2: run, jump and crouch; 3: health, props, items and inventories).
-const PROTOCOL_REVISION: u32 = 3;
+/// change incompatibly (2: run, jump and crouch; 3: health, props, items and inventories; 4: aiming,
+/// damage, deaths and bodies).
+const PROTOCOL_REVISION: u32 = 4;
 
 /// Identifies this version of the network protocol.
 ///

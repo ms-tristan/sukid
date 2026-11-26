@@ -1,0 +1,387 @@
+//! What hurts players, and what happens when they die.
+//!
+//! - Items: the uses that start on a tick hit the first prop or player in the aimed direction. A
+//!   player is judged where its shooter saw it (lag compensation): the shooter's client shows the
+//!   others in the past, by an interpolation delay it reports with its inputs.
+//! - Falls: landing too fast.
+//! - Props: one coming at a player too fast, as a heavy crate falling on its head.
+//!
+//! A player whose health runs out leaves a body (see [`crate::ragdolls`]) and its items where it
+//! died, and comes back at a spawn point a few seconds later. Everything here is decided by the
+//! server alone: clients only see the replicated [`Health`] and [`Life`].
+
+use crate::items::{hit_impulse, scatter_items};
+use crate::players::{Motion, PlayerActionSystems, spawn_point};
+use crate::ragdolls::Fallen;
+use avian3d::prelude::{Collider, Forces, LinearVelocity, WriteRigidBodyForces};
+use bevy::prelude::*;
+use lightyear::prelude::{ControlledBy, InterpolationDelay, LocalTimeline, Tick};
+use std::collections::VecDeque;
+use sukid_shared::arena;
+use sukid_shared::inventory::Inventory;
+use sukid_shared::items::LastUse;
+use sukid_shared::life::{Death, DeathCause, Life, fall_damage, impact_damage};
+use sukid_shared::obstacles::{self, Obstacle};
+use sukid_shared::player::{self, GRAVITY, STRENGTH};
+use sukid_shared::props::{Grabbed, PropCaster, PropKind};
+use sukid_shared::protocol::{
+    Heading, Health, Orientation, PlayerId, Position, Stance, VerticalVelocity,
+};
+use sukid_shared::ragdoll::Corpse;
+
+/// How far back the server looks for where a shooter saw its target, in ticks (250 ms). A client
+/// reports its own delay: this bounds what a modified one can claim.
+const MAX_REWIND: u32 = 16;
+/// How close a prop must be to touch a player, in meters: a fast one moves several centimeters
+/// per tick.
+const IMPACT_MARGIN: f32 = 0.08;
+/// A prop that hurt a player can't hurt it again for this many ticks: it's the same blow.
+const IMPACT_COOLDOWN: u32 = 32;
+
+pub(crate) fn plugin(app: &mut App) {
+    app.add_systems(
+        FixedUpdate,
+        (
+            record_poses,
+            hit_with_items,
+            hurt_by_falls,
+            hurt_by_props,
+            kill,
+            respawn,
+        )
+            .chain()
+            .in_set(PlayerActionSystems),
+    );
+}
+
+/// The server-side state of a player's wounds.
+#[derive(Component, Default, Debug)]
+pub(crate) struct Vitals {
+    /// The vertical velocity at the last tick, in meters per second: what a landing hits at.
+    fall_speed: f32,
+    /// The props that hurt the player lately, and when.
+    impacts: Vec<(Entity, Tick)>,
+    /// What hurt the player last: if it dies, that's what killed it.
+    last_hit: Option<Hit>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Hit {
+    cause: DeathCause,
+    /// Where the player was hit, and how hard, in newton-seconds.
+    push: Option<(Vec3, Vec3)>,
+}
+
+/// Where a player was on the last ticks, to judge shots against where others saw it.
+#[derive(Component, Default, Debug)]
+pub(crate) struct PoseHistory(VecDeque<(Tick, Vec3, Stance)>);
+
+impl PoseHistory {
+    /// Where the player was at `tick`, `overstep` of the way to the next one. Before the history,
+    /// where it was first; after, where it is.
+    fn at(&self, tick: Tick, overstep: f32) -> Option<(Vec3, Stance)> {
+        let sample = |tick: Tick| {
+            self.0
+                .iter()
+                .rev()
+                .find(|(recorded, ..)| *recorded - tick <= 0)
+                .or(self.0.front())
+                .map(|&(_, feet, stance)| (feet, stance))
+        };
+        let (from, stance) = sample(tick)?;
+        let (to, _) = sample(tick + 1)?;
+        Some((from.lerp(to, overstep), stance))
+    }
+}
+
+fn record_poses(
+    timeline: Res<LocalTimeline>,
+    mut players: Query<(&Position, &Stance, &mut PoseHistory)>,
+) {
+    let tick = timeline.tick();
+    for (feet, stance, mut history) in &mut players {
+        history.0.push_back((tick, feet.0, *stance));
+        while history.0.len() > MAX_REWIND as usize + 2 {
+            history.0.pop_front();
+        }
+    }
+}
+
+/// Applies the uses that started on this tick (see [`sukid_shared::items::ItemSystems`]).
+fn hit_with_items(
+    timeline: Res<LocalTimeline>,
+    shooters: Query<(
+        Entity,
+        &PlayerId,
+        &LastUse,
+        &Position,
+        &Stance,
+        &Life,
+        &ControlledBy,
+    )>,
+    delays: Query<&InterpolationDelay>,
+    targets: Query<(Entity, &PoseHistory, &Life)>,
+    mut victims: Query<(&mut Health, &mut Vitals)>,
+    caster: PropCaster,
+    mut bodies: Query<Forces>,
+) {
+    let now = timeline.tick();
+    for (shooter, id, last_use, feet, stance, life, controller) in &shooters {
+        let Some(item_use) = last_use.0.filter(|last| last.tick == now) else {
+            continue;
+        };
+        if !life.is_alive() {
+            continue;
+        }
+        let usage = item_use.item.definition().usage;
+        let eye = player::eye_position(feet.0, *stance);
+        let direction = item_use.aim.direction();
+        // Where the shooter saw the others: never further back than allowed.
+        let (seen, overstep) = delays
+            .get(controller.owner)
+            .map_or((now, 0.0), |delay| delay.tick_and_overstep(now));
+        let (seen, overstep) = if now - seen > MAX_REWIND as i32 {
+            (now - MAX_REWIND, 0.0)
+        } else {
+            (seen, overstep)
+        };
+        // Through nothing of the city.
+        let range = arena::raycast(eye, direction, usage.range).unwrap_or(usage.range);
+        let player_hit = targets
+            .iter()
+            .filter(|(target, _, life)| *target != shooter && life.is_alive())
+            .filter_map(|(target, history, _)| {
+                let (feet, stance) = history.at(seen, overstep)?;
+                let distance =
+                    obstacles::cast_body(feet, stance, eye, direction, range, usage.radius)?;
+                Some((target, distance))
+            })
+            .min_by(|(_, a), (_, b)| a.total_cmp(b));
+        let prop_hit = caster.cast(eye, direction, range, usage.radius);
+        match (player_hit, prop_hit) {
+            (Some((target, distance)), prop)
+                if prop.is_none_or(|prop| distance <= prop.distance) =>
+            {
+                if let Ok((mut health, mut vitals)) = victims.get_mut(target) {
+                    health.damage(usage.damage);
+                    vitals.last_hit = Some(Hit {
+                        cause: DeathCause::Killed {
+                            by: id.0,
+                            item: item_use.item,
+                        },
+                        push: Some((eye + direction * distance, direction * usage.impulse)),
+                    });
+                }
+            }
+            (_, Some(hit)) => {
+                if let Ok(mut forces) = bodies.get_mut(hit.entity) {
+                    let impulse = hit_impulse(usage.impulse, hit.kind.definition().mass);
+                    let point = eye + direction * hit.distance;
+                    forces.apply_linear_impulse_at_point(direction * impulse, point);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Landing too fast hurts.
+fn hurt_by_falls(mut players: Query<(&VerticalVelocity, &Life, &mut Health, &mut Vitals)>) {
+    for (velocity, life, mut health, mut vitals) in &mut players {
+        // The movement stops falls on the ground or on a prop: the velocity drops to zero at once.
+        let landed = life.is_alive() && velocity.0 == 0.0 && vitals.fall_speed < 0.0;
+        if landed {
+            let damage = fall_damage(-vitals.fall_speed);
+            if damage > 0.0 {
+                health.damage(damage);
+                vitals.last_hit = Some(Hit {
+                    cause: DeathCause::Fall,
+                    push: None,
+                });
+            }
+        }
+        vitals.fall_speed = velocity.0;
+    }
+}
+
+/// Props coming at players too fast hurt them.
+///
+/// Players aren't rigid bodies: the physics doesn't stop a prop at them. This looks at the props
+/// touching each player and how fast they come towards it.
+fn hurt_by_props(
+    timeline: Res<LocalTimeline>,
+    mut players: Query<(
+        &PlayerId,
+        &Position,
+        &Stance,
+        &Life,
+        &mut Health,
+        &mut Vitals,
+    )>,
+    props: Query<(
+        Entity,
+        &PropKind,
+        &Position,
+        &Orientation,
+        &Collider,
+        &LinearVelocity,
+        Option<&Grabbed>,
+    )>,
+) {
+    let now = timeline.tick();
+    for (id, feet, stance, life, mut health, mut vitals) in &mut players {
+        if !life.is_alive() {
+            continue;
+        }
+        vitals
+            .impacts
+            .retain(|(_, tick)| now - *tick < IMPACT_COOLDOWN as i32);
+        for (entity, kind, position, orientation, collider, velocity, grabbed) in &props {
+            let definition = kind.definition();
+            let reach = definition.shape.bounding_radius() + player::HEIGHT;
+            if feet.distance_squared(position.0) > reach * reach {
+                continue;
+            }
+            // What a player holds up is under its control; what it only drags can fall on it.
+            let liftable = definition.mass * GRAVITY < STRENGTH;
+            let held = grabbed.is_some_and(|grabbed| grabbed.by == id.0);
+            if (held && liftable) || vitals.impacts.iter().any(|(hit, _)| *hit == entity) {
+                continue;
+            }
+            let obstacle = Obstacle {
+                collider,
+                position: position.0,
+                orientation: orientation.0,
+            };
+            let Some(contact) = obstacle.contact(feet.0, *stance, IMPACT_MARGIN) else {
+                continue;
+            };
+            // The normal goes from the prop towards the player.
+            let speed = velocity.0.dot(contact.normal);
+            let damage = impact_damage(definition.mass, speed);
+            if damage > 0.0 {
+                health.damage(damage);
+                vitals.impacts.push((entity, now));
+                vitals.last_hit = Some(Hit {
+                    cause: DeathCause::Crushed(*kind),
+                    push: None,
+                });
+            }
+        }
+    }
+}
+
+/// Players without health left die: they leave a body and their items.
+fn kill(
+    timeline: Res<LocalTimeline>,
+    mut corpses: Local<u32>,
+    mut players: Query<(
+        &PlayerId,
+        &Health,
+        &mut Life,
+        &Position,
+        &Heading,
+        &Motion,
+        &mut Inventory,
+        &Vitals,
+    )>,
+    mut commands: Commands,
+) {
+    for (id, health, mut life, feet, heading, motion, mut inventory, vitals) in &mut players {
+        if !life.is_alive() || !health.is_dead() {
+            continue;
+        }
+        let hit = vitals.last_hit.unwrap_or(Hit {
+            cause: DeathCause::Fall,
+            push: None,
+        });
+        let corpse = Corpse {
+            id: *corpses,
+            player: id.0,
+        };
+        *corpses = corpses.wrapping_add(1);
+        Fallen {
+            corpse,
+            feet: feet.0,
+            facing: heading.to_quat(),
+            velocity: motion.velocity,
+            push: hit.push,
+        }
+        .spawn(&mut commands);
+        if inventory.items().next().is_some() {
+            scatter_items(&mut commands, &inventory, feet.0);
+            *inventory = Inventory::default();
+        }
+        *life = Life::Dead(Death {
+            cause: hit.cause,
+            tick: timeline.tick(),
+            corpse: corpse.id,
+        });
+        info!("{} died: {:?}", id.0, hit.cause);
+    }
+}
+
+/// The dead come back, as new, at a spawn point.
+fn respawn(
+    timeline: Res<LocalTimeline>,
+    mut players: Query<(
+        &PlayerId,
+        &mut Life,
+        &mut Health,
+        &mut Position,
+        &mut VerticalVelocity,
+        &mut Motion,
+        &mut Vitals,
+        &mut PoseHistory,
+    )>,
+) {
+    for (
+        id,
+        mut life,
+        mut health,
+        mut position,
+        mut velocity,
+        mut motion,
+        mut vitals,
+        mut history,
+    ) in &mut players
+    {
+        let Some(death) = life.death().copied() else {
+            continue;
+        };
+        if timeline.tick() - death.respawn_tick() < 0 {
+            continue;
+        }
+        // Not always the same spawn point.
+        let spawn = spawn_point(id.0.to_bits().wrapping_add(u64::from(death.corpse)));
+        *life = Life::Alive;
+        *health = Health::full();
+        position.0 = spawn;
+        velocity.0 = 0.0;
+        motion.reset(spawn);
+        *vitals = Vitals::default();
+        history.0.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shots_are_judged_where_the_shooter_saw_the_target() {
+        let mut history = PoseHistory::default();
+        for tick in 10..20 {
+            history
+                .0
+                .push_back((Tick(tick), Vec3::X * tick as f32, Stance::Standing));
+        }
+        let at = |tick, overstep| history.at(Tick(tick), overstep).unwrap().0.x;
+        assert_eq!(at(12, 0.0), 12.0);
+        assert_eq!(at(12, 0.25), 12.25);
+        // Further back than the history: where it was first; later: where it is.
+        assert_eq!(at(2, 0.0), 10.0);
+        assert_eq!(at(30, 0.5), 19.0);
+        assert_eq!(PoseHistory::default().at(Tick(3), 0.0), None);
+    }
+}

@@ -11,6 +11,7 @@ use crate::AppState;
 use bevy::prelude::*;
 use sukid_shared::props::{Grabbed, PropKind, PropShape};
 use sukid_shared::protocol::{Orientation, PlayerId, Position};
+use sukid_shared::ragdoll::BodyPart;
 
 /// The line between a player and the prop it holds.
 const GRAB_COLOR: Color = Color::srgba(0.55, 0.85, 1.0, 0.45);
@@ -39,12 +40,16 @@ fn spawn_visuals(
     for (entity, kind, position, orientation) in &props {
         commands.entity(entity).insert((
             PropVisuals,
-            BlobShadow {
-                radius: shadow_radius(*kind),
-            },
             Transform::from_translation(position.0).with_rotation(orientation.0),
             Visibility::default(),
         ));
+        // A body gets one shadow, under its trunk, not one per limb.
+        let shadowless = matches!(kind, PropKind::Body(part) if !matches!(part, BodyPart::Pelvis | BodyPart::Torso));
+        if !shadowless {
+            commands.entity(entity).insert(BlobShadow {
+                radius: shadow_radius(*kind),
+            });
+        }
         models.attach(&mut commands, entity, *kind, &ModelStyle::default());
     }
 }
@@ -55,6 +60,7 @@ fn shadow_radius(kind: PropKind) -> f32 {
         PropShape::Cuboid { size } => size.max_element() * 0.55,
         PropShape::Sphere { radius } => radius,
         PropShape::Cylinder { radius, height } => radius.max(height * 0.5),
+        PropShape::Capsule { radius, length } => radius + length * 0.5,
     }
 }
 
@@ -75,7 +81,7 @@ fn draw_grabs(
     for (grabbed, prop) in &props {
         let holder = players.iter().find(|(id, _)| id.0 == grabbed.by);
         if let Some((_, hand)) = holder
-            && let Ok(hand) = hands.get(hand.entity)
+            && let Ok(hand) = hands.get(hand.0)
         {
             gizmos.line(hand.translation(), prop.translation, GRAB_COLOR);
         }

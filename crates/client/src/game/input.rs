@@ -103,7 +103,8 @@ fn write_input(
                 .with(
                     Actions::CROUCH,
                     held(Action::Crouch, gameplay.crouch_mode, presses.crouch_toggled),
-                );
+                )
+                .with(Actions::AIM, bindings.pressed(Action::Aim, &buttons));
             for (action, bit) in TAPPED_ACTIONS {
                 actions = actions.with(bit, bindings.pressed(action, &buttons));
             }

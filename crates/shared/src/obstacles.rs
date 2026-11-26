@@ -40,6 +40,42 @@ pub fn player_body(feet: Vec3, stance: Stance) -> (&'static Collider, Vec3) {
     (body, feet + Vec3::Y * player::body_height(stance) / 2.0)
 }
 
+/// How far along the line from `origin` along `direction` (a unit vector) the body of a player
+/// with its feet at `feet` is, up to `range`; with `radius`, how far a ball of that radius thrown
+/// along the line goes before it touches the body.
+///
+/// The server judges hits with it, and clients aim with it: both must agree.
+pub fn cast_body(
+    feet: Vec3,
+    stance: Stance,
+    origin: Vec3,
+    direction: Vec3,
+    range: f32,
+    radius: f32,
+) -> Option<f32> {
+    let (body, center) = player_body(feet, stance);
+    if radius > 0.0 {
+        // Only fails for unsupported shapes, and balls support capsules.
+        contact_query::time_of_impact(
+            &Collider::sphere(radius),
+            origin,
+            Quat::IDENTITY,
+            direction,
+            body,
+            center,
+            Quat::IDENTITY,
+            Vec3::ZERO,
+            range,
+        )
+        .ok()
+        .flatten()
+        .map(|hit| hit.time_of_impact)
+    } else {
+        body.cast_ray(center, Quat::IDENTITY, origin, direction, range, true)
+            .map(|(distance, _)| distance)
+    }
+}
+
 /// Something solid, besides the city itself (see [`crate::arena`]).
 #[derive(Clone, Copy, Debug)]
 pub struct Obstacle<'a> {
@@ -112,4 +148,34 @@ pub fn push_out<'a>(
         pushed += contact.normal * contact.penetration;
     }
     feet + (pushed - feet).clamp_length_max(MAX_PUSH)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_and_swings_meet_bodies() {
+        let feet = Vec3::new(0.0, 0.0, -5.0);
+        let eye = Vec3::new(0.0, 1.6, 0.0);
+        let chest = Vec3::Y;
+        let shot = cast_body(feet, Stance::Standing, chest, Vec3::NEG_Z, 60.0, 0.0).unwrap();
+        assert!((shot - (5.0 - player::RADIUS)).abs() < 1e-3, "{shot}");
+        // Over the head of a crouching player, a shot misses, and a swing too short reaches nothing.
+        assert_eq!(
+            cast_body(feet, Stance::Crouching, eye, Vec3::NEG_Z, 60.0, 0.0),
+            None
+        );
+        assert_eq!(
+            cast_body(feet, Stance::Standing, eye, Vec3::NEG_Z, 2.6, 0.3),
+            None
+        );
+        // A swing is wider than a shot.
+        let beside = Vec3::new(0.6, 0.0, -2.0);
+        assert_eq!(
+            cast_body(beside, Stance::Standing, eye, Vec3::NEG_Z, 2.6, 0.0),
+            None
+        );
+        assert!(cast_body(beside, Stance::Standing, eye, Vec3::NEG_Z, 2.6, 0.3).is_some());
+    }
 }

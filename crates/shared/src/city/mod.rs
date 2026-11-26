@@ -21,6 +21,7 @@ use bevy::transform::components::Transform;
 
 use builder::CityBuilder;
 pub use builder::Solid;
+pub use elements::{DROP_LEDGE_TOP, DROP_TOWER_TOP};
 use layout::CityPlan;
 
 pub const SQUARE: Vec2 = Vec2::new(120.0, 86.0);

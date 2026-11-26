@@ -9,6 +9,7 @@ use avian3d::prelude::{
 use bevy::prelude::*;
 use lightyear::prelude::*;
 use sukid_shared::arena::{self, HALF_EXTENT};
+use sukid_shared::life::Life;
 use sukid_shared::obstacles::Obstacle;
 use sukid_shared::player::{HEIGHT, STRENGTH};
 use sukid_shared::props::{Grabbed, PlayerContact, PropKind};
@@ -88,7 +89,7 @@ impl PropSpawn {
 /// Players push away the light props they walk into, as hard as their strength allows.
 fn push_props(
     time: Res<Time<Fixed>>,
-    players: Query<(&PlayerId, &Position, &Stance, &Motion)>,
+    players: Query<(&PlayerId, &Position, &Stance, &Motion, &Life)>,
     mut props: Query<(
         &PropKind,
         &Position,
@@ -109,7 +110,8 @@ fn push_props(
             position: position.0,
             orientation: orientation.0,
         };
-        for (id, feet, stance, motion) in &players {
+        // The dead are a body now: their own body pushes props.
+        for (id, feet, stance, motion, _) in players.iter().filter(|(.., life)| life.is_alive()) {
             let is_near = feet.distance_squared(position.0) < reach * reach;
             if !is_near || grabbed.is_some_and(|grabbed| grabbed.by == id.0) {
                 continue;

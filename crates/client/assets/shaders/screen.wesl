@@ -1,5 +1,6 @@
 // The pictures put on screen like a PS2 on a TV (see screen.rs): the world through the colour filter, the
-// interface over it, stretched smoothly, optionally through a composite video signal.
+// interface over it, stretched smoothly, optionally through a composite video signal. In game, the world loses its
+// colors when the player dies, and flushes red when it's hurt.
 
 import bevy_ui_render::ui_vertex_output::UiVertexOutput;
 
@@ -8,6 +9,8 @@ struct Screen {
     source_size: vec2<f32>,
     composite: u32,
     show_world: u32,
+    death: f32,
+    hurt: f32,
 }
 
 @group(1) @binding(0) var<uniform> screen: Screen;
@@ -31,7 +34,15 @@ fn frame(uv: vec2<f32>, dx: f32) -> vec3<f32> {
     var world = vec3<f32>(0.0);
     if screen.show_world != 0u {
         let c = encode(textureSample(world_picture, world_sampler, at).rgb);
-        world = decode(c + c * screen.colour_filter.rgb * screen.colour_filter.a);
+        var filtered = c + c * screen.colour_filter.rgb * screen.colour_filter.a;
+        // Death: a washed-out, dimmed sepia, as the console's games faded to their game over.
+        let grey = dot(filtered, vec3<f32>(0.299, 0.587, 0.114));
+        let sepia = grey * vec3<f32>(1.0, 0.86, 0.72) * 0.7;
+        filtered = mix(filtered, sepia, screen.death);
+        // Hurt: red at the edges first, as if the eyes went red.
+        let edge = clamp(length(uv - vec2<f32>(0.5)) * 1.6, 0.0, 1.0);
+        filtered = mix(filtered, vec3<f32>(0.75, 0.05, 0.03), screen.hurt * (0.25 + 0.5 * edge));
+        world = decode(filtered);
     }
     // The interface was drawn over a transparent picture: its colors are premultiplied.
     let overlay = textureSample(interface_picture, interface_sampler, at);

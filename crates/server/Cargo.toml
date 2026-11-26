@@ -13,7 +13,8 @@ path = "src/main.rs"
 
 [dependencies]
 sukid_shared.workspace = true
-avian3d.workspace = true
+# Bodies are ragdolls held together by joints, which only the server simulates.
+avian3d = { workspace = true, features = ["xpbd_joints"] }
 # Headless: no window, renderer or audio.
 bevy = { workspace = true, features = [
   "std",

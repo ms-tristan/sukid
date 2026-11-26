@@ -1,8 +1,9 @@
 """Turns the character into a PS2-era model: about 2,500 triangles, smooth (Gouraud) shaded.
 
-Keeps what the game relies on: the skeleton and its bone names (the right hand holds items), the
-four clips (idle, walk, run, jump), the material names of the body zones (the game colors them,
-and the cape takes the player's color) and the drawing of the eyes.
+Keeps what the game relies on: the skeleton and its bone names (the right arm aims and holds items,
+the bodies of the dead move the bones), the four standing clips (idle, walk, run, jump; run
+tools/blender/crouch_clips.py afterwards to add the crouching ones), the material names of the body
+zones (the game colors them, and the cape takes the player's color) and the drawing of the eyes.
 
     blender -b --factory-startup --python tools/blender/lowpoly_character.py -- \
         <source.glb> <output.glb> [target triangles]

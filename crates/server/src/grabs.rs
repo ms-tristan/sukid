@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use lightyear::prelude::PeerId;
 use lightyear::prelude::input::native::ActionState;
 use sukid_shared::inventory::{Inventory, SelectedSlot};
+use sukid_shared::life::Life;
 use sukid_shared::obstacles::{self, Obstacle};
 use sukid_shared::player::{self, GRAVITY, REACH, STRENGTH};
 use sukid_shared::props::{Grabbed, PropCaster, PropKind};
@@ -44,14 +45,16 @@ fn start_grabs(
         &Stance,
         &Inventory,
         &SelectedSlot,
+        &Life,
     )>,
     caster: PropCaster,
     props: Query<(&Position, &Orientation, &Collider, Has<Grabbed>), With<PropKind>>,
     mut commands: Commands,
 ) {
     let mut grabbed_now = Vec::new();
-    for (id, pressed, input, feet, stance, inventory, selected) in &players {
-        if !pressed.contains(Actions::USE) || inventory.get(selected.0).is_some() {
+    for (id, pressed, input, feet, stance, inventory, selected, life) in &players {
+        let empty_hands = inventory.get(selected.0).is_none();
+        if !pressed.contains(Actions::USE) || !empty_hands || !life.is_alive() {
             continue;
         }
         let eye = player::eye_position(feet.0, *stance);
@@ -92,6 +95,7 @@ type Holders<'w, 's> = Query<
         &'static Stance,
         &'static Inventory,
         &'static SelectedSlot,
+        &'static Life,
     ),
 >;
 
@@ -117,11 +121,13 @@ fn pull_grabbed_props(
 }
 
 /// Where the holder of a prop pulls it, as a line from its eyes; or `None` if it let the prop go: it
-/// released the button, has something in its hands, or left the game.
+/// released the button, has something in its hands, died or left the game.
 fn held_by(holder: PeerId, players: &Holders) -> Option<(Vec3, Vec3)> {
-    let (_, input, feet, stance, inventory, selected) =
+    let (_, input, feet, stance, inventory, selected, life) =
         players.iter().find(|(id, ..)| id.0 == holder)?;
-    let pulls = input.0.actions().contains(Actions::USE) && inventory.get(selected.0).is_none();
+    let pulls = input.0.actions().contains(Actions::USE)
+        && inventory.get(selected.0).is_none()
+        && life.is_alive();
     pulls.then(|| {
         (
             player::eye_position(feet.0, *stance),

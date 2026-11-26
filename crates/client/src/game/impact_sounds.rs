@@ -122,6 +122,8 @@ fn sound_of(kind: PropKind) -> (SoundEffect, f32) {
         PropKind::Item(ItemKind::Hammer | ItemKind::Blaster) => (SoundEffect::ImpactMetal, 1.1),
         PropKind::SteelBlock => (SoundEffect::ImpactMetal, 0.75),
         PropKind::Ball => (SoundEffect::ImpactSoft, 1.0),
+        // A body: a dull thud.
+        PropKind::Body(_) => (SoundEffect::ImpactSoft, 0.7),
     }
 }
 

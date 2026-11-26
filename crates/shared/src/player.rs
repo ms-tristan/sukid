@@ -3,7 +3,9 @@
 //! Prediction only works if the client computes exactly what the server computes from the same
 //! inputs, so this module must stay deterministic: fixed timestep, no randomness, no local state.
 
+use crate::aim::Aiming;
 use crate::arena;
+use crate::life::Life;
 use crate::obstacles::{self, CONTACT_MARGIN, Obstacle};
 use crate::props::{Grabbed, PlayerContact, PropKind};
 use crate::protocol::{
@@ -51,7 +53,10 @@ pub struct PlayerMovementPlugin;
 
 impl Plugin for PlayerMovementPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(FixedUpdate, move_players.in_set(PlayerMovementSystems));
+        app.add_systems(
+            FixedUpdate,
+            (move_players, update_aiming).in_set(PlayerMovementSystems),
+        );
     }
 }
 
@@ -84,7 +89,7 @@ pub fn eye_position(feet: Vec3, stance: Stance) -> Vec3 {
     feet + Vec3::Y * (body_height(stance) - EYES_BELOW_TOP)
 }
 
-/// Moves every entity that has an input.
+/// Moves every living entity that has an input. The dead don't move: they're a body now.
 ///
 /// On the server, that is every player. On a client, it is only its own predicted player, which
 /// is also re-simulated here when Lightyear replays ticks during a rollback.
@@ -101,6 +106,7 @@ fn move_players(
             &mut Heading,
             &mut VerticalVelocity,
             &mut Stance,
+            Option<&Life>,
         ),
         Without<PropKind>,
     >,
@@ -112,7 +118,12 @@ fn move_players(
         Option<&Grabbed>,
     )>,
 ) {
-    for (id, input, mut position, mut heading, mut vertical_velocity, mut stance) in &mut players {
+    for (id, input, mut position, mut heading, mut vertical_velocity, mut stance, life) in
+        &mut players
+    {
+        if life.is_some_and(|life| !life.is_alive()) {
+            continue;
+        }
         let state = PlayerState {
             position: *position,
             heading: *heading,
@@ -142,12 +153,23 @@ fn move_players(
     }
 }
 
+/// Shows where players aim while they aim or use something (see [`Aiming`]).
+fn update_aiming(mut players: Query<(&ActionState<PlayerInput>, &mut Aiming, Option<&Life>)>) {
+    for (input, mut aiming, life) in &mut players {
+        let actions = input.0.actions();
+        let aims = actions.contains(Actions::AIM) || actions.contains(Actions::USE);
+        let alive = life.is_none_or(Life::is_alive);
+        aiming.set_if_neq(Aiming((aims && alive).then_some(input.0.aim())));
+    }
+}
+
 /// Advances a player by `dt` seconds.
 ///
 /// - Crouching lasts while the button is held. It slows the player down, and wins over running.
 /// - A jump can only start from the ground or a prop. Holding the button jumps again on landing.
 /// - Players keep control of their horizontal movement in the air.
-/// - Players face where they move, or where they aim while using something.
+/// - Players turn to face where they move. While they aim or use something, they face where they
+///   aim at once: they never shoot or swing behind their back.
 /// - The city (see [`arena`]) and heavy props (`obstacles`) stop players, who can stand on them.
 pub fn step<'a>(
     input: PlayerInput,
@@ -209,18 +231,18 @@ pub fn step<'a>(
         }
     }
 
-    let heading = if actions.contains(Actions::USE) {
-        Some(input.aim().heading())
+    let heading = if actions.contains(Actions::USE) || actions.contains(Actions::AIM) {
+        input.aim().heading()
     } else if direction == Vec2::ZERO {
-        None
+        state.heading
     } else {
-        Some(Heading::facing(direction))
+        state
+            .heading
+            .rotated_towards(Heading::facing(direction), TURN_SPEED * dt)
     };
     PlayerState {
         position: Position(position),
-        heading: heading.map_or(state.heading, |heading| {
-            state.heading.rotated_towards(heading, TURN_SPEED * dt)
-        }),
+        heading,
         vertical_velocity: VerticalVelocity(vertical_velocity),
         stance,
     }
@@ -433,9 +455,12 @@ mod tests {
         let walking = PlayerInput::from_direction(Vec2::NEG_X).with_aim(aim);
         let forward = run(walking, on_avenue(), 64).heading.to_quat() * Vec3::NEG_Z;
         assert!(forward.distance(Vec3::NEG_X) < 0.02, "{forward}");
-        let using = PlayerInput::new(Vec2::NEG_X, Actions::USE).with_aim(aim);
-        let forward = run(using, on_avenue(), 64).heading.to_quat() * Vec3::NEG_Z;
-        assert!(forward.distance(Vec3::X) < 0.02, "{forward}");
+        // At once, whichever way it walks: nobody shoots behind its back.
+        for actions in [Actions::USE, Actions::AIM] {
+            let using = PlayerInput::new(Vec2::NEG_X, actions).with_aim(aim);
+            let forward = tick(using, on_avenue()).heading.to_quat() * Vec3::NEG_Z;
+            assert!(forward.distance(Vec3::X) < 1e-3, "{forward}");
+        }
     }
 
     #[test]

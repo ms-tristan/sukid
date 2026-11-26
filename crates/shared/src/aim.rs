@@ -59,6 +59,30 @@ impl Aim {
     }
 }
 
+/// Where a player aims while it aims or uses something, for everyone to see its arms follow.
+///
+/// The server sets it from the player's inputs, as the owner does in its prediction: it's `None`
+/// the rest of the time, and only changes (and so is only sent) while the player aims.
+#[derive(
+    Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect, Deref,
+)]
+pub struct Aiming(pub Option<Aim>);
+
+impl Aiming {
+    /// Others see the aim turn smoothly between two updates, and start or stop aiming at once.
+    pub(crate) fn interpolate(start: Self, end: Self, t: f32) -> Self {
+        match (start.0, end.0) {
+            (Some(from), Some(to)) => {
+                // Aims are directions: the length of the blend doesn't matter.
+                let direction = from.direction().lerp(to.direction(), t);
+                Self(Some(Aim::from_direction(direction)))
+            }
+            _ if t < 1.0 => start,
+            _ => end,
+        }
+    }
+}
+
 impl From<[u8; 4]> for Aim {
     fn from([yaw_low, yaw_high, pitch_low, pitch_high]: [u8; 4]) -> Self {
         Self {
@@ -119,6 +143,17 @@ mod tests {
             assert!((direction.length() - 1.0).abs() < 1e-5, "{direction}");
             assert_eq!(postcard::to_stdvec(&aim).unwrap(), bytes);
         }
+    }
+
+    #[test]
+    fn aiming_turns_smoothly_and_starts_at_once() {
+        let left = Aiming(Some(Aim::from_direction(Vec3::NEG_X)));
+        let ahead = Aiming(Some(Aim::from_direction(Vec3::NEG_Z)));
+        let halfway = Aiming::interpolate(left, ahead, 0.5).0.unwrap().direction();
+        let expected = Vec3::new(-1.0, 0.0, -1.0).normalize();
+        assert!(halfway.distance(expected) < 1e-3, "{halfway}");
+        assert_eq!(Aiming::interpolate(Aiming(None), ahead, 0.9), Aiming(None));
+        assert_eq!(Aiming::interpolate(Aiming(None), ahead, 1.0), ahead);
     }
 
     #[test]
