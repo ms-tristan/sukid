@@ -1,58 +1,169 @@
+<div align="center">
+
 # Sukid
 
-A template for an online 3D third-person game, built with [Bevy](https://bevyengine.org) 0.20,
-[Lightyear](https://github.com/cBournhonesque/lightyear) 0.31 and
-[Avian](https://github.com/avianphysics/avian) 0.8: a main menu to join a server, then an arena where
-every connected player moves around, drags physical props, and picks up and uses items. The server is
-authoritative.
+**An online third-person 3D game with an authoritative server and client-side prediction.**
 
-## Running
+[![CI](https://github.com/ms-tristan/sukid/actions/workflows/ci.yml/badge.svg)](https://github.com/ms-tristan/sukid/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Rust 1.97.1+](https://img.shields.io/badge/rust-1.97.1%2B-orange.svg)](https://www.rust-lang.org)
+[![Bevy 0.20](https://img.shields.io/badge/bevy-0.20-232326.svg)](https://bevyengine.org)
+
+</div>
+
+Sukid is built with [Bevy](https://bevyengine.org) 0.20, [Lightyear](https://github.com/cBournhonesque/lightyear)
+0.31 and [Avian](https://github.com/avianphysics/avian) 0.8. Players join a server from the main
+menu, then share an arena where they move around, drag physical props, and pick up and use items.
+
+## Contents
+
+- [Features](#features)
+- [Getting started](#getting-started)
+- [Playing](#playing)
+- [Configuration](#configuration)
+- [Deployment](#deployment)
+- [Development](#development)
+- [Architecture](#architecture)
+- [Security](#security)
+- [Extending](#extending)
+- [License](#license)
+
+## Features
+
+- **Authoritative multiplayer.** The server simulates everything and validates every input;
+  clients predict their own player and roll back on disagreement.
+- **Physical props.** Players push light props by walking into them, drag them with the crosshair,
+  and climb heavy ones. Strength is limited: the steel block can't be moved by hand.
+- **Items and inventory.** A five-slot hotbar, items to pick up, throw and use, with predicted
+  cooldowns and animations.
+- **Health.** A server-authoritative health model, replicated and shown in the HUD.
+- **Keyboard-friendly menus.** Main menu, pause menu and settings (gameplay, bindings, HUD, video,
+  audio), all usable without a mouse.
+- **Secure by default.** Encrypted, signed transport and server-issued connect tokens.
+  See [Security](#security).
+
+## Getting started
+
+### Download
+
+Prebuilt Linux and Windows builds are attached to each
+[release](https://github.com/ms-tristan/sukid/releases). Extract the archive, then run `server`
+and `client` from it: the client expects the `assets` folder next to its executable.
+
+### Build from source
+
+Requirements:
+
+- [Rust](https://rustup.rs) 1.97.1 or later
+- On Linux, the development packages for audio, input and windowing. On Debian or Ubuntu:
+
+  ```sh
+  sudo apt install pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev \
+    libx11-dev libxcursor-dev libxi-dev libxrandr-dev
+  ```
+
+Then, from the repository root:
 
 ```sh
-cargo run -p sukid_server                  # listens on 0.0.0.0:7777
-cargo run -p sukid_client                  # opens the menu: enter the address and port, Join
+cargo run -p sukid_server     # listens on 0.0.0.0:7777
+cargo run -p sukid_client     # opens the menu: enter the address and port, then Join
 ```
 
-Start several clients to see each other. Useful flags (`--help` lists them all):
+Start several clients to see each other. The first build compiles Bevy and takes a few minutes.
 
-```sh
-cargo run -p sukid_server -- --bind 0.0.0.0:7777 --max-players 32
-cargo run -p sukid_client -- --host 192.168.1.10 --port 7777 --connect
-cargo run -p sukid_client -- --connect --simulate-network poor   # test the netcode under lag and loss
-```
+## Playing
 
-Controls (rebindable in Settings → Bindings, to keys, mouse buttons or the wheel):
+Controls are rebindable in **Settings → Bindings**, to keys, mouse buttons or the wheel.
 
 | Action | Default |
 | --- | --- |
 | Move, run, jump, crouch | <kbd>WASD</kbd>/arrows, <kbd>Left Shift</kbd>, <kbd>Space</kbd>, <kbd>Left Ctrl</kbd>/<kbd>C</kbd> |
-| Look | mouse |
-| Use the held item | left click |
-| Drag a prop, with empty hands | hold left click |
-| Pick up the item aimed at, throw the held one | <kbd>E</kbd>, <kbd>Z</kbd> |
+| Look | Mouse |
+| Use the held item | Left click |
+| Drag a prop, with empty hands | Hold left click |
+| Pick up the item aimed at / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
 | Select a hotbar slot | <kbd>1</kbd> to <kbd>5</kbd>, or the wheel |
 | Pause (resume, settings, or leave the server) | <kbd>Esc</kbd> |
 
-Keys are physical: they stay at the same place on every keyboard, and are named after a US one (on an
-AZERTY keyboard, <kbd>WASD</kbd> is ZQSD and <kbd>Z</kbd> is the key labelled W).
+Keys are physical: they stay at the same place on every keyboard, and are named after a US layout
+(on an AZERTY keyboard, <kbd>WASD</kbd> is ZQSD and <kbd>Z</kbd> is the key labelled W).
 
-Hands are empty when the selected slot is. Players have a limited strength: they lift light props
-easily, struggle with barrels, only drag heavy crates, and can't move the steel block by hand. They
-push light props aside by walking into them; heavy ones block them, and can be climbed on.
+Hands are empty when the selected slot is. Players lift light props easily, struggle with barrels,
+only drag heavy crates, and can't move the steel block. Heavy props block players and can be
+climbed on.
 
-Every menu works with the keyboard alone: <kbd>Tab</kbd>/<kbd>Shift+Tab</kbd> or the up/down arrows
-move the focus, left/right adjust values and switch tabs, <kbd>Enter</kbd>/<kbd>Space</kbd> activate,
-<kbd>Esc</kbd> goes back. Settings (gameplay, bindings, HUD, video, audio) are saved in
-`~/.config/sukid/settings.ron` (the OS config directory elsewhere).
+Menus work with the keyboard alone: <kbd>Tab</kbd>/<kbd>Shift+Tab</kbd> or the up/down arrows move
+the focus, left/right adjust values and switch tabs, <kbd>Enter</kbd>/<kbd>Space</kbd> activate,
+<kbd>Esc</kbd> goes back.
 
-The server needs **UDP and TCP on the same port** (TCP is only used to hand out connect tokens).
-Server options can also be set with environment variables (`SUKID_BIND`, `SUKID_MAX_PLAYERS`).
+## Configuration
+
+### Server
+
+| Flag | Environment variable | Default | Description |
+| --- | --- | --- | --- |
+| `--bind` | `SUKID_BIND` | `0.0.0.0:7777` | Address to listen on (UDP and TCP) |
+| `--max-players` | `SUKID_MAX_PLAYERS` | `32` | Maximum number of connected players |
+| — | `SUKID_PRIVATE_KEY` | random per process | 64 hex characters, shared with a token backend |
+
+The server needs **UDP and TCP on the same port**: TCP is only used to hand out connect tokens.
+
+### Client
 
 ```sh
-cargo test --workspace     # unit tests, and an end-to-end test of a server with two clients
+cargo run -p sukid_client -- --host 192.168.1.10 --port 7777 --connect   # join directly
+cargo run -p sukid_client -- --connect --simulate-network poor           # test under lag and loss
 ```
 
-## Layout
+`--help` lists every flag. Settings are saved in `~/.config/sukid/settings.ron` (the OS config
+directory elsewhere).
+
+The client loads its assets from the `assets` folder next to its executable (or from
+`BEVY_ASSET_ROOT`), and otherwise from `crates/client/assets`, so it can be started from any
+directory during development.
+
+## Deployment
+
+Each push to `master` publishes a server image, and each release a versioned one:
+
+```sh
+docker run -d --name sukid -p 7777:7777/udp -p 7777:7777/tcp ghcr.io/ms-tristan/sukid-server:latest
+```
+
+The image runs as an unprivileged user and stops gracefully on `docker stop` (SIGTERM). Pass
+`-e SUKID_PRIVATE_KEY=...` to share the key with a token backend.
+
+To publish a release with Linux and Windows archives and a versioned image:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+## Development
+
+```sh
+cargo test --workspace                                  # unit tests and the end-to-end test
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all
+```
+
+The end-to-end test starts a real server and headless clients over localhost sockets.
+
+Continuous integration ([`ci.yml`](.github/workflows/ci.yml)):
+
+| Trigger | Jobs |
+| --- | --- |
+| Pull request | Format, Clippy, Test, cargo-deny (vulnerabilities, licenses, sources) |
+| Push to `master` | The above, plus MSRV check, Linux release build, server image on GHCR |
+| `v*` tag | The above, plus Windows build and GitHub Release |
+
+Dependabot opens grouped weekly updates for Cargo and GitHub Actions. Bevy, Lightyear and Avian
+only receive patch updates: their minor versions break the API and are upgraded by hand.
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org)
+(`feat(client): ...`, `fix(server): ...`).
+
+## Architecture
 
 ```
 crates/
@@ -84,18 +195,14 @@ crates/
     ├── settings_menu.rs  the settings screen
     ├── audio.rs      sound effects: files, volumes, playback
     ├── ui.rs         palette, widgets and keyboard navigation (Bevy's headless widgets)
-    ├── game/         arena, players, props and held items, camera, aiming, input, HUD, pause menu
-    └── assets/sounds/  WAV sound effects, generated by tools/generate_sounds.py
+    ├── game/         city, players, props and held items, camera, aiming, input, HUD, rendering
+    └── assets/       models, shaders, and WAV sounds generated by tools/generate_sounds.py
 ```
-
-The client loads its assets from the `assets` folder next to its executable, as in a distributed
-build (or in `BEVY_ASSET_ROOT`), and otherwise from `crates/client/assets`: in development, it can be
-started from any directory, with or without `cargo run`.
 
 The client and server crates are libraries with a small `main.rs`: `ServerPlugin` and
 `ClientNetworkPlugin` run headless, which is what the end-to-end test uses (and what bots would).
 
-## How the netcode works
+### Netcode
 
 - **Fixed timestep.** Both sides simulate at 64 Hz in `FixedUpdate`. Movement (walking, running,
   jumping, crouching) is a pure function of the input and the player's state
@@ -104,7 +211,7 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   (8 bytes: direction, held buttons, hotbar slot and aim) that Lightyear sends with redundancy
   against packet loss. Clients never replicate state.
 - **Authoritative server.** The server applies inputs and replicates `Position`, `Heading`,
-  `VerticalVelocity` and `Stance` at 32 Hz, as well as inventories and props.
+  `VerticalVelocity` and `Stance` at 32 Hz, as well as health, inventories and props.
 - **Prediction.** A client simulates its own player immediately; when the server's state for a
   past tick disagrees, Lightyear rolls back and replays the newer inputs, and the visual error is
   smoothed out over a few frames (correction). Frame interpolation smooths rendering between ticks.
@@ -125,7 +232,7 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   packet. Clients can only connect with a *connect token* signed with the server's private key.
 - **The private key never leaves the server.** The server issues tokens itself (no key shipped in
   the client) and picks each client's id, so clients can't impersonate each other. The key is random
-  per process unless provided through `SUKID_PRIVATE_KEY` (64 hex characters).
+  per process unless provided through `SUKID_PRIVATE_KEY`.
 - **Clients only control their own player.** Lightyear doesn't check input targets by default: the
   server registers `authorize_controlled_targets`, so inputs for entities the sender doesn't own are
   dropped (covered by the end-to-end test).
@@ -148,12 +255,13 @@ Before going to production:
   place to refuse banned or unauthenticated players.
 - Add per-IP rate limiting in front of the token endpoint if it is exposed to the internet.
 - Inventories are replicated to every client, to show what players hold: a modified client can read
-  what is in the other slots. Hide them with a Replicon `VisibilityFilter` if that matters.
+  what is in the other slots. Hide them with a visibility filter if that matters.
 
 ## Extending
 
 - **New gameplay state:** add a component in `protocol.rs`, register it (`replicate`, and `predict`
-  if the client simulates it), and update it in shared `FixedUpdate` systems.
+  if the client simulates it), and update it in shared `FixedUpdate` systems. Bump
+  `PROTOCOL_REVISION` in `config.rs` if the change is incompatible.
 - **New actions:** add fields to `PlayerInput`. Keep them compact and validate them on the server.
 - **New props:** add a `PropKind` and its `PropDefinition` in `props.rs`, its model in
   `game/models.rs`, and place it in the server's `level.rs`.
@@ -162,3 +270,7 @@ Before going to production:
 - **Predicted physics:** [`lightyear_avian3d`](https://github.com/cBournhonesque/lightyear/tree/main/examples/avian_3d)
   integrates Avian with prediction and rollback, at the cost of simulating it on every client.
 - **Interest management:** Lightyear's rooms and visibility only replicate relevant entities.
+
+## License
+
+Sukid is released under the [MIT License](LICENSE).
