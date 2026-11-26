@@ -167,7 +167,8 @@ fn dismantle_when_complete(
     let since = *complete_since.get_or_insert(time.elapsed());
     if time.elapsed().saturating_sub(since) >= SETTLING_TIME {
         for part in &parts {
-            commands.entity(part).despawn();
+            // Several readbacks may complete before these despawns are applied.
+            commands.entity(part).try_despawn();
         }
     }
 }
