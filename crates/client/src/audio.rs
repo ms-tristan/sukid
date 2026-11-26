@@ -32,16 +32,29 @@ pub(crate) enum SoundEffect {
     Footstep,
     Jump,
     Land,
+    /// An item was put in the inventory.
+    PickUp,
+    /// An item was thrown.
+    Throw,
+    /// Another slot of the hotbar was selected.
+    Select,
+    Swing,
+    Shot,
 }
 
 impl SoundEffect {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 11] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
         Self::Footstep,
         Self::Jump,
         Self::Land,
+        Self::PickUp,
+        Self::Throw,
+        Self::Select,
+        Self::Swing,
+        Self::Shot,
     ];
 
     /// The sound file, relative to the `assets` folder.
@@ -53,13 +66,25 @@ impl SoundEffect {
             Self::Footstep => "sounds/footstep.wav",
             Self::Jump => "sounds/jump.wav",
             Self::Land => "sounds/land.wav",
+            Self::PickUp => "sounds/item_pick_up.wav",
+            Self::Throw => "sounds/item_throw.wav",
+            Self::Select => "sounds/item_select.wav",
+            Self::Swing => "sounds/item_swing.wav",
+            Self::Shot => "sounds/item_shot.wav",
         }
     }
 
     fn category(self) -> SoundCategory {
         match self {
             Self::Focus | Self::Confirm | Self::Back => SoundCategory::Interface,
-            Self::Footstep | Self::Jump | Self::Land => SoundCategory::Effects,
+            Self::Footstep
+            | Self::Jump
+            | Self::Land
+            | Self::PickUp
+            | Self::Throw
+            | Self::Select
+            | Self::Swing
+            | Self::Shot => SoundCategory::Effects,
         }
     }
 }

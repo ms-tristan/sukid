@@ -20,8 +20,15 @@ pub(super) fn plugin(app: &mut App) {
     );
 }
 
-fn apply_shadow_setting(settings: Res<Settings>, mut lights: Query<&mut DirectionalLight>) {
-    for mut light in &mut lights {
+/// The light of the world.
+#[derive(Component)]
+struct Sun;
+
+fn apply_shadow_setting(
+    settings: Res<Settings>,
+    mut suns: Query<&mut DirectionalLight, With<Sun>>,
+) {
+    for mut light in &mut suns {
         if light.shadow_maps_enabled != settings.video.shadows {
             light.shadow_maps_enabled = settings.video.shadows;
         }
@@ -32,6 +39,7 @@ fn apply_shadow_setting(settings: Res<Settings>, mut lights: Query<&mut Directio
 fn spawn_sun(mut commands: Commands) {
     commands.spawn((
         Name::new("Sun"),
+        Sun,
         DespawnOnExit(AppState::InGame),
         DirectionalLight {
             color: Color::srgb(1.0, 0.78, 0.58),

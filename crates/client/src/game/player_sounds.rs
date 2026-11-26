@@ -46,7 +46,7 @@ fn track_local_player(
     for (player, position) in &players {
         commands.entity(player).insert(MovementSounds {
             last_position: position.0,
-            airborne: position.y > 0.0,
+            airborne: false,
             // The first step comes half a stride after starting to walk.
             distance_since_step: STRIDE / 2.0,
             steps: 0,
@@ -59,7 +59,8 @@ fn play_movement_sounds(
     mut commands: Commands,
 ) {
     for (position, vertical_velocity, stance, mut sounds) in &mut players {
-        let airborne = position.y > 0.0;
+        // Players also walk on top of props: they're only in the air while rising or falling.
+        let airborne = vertical_velocity.0 != 0.0;
         let moved = position.0 - sounds.last_position;
         sounds.last_position = position.0;
         match (sounds.airborne, airborne) {

@@ -1,0 +1,203 @@
+//! Players with empty hands hold props at a distance, and pull them towards where they aim.
+//!
+//! A player pulls with a limited force, so a prop follows its crosshair the slower the heavier it
+//! is. The grabbed prop says who grabs it ([`Grabbed`]): that's the only state there is.
+
+use crate::players::{JustPressed, PlayerActionSystems};
+use avian3d::prelude::{Collider, Forces, ReadRigidBodyForces, WriteRigidBodyForces};
+use bevy::prelude::*;
+use lightyear::prelude::PeerId;
+use lightyear::prelude::input::native::ActionState;
+use sukid_shared::inventory::{Inventory, SelectedSlot};
+use sukid_shared::obstacles::{self, Obstacle};
+use sukid_shared::player::{self, GRAVITY, REACH, STRENGTH};
+use sukid_shared::props::{Grabbed, PropCaster, PropKind};
+use sukid_shared::protocol::{Actions, Orientation, PlayerId, PlayerInput, Position, Stance};
+
+/// How far from the player's eyes props are held: not against its face, and within reach.
+const HOLD_DISTANCE_RANGE: (f32, f32) = (1.6, REACH);
+/// A prop that gets further than this from the player's eyes slips out of its hold.
+const SLIP_DISTANCE: f32 = REACH + 2.0;
+/// How eagerly props move towards where they're held: meters per second, per meter away.
+const FOLLOW_RATE: f32 = 10.0;
+const MAX_FOLLOW_SPEED: f32 = 9.0;
+/// How long props take to reach that speed, if the player is strong enough, in seconds.
+const RESPONSE_TIME: f32 = 0.06;
+/// How long held props keep spinning, in seconds.
+const SPIN_TIME: f32 = 0.12;
+
+pub(crate) fn plugin(app: &mut App) {
+    app.add_systems(
+        FixedUpdate,
+        (start_grabs, pull_grabbed_props)
+            .chain()
+            .in_set(PlayerActionSystems),
+    );
+}
+
+fn start_grabs(
+    players: Query<(
+        &PlayerId,
+        &JustPressed,
+        &ActionState<PlayerInput>,
+        &Position,
+        &Stance,
+        &Inventory,
+        &SelectedSlot,
+    )>,
+    caster: PropCaster,
+    props: Query<(&Position, &Orientation, &Collider, Has<Grabbed>), With<PropKind>>,
+    mut commands: Commands,
+) {
+    let mut grabbed_now = Vec::new();
+    for (id, pressed, input, feet, stance, inventory, selected) in &players {
+        if !pressed.contains(Actions::USE) || inventory.get(selected.0).is_some() {
+            continue;
+        }
+        let eye = player::eye_position(feet.0, *stance);
+        let Some(hit) = caster.target(eye, input.0.aim()) else {
+            continue;
+        };
+        let Ok((position, orientation, collider, already_grabbed)) = props.get(hit.entity) else {
+            continue;
+        };
+        // Held props don't support their holder: it would fall through what it stands on.
+        let obstacle = Obstacle {
+            collider,
+            position: position.0,
+            orientation: orientation.0,
+        };
+        let stands_on_it = obstacles::supports(core::iter::once(obstacle), feet.0, *stance);
+        // First come, first served.
+        if already_grabbed || grabbed_now.contains(&hit.entity) || stands_on_it {
+            continue;
+        }
+        grabbed_now.push(hit.entity);
+        let (min, max) = HOLD_DISTANCE_RANGE;
+        commands.entity(hit.entity).try_insert(Grabbed {
+            by: id.0,
+            distance: eye.distance(position.0).clamp(min, max),
+        });
+    }
+}
+
+/// What decides where, and whether, players pull the props they grabbed.
+type Holders<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static PlayerId,
+        &'static ActionState<PlayerInput>,
+        &'static Position,
+        &'static Stance,
+        &'static Inventory,
+        &'static SelectedSlot,
+    ),
+>;
+
+fn pull_grabbed_props(
+    mut props: Query<(Entity, &PropKind, &Grabbed, Forces)>,
+    players: Holders,
+    mut commands: Commands,
+) {
+    for (entity, kind, grabbed, mut forces) in &mut props {
+        let holder = held_by(grabbed.by, &players);
+        let Some((eye, direction)) =
+            holder.filter(|(eye, _)| eye.distance(forces.position()) <= SLIP_DISTANCE)
+        else {
+            commands.entity(entity).try_remove::<Grabbed>();
+            continue;
+        };
+        let offset = eye + direction * grabbed.distance - forces.position();
+        let force = pull_force(kind.definition().mass, offset, forces.linear_velocity());
+        forces.apply_force(force);
+        let slowdown = -forces.angular_velocity() / SPIN_TIME;
+        forces.apply_angular_acceleration(slowdown);
+    }
+}
+
+/// Where the holder of a prop pulls it, as a line from its eyes; or `None` if it let the prop go: it
+/// released the button, has something in its hands, or left the game.
+fn held_by(holder: PeerId, players: &Holders) -> Option<(Vec3, Vec3)> {
+    let (_, input, feet, stance, inventory, selected) =
+        players.iter().find(|(id, ..)| id.0 == holder)?;
+    let pulls = input.0.actions().contains(Actions::USE) && inventory.get(selected.0).is_none();
+    pulls.then(|| {
+        (
+            player::eye_position(feet.0, *stance),
+            input.0.aim().direction(),
+        )
+    })
+}
+
+/// The force that moves a prop by `offset`, within the strength of a player.
+fn pull_force(mass: f32, offset: Vec3, velocity: Vec3) -> Vec3 {
+    let weight = mass * GRAVITY;
+    let mut acceleration =
+        ((offset * FOLLOW_RATE).clamp_length_max(MAX_FOLLOW_SPEED) - velocity) / RESPONSE_TIME;
+    let lift = if weight < STRENGTH {
+        Vec3::Y * weight
+    } else {
+        // Too heavy to be lifted: put all the strength in dragging it.
+        acceleration.y = 0.0;
+        Vec3::ZERO
+    };
+    (acceleration * mass + lift).clamp_length_max(STRENGTH)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DT: f32 = 1.0 / 64.0;
+
+    /// Height of a prop pulled 2 m up for a while, starting on the floor.
+    fn lifted_height(mass: f32, seconds: f32) -> f32 {
+        let (mut height, mut speed) = (0.0_f32, 0.0_f32);
+        for _ in 0..(seconds / DT) as usize {
+            let force = pull_force(mass, Vec3::Y * (2.0 - height), Vec3::Y * speed);
+            speed += (force.y / mass - GRAVITY) * DT;
+            // The floor.
+            if height <= 0.0 {
+                speed = speed.max(0.0);
+            }
+            height += speed * DT;
+        }
+        height
+    }
+
+    #[test]
+    fn strength_is_limited() {
+        for mass in [1.0, 20.0, 49.0, 90.0, 400.0] {
+            let force = pull_force(mass, Vec3::new(50.0, -20.0, 3.0), Vec3::X * -30.0);
+            assert!(force.length() <= STRENGTH * 1.001, "{mass} kg: {force}");
+        }
+    }
+
+    #[test]
+    fn light_props_reach_where_they_are_held() {
+        assert!((lifted_height(4.0, 1.0) - 2.0).abs() < 0.05);
+        assert!((lifted_height(18.0, 1.0) - 2.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn heavier_props_are_lifted_slower() {
+        let heights = [18.0, 42.0, 47.0, 49.0].map(|mass| lifted_height(mass, 0.3));
+        assert!(heights.is_sorted_by(|a, b| a > b), "{heights:?}");
+        assert!(heights[3] > 0.0, "{heights:?}");
+    }
+
+    #[test]
+    fn too_heavy_props_are_dragged_not_lifted() {
+        assert!(lifted_height(90.0, 1.0) <= 0.0);
+        let force = pull_force(90.0, Vec3::new(1.0, 2.0, 0.0), Vec3::ZERO);
+        assert_eq!(force.y, 0.0);
+        assert!((force.x - STRENGTH).abs() < 1.0);
+    }
+
+    #[test]
+    fn held_props_at_rest_only_have_their_weight_compensated() {
+        let force = pull_force(10.0, Vec3::ZERO, Vec3::ZERO);
+        assert!(force.distance(Vec3::Y * 10.0 * GRAVITY) < 1e-3);
+    }
+}

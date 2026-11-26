@@ -1,0 +1,473 @@
+//! Props: the physical objects of the world. Some are [items](crate::items).
+//!
+//! Only the server simulates them. Clients display them slightly in the past, between two server
+//! updates, and use the same shapes as the server to find what their player aims at and bumps into.
+//!
+//! Adding a prop is adding a [`PropKind`] and its [`PropDefinition`] (and its model on the client).
+
+use crate::aim::Aim;
+use crate::arena;
+use crate::items::ItemKind;
+use crate::player;
+use crate::protocol::{Orientation, Position};
+use avian3d::collision::collider::contact_query;
+use avian3d::prelude::Collider;
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use core::f32::consts::PI;
+use lightyear::prelude::PeerId;
+use serde::{Deserialize, Serialize};
+
+/// How close to the aimed line a prop must be to be targeted when nothing is exactly on it, in
+/// meters: small items lying on the floor would be tedious to aim at otherwise.
+const TARGETING_TOLERANCE: f32 = 0.18;
+
+/// Players can't walk through props at least this heavy, in kilograms. They push lighter ones away.
+const BLOCKING_MASS: f32 = 30.0;
+
+/// Gives props their collision shape.
+pub struct PropPlugin;
+
+impl Plugin for PropPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(add_collider);
+    }
+}
+
+fn add_collider(trigger: On<Add<PropKind>>, kinds: Query<&PropKind>, mut commands: Commands) {
+    if let Ok(kind) = kinds.get(trigger.entity) {
+        commands
+            .entity(trigger.entity)
+            .insert(kind.definition().shape.collider());
+    }
+}
+
+/// What a prop is.
+#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Reflect)]
+#[component(immutable)]
+pub enum PropKind {
+    Crate,
+    Barrel,
+    Ball,
+    Plank,
+    HeavyCrate,
+    SteelBlock,
+    /// An item lying in the world.
+    Item(ItemKind),
+}
+
+/// The physical properties of a prop.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PropDefinition {
+    pub label: &'static str,
+    pub shape: PropShape,
+    /// In kilograms.
+    pub mass: f32,
+    pub friction: f32,
+    /// How much it bounces, from 0 to 1.
+    pub restitution: f32,
+}
+
+/// The shape of a prop, centered on its center of mass. Dimensions are in meters.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PropShape {
+    Cuboid {
+        size: Vec3,
+    },
+    Sphere {
+        radius: f32,
+    },
+    /// Upright: along the `Y` axis.
+    Cylinder {
+        radius: f32,
+        height: f32,
+    },
+}
+
+/// How a prop and the body of a player affect each other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayerContact {
+    /// Players walk over items without kicking them around.
+    Ignored,
+    /// Players push the prop away, and are never slowed down by it. As it can't affect them, its
+    /// replication delay can't make them mispredict their movement.
+    Pushed,
+    /// Players can't walk through the prop, and may stand on it.
+    Blocked,
+}
+
+impl PropKind {
+    /// Every kind of prop, besides the items.
+    pub const BASIC: [Self; 6] = [
+        Self::Crate,
+        Self::Barrel,
+        Self::Ball,
+        Self::Plank,
+        Self::HeavyCrate,
+        Self::SteelBlock,
+    ];
+
+    /// Every kind of prop.
+    pub fn all() -> impl Iterator<Item = Self> {
+        Self::BASIC
+            .into_iter()
+            .chain(ItemKind::ALL.into_iter().map(Self::Item))
+    }
+
+    /// The item players get by picking the prop up, if it's one.
+    pub const fn item(self) -> Option<ItemKind> {
+        match self {
+            Self::Item(item) => Some(item),
+            _ => None,
+        }
+    }
+
+    pub const fn definition(self) -> PropDefinition {
+        match self {
+            Self::Crate => PropDefinition {
+                label: "Crate",
+                shape: PropShape::Cuboid {
+                    size: Vec3::splat(0.8),
+                },
+                mass: 18.0,
+                friction: 0.6,
+                restitution: 0.1,
+            },
+            Self::Barrel => PropDefinition {
+                label: "Barrel",
+                shape: PropShape::Cylinder {
+                    radius: 0.35,
+                    height: 1.0,
+                },
+                mass: 42.0,
+                friction: 0.5,
+                restitution: 0.1,
+            },
+            Self::Ball => PropDefinition {
+                label: "Ball",
+                shape: PropShape::Sphere { radius: 0.3 },
+                mass: 4.0,
+                friction: 0.7,
+                restitution: 0.7,
+            },
+            Self::Plank => PropDefinition {
+                label: "Plank",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(0.35, 0.08, 2.2),
+                },
+                mass: 9.0,
+                friction: 0.6,
+                restitution: 0.2,
+            },
+            Self::HeavyCrate => PropDefinition {
+                label: "Heavy crate",
+                shape: PropShape::Cuboid {
+                    size: Vec3::splat(1.1),
+                },
+                mass: 90.0,
+                friction: 0.2,
+                restitution: 0.0,
+            },
+            Self::SteelBlock => PropDefinition {
+                label: "Steel block",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(1.6, 0.9, 1.2),
+                },
+                mass: 400.0,
+                friction: 0.6,
+                restitution: 0.0,
+            },
+            Self::Item(item) => item.definition().prop,
+        }
+    }
+
+    pub fn player_contact(self) -> PlayerContact {
+        if self.item().is_some() {
+            PlayerContact::Ignored
+        } else if self.definition().mass >= BLOCKING_MASS {
+            PlayerContact::Blocked
+        } else {
+            PlayerContact::Pushed
+        }
+    }
+}
+
+impl PropShape {
+    pub fn collider(self) -> Collider {
+        match self {
+            Self::Cuboid { size } => Collider::cuboid(size.x, size.y, size.z),
+            Self::Sphere { radius } => Collider::sphere(radius),
+            Self::Cylinder { radius, height } => Collider::cylinder(radius, height),
+        }
+    }
+
+    /// The size of the box around the shape, in meters.
+    pub fn size(self) -> Vec3 {
+        match self {
+            Self::Cuboid { size } => size,
+            Self::Sphere { radius } => Vec3::splat(2.0 * radius),
+            Self::Cylinder { radius, height } => Vec3::new(2.0 * radius, height, 2.0 * radius),
+        }
+    }
+
+    /// In cubic meters.
+    pub fn volume(self) -> f32 {
+        match self {
+            Self::Cuboid { size } => size.element_product(),
+            Self::Sphere { radius } => 4.0 / 3.0 * PI * radius.powi(3),
+            Self::Cylinder { radius, height } => PI * radius.powi(2) * height,
+        }
+    }
+
+    /// The radius of the smallest sphere containing the shape, whatever its orientation.
+    pub fn bounding_radius(self) -> f32 {
+        match self {
+            Self::Cuboid { size } => size.length() / 2.0,
+            Self::Sphere { radius } => radius,
+            Self::Cylinder { radius, height } => Vec2::new(radius, height / 2.0).length(),
+        }
+    }
+}
+
+/// Marks a prop that a player holds at a distance, pulling it towards where it aims.
+#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Reflect)]
+#[component(immutable)]
+pub struct Grabbed {
+    /// The player. Unlike an entity, its id is the same on every side.
+    pub by: PeerId,
+    /// How far from the player's eyes the prop is held, in meters.
+    pub distance: f32,
+}
+
+/// A prop found along a line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PropHit {
+    pub entity: Entity,
+    pub kind: PropKind,
+    /// How far along the line, in meters.
+    pub distance: f32,
+}
+
+/// Finds props along lines.
+#[derive(SystemParam)]
+pub struct PropCaster<'w, 's> {
+    props: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static PropKind,
+            &'static Position,
+            &'static Orientation,
+            &'static Collider,
+        ),
+    >,
+}
+
+impl PropCaster<'_, '_> {
+    /// The first prop within `radius` of the line from `origin` along `direction` (a unit vector).
+    /// The line doesn't go through the city.
+    pub fn cast(&self, origin: Vec3, direction: Vec3, range: f32, radius: f32) -> Option<PropHit> {
+        let range = arena::raycast(origin, direction, range).unwrap_or(range);
+        self.props
+            .iter()
+            .filter_map(|(entity, kind, position, orientation, collider)| {
+                let reach = kind.definition().shape.bounding_radius() + radius;
+                if distance_to_segment(position.0, origin, direction * range) > reach {
+                    return None;
+                }
+                let distance = if radius > 0.0 {
+                    // Only fails for unsupported shapes, and balls support all of ours.
+                    contact_query::time_of_impact(
+                        &Collider::sphere(radius),
+                        origin,
+                        Quat::IDENTITY,
+                        direction,
+                        collider,
+                        position.0,
+                        orientation.0,
+                        Vec3::ZERO,
+                        range,
+                    )
+                    .ok()
+                    .flatten()?
+                    .time_of_impact
+                } else {
+                    let (distance, _) = collider.cast_ray(
+                        position.0,
+                        orientation.0,
+                        origin,
+                        direction,
+                        range,
+                        true,
+                    )?;
+                    distance
+                };
+                Some(PropHit {
+                    entity,
+                    kind: *kind,
+                    distance,
+                })
+            })
+            .min_by(|a, b| a.distance.total_cmp(&b.distance))
+    }
+
+    /// How far the line from `origin` along `direction` (a unit vector) goes before it meets a prop
+    /// or the city, up to `range`.
+    pub fn line_length(&self, origin: Vec3, direction: Vec3, range: f32) -> f32 {
+        let prop = self.cast(origin, direction, range, 0.0);
+        prop.map(|hit| hit.distance)
+            .or_else(|| arena::raycast(origin, direction, range))
+            .unwrap_or(range)
+    }
+
+    /// The prop that a player whose eyes are at `eye` can grab or pick up, if any.
+    ///
+    /// The server decides with this, and clients show the player what the server would decide.
+    pub fn target(&self, eye: Vec3, aim: Aim) -> Option<PropHit> {
+        let direction = aim.direction();
+        self.cast(eye, direction, player::REACH, 0.0)
+            .or_else(|| self.cast(eye, direction, player::REACH, TARGETING_TOLERANCE))
+    }
+}
+
+/// Distance between a point and the segment from `start` to `start + extent`.
+fn distance_to_segment(point: Vec3, start: Vec3, extent: Vec3) -> f32 {
+    let along = (point - start).dot(extent) / extent.length_squared().max(f32::MIN_POSITIVE);
+    point.distance(start + extent * along.clamp(0.0, 1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    /// In the open, in the middle of the square.
+    const EYE: Vec3 = Vec3::new(0.0, 1.5, 0.0);
+
+    fn world_with(props: &[(PropKind, Vec3)]) -> World {
+        let mut app = App::new();
+        app.add_plugins(PropPlugin);
+        for (kind, position) in props {
+            app.world_mut()
+                .spawn((*kind, Position(*position), Orientation::default()));
+        }
+        app.world_mut().flush();
+        core::mem::take(app.world_mut())
+    }
+
+    fn target(world: &mut World, eye: Vec3, direction: Vec3) -> Option<PropKind> {
+        let aim = Aim::from_direction(direction);
+        world
+            .run_system_once(move |caster: PropCaster| caster.target(eye, aim))
+            .unwrap()
+            .map(|hit| hit.kind)
+    }
+
+    #[test]
+    fn definitions_are_physically_plausible() {
+        for kind in PropKind::all() {
+            let definition = kind.definition();
+            let shape = definition.shape;
+            assert!(definition.mass > 0.0, "{}", definition.label);
+            assert!(shape.volume() > 0.0, "{}", definition.label);
+            assert!(shape.bounding_radius() > 0.0, "{}", definition.label);
+            assert!((0.0..=1.0).contains(&definition.restitution));
+            // The bounding sphere contains the shape, whatever its orientation.
+            let collider = shape.collider();
+            for direction in [Vec3::X, Vec3::Y, Vec3::Z, Vec3::ONE.normalize()] {
+                let start = direction * 10.0;
+                let hit =
+                    collider.cast_ray(Vec3::ZERO, Quat::IDENTITY, start, -direction, 10.0, true);
+                let (distance, _) = hit.unwrap();
+                assert!(10.0 - distance <= shape.bounding_radius() + 1e-3);
+            }
+        }
+    }
+
+    #[test]
+    fn the_closest_prop_on_the_line_is_targeted() {
+        let mut world = world_with(&[
+            (PropKind::Barrel, Vec3::new(0.0, 1.5, -2.8)),
+            (PropKind::Ball, Vec3::new(0.0, 1.5, -1.5)),
+            (PropKind::Crate, Vec3::new(0.0, 1.5, 1.5)),
+        ]);
+        assert_eq!(target(&mut world, EYE, Vec3::NEG_Z), Some(PropKind::Ball));
+        assert_eq!(target(&mut world, EYE, Vec3::Z), Some(PropKind::Crate));
+        assert_eq!(target(&mut world, EYE, Vec3::X), None);
+    }
+
+    #[test]
+    fn props_out_of_reach_are_not_targeted() {
+        let beyond = player::REACH + 0.5;
+        let mut world = world_with(&[(PropKind::Ball, EYE + Vec3::NEG_Z * beyond)]);
+        assert_eq!(target(&mut world, EYE, Vec3::NEG_Z), None);
+        let within = player::REACH - 0.1;
+        let mut world = world_with(&[(PropKind::Ball, EYE + Vec3::NEG_Z * within)]);
+        assert_eq!(target(&mut world, EYE, Vec3::NEG_Z), Some(PropKind::Ball));
+    }
+
+    #[test]
+    fn aiming_is_tolerant_unless_something_is_exactly_aimed_at() {
+        let bat = PropKind::Item(ItemKind::Bat);
+        // Just outside of the bat's 6 cm radius.
+        let near_miss = EYE + Vec3::new(0.15, 0.0, -2.0);
+        let mut world = world_with(&[(bat, near_miss)]);
+        assert_eq!(target(&mut world, EYE, Vec3::NEG_Z), Some(bat));
+        // A crate right behind it is what the player actually aims at.
+        let mut world = world_with(&[(bat, near_miss), (PropKind::Crate, EYE + Vec3::NEG_Z * 2.6)]);
+        assert_eq!(target(&mut world, EYE, Vec3::NEG_Z), Some(PropKind::Crate));
+    }
+
+    #[test]
+    fn nothing_is_aimed_at_through_the_city() {
+        // On either side of the edge of the eastern fountain.
+        let eye = Vec3::new(21.5, 1.5, 0.0);
+        let before = Vec3::new(22.2, 1.5, 0.0);
+        let inside = Vec3::new(24.0, 1.5, 0.0);
+        let mut world = world_with(&[(PropKind::Ball, inside)]);
+        assert_eq!(target(&mut world, eye, Vec3::X), None);
+        let mut world = world_with(&[(PropKind::Ball, before)]);
+        assert_eq!(target(&mut world, eye, Vec3::X), Some(PropKind::Ball));
+    }
+
+    #[test]
+    fn lines_end_at_the_first_prop_or_at_the_city() {
+        let mut world = world_with(&[(PropKind::Crate, EYE + Vec3::X * 5.4)]);
+        let mut length = |direction: Vec3, range: f32| {
+            world
+                .run_system_once(move |caster: PropCaster| {
+                    caster.line_length(EYE, direction, range)
+                })
+                .unwrap()
+        };
+        assert!((length(Vec3::X, 50.0) - 5.0).abs() < 1e-3);
+        assert!((length(Vec3::NEG_Y, 50.0) - 1.35).abs() < 1e-3);
+        assert_eq!(length(Vec3::NEG_X, 8.0), 8.0);
+    }
+
+    #[test]
+    fn heavy_props_block_players_and_light_ones_do_not() {
+        assert_eq!(PropKind::Crate.player_contact(), PlayerContact::Pushed);
+        assert_eq!(
+            PropKind::HeavyCrate.player_contact(),
+            PlayerContact::Blocked
+        );
+        for item in ItemKind::ALL {
+            let contact = PropKind::Item(item).player_contact();
+            assert_eq!(contact, PlayerContact::Ignored);
+        }
+    }
+
+    #[test]
+    fn distances_to_segments() {
+        let extent = Vec3::X * 2.0;
+        assert_eq!(
+            distance_to_segment(Vec3::new(1.0, 3.0, 0.0), Vec3::ZERO, extent),
+            3.0
+        );
+        assert_eq!(distance_to_segment(Vec3::NEG_X, Vec3::ZERO, extent), 1.0);
+        assert_eq!(distance_to_segment(Vec3::X * 5.0, Vec3::ZERO, extent), 3.0);
+        assert_eq!(distance_to_segment(Vec3::Y, Vec3::ZERO, Vec3::ZERO), 1.0);
+    }
+}

@@ -1,11 +1,12 @@
-//! Turns the keyboard state into the [`PlayerInput`] sent to the server, following the key
+//! Turns the keyboard and mouse state into the [`PlayerInput`] sent to the server, following the
 //! bindings and the run / crouch modes of the settings.
 
 use super::GameState;
+use super::aiming::Aiming;
 use super::camera::OrbitCamera;
+use super::hotbar::WantedSlot;
 use crate::AppState;
-use crate::settings::{Action, ButtonMode, KeyBindings, Settings};
-use bevy::input::InputSystems as BevyInputSystems;
+use crate::settings::{Action, ButtonMode, InputButton, InputButtonSystems, KeyBindings, Settings};
 use bevy::math::ops;
 use bevy::prelude::*;
 use lightyear::prelude::client::input::InputSystems;
@@ -17,7 +18,7 @@ pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         PreUpdate,
         record_presses
-            .after(BevyInputSystems)
+            .after(InputButtonSystems)
             .run_if(in_state(GameState::Playing)),
     );
     app.add_systems(OnExit(AppState::InGame), forget_presses);
@@ -27,33 +28,44 @@ pub(super) fn plugin(app: &mut App) {
     );
 }
 
-/// Key presses that last beyond the frame they happen in.
+/// The actions that start when their button is pressed, and the bit that sends them.
+const TAPPED_ACTIONS: [(Action, Actions); 4] = [
+    (Action::Jump, Actions::JUMP),
+    (Action::Use, Actions::USE),
+    (Action::PickUp, Actions::PICK_UP),
+    (Action::Throw, Actions::THROW),
+];
+
+/// Button presses that last beyond the frame they happen in.
 ///
 /// Inputs are written once per tick, but a frame may run several ticks or none at all. Toggles
-/// and jumps react to presses, so they're recorded every frame, and read by the next tick: a quick
+/// and taps react to presses, so they're recorded every frame, and read by the next tick: a quick
 /// tap is never lost, and a press never counts twice.
 #[derive(Resource, Default, Debug)]
 struct ActionPresses {
     run_toggled: bool,
     crouch_toggled: bool,
-    jump_requested: bool,
+    tapped: Actions,
 }
 
 fn record_presses(
-    keys: Res<ButtonInput<KeyCode>>,
+    buttons: Res<ButtonInput<InputButton>>,
     settings: Res<Settings>,
     mut presses: ResMut<ActionPresses>,
 ) {
     let bindings = &settings.bindings;
     let gameplay = &settings.gameplay;
-    if gameplay.run_mode == ButtonMode::Toggle && bindings.just_pressed(Action::Run, &keys) {
+    if gameplay.run_mode == ButtonMode::Toggle && bindings.just_pressed(Action::Run, &buttons) {
         presses.run_toggled = !presses.run_toggled;
     }
-    if gameplay.crouch_mode == ButtonMode::Toggle && bindings.just_pressed(Action::Crouch, &keys) {
+    if gameplay.crouch_mode == ButtonMode::Toggle && bindings.just_pressed(Action::Crouch, &buttons)
+    {
         presses.crouch_toggled = !presses.crouch_toggled;
     }
-    if bindings.just_pressed(Action::Jump, &keys) {
-        presses.jump_requested = true;
+    for (action, bit) in TAPPED_ACTIONS {
+        if bindings.just_pressed(action, &buttons) {
+            presses.tapped = presses.tapped | bit;
+        }
     }
 }
 
@@ -64,10 +76,12 @@ fn forget_presses(mut presses: ResMut<ActionPresses>) {
 
 /// Records this tick's input; Lightyear buffers it, sends it, and replays it on rollbacks.
 fn write_input(
-    keys: Res<ButtonInput<KeyCode>>,
+    buttons: Res<ButtonInput<InputButton>>,
     settings: Res<Settings>,
     state: Option<Res<State<GameState>>>,
     camera: Option<Single<&OrbitCamera>>,
+    wanted_slot: Res<WantedSlot>,
+    aiming: Aiming,
     mut presses: ResMut<ActionPresses>,
     mut inputs: Query<&mut ActionState<PlayerInput>, With<InputMarker<PlayerInput>>>,
 ) {
@@ -77,10 +91,11 @@ fn write_input(
             let bindings = &settings.bindings;
             let gameplay = &settings.gameplay;
             let held = |action, mode, toggled| match mode {
-                ButtonMode::Hold => bindings.pressed(action, &keys),
+                ButtonMode::Hold => bindings.pressed(action, &buttons),
                 ButtonMode::Toggle => toggled,
             };
-            let actions = Actions::NONE
+            let mut actions = presses
+                .tapped
                 .with(
                     Actions::RUN,
                     held(Action::Run, gameplay.run_mode, presses.run_toggled),
@@ -88,17 +103,19 @@ fn write_input(
                 .with(
                     Actions::CROUCH,
                     held(Action::Crouch, gameplay.crouch_mode, presses.crouch_toggled),
-                )
-                .with(
-                    Actions::JUMP,
-                    presses.jump_requested || bindings.pressed(Action::Jump, &keys),
                 );
-            PlayerInput::new(movement_direction(bindings, &keys, camera.yaw), actions)
+            for (action, bit) in TAPPED_ACTIONS {
+                actions = actions.with(bit, bindings.pressed(action, &buttons));
+            }
+            PlayerInput::new(movement_direction(bindings, &buttons, camera.yaw), actions)
         }
         // Stop moving while paused.
         _ => PlayerInput::default(),
     };
-    presses.jump_requested = false;
+    let input = input
+        .with_slot(wanted_slot.0)
+        .with_aim(aiming.aim().unwrap_or_default());
+    presses.tapped = Actions::NONE;
     // Write the input every tick, even when it's unchanged: a missing input is not "no movement".
     for mut action_state in &mut inputs {
         action_state.0 = input;
@@ -108,11 +125,12 @@ fn write_input(
 /// The ground-plane direction (`x`, `z`) requested with the movement keys, relative to the camera.
 fn movement_direction(
     bindings: &KeyBindings,
-    keys: &ButtonInput<KeyCode>,
+    buttons: &ButtonInput<InputButton>,
     camera_yaw: f32,
 ) -> Vec2 {
     let axis = |positive, negative| {
-        f32::from(bindings.pressed(positive, keys)) - f32::from(bindings.pressed(negative, keys))
+        f32::from(bindings.pressed(positive, buttons))
+            - f32::from(bindings.pressed(negative, buttons))
     };
     let forward = axis(Action::MoveForward, Action::MoveBackward);
     let right = axis(Action::MoveRight, Action::MoveLeft);
@@ -126,12 +144,12 @@ fn movement_direction(
 mod tests {
     use super::*;
 
-    fn keys(pressed: &[KeyCode]) -> ButtonInput<KeyCode> {
-        let mut keys = ButtonInput::default();
+    fn keys(pressed: &[KeyCode]) -> ButtonInput<InputButton> {
+        let mut buttons = ButtonInput::default();
         for key in pressed {
-            keys.press(*key);
+            buttons.press(InputButton::Key(*key));
         }
-        keys
+        buttons
     }
 
     #[test]

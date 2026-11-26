@@ -2,18 +2,18 @@
 //!
 //! It edits the [`Settings`] resource directly, so that every change applies right away, and saves
 //! them when it closes. Each section is a list of [`SettingSpec`]s: adding a setting to the menu is
-//! adding a spec. Key bindings have their own layout (two keys per action) and a capture mode.
+//! adding a spec. Bindings have their own layout (two buttons per action) and a capture mode.
 
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect};
 use crate::settings::{
-    self, Action, ButtonMode, DisplayMode, SaveSettings, Settings, Slot, key_name,
+    self, Action, ButtonMode, DisplayMode, InputButton, SaveSettings, Settings, Slot,
 };
 use crate::ui::{self, BackButton, StepChoice, ValueText, palette};
 use bevy::diagnostic::FrameCount;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::tab_navigation::TabGroup;
-use bevy::input_focus::{AutoFocus, FocusCause, FocusedInput, InputFocus};
+use bevy::input_focus::{AcquireFocus, AutoFocus, FocusCause, FocusedInput, InputFocus};
 use bevy::prelude::*;
 use bevy::ui::Checked;
 use bevy::ui_widgets::{Activate, SelectedTab, SliderValue, ValueChange, observe};
@@ -51,7 +51,12 @@ pub(crate) fn plugin(app: &mut App) {
         Update,
         (
             close_on_escape,
-            cancel_capture_on_focus_loss,
+            (
+                capture_mouse,
+                cancel_capture_on_focus_loss,
+                sync_capture_overlay,
+            )
+                .chain(),
             sync_controls,
             sync_binding_buttons,
             update_hint,
@@ -282,6 +287,16 @@ const VIDEO: &[SettingSpec] = &[
         },
     },
     SettingSpec {
+        label: "Render scale",
+        control: Control::Slider {
+            get: |settings| settings.video.render_scale,
+            set: |settings, value| settings.video.render_scale = value,
+            range: settings::RENDER_SCALE_RANGE,
+            step: 0.05,
+            format: percentage,
+        },
+    },
+    SettingSpec {
         label: "Shadows",
         control: Control::Toggle {
             get: |settings| settings.video.shadows,
@@ -353,14 +368,18 @@ struct SectionContent;
 #[derive(Component, Clone, Copy, Debug)]
 struct Hint;
 
-/// A button showing one of the keys bound to an action. Activate it to change the key.
+/// A widget showing one of the buttons bound to an action. Activate it to change the button.
 #[derive(Component, Clone, Copy, Debug)]
 struct BindingButton {
     action: Action,
     slot: Slot,
 }
 
-/// The binding button waiting for a key, if any.
+/// Covers the menu during a capture: the click or the scroll that ends it only does that.
+#[derive(Component, Clone, Copy, Debug)]
+struct CaptureOverlay;
+
+/// The binding button waiting for a key, a click or a scroll, if any.
 ///
 /// Starting and ending a capture are both reactions to a key press (Enter starts it, the next
 /// key ends it), and both run within the same frame as the press. Remembering the frame of the
@@ -484,7 +503,7 @@ fn spawn_section(commands: &mut Commands, content: Entity, section: Section, set
             for slot in Slot::ALL {
                 commands.spawn((
                     ChildOf(row),
-                    ui::field_button("", px(140)),
+                    ui::field_button("", px(150)),
                     BindingButton { action, slot },
                 ));
             }
@@ -633,10 +652,10 @@ fn sync_binding_buttons(
     mut texts: Query<(&mut Text, &mut TextColor)>,
 ) {
     for (entity, button, children) in &buttons {
-        let key = settings.bindings.get(button.action).get(button.slot);
-        let (label, color) = match key {
-            _ if capture.button == Some(entity) => ("Press a key…".to_owned(), palette::TEXT),
-            Some(key) => (key_name(key), palette::TEXT),
+        let bound = settings.bindings.get(button.action).get(button.slot);
+        let (label, color) = match bound {
+            _ if capture.button == Some(entity) => ("...".to_owned(), palette::TEXT),
+            Some(bound) => (bound.label(), palette::TEXT),
             None => ("Unbound".to_owned(), palette::TEXT_MUTED),
         };
         for child in children.iter() {
@@ -650,26 +669,49 @@ fn sync_binding_buttons(
     }
 }
 
-fn update_hint(
-    section: Res<CurrentSection>,
-    capture: Res<BindingCapture>,
-    buttons: Query<&BindingButton>,
-    mut hint: Single<&mut Text, With<Hint>>,
-) {
-    let capturing = capture.button.and_then(|button| buttons.get(button).ok());
-    let text = match (capturing, section.0) {
-        (Some(button), _) => format!(
-            "Press the key to {}. Escape cancels.",
-            button.action.label().to_lowercase()
-        ),
-        (None, Section::Bindings) => {
-            "Enter: change a key · Delete: unbind it · Escape: back".to_owned()
-        }
-        (None, _) => "Tab or arrows: move · Left/Right: adjust · Escape: back".to_owned(),
+fn update_hint(section: Res<CurrentSection>, mut hint: Single<&mut Text, With<Hint>>) {
+    let text = match section.0 {
+        Section::Bindings => "Enter: change a binding · Delete: unbind it · Escape: back",
+        _ => "Tab or arrows: move · Left/Right: adjust · Escape: back",
     };
     if hint.0 != text {
-        hint.0 = text;
+        hint.0 = text.to_owned();
     }
+}
+
+fn sync_capture_overlay(
+    capture: Res<BindingCapture>,
+    buttons: Query<&BindingButton>,
+    overlays: Query<Entity, With<CaptureOverlay>>,
+    mut commands: Commands,
+) {
+    let capturing = capture.button.and_then(|button| buttons.get(button).ok());
+    let Some(button) = capturing else {
+        for overlay in &overlays {
+            commands.entity(overlay).despawn();
+        }
+        return;
+    };
+    if !overlays.is_empty() {
+        return;
+    }
+    commands.spawn((
+        Name::new("Binding capture"),
+        DespawnOnExit(SettingsMenu::Open),
+        CaptureOverlay,
+        ui::screen(),
+        GlobalZIndex(1),
+        BackgroundColor(palette::OVERLAY),
+        // Clicking it must not take the focus away from the binding button.
+        observe(|mut acquire: On<AcquireFocus>| acquire.propagate(false)),
+        children![(
+            ui::panel(),
+            children![
+                ui::label(button.action.label()),
+                ui::caption("Press a key or a mouse button, or scroll. Escape cancels."),
+            ],
+        )],
+    ));
 }
 
 fn on_toggle_changed(
@@ -780,12 +822,44 @@ fn on_binding_key(
         keys.clear_just_pressed(KeyCode::Escape);
         commands.trigger(PlaySound::new(SoundEffect::Back));
     } else {
-        settings.bindings.bind(action, slot, Some(key_code));
+        let button = InputButton::Key(key_code);
+        settings.bindings.bind(action, slot, Some(button));
         commands.trigger(PlaySound::new(SoundEffect::Confirm));
     }
 }
 
-/// Clicking elsewhere, or tabbing away, cancels the capture.
+/// While a binding button waits for a key, a click or a scroll becomes its binding too.
+fn capture_mouse(
+    buttons: Res<ButtonInput<InputButton>>,
+    binding_buttons: Query<&BindingButton>,
+    frame: Res<FrameCount>,
+    mut capture: ResMut<BindingCapture>,
+    mut settings: ResMut<Settings>,
+    mut commands: Commands,
+) {
+    let waiting = capture
+        .button
+        .and_then(|button| binding_buttons.get(button).ok());
+    let Some(&BindingButton { action, slot }) = waiting else {
+        return;
+    };
+    if capture.changed_on_frame == frame.0 {
+        return; // The click that started the capture.
+    }
+    // Keys go through the focused widget instead (see `on_binding_key`).
+    let pressed = buttons
+        .get_just_pressed()
+        .copied()
+        .find(|button| !matches!(button, InputButton::Key(_)) && button.is_bindable());
+    if let Some(button) = pressed {
+        capture.button = None;
+        capture.changed_on_frame = frame.0;
+        settings.bindings.bind(action, slot, Some(button));
+        commands.trigger(PlaySound::new(SoundEffect::Confirm));
+    }
+}
+
+/// Whatever takes the focus away cancels the capture.
 fn cancel_capture_on_focus_loss(focus: Res<InputFocus>, mut capture: ResMut<BindingCapture>) {
     if capture.button.is_some() && capture.button != focus.get() {
         capture.button = None;
