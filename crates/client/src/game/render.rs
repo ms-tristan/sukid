@@ -1,6 +1,7 @@
 //! The "dark medieval anime" look: cel shading in a few hard tones (the toon
 //! shader), ink outlines, and a sun shadow pinned on the city.
 
+use super::camera::OrbitCamera;
 use bevy::light::cascade::Cascade;
 use bevy::light::{Cascades, DirectionalLightShadowMap, SimulationLightSystems};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
@@ -11,6 +12,10 @@ use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::render::render_resource::{Face, RenderPipelineDescriptor, SpecializedMeshPipelineError};
 use bevy::light::NotShadowCaster;
+use bevy::camera::visibility::RenderLayers;
+use bevy::mesh::VertexAttributeValues;
+use bevy::mesh::skinning::SkinnedMesh;
+use bevy::platform::collections::HashMap;
 
 /// Lighting is tuned so the shader knows what "full sunlight" means.
 pub(super) const SUN_ILLUMINANCE: f32 = 10_000.0;
@@ -102,12 +107,9 @@ pub(super) fn plugin(app: &mut App) {
         MaterialPlugin::<ToonMaterial>::default(),
         MaterialPlugin::<Hull>::default(),
     ))
-    .add_systems(Startup, |mut commands: Commands, mut hulls: ResMut<Assets<Hull>>| {
-        commands.insert_resource(InkHull(hulls.add(Hull {
-            colour: INK.into(),
-            width: 2.0,
-        })));
-    })
+    .add_systems(PreStartup, load_inks)
+    .add_systems(Update, fit_screen_line)
+    .add_observer(draw_outline)
     // One 8192 px sun shadow map over the whole city: about 7 cm per texel.
     .insert_resource(DirectionalLightShadowMap { size: 8192 })
     .add_systems(
@@ -215,12 +217,151 @@ impl Material for Hull {
     }
 }
 
-#[derive(Resource)]
-pub(super) struct InkHull(Handle<Hull>);
+/// Outlines the entity's mesh with an ink line.
+#[derive(Component, Clone, Debug, Default)]
+pub(super) struct Inked {
+    /// The mesh the line is drawn from, if not the entity's own: see [`smoothed`].
+    pub hull: Option<Handle<Mesh>>,
+    /// A width in pixels, for what isn't drawn for the screen (the item icons). By default, the
+    /// line of the screen.
+    pub pixels: Option<f32>,
+}
 
-impl InkHull {
-    /// The components of an entity drawing the outline of `mesh`.
-    pub(super) fn outline(&self, mesh: Handle<Mesh>) -> impl Bundle {
-        (Mesh3d(mesh), MeshMaterial3d(self.0.clone()), NotShadowCaster)
+/// The width of the screen's ink line, in logical pixels.
+pub(super) const LINE_WIDTH: f32 = 2.0;
+
+#[derive(Resource)]
+struct Inks {
+    screen: Handle<Hull>,
+    /// The other ones, by width.
+    fixed: HashMap<u32, Handle<Hull>>,
+}
+
+fn load_inks(mut commands: Commands, mut hulls: ResMut<Assets<Hull>>) {
+    commands.insert_resource(Inks {
+        screen: hulls.add(Hull {
+            colour: INK.into(),
+            width: LINE_WIDTH,
+        }),
+        fixed: HashMap::default(),
+    });
+}
+
+/// Draws the line of an inked mesh: a child entity, deformed by the same skeleton if any.
+fn draw_outline(
+    add: On<Add<Inked>>,
+    inked: Query<(&Inked, &Mesh3d, Option<&RenderLayers>, Option<&SkinnedMesh>)>,
+    mut inks: ResMut<Inks>,
+    mut hulls: ResMut<Assets<Hull>>,
+    mut commands: Commands,
+) {
+    let Ok((ink, mesh, layers, skin)) = inked.get(add.entity) else {
+        return;
+    };
+    let material = match ink.pixels {
+        Some(width) => inks
+            .fixed
+            .entry(width.to_bits())
+            .or_insert_with(|| {
+                hulls.add(Hull {
+                    colour: INK.into(),
+                    width,
+                })
+            })
+            .clone(),
+        None => inks.screen.clone(),
+    };
+    let mut line = commands.spawn((
+        ChildOf(add.entity),
+        Mesh3d(ink.hull.clone().unwrap_or_else(|| mesh.0.clone())),
+        MeshMaterial3d(material),
+        NotShadowCaster,
+    ));
+    if let Some(layers) = layers {
+        line.insert(layers.clone());
+    }
+    if let Some(skin) = skin {
+        line.insert(skin.clone());
+    }
+}
+
+/// The line keeps its width on screen: the shader counts in pixels of what the camera draws in,
+/// which depend on the display's scale and on the render scale.
+fn fit_screen_line(
+    camera: Option<Single<&Camera, With<OrbitCamera>>>,
+    inks: Res<Inks>,
+    mut hulls: ResMut<Assets<Hull>>,
+) {
+    let Some(scale) = camera.and_then(|camera| camera.target_scaling_factor()) else {
+        return;
+    };
+    let width = LINE_WIDTH * scale;
+    // Only touched when it changes: a modified material is sent to the GPU again.
+    if hulls.get(&inks.screen).is_some_and(|hull| hull.width != width)
+        && let Some(mut hull) = hulls.get_mut(&inks.screen)
+    {
+        hull.width = width;
+    }
+}
+
+/// `mesh` with one normal per position, the mean of the faces meeting there. A hull pushed along
+/// the normals of a hard edge would split open at that edge.
+pub(super) fn smoothed(mesh: &Mesh) -> Mesh {
+    let mut smooth = mesh.clone();
+    let (
+        Some(VertexAttributeValues::Float32x3(positions)),
+        Some(VertexAttributeValues::Float32x3(normals)),
+    ) = (
+        mesh.attribute(Mesh::ATTRIBUTE_POSITION),
+        mesh.attribute(Mesh::ATTRIBUTE_NORMAL),
+    )
+    else {
+        return smooth;
+    };
+    // Vertices at the same place, within a tenth of a millimeter.
+    let place = |p: &[f32; 3]| p.map(|c| (c * 1e4).round() as i32);
+    let mut faces: HashMap<[i32; 3], Vec<Vec3>> = HashMap::default();
+    for (position, normal) in positions.iter().zip(normals) {
+        let normal = Vec3::from(*normal);
+        let known = faces.entry(place(position)).or_default();
+        // Each direction counts once, however many triangles share it.
+        if !known.iter().any(|n| n.distance_squared(normal) < 1e-4) {
+            known.push(normal);
+        }
+    }
+    let averaged: Vec<[f32; 3]> = positions
+        .iter()
+        .zip(normals)
+        .map(|(position, normal)| {
+            let sum: Vec3 = faces[&place(position)].iter().sum();
+            sum.try_normalize()
+                .map_or(*normal, |mean| mean.to_array())
+        })
+        .collect();
+    smooth.insert_attribute(Mesh::ATTRIBUTE_NORMAL, averaged);
+    smooth
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn corners_of_a_smoothed_box_point_outwards_diagonally() {
+        let mesh = smoothed(&Cuboid::from_length(2.0).into());
+        let (
+            Some(VertexAttributeValues::Float32x3(positions)),
+            Some(VertexAttributeValues::Float32x3(normals)),
+        ) = (
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION),
+            mesh.attribute(Mesh::ATTRIBUTE_NORMAL),
+        )
+        else {
+            panic!("a box has positions and normals");
+        };
+        for (position, normal) in positions.iter().zip(normals) {
+            let outwards = Vec3::from(*position).normalize();
+            assert!(Vec3::from(*normal).distance(outwards) < 1e-3, "{normal:?}");
+        }
     }
 }

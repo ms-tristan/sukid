@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use super::render::{InkHull, Pattern, ShadowArea, ToonMaterial, emissive, flat, patterned};
+use super::render::{Inked, Pattern, ShadowArea, ToonMaterial, emissive, flat, patterned};
 use crate::AppState;
 use bevy::asset::RenderAssetUsages;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
@@ -140,7 +140,6 @@ fn build_city(
     models: Res<CityModels>,
     gltfs: Res<Assets<Gltf>>,
     gltf_meshes: Res<Assets<GltfMesh>>,
-    ink: Res<InkHull>,
 ) {
     let mut canvas = CityCanvas {
         houses: models.houses.iter().map(|(kind, _)| *kind).collect(),
@@ -160,7 +159,7 @@ fn build_city(
         lights: Vec::new(),
     };
     city::build(&mut canvas);
-    canvas.finish(&mut commands, &mut meshes, &ink);
+    canvas.finish(&mut commands, &mut meshes);
 }
 
 /// The scenery materials, created once.
@@ -382,8 +381,8 @@ impl CityCanvas {
             .add(mesh, t);
     }
 
-    /// Spawns the merged meshes (outlined with bevy_mod_outline) and the lights.
-    fn finish(self, commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &InkHull) {
+    /// Spawns the merged meshes (inked) and the lights.
+    fn finish(self, commands: &mut Commands, meshes: &mut Assets<Mesh>) {
         // The sun's shadow map covers exactly what casts a shadow.
         let (min, max) = self
             .batches
@@ -395,19 +394,17 @@ impl CityCanvas {
             });
         commands.insert_resource(ShadowArea { min, max });
         for (key, (material, batch)) in self.batches {
-            let mesh = meshes.add(batch.into_mesh());
             let mut e = commands.spawn((
                 CityPart,
                 DespawnOnExit(AppState::InGame),
-                Mesh3d(mesh.clone()),
+                Mesh3d(meshes.add(batch.into_mesh())),
                 MeshMaterial3d(material),
             ));
             if !key.casts_shadow {
                 e.insert(NotShadowCaster);
             }
             if key.outlined {
-                // The ink line, a constant number of pixels wide.
-                commands.spawn((CityPart, DespawnOnExit(AppState::InGame), ink.outline(mesh)));
+                e.insert(Inked::default());
             }
         }
         for (transform, intensity, range) in self.lights {

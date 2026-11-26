@@ -96,7 +96,8 @@ pub(crate) fn panel() -> impl Bundle {
 /// A wider [`panel`] that never gets taller than the screen: put a [`scroll_area`] in it.
 pub(crate) fn wide_panel() -> impl Bundle {
     let (mut node, background) = panel_of_width(px(640));
-    node.max_height = percent(92);
+    // Not a percentage: a screen grows with its content, so that wouldn't limit anything.
+    node.max_height = vh(92);
     (node, background)
 }
 

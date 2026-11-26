@@ -86,7 +86,7 @@ fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::{Action, ButtonMode, Slot};
+    use crate::settings::{Action, ButtonMode, InputButton, Slot};
 
     fn temporary_file(name: &str) -> SettingsFile {
         let dir = std::env::temp_dir().join(format!("sukid-test-{}-{name}", std::process::id()));
@@ -101,9 +101,14 @@ mod tests {
         let mut settings = Settings::default();
         settings.gameplay.crouch_mode = ButtonMode::Toggle;
         settings.audio.master_volume = 0.35;
-        settings
-            .bindings
-            .bind(Action::Jump, Slot::Secondary, Some(KeyCode::KeyF));
+        for (action, button) in [
+            (Action::Jump, InputButton::Key(KeyCode::KeyF)),
+            (Action::Use, InputButton::Mouse(MouseButton::Right)),
+        ] {
+            settings
+                .bindings
+                .bind(action, Slot::Secondary, Some(button));
+        }
         file.save(&settings).unwrap();
         assert_eq!(file.load().unwrap(), settings);
         let _ = std::fs::remove_dir_all(file.0.unwrap().parent().unwrap());

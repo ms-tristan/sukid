@@ -3,7 +3,11 @@
 //! The server is the only authority. Clients never replicate anything: the only way they can act
 //! on the world is by sending a [`PlayerInput`] every tick, which the server validates and applies.
 
+use crate::aim::Aim;
+use crate::inventory::{HotbarSlot, Inventory, SelectedSlot};
+use crate::items::LastUse;
 use crate::player;
+use crate::props::{Grabbed, PropKind};
 use bevy::curve::{Curve, Ease, FunctionCurve, Interval};
 use bevy::ecs::entity::MapEntities;
 use bevy::math::ops;
@@ -46,6 +50,20 @@ impl Plugin for ProtocolPlugin {
             .replicate()
             .predict()
             .add_interpolation_with(Stance::interpolate);
+        // Carried items change on the server alone, but what the owner does with them is predicted.
+        app.component::<Inventory>().replicate().predict();
+        app.component::<SelectedSlot>().replicate().predict();
+        app.component::<LastUse>()
+            .replicate()
+            .predict()
+            .add_interpolation_with(LastUse::interpolate);
+
+        // Props are simulated by the server alone: every client interpolates them.
+        app.component::<PropKind>().replicate_once();
+        app.component::<Orientation>()
+            .replicate()
+            .add_linear_interpolation();
+        app.component::<Grabbed>().replicate();
     }
 }
 
@@ -88,7 +106,7 @@ impl Health {
     }
 }
 
-/// Where an entity stands on the arena floor, in meters.
+/// Where an entity is, in meters: the feet of a player, the center of a prop.
 #[derive(
     Component,
     Serialize,
@@ -209,6 +227,75 @@ impl Diffable for Heading {
     }
 }
 
+/// How a prop is oriented. Players only turn around the vertical axis: see [`Heading`].
+///
+/// It takes 6 bytes on the network, precise to about 0.01°: the largest component of a unit
+/// quaternion can be deduced from the three others, which are quantized to 15 bits each.
+#[derive(
+    Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Reflect, Deref,
+)]
+#[serde(from = "[u8; 6]", into = "[u8; 6]")]
+pub struct Orientation(pub Quat);
+
+impl Orientation {
+    const BITS: u32 = 15;
+    const MAX: f32 = ((1 << Self::BITS) - 1) as f32;
+    /// The other components can't exceed this without being the largest one.
+    const RANGE: f32 = core::f32::consts::FRAC_1_SQRT_2;
+}
+
+impl From<Orientation> for [u8; 6] {
+    fn from(orientation: Orientation) -> Self {
+        let components = orientation.0.to_array();
+        let largest = (0..4)
+            .max_by(|a, b| components[*a].abs().total_cmp(&components[*b].abs()))
+            .unwrap_or_default();
+        // `q` and `-q` are the same orientation: send the one whose largest component is positive.
+        let sign = 1.0_f32.copysign(components[largest]);
+        let mut packed = largest as u64;
+        for (index, component) in components.into_iter().enumerate() {
+            if index != largest {
+                let unit = (component * sign / Orientation::RANGE + 1.0) / 2.0;
+                // `as` saturates and maps NaN to 0.
+                let quantized = (unit * Orientation::MAX).round() as u64;
+                let quantized = quantized.min(Orientation::MAX as u64);
+                packed = (packed << Orientation::BITS) | quantized;
+            }
+        }
+        let [a, b, c, d, e, f, _, _] = packed.to_le_bytes();
+        [a, b, c, d, e, f]
+    }
+}
+
+impl From<[u8; 6]> for Orientation {
+    fn from([a, b, c, d, e, f]: [u8; 6]) -> Self {
+        let packed = u64::from_le_bytes([a, b, c, d, e, f, 0, 0]);
+        let largest = ((packed >> (3 * Self::BITS)) & 0b11) as usize;
+        let mut components = [0.0; 4];
+        let mut shift = 3 * Self::BITS;
+        for (index, component) in components.iter_mut().enumerate() {
+            if index != largest {
+                shift -= Self::BITS;
+                let quantized = (packed >> shift) & ((1 << Self::BITS) - 1);
+                *component = (quantized as f32 / Self::MAX * 2.0 - 1.0) * Self::RANGE;
+            }
+        }
+        let sum: f32 = components
+            .iter()
+            .map(|component| component * component)
+            .sum();
+        components[largest] = ops::sqrt((1.0 - sum).max(0.0));
+        // Never zero: at least one component is larger than the quantization step.
+        Self(Quat::from_array(components).normalize())
+    }
+}
+
+impl Ease for Orientation {
+    fn interpolating_curve_unbounded(start: Self, end: Self) -> impl Curve<Self> {
+        FunctionCurve::new(Interval::EVERYWHERE, move |t| Self(start.slerp(end.0, t)))
+    }
+}
+
 /// How fast an entity moves up (positive) or down, in meters per second. Zero on the ground.
 #[derive(
     Component,
@@ -258,16 +345,19 @@ fn wrap_angle(radians: f32) -> f32 {
 
 /// What a player wants to do during one tick. This is the only data clients send to the server.
 ///
-/// It takes 3 bytes. The movement intent is a world-space direction on the ground plane, quantized
-/// to one byte per axis, and the held buttons take one bit each. Besides being compact (and
-/// therefore cheap to send redundantly every tick), integers make non-finite values
-/// unrepresentable, and [`PlayerInput::direction`] clamps the decoded vector to the unit disc: no
-/// input, however crafted, can move a player faster than allowed.
+/// It takes 8 bytes. The movement intent is a world-space direction on the ground plane, quantized
+/// to one byte per axis; the held buttons take one bit each; the selected hotbar slot takes one
+/// byte, and the aimed direction 4 (see [`Aim`]). Besides being compact (and therefore cheap to send
+/// redundantly every tick), integers make non-finite values unrepresentable, and
+/// [`PlayerInput::direction`] clamps the decoded vector to the unit disc: no input, however crafted,
+/// can move a player faster than allowed.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Reflect)]
 pub struct PlayerInput {
     move_x: i8,
     move_z: i8,
     actions: Actions,
+    slot: HotbarSlot,
+    aim: Aim,
 }
 
 impl PlayerInput {
@@ -282,7 +372,18 @@ impl PlayerInput {
             move_x: scaled.x.round() as i8,
             move_z: scaled.y.round() as i8,
             actions,
+            ..default()
         }
+    }
+
+    /// The same input, with another selected hotbar slot.
+    pub fn with_slot(self, slot: HotbarSlot) -> Self {
+        Self { slot, ..self }
+    }
+
+    /// The same input, aiming somewhere else.
+    pub fn with_aim(self, aim: Aim) -> Self {
+        Self { aim, ..self }
     }
 
     /// Encodes a movement direction, without any button held.
@@ -299,6 +400,16 @@ impl PlayerInput {
     pub fn actions(self) -> Actions {
         self.actions
     }
+
+    /// The hotbar slot the player wants in its hands.
+    pub fn slot(self) -> HotbarSlot {
+        self.slot
+    }
+
+    /// Where the player aims.
+    pub fn aim(self) -> Aim {
+        self.aim
+    }
 }
 
 /// A set of buttons held during a tick, one bit each.
@@ -314,7 +425,14 @@ impl Actions {
     pub const RUN: Self = Self(1);
     pub const JUMP: Self = Self(1 << 1);
     pub const CROUCH: Self = Self(1 << 2);
-    const KNOWN_BITS: u8 = Self::RUN.0 | Self::JUMP.0 | Self::CROUCH.0;
+    /// Use the held item. With empty hands: hold the prop aimed at.
+    pub const USE: Self = Self(1 << 3);
+    /// Put the item aimed at in the inventory.
+    pub const PICK_UP: Self = Self(1 << 4);
+    /// Throw the held item.
+    pub const THROW: Self = Self(1 << 5);
+    const KNOWN_BITS: u8 =
+        Self::RUN.0 | Self::JUMP.0 | Self::CROUCH.0 | Self::USE.0 | Self::PICK_UP.0 | Self::THROW.0;
 
     /// Whether every button of `actions` is held.
     pub const fn contains(self, actions: Self) -> bool {
@@ -324,6 +442,11 @@ impl Actions {
     /// These buttons, plus `actions` if `held`.
     pub const fn with(self, actions: Self, held: bool) -> Self {
         if held { Self(self.0 | actions.0) } else { self }
+    }
+
+    /// These buttons, except those of `actions`.
+    pub const fn without(self, actions: Self) -> Self {
+        Self(self.0 & !actions.0)
     }
 }
 
@@ -384,7 +507,7 @@ mod tests {
         let crafted = PlayerInput {
             move_x: i8::MIN,
             move_z: i8::MIN,
-            actions: Actions::NONE,
+            ..default()
         };
         assert!(crafted.direction().length() <= 1.0 + f32::EPSILON);
         assert!(
@@ -400,24 +523,68 @@ mod tests {
     }
 
     #[test]
-    fn input_takes_three_bytes_and_round_trips_actions() {
-        let input = PlayerInput::new(Vec2::new(-0.6, 0.8), Actions::RUN | Actions::JUMP);
+    fn input_takes_eight_bytes_and_round_trips() {
+        let slot = HotbarSlot::new(4).unwrap();
+        let aim = Aim::from_direction(Vec3::new(1.0, -2.0, 3.0));
+        let input = PlayerInput::new(Vec2::new(-0.6, 0.8), Actions::RUN | Actions::THROW)
+            .with_slot(slot)
+            .with_aim(aim);
         let bytes = postcard::to_stdvec(&input).unwrap();
-        assert_eq!(bytes.len(), 3);
+        assert_eq!(bytes.len(), 8);
         let decoded: PlayerInput = postcard::from_bytes(&bytes).unwrap();
         assert_eq!(decoded, input);
         assert!(decoded.actions().contains(Actions::RUN));
         assert!(!decoded.actions().contains(Actions::CROUCH));
+        assert_eq!(decoded.slot(), slot);
+        assert_eq!(decoded.aim(), aim);
     }
 
     #[test]
-    fn input_with_unknown_action_bits_is_rejected() {
-        assert!(postcard::from_bytes::<PlayerInput>(&[0, 0, 0b1000]).is_err());
-        assert!(postcard::from_bytes::<PlayerInput>(&[0, 0, 0xff]).is_err());
+    fn malformed_inputs_are_rejected() {
+        let decode =
+            |actions, slot| postcard::from_bytes::<PlayerInput>(&[0, 0, actions, slot, 0, 0, 0, 0]);
+        assert!(decode(0b11_1111, 4).is_ok());
+        assert!(decode(0b100_0000, 0).is_err());
+        assert!(decode(0xff, 0).is_err());
+        assert!(decode(0, 5).is_err());
+        assert!(decode(0, 0xff).is_err());
+    }
+
+    #[test]
+    fn action_sets() {
         assert_eq!(
             Actions::try_from(0b111),
             Ok(Actions::RUN | Actions::JUMP | Actions::CROUCH)
         );
+        let pressed = (Actions::RUN | Actions::USE).without(Actions::RUN | Actions::JUMP);
+        assert_eq!(pressed, Actions::USE);
+    }
+
+    #[test]
+    fn orientations_round_trip_in_six_bytes() {
+        for orientation in [
+            Quat::IDENTITY,
+            -Quat::IDENTITY,
+            Quat::from_rotation_x(PI),
+            Quat::from_rotation_y(-1.0),
+            Quat::from_rotation_z(PI / 2.0),
+            Quat::from_euler(EulerRot::YXZ, 2.0, -0.7, 0.3),
+            Quat::from_xyzw(0.5, -0.5, 0.5, -0.5),
+        ] {
+            let bytes = postcard::to_stdvec(&Orientation(orientation)).unwrap();
+            assert_eq!(bytes.len(), 6);
+            let decoded: Orientation = postcard::from_bytes(&bytes).unwrap();
+            let angle = decoded.0.angle_between(orientation);
+            assert!(angle < 2e-3, "{orientation}: {angle} rad");
+        }
+    }
+
+    #[test]
+    fn any_bytes_decode_to_a_unit_orientation() {
+        for bytes in [[0; 6], [0xff; 6], [0x12, 0x80, 0xfe, 0x01, 0x77, 0xc3]] {
+            let orientation: Orientation = postcard::from_bytes(&bytes).unwrap();
+            assert!((orientation.length() - 1.0).abs() < 1e-5, "{orientation:?}");
+        }
     }
 
     #[test]

@@ -113,6 +113,28 @@ def main():
         mix(sweep(90, 40, 0.18, decay=0.05), noise(0.14, 0.03, 0.9, 0.9, seed=3)),
         peak=0.6,
     )
+    # Items.
+    write(
+        "item_pick_up.wav",
+        mix(sweep(420, 640, 0.07, decay=0.03), sweep(640, 900, 0.09, decay=0.035), offsets=[0, 0.05]),
+        peak=0.4,
+    )
+    write(
+        "item_throw.wav",
+        mix(noise(0.2, 0.06, 1.0, 0.75, seed=4), sweep(420, 180, 0.16, decay=0.06, amplitude=0.4)),
+        peak=0.4,
+    )
+    write("item_select.wav", mix(sweep(700, 620, 0.03, decay=0.008), noise(0.03, 0.008, 0.4, 0.5, seed=5)), peak=0.25)
+    write(
+        "item_swing.wav",
+        mix(noise(0.26, 0.08, 1.0, 0.88, seed=6), sweep(160, 90, 0.2, decay=0.08, amplitude=0.4)),
+        peak=0.5,
+    )
+    write(
+        "item_shot.wav",
+        mix(sweep(1400, 180, 0.18, decay=0.06, shape=0.5), noise(0.12, 0.02, 0.8, 0.4, seed=7)),
+        peak=0.45,
+    )
 
 
 if __name__ == "__main__":
