@@ -1,0 +1,30 @@
+version: 2
+updates:
+  # Grouped weekly PRs: one for Cargo crates, one for GitHub Actions.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+    groups:
+      cargo:
+        patterns: ["*"]
+    # Bevy, Lightyear and Avian break their APIs between minor versions: upgrade them by hand.
+    ignore:
+      - dependency-name: "bevy*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "lightyear*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "avian*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]

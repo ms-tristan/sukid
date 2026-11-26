@@ -210,8 +210,8 @@ impl FromWorld for Models {
                     let mesh = part.mesh();
                     let mut meshes = world.resource_mut::<Assets<Mesh>>();
                     // Light sources aren't outlined.
-                    let hull = matches!(part.finish, Finish::Matte)
-                        .then(|| meshes.add(smoothed(&mesh)));
+                    let hull =
+                        matches!(part.finish, Finish::Matte).then(|| meshes.add(smoothed(&mesh)));
                     let mesh = meshes.add(mesh);
                     PartAssets {
                         mesh,
@@ -230,20 +230,11 @@ impl FromWorld for Models {
 }
 
 /// How a model is drawn.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct ModelStyle {
     pub layers: RenderLayers,
     /// A width in pixels for the ink line of a model that isn't drawn for the screen.
     pub outline_pixels: Option<f32>,
-}
-
-impl Default for ModelStyle {
-    fn default() -> Self {
-        Self {
-            layers: RenderLayers::default(),
-            outline_pixels: None,
-        }
-    }
 }
 
 impl Models {

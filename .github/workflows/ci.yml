@@ -1,0 +1,194 @@
+name: CI
+
+# What runs when, to save Actions minutes (Windows ones count double on a private repo):
+# - pull requests: format, clippy, tests, cargo-deny
+# - master: also MSRV, the Linux build and the server image
+# - `v*` tags and manual runs: also the Windows build, and the release for tags
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+    paths-ignore: ["**.md", ".10x/**"]
+  pull_request:
+    paths-ignore: ["**.md", ".10x/**"]
+  workflow_dispatch:
+
+# A newer push to the same branch or PR cancels the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  # Bevy's client needs these on Linux: audio (ALSA), gamepads (udev) and windowing (X11, Wayland).
+  LINUX_DEPS: >-
+    pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+    libx11-dev libxcursor-dev libxi-dev libxrandr-dev
+
+jobs:
+  fmt:
+    name: Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all --check
+
+  clippy:
+    name: Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $LINUX_DEPS
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Only master writes caches: Bevy's are large, and per-PR caches would evict them.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $LINUX_DEPS
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      # Unit tests, and the end-to-end test of a server with headless clients over localhost.
+      - run: cargo test --workspace --locked
+
+  # Vulnerabilities (RustSec), licenses, banned crates and sources: see deny.toml.
+  deny:
+    name: Dependencies (cargo-deny)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: EmbarkStudios/cargo-deny-action@v2
+
+  # The oldest Rust the workspace claims to support (`rust-version` in Cargo.toml).
+  msrv:
+    name: MSRV
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $LINUX_DEPS
+      - name: Read the MSRV
+        run: echo "MSRV=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.MSRV }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - run: cargo check --workspace --all-targets --locked
+
+  build:
+    name: Build (${{ matrix.name }})
+    if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [linux, windows]
+        # Windows only for releases and manual runs.
+        exclude:
+          - name: ${{ (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && 'none' || 'windows' }}
+    runs-on: ${{ matrix.name == 'windows' && 'windows-latest' || 'ubuntu-latest' }}
+    env:
+      EXE: ${{ matrix.name == 'windows' && '.exe' || '' }}
+    steps:
+      - uses: actions/checkout@v5
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $LINUX_DEPS
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # A tag's cache can't be restored by the next tag: only master saves one.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - run: cargo build --release --locked --bins
+
+      # The client looks for its assets next to its executable.
+      - name: Package
+        shell: bash
+        run: |
+          dir="sukid-${{ matrix.name }}"
+          mkdir -p "$dir"
+          cp "target/release/client$EXE" "target/release/server$EXE" README.md "$dir/"
+          cp -r crates/client/assets "$dir/assets"
+          echo "PACKAGE=$dir" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PACKAGE }}
+          path: ${{ env.PACKAGE }}
+          retention-days: 14
+
+  # Server image on GHCR, from the Linux binary built above (no second compilation).
+  # master pushes `:master`, tags `:X.Y.Z` and `:latest`.
+  docker:
+    name: Docker (server)
+    needs: [fmt, clippy, test, deny, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: sukid-linux
+          path: dist
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}-server
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+      - uses: docker/build-push-action@v6
+        with:
+          context: dist
+          file: crates/server/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [fmt, clippy, test, deny, msrv, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sukid-*
+      - name: Archive
+        run: |
+          # Artifacts don't keep the executable bit.
+          chmod +x sukid-linux/client sukid-linux/server
+          tar -czf sukid-linux.tar.gz sukid-linux
+          zip -qr sukid-windows.zip sukid-windows
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" sukid-linux.tar.gz sukid-windows.zip \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
