@@ -92,9 +92,12 @@ pub(super) fn emissive(colour: LinearRgba) -> ToonMaterial {
 }
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_plugins((MaterialPlugin::<ToonMaterial>::default(), super::outline::plugin))
-        // One 8192 px sun shadow map over the whole city: about 7 cm per texel.
-        .insert_resource(DirectionalLightShadowMap { size: 8192 })
+    app.add_plugins((
+        MaterialPlugin::<ToonMaterial>::default(),
+        super::outline::plugin,
+    ))
+    // One 8192 px sun shadow map over the whole city: about 7 cm per texel.
+    .insert_resource(DirectionalLightShadowMap { size: 8192 })
     .add_systems(
         PostUpdate,
         fix_sun_shadow
