@@ -667,7 +667,7 @@ fn sync_controls(
             if let Ok(mut value_text) = texts.get_mut(child)
                 && value_text.0 != text
             {
-                value_text.0 = text.clone();
+                value_text.0.clone_from(&text);
             }
         }
     }

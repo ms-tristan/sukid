@@ -133,8 +133,11 @@ fn log_disconnection(
 fn spawn_point(seed: u64) -> Vec3 {
     let spawns: Vec<Vec3> = arena::spawn_points().collect();
     // Fibonacci hashing spreads any kind of id evenly over the spawn points.
-    let index = (seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 32) as usize % spawns.len();
-    spawns[index]
+    let hash = (seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 32) as usize;
+    hash.checked_rem(spawns.len())
+        .and_then(|index| spawns.get(index))
+        .copied()
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

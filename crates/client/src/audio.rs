@@ -181,17 +181,13 @@ impl PlaySound {
     }
 }
 
-/// The loaded sound of each effect, in the order of [`SoundEffect::ALL`].
+/// The loaded sound of each effect, indexed by its discriminant (`ALL` lists them in order).
 #[derive(Resource)]
 struct SoundLibrary([Handle<AudioSource>; SoundEffect::ALL.len()]);
 
 impl SoundLibrary {
     fn get(&self, effect: SoundEffect) -> Handle<AudioSource> {
-        let index = SoundEffect::ALL
-            .iter()
-            .position(|candidate| *candidate == effect)
-            .unwrap_or_default();
-        self.0[index].clone()
+        self.0[effect as usize].clone()
     }
 }
 
@@ -264,7 +260,7 @@ fn play_sound(
 ) {
     let volume = request.volume * request.effect.category().volume(&settings.audio);
     let audible = volume > 0.0 && global_volume.volume.to_linear() > 0.0;
-    if !audible || playing.iter().len() >= MAX_CONCURRENT_SOUNDS {
+    if !audible || playing.count() >= MAX_CONCURRENT_SOUNDS {
         return;
     }
     let mut playback = PlaybackSettings::DESPAWN
@@ -322,6 +318,13 @@ fn despawn_stuck_sounds(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn effects_are_listed_in_declaration_order() {
+        for (index, effect) in SoundEffect::ALL.into_iter().enumerate() {
+            assert_eq!(effect as usize, index);
+        }
+    }
 
     #[test]
     fn every_effect_has_its_own_file() {
