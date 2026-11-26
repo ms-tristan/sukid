@@ -10,6 +10,7 @@ mod hud;
 mod input;
 mod item_icons;
 mod models;
+mod outline;
 mod player_sounds;
 mod players;
 mod props;

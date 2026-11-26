@@ -10,7 +10,8 @@
 //! the end of the frame, so a single system copies them into the `Transform`.
 
 use super::PresentationSystems;
-use super::render::{Inked, ToonMaterial, flat};
+use super::outline::Inked;
+use super::render::{ToonMaterial, flat};
 use bevy::gltf::GltfMaterialName;
 use bevy::math::ops;
 use bevy::prelude::*;
