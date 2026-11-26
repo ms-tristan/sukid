@@ -30,6 +30,13 @@ const HAND_BONE: &str = "mixamorig:RightHand";
 const CLIPS: [&str; 4] = ["idle", "walk", "run", "jump"];
 /// How fast the body reaches its new height when crouching or standing up, per second: the
 /// stance changes at once in the simulation, but snapping the body would look jarring.
+/// Where the jump clip is when the feet leave the ground, in seconds: before that, the character
+/// crouches to push off, but the simulation lifts the player at once. The clip's own takeoff and
+/// touchdown (read from its knee bending) are 0.65 s and 1.35 s, as long as a jump on flat ground.
+const JUMP_CLIP_TAKEOFF: f32 = 0.65;
+/// How long a player must be on the ground before the jump clip gives way: when jump is held,
+/// players touch the ground for a tick or two between jumps, and the clip must go on, to restart.
+const LANDING_GRACE: f32 = 0.08;
 const STANCE_SMOOTHING: f32 = 18.0;
 /// The speed that picks the clip is the distance covered over this many seconds. Frames don't
 /// cover equal distances (the simulation ticks at a fixed rate, whatever the frame rate), so a
@@ -69,6 +76,10 @@ struct Motion {
     window: (f32, f32),
     /// The clip playing, to apply hysteresis to the next choice.
     clip: Clip,
+    /// Whether the player was going up at the last frame: a jump starts when it begins to.
+    rising: bool,
+    /// How long the player has been on the ground, in seconds.
+    grounded_for: f32,
 }
 
 impl Motion {
@@ -330,11 +341,16 @@ fn animate(
         let moved = motion
             .last
             .map_or(0.0, |last| (position - last).xz().length());
+        let lifted = motion.last.is_some_and(|last| position.y - last.y > 0.001);
         motion.last = Some(position);
         let speed = motion.observe(dt, moved);
 
         // Players also stand on props, which aren't part of the ground.
-        let grounded = vertical_velocity.0 == 0.0 || position.y <= arena::ground(position) + 0.01;
+        let on_ground = vertical_velocity.0 == 0.0 || position.y <= arena::ground(position) + 0.01;
+        motion.grounded_for = if on_ground { motion.grounded_for + dt } else { 0.0 };
+        let grounded = motion.grounded_for >= LANDING_GRACE || (on_ground && motion.clip != Clip::Jump);
+        let jump_started = lifted && !motion.rising;
+        motion.rising = lifted;
         let clip = choose_clip(motion.clip, speed, grounded);
         motion.clip = clip;
         let node = character.nodes[clip as usize];
@@ -343,9 +359,18 @@ fn animate(
         };
         if !animation_player.is_playing_animation(node) {
             let active = transitions.play(&mut animation_player, node, Duration::from_millis(200));
-            if clip != Clip::Jump {
+            if clip == Clip::Jump {
+                active.seek_to(JUMP_CLIP_TAKEOFF);
+            } else {
                 active.repeat();
             }
+        } else if clip == Clip::Jump
+            && jump_started
+            && let Some(active) = animation_player.animation_mut(node)
+        {
+            // Another jump, in a row: the clip starts again.
+            active.replay();
+            active.seek_to(JUMP_CLIP_TAKEOFF);
         }
     }
 }
