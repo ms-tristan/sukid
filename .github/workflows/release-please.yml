@@ -1,0 +1,26 @@
+name: Release Please
+
+# Keeps a release PR up to date from the Conventional Commits merged into master: version bump
+# (Cargo.toml, Cargo.lock) and CHANGELOG.md. Merging it tags vX.Y.Z and creates the GitHub release,
+# then starts the CI on the tag, which builds and attaches the Linux and Windows archives.
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@v4
+      # Tags pushed with the workflow token don't trigger workflows; a dispatch does.
+      - if: ${{ steps.release.outputs.release_created }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"

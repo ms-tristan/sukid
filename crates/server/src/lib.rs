@@ -3,6 +3,10 @@
 //! The server owns the game state: it simulates every player from the inputs the clients send, and
 //! the physics of every prop, and replicates the result to them. Add [`ServerPlugin`] to a headless app (see `main.rs`).
 
+// A panic stops the game for every player: handle the error instead (tests may unwrap, see
+// `clippy.toml`).
+#![deny(clippy::unwrap_used, clippy::expect_used)]
+
 mod auth;
 mod grabs;
 mod items;

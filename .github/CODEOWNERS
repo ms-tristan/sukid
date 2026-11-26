@@ -1,0 +1,8 @@
+# Reviewers requested automatically on a PR touching these paths.
+# CI, releases and packaging:
+/.github/                   @mael-app
+/deny.toml                  @mael-app
+/clippy.toml                @mael-app
+/crates/server/Dockerfile   @mael-app
+/release-please-config.json @mael-app
+/.release-please-manifest.json @mael-app

@@ -37,7 +37,12 @@ README).
   input and decides every action (reach, strength, cooldowns, inventory). Never trust a value from
   the client that the server can compute.
 - **Bump `PROTOCOL_REVISION`** in `crates/shared/src/config.rs` whenever the wire format or a
-  replicated component changes incompatibly.
+  replicated component changes incompatibly. The `Protocol` workflow fails a PR that changes
+  `shared/src/protocol.rs` or `auth.rs` without it, unless labelled `protocol-compatible`.
+- **The server never panics outside tests**: `unwrap`/`expect` are denied in `sukid_server`
+  (a panic stops the game for every player). Return or log the error instead.
+- **Every new gameplay action gets an assertion in the end-to-end test**
+  (`crates/client/tests/end_to_end.rs`): it proves the server accepts it and clients see it.
 - **No `unsafe`** (`unsafe_code = "forbid"` in the workspace lints).
 - **MSRV is `rust-version` in `Cargo.toml` (1.97.1)**: CI checks it, don't use newer std APIs.
 - New replicated state: component in `shared/src/protocol.rs`, registered with `replicate` (and
@@ -58,6 +63,18 @@ README).
   `ghcr.io/ms-tristan/sukid-server`. `v*` tags: + Windows build and a GitHub Release.
 - Only master saves Rust caches (they are large); PRs restore them.
 - Windows minutes cost double on this private repo: don't add Windows or macOS jobs to PRs.
+- Changes touching only docs, `.claude/`, `.10x/`, `tools/` and repo metadata skip the CI
+  (`paths-ignore` in `ci.yml`): add a path there only if it never affects the build.
+- Releases: Release Please keeps a release PR from the Conventional Commits merged into master
+  (version, `CHANGELOG.md`). Merging it tags `vX.Y.Z` and runs the CI on the tag, which attaches
+  the archives. PR titles become changelog entries: keep them Conventional.
+- `protocol.yml`: see the `PROTOCOL_REVISION` rule above.
+
+## Claude Code setup (`.claude/settings.json`)
+
+- A hook runs `rustfmt` on every `.rs` file Claude edits (`.claude/hooks/rustfmt.sh`, needs `jq`).
+- Cargo build/test/lint and read-only git/gh commands are pre-approved; force pushes and pushes to
+  master are denied. Personal overrides go in `.claude/settings.local.json` (git-ignored).
 
 ## Skills (`.claude/skills/`)
 
