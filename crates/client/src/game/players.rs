@@ -113,8 +113,7 @@ impl Motion {
             0.0
         };
         // Only the jump clip waits before giving way: other clips react at once.
-        let grounded =
-            self.grounded_for >= LANDING_GRACE || (on_ground && self.clip != Clip::Jump);
+        let grounded = self.grounded_for >= LANDING_GRACE || (on_ground && self.clip != Clip::Jump);
         let jump_started = lifted && !self.rising;
         self.rising = lifted;
         Footing {
@@ -372,8 +371,8 @@ fn animate(
         let speed = motion.observe(dt, moved);
 
         // Players also stand on props, which aren't part of the ground.
-        let on_ground = vertical_velocity.0 == 0.0
-            || position.y <= arena::ground(position) + GROUND_MARGIN;
+        let on_ground =
+            vertical_velocity.0 == 0.0 || position.y <= arena::ground(position) + GROUND_MARGIN;
         let Footing {
             grounded,
             jump_started,
