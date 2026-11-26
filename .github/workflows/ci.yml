@@ -2,11 +2,11 @@ name: CI
 
 # What runs when, to save Actions minutes (Windows ones count double on a private repo):
 # - pull requests: format, clippy, tests, cargo-deny
-# - master: also MSRV, the Linux build and the server image
+# - main: also MSRV, the Linux build and the server image
 # - `v*` tags and manual runs: also the Windows build, and the release for tags
 on:
   push:
-    branches: [master]
+    branches: [main]
     tags: ["v*"]
     # Files that never change the build: a change touching only these skips the CI.
     paths-ignore: &docs
@@ -19,9 +19,6 @@ on:
       - .github/dependabot.yml
       - .github/CODEOWNERS
       - .github/workflows/protocol.yml
-      - .github/workflows/release-please.yml
-      - release-please-config.json
-      - .release-please-manifest.json
   pull_request:
     paths-ignore: *docs
   workflow_dispatch:
@@ -64,8 +61,8 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          # Only master writes caches: Bevy's are large, and per-PR caches would evict them.
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          # Only main writes caches: Bevy's are large, and per-PR caches would evict them.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   test:
@@ -77,7 +74,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # Unit tests, and the end-to-end test of a server with headless clients over localhost.
       - run: cargo test --workspace --locked
 
@@ -104,7 +101,7 @@ jobs:
           toolchain: ${{ env.MSRV }}
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo check --workspace --all-targets --locked
 
   build:
@@ -127,8 +124,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          # A tag's cache can't be restored by the next tag: only master saves one.
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          # A tag's cache can't be restored by the next tag: only main saves one.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --release --locked --bins
 
       # The client looks for its assets next to its executable.
@@ -147,7 +144,7 @@ jobs:
           retention-days: 14
 
   # Server image on GHCR, from the Linux binary built above (no second compilation).
-  # master pushes `:master`, tags `:X.Y.Z` and `:latest`.
+  # main pushes `:main`, tags `:X.Y.Z` and `:latest`.
   docker:
     name: Docker (server)
     needs: [fmt, clippy, test, deny, build]
@@ -203,11 +200,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Release Please already created the release, with the changelog: only attach the files.
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" sukid-linux.tar.gz sukid-windows.zip \
-              --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" sukid-linux.tar.gz sukid-windows.zip \
-              --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
-          fi
+          gh release create "$GITHUB_REF_NAME" sukid-linux.tar.gz sukid-windows.zip \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

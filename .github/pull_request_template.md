@@ -13,7 +13,7 @@
 - [ ] Protocol or replicated components changed → `PROTOCOL_REVISION` bumped (or label `protocol-compatible`)
 - [ ] The server validates every new input; nothing from the client is trusted
 - [ ] No `unwrap`/`expect` in server code
-- [ ] PR title follows Conventional Commits (`feat(client): ...`): it becomes the changelog entry
+- [ ] PR title follows Conventional Commits (`feat(client): ...`)
 
 ## AI assistance
 

@@ -59,22 +59,19 @@ README).
 
 ## CI (`.github/workflows/ci.yml`)
 
-- PRs: fmt, clippy, tests, cargo-deny. master: + MSRV, Linux release build, server image on
+- PRs: fmt, clippy, tests, cargo-deny. main: + MSRV, Linux release build, server image on
   `ghcr.io/ms-tristan/sukid-server`. `v*` tags: + Windows build and a GitHub Release.
-- Only master saves Rust caches (they are large); PRs restore them.
+- Only main saves Rust caches (they are large); PRs restore them.
 - Windows minutes cost double on this private repo: don't add Windows or macOS jobs to PRs.
 - Changes touching only docs, `.claude/`, `.10x/`, `tools/` and repo metadata skip the CI
   (`paths-ignore` in `ci.yml`): add a path there only if it never affects the build.
-- Releases: Release Please keeps a release PR from the Conventional Commits merged into master
-  (version, `CHANGELOG.md`). Merging it tags `vX.Y.Z` and runs the CI on the tag, which attaches
-  the archives. PR titles become changelog entries: keep them Conventional.
 - `protocol.yml`: see the `PROTOCOL_REVISION` rule above.
 
 ## Claude Code setup (`.claude/settings.json`)
 
 - A hook runs `rustfmt` on every `.rs` file Claude edits (`.claude/hooks/rustfmt.sh`, needs `jq`).
 - Cargo build/test/lint and read-only git/gh commands are pre-approved; force pushes and pushes to
-  master are denied. Personal overrides go in `.claude/settings.local.json` (git-ignored).
+  main are denied. Personal overrides go in `.claude/settings.local.json` (git-ignored).
 
 ## Skills (`.claude/skills/`)
 
