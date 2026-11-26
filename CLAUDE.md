@@ -91,6 +91,18 @@ and sound" in the README.
 - Dependencies: add them to `[workspace.dependencies]` when shared. `cargo-deny` (`deny.toml`)
   rejects unknown licenses, sources and known vulnerabilities.
 
+## Keep the docs in sync
+
+In the same PR as the change, update what it makes wrong:
+
+- `README.md`: a module, crate or asset folder added, renamed or removed (Architecture), a
+  control, flag, env var or setting (Playing, Configuration), a CI job or workflow (Development),
+  a gameplay or netcode rule (Features, Netcode, Security, Extending).
+- `CLAUDE.md` (this file): a command, crate, invariant, CI behaviour, skill or `.claude/` setting.
+
+Before opening a PR, check the diff against both files. Fix any drift you notice, even if your
+change didn't cause it. Keep the existing tone, and don't duplicate the README here.
+
 ## CI (`.github/workflows/ci.yml`)
 
 - PRs: fmt, clippy, tests, cargo-deny. main: + MSRV, Linux release build, server image on
