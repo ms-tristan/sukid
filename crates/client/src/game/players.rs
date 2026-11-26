@@ -17,8 +17,8 @@ use bevy::prelude::*;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 use core::f32::consts::PI;
 use core::time::Duration;
-use std::collections::VecDeque;
 use lightyear::prelude::{Controlled, FrameInterpolate, Predicted};
+use std::collections::VecDeque;
 use sukid_shared::protocol::{Heading, PlayerId, Position, Stance, VerticalVelocity};
 use sukid_shared::{arena, player};
 
@@ -338,8 +338,13 @@ fn animate(
 
         // Players also stand on props, which aren't part of the ground.
         let on_ground = vertical_velocity.0 == 0.0 || position.y <= arena::ground(position) + 0.01;
-        motion.grounded_for = if on_ground { motion.grounded_for + dt } else { 0.0 };
-        let grounded = motion.grounded_for >= LANDING_GRACE || (on_ground && motion.clip != Clip::Jump);
+        motion.grounded_for = if on_ground {
+            motion.grounded_for + dt
+        } else {
+            0.0
+        };
+        let grounded =
+            motion.grounded_for >= LANDING_GRACE || (on_ground && motion.clip != Clip::Jump);
         let jump_started = lifted && !motion.rising;
         motion.rising = lifted;
         let clip = choose_clip(motion.clip, speed, grounded);
@@ -474,7 +479,10 @@ mod tests {
                 clip = next;
             }
             // Idle -> Walk -> Run while accelerating from standing still, then no more changes.
-            assert!(changes <= 2, "{changes} clip changes with frames {frame_times:?}");
+            assert!(
+                changes <= 2,
+                "{changes} clip changes with frames {frame_times:?}"
+            );
             assert_eq!(clip, Clip::Run);
         }
     }
@@ -495,7 +503,10 @@ mod tests {
         let mut motion = Motion::default();
         run(&mut motion, player::RUN_SPEED, 2.0, &[1.0 / 60.0]);
         let speeds = run(&mut motion, 0.0, 0.6, &[1.0 / 60.0]);
-        assert_eq!(choose_clip(Clip::Run, *speeds.last().unwrap(), true), Clip::Idle);
+        assert_eq!(
+            choose_clip(Clip::Run, *speeds.last().unwrap(), true),
+            Clip::Idle
+        );
         assert_eq!(choose_clip(Clip::Run, player::RUN_SPEED, false), Clip::Jump);
     }
 

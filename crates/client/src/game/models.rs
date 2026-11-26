@@ -210,8 +210,8 @@ impl FromWorld for Models {
                     let mesh = part.mesh();
                     let mut meshes = world.resource_mut::<Assets<Mesh>>();
                     // Light sources aren't outlined.
-                    let hull = matches!(part.finish, Finish::Matte)
-                        .then(|| meshes.add(smoothed(&mesh)));
+                    let hull =
+                        matches!(part.finish, Finish::Matte).then(|| meshes.add(smoothed(&mesh)));
                     let mesh = meshes.add(mesh);
                     PartAssets {
                         mesh,

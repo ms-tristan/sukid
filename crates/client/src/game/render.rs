@@ -2,20 +2,20 @@
 //! shader), ink outlines, and a sun shadow pinned on the city.
 
 use super::camera::OrbitCamera;
+use bevy::camera::visibility::RenderLayers;
+use bevy::light::NotShadowCaster;
 use bevy::light::cascade::Cascade;
 use bevy::light::{Cascades, DirectionalLightShadowMap, SimulationLightSystems};
-use bevy::pbr::{ExtendedMaterial, MaterialExtension};
-use bevy::prelude::*;
-use bevy::render::render_resource::AsBindGroup;
-use bevy::shader::ShaderRef;
 use bevy::mesh::MeshVertexBufferLayoutRef;
-use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
-use bevy::render::render_resource::{Face, RenderPipelineDescriptor, SpecializedMeshPipelineError};
-use bevy::light::NotShadowCaster;
-use bevy::camera::visibility::RenderLayers;
 use bevy::mesh::VertexAttributeValues;
 use bevy::mesh::skinning::SkinnedMesh;
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::platform::collections::HashMap;
+use bevy::prelude::*;
+use bevy::render::render_resource::AsBindGroup;
+use bevy::render::render_resource::{Face, RenderPipelineDescriptor, SpecializedMeshPipelineError};
+use bevy::shader::ShaderRef;
 
 /// Lighting is tuned so the shader knows what "full sunlight" means.
 pub(super) const SUN_ILLUMINANCE: f32 = 10_000.0;
@@ -297,7 +297,9 @@ fn fit_screen_line(
     };
     let width = LINE_WIDTH * scale;
     // Only touched when it changes: a modified material is sent to the GPU again.
-    if hulls.get(&inks.screen).is_some_and(|hull| hull.width != width)
+    if hulls
+        .get(&inks.screen)
+        .is_some_and(|hull| hull.width != width)
         && let Some(mut hull) = hulls.get_mut(&inks.screen)
     {
         hull.width = width;
@@ -334,8 +336,7 @@ pub(super) fn smoothed(mesh: &Mesh) -> Mesh {
         .zip(normals)
         .map(|(position, normal)| {
             let sum: Vec3 = faces[&place(position)].iter().sum();
-            sum.try_normalize()
-                .map_or(*normal, |mean| mean.to_array())
+            sum.try_normalize().map_or(*normal, |mean| mean.to_array())
         })
         .collect();
     smooth.insert_attribute(Mesh::ATTRIBUTE_NORMAL, averaged);
