@@ -1,5 +1,6 @@
 //! How players look, and how their simulation state is turned into
-//! a `Transform` and animations.
+//! a `Transform` and animations. The dead are hidden: their body is a ragdoll now (see
+//! [`super::corpses`]).
 //!
 //! Replicated players arrive in one of two flavors:
 //! - our own player is `Predicted`: simulated locally ahead of the server, and smoothed between
@@ -12,22 +13,35 @@
 use super::PresentationSystems;
 use super::blob_shadows::BlobShadow;
 use super::render::{Lighting, RetroMaterial, RetroWorld};
+use bevy::ecs::system::SystemParam;
 use bevy::gltf::GltfMaterialName;
 use bevy::math::ops;
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 use core::f32::consts::PI;
 use core::time::Duration;
-use lightyear::prelude::{Controlled, FrameInterpolate, Predicted};
+use lightyear::prelude::{Controlled, FrameInterpolate, PeerId, Predicted};
 use std::collections::VecDeque;
+use sukid_shared::life::Life;
 use sukid_shared::protocol::{Heading, PlayerId, Position, Stance, VerticalVelocity};
+use sukid_shared::ragdoll::Corpse;
 use sukid_shared::{arena, player};
 
 const CHARACTER_MODEL: &str = "models/characters/character.glb";
-/// The bone of the character's skeleton that holds items.
-const HAND_BONE: &str = "mixamorig:RightHand";
+/// The bones of the character's right arm, from the shoulder to the hand that holds items.
+const ARM_BONES: [&str; 4] = [
+    "mixamorig:RightShoulder",
+    "mixamorig:RightArm",
+    "mixamorig:RightForeArm",
+    "mixamorig:RightHand",
+];
 /// The glTF animation names of the character's clips, in the order of [`Clip`].
-const CLIPS: [&str; 4] = ["idle", "walk", "run", "jump"];
+const CLIPS: [&str; 6] = ["idle", "walk", "run", "jump", "crouch_idle", "crouch_walk"];
+/// A player moving away from where it faces (aiming while walking backwards) plays its walk
+/// backwards: this is how far from facing its movement must be, as the cosine of the angle.
+const BACKWARDS: f32 = -0.3;
+/// How long a dead player's body stays shown when its ragdoll doesn't come, in seconds.
+const MAX_DEATH_GAP: f32 = 0.5;
 /// Where the jump clip is when the feet leave the ground, in seconds: before that, the character
 /// crouches to push off, but the simulation lifts the player at once. The clip's own takeoff and
 /// touchdown (read from its knee bending) are 0.65 s and 1.35 s, as long as a jump on flat ground.
@@ -35,8 +49,8 @@ const JUMP_CLIP_TAKEOFF: f32 = 0.65;
 /// How long a player must be on the ground before the jump clip gives way: when jump is held,
 /// players touch the ground for a tick or two between jumps, and the clip must go on, to restart.
 const LANDING_GRACE: f32 = 0.08;
-/// How fast the body reaches its new height when crouching or standing up, per second: the
-/// stance changes at once in the simulation, but snapping the body would look jarring.
+/// How fast the camera reaches its new height when crouching or standing up, per second: the
+/// stance changes at once in the simulation, but snapping the view would look jarring.
 const STANCE_SMOOTHING: f32 = 18.0;
 /// The speed that picks the clip is the distance covered over this many seconds. Frames don't
 /// cover equal distances (the simulation ticks at a fixed rate, whatever the frame rate), so a
@@ -61,7 +75,7 @@ const CLIP_BLEND: Duration = Duration::from_millis(200);
 #[derive(Component)]
 pub(super) struct PlayerVisuals;
 
-/// The displayed height of a player's body: it follows its stance, smoothly.
+/// The height the camera follows a player's body at: it follows its stance, smoothly.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub(super) struct BodyHeight(pub f32);
 
@@ -84,6 +98,8 @@ struct Motion {
     clip: Clip,
     /// Whether the player was going up at the last frame: a jump starts when it begins to.
     rising: bool,
+    /// Which way it moved during the last frame, on the ground plane.
+    heading_towards: Vec2,
     /// How long the player has been on the ground, in seconds.
     grounded_for: f32,
 }
@@ -135,9 +151,21 @@ struct Footing {
 
 /// The clip for a player moving at `speed`; `previous` is the clip it was playing. Changing clip
 /// restarts the animation, so the thresholds are different to enter and to leave a clip.
-fn choose_clip(previous: Clip, speed: f32, grounded: bool) -> Clip {
+fn choose_clip(previous: Clip, speed: f32, grounded: bool, stance: Stance) -> Clip {
     if !grounded {
         return Clip::Jump;
+    }
+    if stance == Stance::Crouching {
+        let walk_above = if previous == Clip::CrouchWalk {
+            WALK_STOP_SPEED
+        } else {
+            WALK_START_SPEED
+        };
+        return if speed > walk_above {
+            Clip::CrouchWalk
+        } else {
+            Clip::CrouchIdle
+        };
     }
     let middle = (player::WALK_SPEED + player::RUN_SPEED) / 2.0;
     let run_above = match previous {
@@ -145,7 +173,7 @@ fn choose_clip(previous: Clip, speed: f32, grounded: bool) -> Clip {
         _ => middle + RUN_HYSTERESIS,
     };
     let walk_above = match previous {
-        Clip::Walk | Clip::Run => WALK_STOP_SPEED,
+        Clip::Walk | Clip::Run | Clip::CrouchWalk => WALK_STOP_SPEED,
         _ => WALK_START_SPEED,
     };
     if speed > run_above {
@@ -168,25 +196,30 @@ enum Clip {
     Walk,
     Run,
     Jump,
+    CrouchIdle,
+    CrouchWalk,
 }
 
-/// The right hand of a player, where what it holds is shown.
+/// The right hand of a player, where what it holds is shown: a child of the player entity,
+/// following the hand of its skeleton (see [`super::held_items`]).
 #[derive(Component, Clone, Copy, Debug)]
-pub(super) struct Hand {
-    /// A child of the player entity.
-    pub entity: Entity,
-    /// Where the skeleton has it, relative to the player.
-    pub position: Vec3,
-}
+pub(super) struct Hand(pub Entity);
 
 impl Hand {
     /// Until the model is loaded.
     const DEFAULT_POSITION: Vec3 = Vec3::new(0.4, 0.9, -0.1);
 }
 
-/// The bone of a player's skeleton that its [`Hand`] follows.
-#[derive(Component, Clone, Copy, Debug)]
-struct HandBone(Entity);
+/// The bones of a player's right arm, which aims and swings what it holds.
+#[derive(Component, Clone, Debug)]
+pub(super) struct ArmBones {
+    /// From the character's model (a child of the player) down to the shoulder, which the arm
+    /// hangs from.
+    pub chain: Vec<Entity>,
+    pub upper_arm: Entity,
+    pub forearm: Entity,
+    pub hand: Entity,
+}
 
 /// Filter matching the player controlled by this client.
 pub(super) type LocalPlayer = (With<PlayerVisuals>, With<Controlled>);
@@ -199,20 +232,20 @@ pub(super) fn plugin(app: &mut App) {
             spawn_visuals,
             enable_frame_interpolation,
             animate,
-            follow_hand_bones,
+            hide_the_dead,
         ),
     );
     app.add_systems(
         PostUpdate,
-        (sync_transforms, animate_stance).in_set(PresentationSystems::SyncTransforms),
+        (sync_transforms, follow_stance).in_set(PresentationSystems::SyncTransforms),
     );
     app.add_observer(setup_character);
 }
 
 /// The character's model and clips, and the graph that plays them (once the model is loaded).
 #[derive(Resource)]
-struct CharacterAssets {
-    scene: Handle<WorldAsset>,
+pub(super) struct CharacterAssets {
+    pub scene: Handle<WorldAsset>,
     gltf: Handle<Gltf>,
     graph: Handle<AnimationGraph>,
     nodes: Vec<AnimationNodeIndex>,
@@ -244,7 +277,7 @@ fn spawn_visuals(
             Visibility::default(),
             children![(
                 Body {
-                    color: player_color(*id)
+                    color: player_color(id.0)
                 },
                 WorldAssetRoot(character.scene.clone()),
                 // The model faces +Z, players face -Z.
@@ -260,10 +293,7 @@ fn spawn_visuals(
                 Visibility::default(),
             ))
             .id();
-        commands.entity(entity).insert(Hand {
-            entity: hand,
-            position: Hand::DEFAULT_POSITION,
-        });
+        commands.entity(entity).insert(Hand(hand));
     }
 }
 
@@ -273,16 +303,13 @@ fn setup_character(
     ready: On<WorldInstanceReady>,
     bodies: Query<(&Body, &ChildOf)>,
     children: Query<&Children>,
+    parents: Query<&ChildOf>,
     names: Query<&Name>,
-    zones: Query<&GltfMaterialName, With<Mesh3d>>,
-    drawn: Query<&MeshMaterial3d<StandardMaterial>>,
     animation_players: Query<(), With<AnimationPlayer>>,
     gltfs: Res<Assets<Gltf>>,
     mut character: ResMut<CharacterAssets>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
-    standard_materials: Res<Assets<StandardMaterial>>,
-    world: Res<RetroWorld>,
-    mut materials: ResMut<Assets<RetroMaterial>>,
+    mut wardrobe: Wardrobe,
     mut commands: Commands,
 ) {
     let Ok((body, &ChildOf(player))) = bodies.get(ready.entity) else {
@@ -299,15 +326,68 @@ fn setup_character(
         character.graph = graphs.add(graph);
         character.nodes = nodes;
     }
+    wardrobe.dress(ready.entity, body.color, &mut commands);
     for entity in children.iter_descendants(ready.entity) {
-        if let Ok(zone) = zones.get(entity) {
+        if animation_players.contains(entity) {
+            commands.entity(entity).insert((
+                AnimationGraphHandle(character.graph.clone()),
+                AnimationTransitions::new(),
+            ));
+            commands.entity(player).insert(Rig(entity));
+        }
+    }
+    let bone = |name: &str| {
+        children
+            .iter_descendants(ready.entity)
+            .find(|entity| names.get(*entity).is_ok_and(|n| n.as_str() == name))
+    };
+    if let [Some(shoulder), Some(upper_arm), Some(forearm), Some(hand)] = ARM_BONES.map(bone) {
+        // From the shoulder up to the model, then the other way around.
+        let mut chain = vec![shoulder];
+        while let Some(&last) = chain.last()
+            && last != ready.entity
+            && let Ok(&ChildOf(parent)) = parents.get(last)
+        {
+            chain.push(parent);
+        }
+        chain.reverse();
+        commands.entity(player).insert(ArmBones {
+            chain,
+            upper_arm,
+            forearm,
+            hand,
+        });
+    }
+}
+
+/// Puts the game's material on the meshes of a character's model: the colors of its zones, the
+/// player's color on its cape, and the face's drawing.
+#[derive(SystemParam)]
+pub(super) struct Wardrobe<'w, 's> {
+    children: Query<'w, 's, &'static Children>,
+    zones: Query<'w, 's, &'static GltfMaterialName, With<Mesh3d>>,
+    drawn: Query<'w, 's, &'static MeshMaterial3d<StandardMaterial>>,
+    standard_materials: Res<'w, Assets<StandardMaterial>>,
+    world: Res<'w, RetroWorld>,
+    materials: ResMut<'w, Assets<RetroMaterial>>,
+}
+
+impl Wardrobe<'_, '_> {
+    /// Dresses the model spawned under `model`. Returns its meshes.
+    pub fn dress(&mut self, model: Entity, cape: Color, commands: &mut Commands) -> Vec<Entity> {
+        let mut meshes = Vec::new();
+        for entity in self.children.iter_descendants(model) {
+            let Ok(zone) = self.zones.get(entity) else {
+                continue;
+            };
             let material = if matches!(zone.0.as_str(), "eyes" | "mouth") {
                 // The face keeps its drawing, cut out along its transparency.
-                let face = drawn
+                let face = self
+                    .drawn
                     .get(entity)
                     .ok()
-                    .and_then(|face| standard_materials.get(face));
-                world
+                    .and_then(|face| self.standard_materials.get(face));
+                self.world
                     .material(
                         face.map_or(Color::WHITE, |face| face.base_color),
                         Lighting::Dynamic,
@@ -316,30 +396,19 @@ fn setup_character(
                     .with_alpha_mode(AlphaMode::Mask(0.5))
             } else {
                 let color = if zone.0 == "cape" {
-                    body.color
+                    cape
                 } else {
                     zone_color(&zone.0)
                 };
-                world.material(color, Lighting::Dynamic)
+                self.world.material(color, Lighting::Dynamic)
             };
             commands
                 .entity(entity)
                 .remove::<MeshMaterial3d<StandardMaterial>>()
-                .insert(MeshMaterial3d(materials.add(material)));
+                .insert(MeshMaterial3d(self.materials.add(material)));
+            meshes.push(entity);
         }
-        if names
-            .get(entity)
-            .is_ok_and(|name| name.as_str() == HAND_BONE)
-        {
-            commands.entity(player).insert(HandBone(entity));
-        }
-        if animation_players.contains(entity) {
-            commands.entity(entity).insert((
-                AnimationGraphHandle(character.graph.clone()),
-                AnimationTransitions::new(),
-            ));
-            commands.entity(player).insert(Rig(entity));
-        }
+        meshes
     }
 }
 
@@ -357,22 +426,26 @@ fn zone_color(zone: &str) -> Color {
     }
 }
 
-/// Idle, walk, run or jump, from how the player moves.
+/// Idle, walk, run or jump, standing or crouching, from how the player moves.
 fn animate(
     time: Res<Time>,
     character: Res<CharacterAssets>,
-    mut players: Query<(&Transform, &VerticalVelocity, &mut Motion, &Rig)>,
+    mut players: Query<(&Transform, &VerticalVelocity, &Stance, &mut Motion, &Rig)>,
     mut animation_players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 || character.nodes.is_empty() {
         return;
     }
-    for (transform, vertical_velocity, mut motion, &Rig(rig)) in &mut players {
+    for (transform, vertical_velocity, stance, mut motion, &Rig(rig)) in &mut players {
         let position = transform.translation;
-        let moved = motion
+        let step = motion
             .last
-            .map_or(0.0, |last| (position - last).xz().length());
+            .map_or(Vec2::ZERO, |last| (position - last).xz());
+        let moved = step.length();
+        if moved > 0.0 {
+            motion.heading_towards = step / moved;
+        }
         let lifted = motion
             .last
             .is_some_and(|last| position.y - last.y > RISE_THRESHOLD);
@@ -386,8 +459,11 @@ fn animate(
             grounded,
             jump_started,
         } = motion.footing(dt, on_ground, lifted);
-        let clip = choose_clip(motion.clip, speed, grounded);
+        let clip = choose_clip(motion.clip, speed, grounded, *stance);
         let node = character.nodes[clip as usize];
+        // Walking away from where it faces: the legs walk backwards.
+        let facing = (transform.rotation * Vec3::NEG_Z).xz();
+        let backwards = facing.dot(motion.heading_towards) < BACKWARDS;
         let Ok((mut animation_player, mut transitions)) = animation_players.get_mut(rig) else {
             continue;
         };
@@ -400,29 +476,22 @@ fn animate(
             } else {
                 active.repeat();
             }
-        } else if clip == Clip::Jump
+        } else if let Some(active) = animation_player.animation_mut(node)
+            && clip != Clip::Jump
+        {
+            let speed = if backwards { -1.0 } else { 1.0 };
+            if active.speed() != speed {
+                active.set_speed(speed);
+            }
+        }
+        if clip == Clip::Jump
             && jump_started
+            && animation_player.is_playing_animation(node)
             && let Some(active) = animation_player.animation_mut(node)
         {
             // Another jump, in a row: the clip starts again.
             active.replay();
             active.seek_to(JUMP_CLIP_TAKEOFF);
-        }
-    }
-}
-
-/// Keeps the hands of players where their animated skeleton has them.
-///
-/// Only their position: items stay pointed where the player faces, whatever the arm does. Both
-/// transforms are those of the last frame, so the hand is consistent with the body.
-fn follow_hand_bones(
-    mut players: Query<(&GlobalTransform, &HandBone, &mut Hand)>,
-    bones: Query<&GlobalTransform>,
-) {
-    for (player, bone, mut hand) in &mut players {
-        if let Ok(bone) = bones.get(bone.0) {
-            let world_to_player = player.affine().inverse();
-            hand.position = world_to_player.transform_point3(bone.translation());
         }
     }
 }
@@ -452,14 +521,10 @@ fn sync_transforms(
     }
 }
 
-/// Lowers the body of crouching players: it's scaled down vertically, feet on the ground.
-/// shortcut: the character has no crouch clip; squash the model until one is exported from Blender.
-fn animate_stance(
-    time: Res<Time>,
-    mut players: Query<(&Stance, &mut BodyHeight, &Children)>,
-    mut bodies: Query<&mut Transform, With<Body>>,
-) {
-    for (stance, mut height, children) in &mut players {
+/// Follows the height of crouching players' bodies, smoothly: the camera looks from there. The
+/// body itself crouches with its own clips.
+fn follow_stance(time: Res<Time>, mut players: Query<(&Stance, &mut BodyHeight)>) {
+    for (stance, mut height) in &mut players {
         let target = player::body_height(*stance);
         if height.0 == target {
             continue;
@@ -471,18 +536,48 @@ fn animate_stance(
         } else {
             target + remaining
         };
-        for child in children.iter() {
-            if let Ok(mut transform) = bodies.get_mut(child) {
-                transform.scale.y = height.0 / player::HEIGHT;
+    }
+}
+
+/// When a player was last seen dying, in seconds of the clock.
+#[derive(Component)]
+struct SeenDying(f32);
+
+/// Hides the dead: their body is the ragdoll they left. A dead player stays shown until its ragdoll
+/// appears (it's interpolated, a little later than the news of the death reaches the owner), and
+/// shows again when it comes back.
+fn hide_the_dead(
+    time: Res<Time>,
+    mut players: Query<(Entity, &Life, &mut Visibility, Option<&SeenDying>), With<PlayerVisuals>>,
+    corpses: Query<&Corpse, With<Transform>>,
+    mut commands: Commands,
+) {
+    let now = time.elapsed_secs();
+    for (entity, life, mut visibility, seen) in &mut players {
+        match (life.death(), seen) {
+            (None, seen) => {
+                visibility.set_if_neq(Visibility::Inherited);
+                if seen.is_some() {
+                    commands.entity(entity).remove::<SeenDying>();
+                }
+            }
+            (Some(_), None) => {
+                commands.entity(entity).insert(SeenDying(now));
+            }
+            (Some(death), Some(seen)) => {
+                let body_shown = corpses.iter().any(|corpse| corpse.id == death.corpse);
+                if body_shown || now - seen.0 > MAX_DEATH_GAP {
+                    visibility.set_if_neq(Visibility::Hidden);
+                }
             }
         }
     }
 }
 
 /// A distinct, stable color per player.
-fn player_color(id: PlayerId) -> Color {
+pub(super) fn player_color(peer: PeerId) -> Color {
     // Fibonacci hashing spreads any kind of id evenly around the color wheel.
-    let hue = (id.0.to_bits().wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as f32 / (1 << 24) as f32;
+    let hue = (peer.to_bits().wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as f32 / (1 << 24) as f32;
     Color::hsl(hue * 360.0, 0.55, 0.35)
 }
 
@@ -514,7 +609,7 @@ mod tests {
             let mut clip = Clip::Idle;
             let mut changes = 0;
             for speed in run(&mut motion, player::RUN_SPEED, 6.0, &frame_times) {
-                let next = choose_clip(clip, speed, true);
+                let next = choose_clip(clip, speed, true, Stance::Standing);
                 changes += usize::from(next != clip);
                 clip = next;
             }
@@ -533,7 +628,7 @@ mod tests {
         let mut clip = Clip::Idle;
         let frames = [1.0 / 30.0, 1.0 / 14.0, 1.0 / 60.0];
         for speed in run(&mut motion, player::WALK_SPEED, 6.0, &frames) {
-            clip = choose_clip(clip, speed, true);
+            clip = choose_clip(clip, speed, true, Stance::Standing);
         }
         assert_eq!(clip, Clip::Walk);
     }
@@ -544,17 +639,40 @@ mod tests {
         run(&mut motion, player::RUN_SPEED, 2.0, &[1.0 / 60.0]);
         let speeds = run(&mut motion, 0.0, 0.6, &[1.0 / 60.0]);
         assert_eq!(
-            choose_clip(Clip::Run, *speeds.last().unwrap(), true),
+            choose_clip(Clip::Run, *speeds.last().unwrap(), true, Stance::Standing),
             Clip::Idle
         );
-        assert_eq!(choose_clip(Clip::Run, player::RUN_SPEED, false), Clip::Jump);
+        assert_eq!(
+            choose_clip(Clip::Run, player::RUN_SPEED, false, Stance::Standing),
+            Clip::Jump
+        );
+    }
+
+    #[test]
+    fn crouching_players_crouch_whatever_their_speed() {
+        let crouch = |previous, speed| choose_clip(previous, speed, true, Stance::Crouching);
+        assert_eq!(crouch(Clip::Run, 0.0), Clip::CrouchIdle);
+        assert_eq!(crouch(Clip::Idle, player::CROUCH_SPEED), Clip::CrouchWalk);
+        assert_eq!(
+            crouch(Clip::CrouchWalk, player::RUN_SPEED),
+            Clip::CrouchWalk
+        );
+        // Jumping out of a crouch jumps.
+        let airborne = choose_clip(Clip::CrouchIdle, 0.0, false, Stance::Crouching);
+        assert_eq!(airborne, Clip::Jump);
     }
 
     #[test]
     fn run_and_walk_do_not_flip_inside_the_hysteresis_band() {
         let middle = (player::WALK_SPEED + player::RUN_SPEED) / 2.0;
-        assert_eq!(choose_clip(Clip::Run, middle, true), Clip::Run);
-        assert_eq!(choose_clip(Clip::Walk, middle, true), Clip::Walk);
+        assert_eq!(
+            choose_clip(Clip::Run, middle, true, Stance::Standing),
+            Clip::Run
+        );
+        assert_eq!(
+            choose_clip(Clip::Walk, middle, true, Stance::Standing),
+            Clip::Walk
+        );
     }
 
     const FRAME: f32 = 1.0 / 60.0;
@@ -566,7 +684,7 @@ mod tests {
             .iter()
             .map(|&(on_ground, lifted)| {
                 let footing = motion.footing(FRAME, on_ground, lifted);
-                motion.clip = choose_clip(motion.clip, 0.0, footing.grounded);
+                motion.clip = choose_clip(motion.clip, 0.0, footing.grounded, Stance::Standing);
                 (motion.clip, footing.jump_started)
             })
             .collect()

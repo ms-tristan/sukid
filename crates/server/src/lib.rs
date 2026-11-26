@@ -8,6 +8,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
 mod auth;
+mod combat;
 mod grabs;
 mod items;
 mod level;
@@ -15,6 +16,7 @@ mod network;
 mod physics;
 mod players;
 mod props;
+mod ragdolls;
 mod settings;
 
 pub use network::ServerListenAddr;
@@ -46,6 +48,8 @@ impl Plugin for ServerPlugin {
             level::plugin,
             grabs::plugin,
             items::plugin,
+            combat::plugin,
+            ragdolls::plugin,
         ));
     }
 }

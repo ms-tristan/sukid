@@ -5,7 +5,9 @@
 //! on the window, stretched smoothly:
 //! - the world through the colour filter (the picture plus itself tinted, for a warm, washed-out
 //!   haze), the interface over it, untouched by the filter, as consoles drew their HUD last;
-//! - both, optionally, through the softness of a composite video signal.
+//! - both, optionally, through the softness of a composite video signal;
+//! - the world, in game, drained of its colors when the player dies, and flushed red when it's
+//!   hurt (see [`ScreenEffects`]).
 //!
 //! The interface is laid out on a canvas of [`INTERFACE_LINES`] logical pixels in height,
 //! whatever the window's size: it's as big on screen as it was on a TV. As it isn't drawn in the
@@ -37,10 +39,20 @@ pub(crate) const INTERFACE_LINES: f32 = 448.0;
 const INTERFACE_POINTER: PointerId = PointerId::Custom(Uuid::from_u128(0x5ac1_d001));
 
 pub(crate) fn plugin(app: &mut App) {
+    app.init_resource::<ScreenEffects>();
     app.add_plugins(UiMaterialPlugin::<ScreenMaterial>::default());
     app.add_systems(Startup, spawn_screen);
     app.add_systems(PostUpdate, fit_pictures);
     app.add_systems(First, drive_interface_pointer.in_set(PickingSystems::Input));
+}
+
+/// What happens to the picture of the world, each from 0 (nothing) to 1.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct ScreenEffects {
+    /// The player is dead: the world loses its colors and darkens.
+    pub death: f32,
+    /// The player was just hurt: the world flushes red.
+    pub hurt: f32,
 }
 
 /// The images the world and the interface are drawn in. The game's camera draws in `world`.
@@ -81,6 +93,11 @@ struct ScreenMaterial {
     /// Whether the world is drawn (only in game).
     #[uniform(0)]
     show_world: u32,
+    /// See [`ScreenEffects`].
+    #[uniform(0)]
+    death: f32,
+    #[uniform(0)]
+    hurt: f32,
     #[texture(1)]
     #[sampler(2)]
     world: Handle<Image>,
@@ -170,6 +187,8 @@ fn spawn_screen(
             source_size: size.as_vec2(),
             composite: 0,
             show_world: 0,
+            death: 0.0,
+            hurt: 0.0,
             world: pictures.world.clone(),
             interface: pictures.interface.clone(),
         })),
@@ -188,6 +207,7 @@ fn spawn_screen(
 /// Keeps the pictures at the right size, and the screen's settings up to date.
 fn fit_pictures(
     settings: Res<Settings>,
+    effects: Res<ScreenEffects>,
     window: Single<&Window, With<PrimaryWindow>>,
     mut pictures: ResMut<Pictures>,
     mut interface_camera: Single<&mut RenderTarget, With<InterfaceCamera>>,
@@ -215,6 +235,8 @@ fn fit_pictures(
             || material.source_size != source_size
             || material.composite != composite
             || material.show_world != u32::from(show_world)
+            || material.death != effects.death
+            || material.hurt != effects.hurt
     });
     // Only touched when it changes: a modified material is sent to the GPU again.
     if changed && let Some(mut material) = materials.get_mut(&screen.0) {
@@ -223,6 +245,8 @@ fn fit_pictures(
         material.source_size = source_size;
         material.composite = composite;
         material.show_world = u32::from(show_world);
+        material.death = effects.death;
+        material.hurt = effects.hurt;
     }
 }
 
@@ -343,6 +367,7 @@ mod tests {
         app.init_resource::<Assets<Image>>()
             .init_resource::<Assets<ScreenMaterial>>()
             .init_resource::<Settings>()
+            .init_resource::<ScreenEffects>()
             .init_resource::<bevy::picking::pointer::PointerMap>()
             .add_systems(Startup, spawn_screen)
             .add_systems(Update, fit_pictures);

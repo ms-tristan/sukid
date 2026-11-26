@@ -41,6 +41,10 @@ README).
   `shared/src/protocol.rs` or `auth.rs` without it, unless labelled `protocol-compatible`.
 - **The server never panics outside tests**: `unwrap`/`expect` are denied in `sukid_server`
   (a panic stops the game for every player). Return or log the error instead.
+- **Only the server hurts and kills.** `Health` and `Life` are written by `server/combat.rs` alone.
+  Hits against players are lag-compensated there (bounded rewind): keep new hits going through it.
+  Anything that stops a dead player belongs in shared code that checks `Life`, which the owner
+  predicts for that reason.
 - **Every new gameplay action gets an assertion in the end-to-end test**
   (`crates/client/tests/end_to_end.rs`): it proves the server accepts it and clients see it.
 - **No `unsafe`** (`unsafe_code = "forbid"` in the workspace lints).
@@ -136,4 +140,6 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
 - `tools/generate_sounds.py`: regenerates the WAV files in `crates/client/assets/sounds`.
 - `tools/generate_textures.py`: regenerates the PNG files in `crates/client/assets/textures`.
 - `tools/blender/lowpoly_character.py`: lightens the character (`blender -b --python ...`).
+- `tools/blender/crouch_clips.py`: adds the crouching clips to the character (run it after the
+  low-poly script).
 - `crates/server/Dockerfile`: packages a prebuilt `server` binary (CI passes it as the context).

@@ -83,7 +83,7 @@ impl Action {
             Self::Use => "Use item / drag props",
             Self::PickUp => "Pick up item",
             Self::Throw => "Throw item",
-            Self::Aim => "Aim (zoom)",
+            Self::Aim => "Aim",
             Self::SelectSlot1 => "Select slot 1",
             Self::SelectSlot2 => "Select slot 2",
             Self::SelectSlot3 => "Select slot 3",

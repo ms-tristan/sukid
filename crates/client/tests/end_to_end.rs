@@ -13,13 +13,16 @@ use sukid_client::connection::{ConnectionStatus, JoinServer, LeaveServer, Server
 use sukid_server::{ServerListenAddr, ServerPlugin, ServerSettings};
 use sukid_shared::aim::Aim;
 use sukid_shared::arena;
+use sukid_shared::city::DROP_TOWER_TOP;
 use sukid_shared::inventory::{HotbarSlot, Inventory, SLOT_COUNT, SelectedSlot};
 use sukid_shared::items::{ItemKind, LastUse};
+use sukid_shared::life::{DeathCause, Life};
 use sukid_shared::player::{MAX_HEALTH, RADIUS, RUN_SPEED, WALK_SPEED, eye_position};
 use sukid_shared::props::{Grabbed, PropKind};
 use sukid_shared::protocol::{
     Actions, Health, Orientation, PlayerId, PlayerInput, Position, Stance,
 };
+use sukid_shared::ragdoll::{BodyPart, Corpse};
 
 // 0.7 × RUN_SPEED is above WALK_SPEED: walking could not cover it.
 const _: () = assert!(0.7 * RUN_SPEED > 1.1 * WALK_SPEED);
@@ -784,4 +787,93 @@ fn heavy_props_block_players_as_predicted() {
     harness.run_for(Duration::from_millis(800));
     let pushed = harness.server_prop(ball);
     assert!(pushed.x < start.x - 0.5, "{start} -> {pushed}");
+}
+
+#[test]
+fn players_are_hurt_die_and_come_back() {
+    let mut harness = Harness::new();
+    let (a, peer_a) = harness.join();
+    let (b, peer_b) = harness.join();
+    harness.run_for(Duration::from_secs(1));
+
+    // A has a blaster, and shoots B in the chest: B loses health, and both clients see it.
+    let (entity, _) = harness.server_player(peer_a).unwrap();
+    let mut inventory = Inventory::default();
+    inventory.insert(ItemKind::Blaster, slot(0));
+    harness
+        .server
+        .world_mut()
+        .entity_mut(entity)
+        .insert(inventory);
+    harness.run_until("A to hold the blaster", |h| {
+        h.held_item(Some(a), peer_a) == Some(ItemKind::Blaster)
+    });
+    let target = Vec3::new(20.0, 0.0, -25.0);
+    harness.teleport(a, peer_a, Vec3::new(20.0, 0.0, -20.0));
+    harness.teleport(b, peer_b, target);
+    let damage = ItemKind::Blaster.definition().usage.damage;
+    let chest = target.with_y(arena::ground(target) + 1.0);
+    let aim = harness.aiming_at(a, peer_a, chest);
+    harness.press(a, aim, Actions::USE);
+    harness.run_until("everyone to see B hurt", |h| {
+        let hurt = Some(MAX_HEALTH - damage);
+        h.server_health(peer_b) == hurt
+            && h.client_health(b, peer_b) == hurt
+            && h.client_health(a, peer_b) == hurt
+    });
+    assert_eq!(harness.server_health(peer_a), Some(MAX_HEALTH));
+
+    // A walks off the top of the drop tower: the fall kills it, for everyone.
+    let blasters = harness.props(None, PropKind::Item(ItemKind::Blaster)).len();
+    // By its west edge: the props of the platform are on the other side.
+    harness.teleport(a, peer_a, DROP_TOWER_TOP + Vec3::new(-1.2, 0.0, 1.0));
+    harness.set_input(a, Vec2::NEG_X);
+    harness.run_until("A to die", |h| {
+        h.player::<Life>(None, peer_a)
+            .is_some_and(|life| !life.is_alive())
+    });
+    harness.set_input(a, Vec2::ZERO);
+    let life: Life = harness.player(None, peer_a).unwrap();
+    let death = *life.death().unwrap();
+    assert_eq!(death.cause, DeathCause::Fall);
+    harness.run_until("everyone to see A dead", |h| {
+        [Some(a), Some(b)]
+            .into_iter()
+            .all(|world| h.player::<Life>(world, peer_a) == Some(life))
+    });
+
+    // It left its body, a ragdoll everyone sees, and dropped its blaster.
+    let parts = |h: &mut Harness, client: Option<usize>| {
+        let world = h.world_mut(client);
+        let mut query = world.query::<(&Corpse, &PropKind)>();
+        query
+            .iter(world)
+            .filter(|(corpse, _)| corpse.id == death.corpse && corpse.player == peer_a)
+            .count()
+    };
+    assert_eq!(parts(&mut harness, None), BodyPart::ALL.len());
+    harness.run_until("B to see A's body", |h| {
+        parts(h, Some(b)) == BodyPart::ALL.len()
+    });
+    assert_eq!(harness.held_item(None, peer_a), None);
+    assert_eq!(
+        harness.props(None, PropKind::Item(ItemKind::Blaster)).len(),
+        blasters + 1
+    );
+
+    // A comes back as new at a spawn point, and its body stays.
+    harness.run_until("A to come back", |h| {
+        h.player::<Life>(Some(a), peer_a) == Some(Life::Alive)
+            && h.client_health(a, peer_a) == Some(MAX_HEALTH)
+    });
+    let (_, spawn) = harness.server_player(peer_a).unwrap();
+    assert!(
+        arena::spawn_points().any(|point| point.distance(spawn) < 0.01),
+        "came back at {spawn}"
+    );
+    harness.run_until("A's prediction to be at the spawn point", |h| {
+        h.client_player(a, peer_a)
+            .is_some_and(|(_, predicted, _)| predicted.distance(spawn) < 0.02)
+    });
+    assert_eq!(parts(&mut harness, Some(b)), BodyPart::ALL.len());
 }

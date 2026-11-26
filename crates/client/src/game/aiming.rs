@@ -11,6 +11,8 @@ use bevy::ecs::system::SystemParam;
 use bevy::math::ops;
 use bevy::prelude::*;
 use sukid_shared::aim::Aim;
+use sukid_shared::life::Life;
+use sukid_shared::obstacles;
 use sukid_shared::player;
 use sukid_shared::props::{Grabbed, PropCaster, PropHit};
 use sukid_shared::protocol::{PlayerId, Position, Stance};
@@ -38,24 +40,68 @@ fn find_target(aiming: Aiming, mut target: ResMut<Target>) {
     target.set_if_neq(aiming.target());
 }
 
+/// Every player, where this client shows it: to stop lines at their bodies.
+pub(super) type Bodies<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Position,
+        &'static Stance,
+        Option<&'static Life>,
+    ),
+    With<PlayerId>,
+>;
+
+/// How far along the line from `origin` along `direction` the first living player's body is, but
+/// `except`'s (the one the line starts from), up to `range`. The server judges shots the same
+/// way, where the shooter saw the others.
+pub(super) fn first_body(
+    bodies: &Bodies,
+    except: Entity,
+    origin: Vec3,
+    direction: Vec3,
+    range: f32,
+) -> Option<f32> {
+    bodies
+        .iter()
+        .filter(|(entity, .., life)| *entity != except && life.is_none_or(|life| life.is_alive()))
+        .filter_map(|(_, feet, stance, _)| {
+            obstacles::cast_body(feet.0, *stance, origin, direction, range, 0.0)
+        })
+        .min_by(f32::total_cmp)
+}
+
 /// Works out where the local player aims.
 #[derive(SystemParam)]
 pub(super) struct Aiming<'w, 's> {
     camera: Query<'w, 's, &'static Transform, With<OrbitCamera>>,
-    player: Query<'w, 's, (&'static PlayerId, &'static Position, &'static Stance), LocalPlayer>,
+    player: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static PlayerId,
+            &'static Position,
+            &'static Stance,
+        ),
+        LocalPlayer,
+    >,
     grabbed: Query<'w, 's, &'static Grabbed>,
     props: PropCaster<'w, 's>,
+    bodies: Bodies<'w, 's>,
 }
 
 impl Aiming<'_, '_> {
     /// Where the local player aims, if it's in the game.
     pub fn aim(&self) -> Option<Aim> {
         let (camera, eye) = self.viewpoints()?;
+        let (me, ..) = self.player.single().ok()?;
         let crosshair = Crosshair::new(camera, eye);
         let point = match self.held_distance() {
             // The held prop follows the crosshair: it must not be what the player aims at.
             Some(distance) => crosshair.point_at_distance(distance),
-            None => crosshair.point_on_surface(&self.props),
+            None => crosshair.point_on_surface(&self.props, &self.bodies, me),
         };
         Some(Aim::from_direction(point - eye))
     }
@@ -74,13 +120,13 @@ impl Aiming<'_, '_> {
     /// The camera, as it was when the player last saw the crosshair, and the player's eyes.
     fn viewpoints(&self) -> Option<(&Transform, Vec3)> {
         let camera = self.camera.single().ok()?;
-        let (_, feet, stance) = self.player.single().ok()?;
+        let (_, _, feet, stance) = self.player.single().ok()?;
         Some((camera, player::eye_position(feet.0, *stance)))
     }
 
     /// How far from its eyes the player holds a prop, if it does.
     fn held_distance(&self) -> Option<f32> {
-        let (id, ..) = self.player.single().ok()?;
+        let (_, id, ..) = self.player.single().ok()?;
         self.grabbed
             .iter()
             .find(|grabbed| grabbed.by == id.0)
@@ -107,9 +153,10 @@ impl Crosshair {
         }
     }
 
-    /// The first point of the line on a prop or on the city.
-    fn point_on_surface(&self, props: &PropCaster) -> Vec3 {
+    /// The first point of the line on a prop, a player (but `me`) or the city.
+    fn point_on_surface(&self, props: &PropCaster, bodies: &Bodies, me: Entity) -> Vec3 {
         let length = props.line_length(self.start, self.direction, MAX_AIM_DISTANCE);
+        let length = first_body(bodies, me, self.start, self.direction, length).unwrap_or(length);
         self.start + self.direction * length
     }
 
@@ -166,10 +213,11 @@ mod tests {
             Orientation::default(),
         ));
         app.world_mut().flush();
+        let me = app.world_mut().spawn_empty().id();
         let mut point = |camera: Transform| {
             app.world_mut()
-                .run_system_once(move |props: PropCaster| {
-                    Crosshair::new(&camera, Vec3::Y * 1.6).point_on_surface(&props)
+                .run_system_once(move |props: PropCaster, bodies: Bodies| {
+                    Crosshair::new(&camera, Vec3::Y * 1.6).point_on_surface(&props, &bodies, me)
                 })
                 .unwrap()
         };

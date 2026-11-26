@@ -6,7 +6,9 @@ mod blob_shadows;
 mod camera;
 mod city;
 mod coronas;
+mod corpses;
 mod crosshair;
+mod death;
 mod held_items;
 mod hotbar;
 mod hud;
@@ -83,7 +85,13 @@ pub(crate) fn plugin(app: &mut App) {
         hotbar::plugin,
         player_sounds::plugin,
     ))
-    .add_plugins((coronas::plugin, blob_shadows::plugin, impact_sounds::plugin));
+    .add_plugins((
+        coronas::plugin,
+        blob_shadows::plugin,
+        impact_sounds::plugin,
+        corpses::plugin,
+        death::plugin,
+    ));
     app.add_systems(
         Update,
         (

@@ -10,6 +10,7 @@ use crate::arena;
 use crate::items::ItemKind;
 use crate::player;
 use crate::protocol::{Orientation, Position};
+use crate::ragdoll::BodyPart;
 use avian3d::collision::collider::contact_query;
 use avian3d::prelude::Collider;
 use bevy::ecs::system::SystemParam;
@@ -54,6 +55,8 @@ pub enum PropKind {
     SteelBlock,
     /// An item lying in the world.
     Item(ItemKind),
+    /// A part of a dead player's body (see [`crate::ragdoll`]).
+    Body(BodyPart),
 }
 
 /// The physical properties of a prop.
@@ -82,6 +85,11 @@ pub enum PropShape {
         radius: f32,
         height: f32,
     },
+    /// Along the `Y` axis; `length` is that of the cylinder between the two half spheres.
+    Capsule {
+        radius: f32,
+        length: f32,
+    },
 }
 
 /// How a prop and the body of a player affect each other.
@@ -97,7 +105,7 @@ pub enum PlayerContact {
 }
 
 impl PropKind {
-    /// Every kind of prop, besides the items.
+    /// Every kind of prop, besides the items and the bodies.
     pub const BASIC: [Self; 6] = [
         Self::Crate,
         Self::Barrel,
@@ -107,7 +115,8 @@ impl PropKind {
         Self::SteelBlock,
     ];
 
-    /// Every kind of prop.
+    /// Every kind of prop the level places: all of them but the bodies, which only dead players
+    /// leave.
     pub fn all() -> impl Iterator<Item = Self> {
         Self::BASIC
             .into_iter()
@@ -178,6 +187,7 @@ impl PropKind {
                 restitution: 0.0,
             },
             Self::Item(item) => item.definition().prop,
+            Self::Body(part) => part.definition(),
         }
     }
 
@@ -198,6 +208,7 @@ impl PropShape {
             Self::Cuboid { size } => Collider::cuboid(size.x, size.y, size.z),
             Self::Sphere { radius } => Collider::sphere(radius),
             Self::Cylinder { radius, height } => Collider::cylinder(radius, height),
+            Self::Capsule { radius, length } => Collider::capsule(radius, length),
         }
     }
 
@@ -207,6 +218,9 @@ impl PropShape {
             Self::Cuboid { size } => size,
             Self::Sphere { radius } => Vec3::splat(2.0 * radius),
             Self::Cylinder { radius, height } => Vec3::new(2.0 * radius, height, 2.0 * radius),
+            Self::Capsule { radius, length } => {
+                Vec3::new(2.0 * radius, length + 2.0 * radius, 2.0 * radius)
+            }
         }
     }
 
@@ -216,6 +230,9 @@ impl PropShape {
             Self::Cuboid { size } => size.element_product(),
             Self::Sphere { radius } => 4.0 / 3.0 * PI * radius.powi(3),
             Self::Cylinder { radius, height } => PI * radius.powi(2) * height,
+            Self::Capsule { radius, length } => {
+                PI * radius.powi(2) * length + 4.0 / 3.0 * PI * radius.powi(3)
+            }
         }
     }
 
@@ -225,6 +242,7 @@ impl PropShape {
             Self::Cuboid { size } => size.length() / 2.0,
             Self::Sphere { radius } => radius,
             Self::Cylinder { radius, height } => Vec2::new(radius, height / 2.0).length(),
+            Self::Capsule { radius, length } => length / 2.0 + radius,
         }
     }
 }
@@ -366,7 +384,8 @@ mod tests {
 
     #[test]
     fn definitions_are_physically_plausible() {
-        for kind in PropKind::all() {
+        let bodies = BodyPart::ALL.map(PropKind::Body);
+        for kind in PropKind::all().chain(bodies) {
             let definition = kind.definition();
             let shape = definition.shape;
             assert!(definition.mass > 0.0, "{}", definition.label);

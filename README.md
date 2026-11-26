@@ -37,7 +37,11 @@ menu, then share an arena where they move around, drag physical props, and pick 
   and climb heavy ones. Strength is limited: the steel block can't be moved by hand.
 - **Items and inventory.** A five-slot hotbar, items to pick up, throw and use, with predicted
   cooldowns and animations.
-- **Health.** A server-authoritative health model, replicated and shown in the HUD.
+- **Damage and death.** Items hurt players (shots are lag-compensated), so do long falls and heavy
+  props falling on them. The dead leave a ragdoll that stays in the world as a prop, see their
+  death on a fading screen, and come back at a spawn point after five seconds.
+- **Animated character.** Idle, walk, run, jump and crouch clips; items sit in the hand, and the
+  arm aims, raises, swings and reaches over the clips.
 - **PS2-era look and sound.** 448-line picture, per-vertex lighting, small palettized textures,
   low-poly models, ADPCM-crunched sounds and a chunky console-style interface.
   See [Look and sound](#look-and-sound).
@@ -83,7 +87,7 @@ Controls are rebindable in **Settings → Bindings**, to keys, mouse buttons or 
 | --- | --- |
 | Move, run, jump, crouch | <kbd>WASD</kbd>/arrows, <kbd>Left Shift</kbd>, <kbd>Space</kbd>, <kbd>Left Ctrl</kbd>/<kbd>C</kbd> |
 | Look | Mouse |
-| Aim: zoom in and turn slower | Hold right click |
+| Aim: face the crosshair, raise what you hold, zoom in | Hold right click |
 | Use the held item | Left click |
 | Drag a prop, with empty hands | Hold left click |
 | Pick up the item aimed at / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
@@ -96,6 +100,12 @@ Keys are physical: they stay at the same place on every keyboard, and are named 
 Hands are empty when the selected slot is. Players lift light props easily, struggle with barrels,
 only drag heavy crates, and can't move the steel block. Heavy props block players and can be
 climbed on.
+
+The bat, the hammer and the blaster hurt players (25, 45 and 20 health points). Falls of more than
+about 3.5 m hurt, from about 10 m they kill; a heavy crate or a steel block falling on a player
+kills it too. To try them, climb the **drop tower** on the west of the square: a red step marks
+every 3 m, the 12 m platform is deadly, and its props can be pushed onto whoever stands on the dark
+stone below. From under its 3.6 m ledge, drag the heavy crate down onto yourself.
 
 Menus work with the keyboard alone: <kbd>Tab</kbd>/<kbd>Shift+Tab</kbd> or the up/down arrows move
 the focus, left/right adjust values and switch tabs, <kbd>Enter</kbd>/<kbd>Space</kbd> activate,
@@ -137,6 +147,9 @@ python3 tools/generate_sounds.py     # assets/sounds/*.wav
 # The character, from its high-poly source (in the history, before the low-poly commit):
 blender -b --factory-startup --python tools/blender/lowpoly_character.py -- source.glb \
     crates/client/assets/models/characters/character.glb
+# Then its crouching clips, made from its standing ones (feet planted by inverse kinematics):
+blender -b --factory-startup --python tools/blender/crouch_clips.py -- \
+    crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
 ```
 
 ## Configuration
@@ -231,8 +244,11 @@ crates/
 │   ├── props.rs      kinds of props (shape, weight...), and finding the one aimed at
 │   ├── items.rs      kinds of items, using them
 │   ├── inventory.rs  hotbar slots and what they contain
+│   ├── life.rs       alive or dead, causes of death, how much falls and impacts hurt
+│   ├── ragdoll.rs    the parts and joints of the bodies the dead leave
 │   ├── arena.rs      size and boundaries of the play area
-│   ├── city/         the town square and its streets: layout, elements, and their colliders
+│   ├── city/         the town square and its streets (and the drop tower): layout, elements,
+│   │                 and their colliders
 │   └── auth.rs       connect-token handshake (wire format)
 ├── server/     headless, authoritative server
 │   ├── network.rs    netcode server, token endpoint, links, graceful shutdown
@@ -241,7 +257,9 @@ crates/
 │   ├── physics.rs    physics simulation of the props
 │   ├── props.rs      spawns props, players pushing them
 │   ├── grabs.rs      players dragging props
-│   ├── items.rs      picking up, throwing, and the effects of items
+│   ├── items.rs      picking up and throwing items
+│   ├── combat.rs     hits (lag-compensated), falls, impacts, deaths and respawns
+│   ├── ragdolls.rs   the bodies of the dead: jointed props, put to sleep once still
 │   ├── level.rs      which props the city contains
 │   └── settings.rs   configuration, private key
 └── client/     game client
@@ -251,13 +269,15 @@ crates/
     ├── settings_menu.rs  the settings screen
     ├── audio.rs      sound effects: files, volumes, playback
     ├── ui.rs         palette, widgets and keyboard navigation (Bevy's headless widgets)
-    ├── screen.rs     the 448-line picture, colour filter and composite-video pass
-    ├── game/         city, players, props and held items, camera, aiming, input, HUD,
-    │                 rendering (render, textures, atmosphere, coronas, blob shadows), impact sounds
+    ├── screen.rs     the 448-line picture, colour filter, composite-video pass, death and hurt
+    ├── game/         city, players, props and held items (posed arms), bodies of the dead,
+    │                 death screen, camera, aiming, input, HUD, rendering (render, textures,
+    │                 atmosphere, coronas, blob shadows), impact sounds
     └── assets/
         ├── textures/   world textures, generated by tools/generate_textures.py
         ├── sounds/     WAV sounds and ambience, generated by tools/generate_sounds.py
-        ├── models/     glTF models (the character is lightened by tools/blender/lowpoly_character.py)
+        ├── models/     glTF models (the character is lightened by tools/blender/lowpoly_character.py,
+        │               its crouching clips made by tools/blender/crouch_clips.py)
         ├── shaders/    the world's material (retro.wesl) and the screen pass (screen.wesl)
         └── fonts/      the interface's fonts (SIL Open Font License, see the OFL files)
 ```
@@ -287,7 +307,20 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
 - **Items.** Selecting a slot and using an item (cooldown, animation, sound) are predicted; what the
   use does to the world, picking up and throwing are decided by the server.
 - **Aiming.** The crosshair belongs to the client's camera. Inputs only carry the direction from the
-  player's eyes to what is under it, and the server looks for a target along it, within reach.
+  player's eyes to what is under it (a prop, a player or the city), and the server looks for a
+  target along it, within reach. While aiming or using something, players face their aim at once
+  (predicted); others see where they aim through the replicated `Aiming`.
+- **Lag compensation.** Clients report their interpolation delay with their inputs. The server
+  keeps the last quarter second of every player's position, and judges a hit against where the
+  shooter saw its target, never further back than that.
+- **Damage and death.** Only the server changes `Health` and `Life`. `Life` is also predicted by
+  the owner: it stops its predicted movement and uses, and a rollback replays each tick with the
+  life the player had then. Others see deaths and respawns interpolated, in step with the player's
+  position. A respawn cuts the owner's view to the spawn point instead of smoothing the jump.
+- **Bodies.** A ragdoll is eleven props held by joints, simulated on the server and interpolated
+  like the others; the client drives the character's bones with them. The joints and the ground
+  never quite agree, so the server puts a body to sleep once it stops moving: at rest, bodies cost
+  neither simulation nor bandwidth. They stay for good, which adds up in a long session.
 
 ## Security
 
@@ -304,7 +337,8 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   floor or a prop; and the server clamps positions to the arena: no speed hack, no flying, no
   teleport.
 - **Actions are checked by the server.** It finds what players aim at itself, and enforces reach,
-  strength, cooldowns and inventory sizes. An item is only picked up once, even when two players go
+  strength, cooldowns, inventory sizes and damage. The interpolation delay a client reports for lag
+  compensation is capped at 250 ms. An item is only picked up once, even when two players go
   for it on the same tick.
 - **Bounded handshake.** The token endpoint caps message sizes, concurrent handshakes and their
   duration. Lightyear bounds how far input ticks may be from the server's.

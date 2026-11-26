@@ -3,11 +3,13 @@
 //! The server is the only authority. Clients never replicate anything: the only way they can act
 //! on the world is by sending a [`PlayerInput`] every tick, which the server validates and applies.
 
-use crate::aim::Aim;
+use crate::aim::{Aim, Aiming};
 use crate::inventory::{HotbarSlot, Inventory, SelectedSlot};
 use crate::items::LastUse;
+use crate::life::Life;
 use crate::player;
 use crate::props::{Grabbed, PropKind};
+use crate::ragdoll::Corpse;
 use bevy::curve::{Curve, Ease, FunctionCurve, Interval};
 use bevy::ecs::entity::MapEntities;
 use bevy::math::ops;
@@ -21,14 +23,31 @@ pub struct ProtocolPlugin;
 
 impl Plugin for ProtocolPlugin {
     fn build(&self, app: &mut App) {
-        // Client -> server: inputs, sent every tick with redundancy to survive packet loss.
-        app.add_plugins(lightyear::prelude::input::native::InputPlugin::<PlayerInput>::default());
+        // Client -> server: inputs, sent every tick with redundancy to survive packet loss. They
+        // carry how far in the past the client shows the other players, so that the server judges
+        // a shot against where the shooter saw its target (lag compensation).
+        app.add_plugins(
+            lightyear::prelude::input::native::InputPlugin::<PlayerInput> {
+                config: lightyear::prelude::input::InputConfig {
+                    lag_compensation: true,
+                    ..default()
+                },
+            },
+        );
 
         // Server -> clients. The owning client predicts its player (rolling back when the server
         // disagrees, with a smoothed visual correction); other clients interpolate between updates.
         app.component::<PlayerId>().replicate_once();
         // Server-authoritative: replicated as-is, never predicted nor written by a client.
         app.component::<Health>().replicate();
+        // Also decided by the server alone. The owner predicts it all the same: it stops its
+        // predicted movement and uses, so a rollback must replay each tick with the life the
+        // player had then (nothing on the client changes it: the prediction is the server's
+        // value). Others see a death and a respawn in step with where they see the player.
+        app.component::<Life>()
+            .replicate()
+            .predict()
+            .add_interpolation_with(Life::interpolate);
         app.component::<Position>()
             .replicate()
             .predict()
@@ -57,6 +76,11 @@ impl Plugin for ProtocolPlugin {
             .replicate()
             .predict()
             .add_interpolation_with(LastUse::interpolate);
+        // How others see a player aim, and the owner predicts it like its heading.
+        app.component::<Aiming>()
+            .replicate()
+            .predict()
+            .add_interpolation_with(Aiming::interpolate);
 
         // Props are simulated by the server alone: every client interpolates them.
         app.component::<PropKind>().replicate_once();
@@ -64,6 +88,7 @@ impl Plugin for ProtocolPlugin {
             .replicate()
             .add_linear_interpolation();
         app.component::<Grabbed>().replicate();
+        app.component::<Corpse>().replicate_once();
     }
 }
 
@@ -431,8 +456,15 @@ impl Actions {
     pub const PICK_UP: Self = Self(1 << 4);
     /// Throw the held item.
     pub const THROW: Self = Self(1 << 5);
-    const KNOWN_BITS: u8 =
-        Self::RUN.0 | Self::JUMP.0 | Self::CROUCH.0 | Self::USE.0 | Self::PICK_UP.0 | Self::THROW.0;
+    /// Aim: the body faces where the camera looks, and raises what it holds.
+    pub const AIM: Self = Self(1 << 6);
+    const KNOWN_BITS: u8 = Self::RUN.0
+        | Self::JUMP.0
+        | Self::CROUCH.0
+        | Self::USE.0
+        | Self::PICK_UP.0
+        | Self::THROW.0
+        | Self::AIM.0;
 
     /// Whether every button of `actions` is held.
     pub const fn contains(self, actions: Self) -> bool {
@@ -543,8 +575,8 @@ mod tests {
     fn malformed_inputs_are_rejected() {
         let decode =
             |actions, slot| postcard::from_bytes::<PlayerInput>(&[0, 0, actions, slot, 0, 0, 0, 0]);
-        assert!(decode(0b11_1111, 4).is_ok());
-        assert!(decode(0b100_0000, 0).is_err());
+        assert!(decode(0b111_1111, 4).is_ok());
+        assert!(decode(0b1000_0000, 0).is_err());
         assert!(decode(0xff, 0).is_err());
         assert!(decode(0, 5).is_err());
         assert!(decode(0, 0xff).is_err());

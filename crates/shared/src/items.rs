@@ -6,6 +6,7 @@
 
 use crate::aim::Aim;
 use crate::inventory::{Inventory, SelectedSlot, select_slots};
+use crate::life::Life;
 use crate::player::PlayerMovementSystems;
 use crate::props::{PropDefinition, PropShape};
 use crate::protocol::{Actions, PlayerInput};
@@ -45,7 +46,7 @@ pub struct ItemDefinition {
     pub usage: ItemUsage,
 }
 
-/// What using an item does: it hits the first prop it reaches in the aimed direction.
+/// What using an item does: it hits the first prop or player it reaches in the aimed direction.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ItemUsage {
     pub style: UseStyle,
@@ -55,6 +56,8 @@ pub struct ItemUsage {
     pub radius: f32,
     /// How hard it hits, in newton-seconds: what it adds to a prop's speed depends on its weight.
     pub impulse: f32,
+    /// How much it hurts a player, in health points.
+    pub damage: f32,
     /// Ticks before the player can use an item again.
     pub cooldown: u32,
 }
@@ -90,6 +93,7 @@ impl ItemKind {
                     range: 2.6,
                     radius: 0.3,
                     impulse: 120.0,
+                    damage: 25.0,
                     cooldown: 28,
                 },
             },
@@ -108,6 +112,7 @@ impl ItemKind {
                     range: 2.6,
                     radius: 0.3,
                     impulse: 600.0,
+                    damage: 45.0,
                     cooldown: 64,
                 },
             },
@@ -126,6 +131,7 @@ impl ItemKind {
                     range: 60.0,
                     radius: 0.0,
                     impulse: 60.0,
+                    damage: 20.0,
                     cooldown: 12,
                 },
             },
@@ -187,10 +193,12 @@ fn use_items(
         &Inventory,
         &SelectedSlot,
         &mut LastUse,
+        Option<&Life>,
     )>,
 ) {
-    for (input, inventory, selected, mut last_use) in &mut players {
-        if !input.0.actions().contains(Actions::USE) {
+    for (input, inventory, selected, mut last_use, life) in &mut players {
+        let alive = life.is_none_or(Life::is_alive);
+        if !alive || !input.0.actions().contains(Actions::USE) {
             continue;
         }
         let Some(item) = inventory.get(selected.0) else {
@@ -231,6 +239,7 @@ mod tests {
             assert!(usage.range > 0.0, "{}", prop.label);
             assert!(usage.radius >= 0.0, "{}", prop.label);
             assert!(usage.impulse > 0.0, "{}", prop.label);
+            assert!(usage.damage > 0.0, "{}", prop.label);
             assert!(usage.cooldown > 0, "{}", prop.label);
         }
     }

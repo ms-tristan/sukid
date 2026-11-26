@@ -1,13 +1,16 @@
 //! Spawns a player for each connected client and enforces who controls what.
 
+use crate::combat::{PoseHistory, Vitals};
 use bevy::prelude::*;
 use lightyear::prelude::input::native::{ActionState, NativeStateSequence};
 use lightyear::prelude::server::input::{InputValidationAppExt, authorize_controlled_targets};
 use lightyear::prelude::server::*;
 use lightyear::prelude::*;
+use sukid_shared::aim::Aiming;
 use sukid_shared::arena;
 use sukid_shared::inventory::{Inventory, SelectedSlot};
 use sukid_shared::items::LastUse;
+use sukid_shared::life::Life;
 use sukid_shared::player::PlayerMovementSystems;
 use sukid_shared::protocol::{
     Actions, Heading, Health, PlayerId, PlayerInput, Position, Stance, VerticalVelocity,
@@ -65,6 +68,14 @@ pub(crate) struct Motion {
     last_position: Vec3,
 }
 
+impl Motion {
+    /// The player was moved there, rather than moving: it has no speed.
+    pub fn reset(&mut self, position: Vec3) {
+        self.velocity = Vec3::ZERO;
+        self.last_position = position;
+    }
+}
+
 fn measure_motion(time: Res<Time<Fixed>>, mut players: Query<(&Position, &mut Motion)>) {
     for (position, mut motion) in &mut players {
         motion.velocity = (position.0 - motion.last_position) / time.delta_secs();
@@ -94,9 +105,11 @@ fn spawn_player(
             ),
             (
                 Health::full(),
+                Life::Alive,
                 Inventory::default(),
                 SelectedSlot::default(),
                 LastUse::default(),
+                Aiming::default(),
             ),
             (
                 JustPressed::default(),
@@ -104,6 +117,8 @@ fn spawn_player(
                     velocity: Vec3::ZERO,
                     last_position: position,
                 },
+                Vitals::default(),
+                PoseHistory::default(),
             ),
             Replicate::to_clients(NetworkTarget::All),
             // The owner predicts its player to hide latency; others see it interpolated.
@@ -130,7 +145,7 @@ fn log_disconnection(
 }
 
 /// Where a player appears: one of the map's spawn points, picked from `seed`.
-fn spawn_point(seed: u64) -> Vec3 {
+pub(crate) fn spawn_point(seed: u64) -> Vec3 {
     let spawns: Vec<Vec3> = arena::spawn_points().collect();
     // Fibonacci hashing spreads any kind of id evenly over the spawn points.
     let hash = (seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 32) as usize;

@@ -1,0 +1,165 @@
+//! Whether players are alive, how they die, and how much what happens to them hurts.
+//!
+//! Only the server applies damage and decides deaths: [`Health`](crate::protocol::Health) and
+//! [`Life`] are replicated, never predicted. The client predicts its own movement and uses, and
+//! must stop both while its player is dead, so [`Life`] reaches it like any other state.
+
+use crate::config::TICK_RATE_HZ;
+use crate::items::ItemKind;
+use crate::player::MAX_HEALTH;
+use crate::props::PropKind;
+use bevy::prelude::*;
+use lightyear::prelude::{PeerId, Tick};
+use serde::{Deserialize, Serialize};
+
+/// How long a dead player waits before coming back, in ticks (5 seconds).
+pub const RESPAWN_DELAY: u32 = 5 * TICK_RATE_HZ as u32;
+
+/// Landing slower than this doesn't hurt, in meters per second: a fall of about 3.5 m. Jumping
+/// down from two stacked crates is safe.
+pub const SAFE_FALL_SPEED: f32 = 13.0;
+/// Landing this fast kills, in meters per second: a fall of about 10 m.
+pub const LETHAL_FALL_SPEED: f32 = 22.0;
+
+/// A prop with less kinetic energy than this (towards the player) doesn't hurt, in joules: a ball
+/// kicked hard, a thrown item, a heavy crate dragged along.
+pub const SAFE_IMPACT_ENERGY: f32 = 400.0;
+/// A prop with this much kinetic energy kills, in joules: a heavy crate falling 2 m, a steel
+/// block falling about 1 m.
+pub const LETHAL_IMPACT_ENERGY: f32 = 4_400.0;
+
+/// Whether a player is alive.
+#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Reflect)]
+pub enum Life {
+    #[default]
+    Alive,
+    Dead(Death),
+}
+
+/// How and when a player died.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Reflect)]
+pub struct Death {
+    pub cause: DeathCause,
+    /// The server tick of the death.
+    pub tick: Tick,
+    /// The [`Corpse`](crate::ragdoll::Corpse) id of the body it left.
+    pub corpse: u32,
+}
+
+/// What killed a player.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Reflect)]
+pub enum DeathCause {
+    /// It hit the ground too hard.
+    Fall,
+    /// A prop hit it too hard.
+    Crushed(PropKind),
+    /// Another player hit it with an item.
+    Killed { by: PeerId, item: ItemKind },
+}
+
+impl Life {
+    pub fn is_alive(&self) -> bool {
+        matches!(self, Self::Alive)
+    }
+
+    /// The death, if the player is dead.
+    pub fn death(&self) -> Option<&Death> {
+        match self {
+            Self::Alive => None,
+            Self::Dead(death) => Some(death),
+        }
+    }
+
+    /// Dying and coming back happen at once: they show when the interpolation timeline reaches
+    /// them, in step with the interpolated position (a respawn moves the player across the map).
+    pub(crate) fn interpolate(start: Self, end: Self, t: f32) -> Self {
+        if t < 1.0 { start } else { end }
+    }
+}
+
+impl Death {
+    /// The server tick at which the player comes back.
+    pub fn respawn_tick(&self) -> Tick {
+        self.tick + RESPAWN_DELAY as i32
+    }
+}
+
+/// How much landing at `speed` meters per second hurts.
+pub fn fall_damage(speed: f32) -> f32 {
+    damage_between(speed, SAFE_FALL_SPEED, LETHAL_FALL_SPEED)
+}
+
+/// How much a prop of `mass` kilograms coming at `speed` meters per second hurts.
+pub fn impact_damage(mass: f32, speed: f32) -> f32 {
+    let energy = 0.5 * mass * speed * speed;
+    damage_between(energy, SAFE_IMPACT_ENERGY, LETHAL_IMPACT_ENERGY)
+}
+
+/// Nothing up to `safe`, all the health at `lethal`, linearly in between. Never negative, and 0
+/// for NaN.
+fn damage_between(value: f32, safe: f32, lethal: f32) -> f32 {
+    let fraction = ((value - safe) / (lethal - safe)).clamp(0.0, 1.0);
+    if fraction.is_nan() {
+        0.0
+    } else {
+        fraction * MAX_HEALTH
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::player::{GRAVITY, JUMP_SPEED};
+
+    /// The speed of a body that fell `height` meters.
+    fn speed_after_falling(height: f32) -> f32 {
+        (2.0 * GRAVITY * height).sqrt()
+    }
+
+    #[test]
+    fn short_falls_are_safe_and_long_ones_kill() {
+        // Jumping on the spot, or down from two crates (1.6 m, plus the jump's 1.3 m).
+        assert_eq!(fall_damage(JUMP_SPEED), 0.0);
+        assert_eq!(fall_damage(speed_after_falling(1.6 + 1.3)), 0.0);
+        let six_meters = fall_damage(speed_after_falling(6.0));
+        assert!(six_meters > 10.0 && six_meters < 60.0, "{six_meters}");
+        assert_eq!(fall_damage(speed_after_falling(12.5)), MAX_HEALTH);
+        assert_eq!(fall_damage(f32::NAN), 0.0);
+    }
+
+    #[test]
+    fn heavy_falling_props_kill_and_light_ones_do_not() {
+        let mass = |kind: PropKind| kind.definition().mass;
+        // A ball shot as fast as a hit allows, a thrown hammer.
+        assert_eq!(impact_damage(mass(PropKind::Ball), 14.0), 0.0);
+        assert_eq!(
+            impact_damage(mass(PropKind::Item(ItemKind::Hammer)), 10.0),
+            0.0
+        );
+        // A crate falling from a stack hurts a little.
+        let crate_falls = impact_damage(mass(PropKind::Crate), speed_after_falling(2.0));
+        assert!(crate_falls > 0.0 && crate_falls < 30.0, "{crate_falls}");
+        // A heavy crate, or a steel block, falling from a ledge kills.
+        let heavy = impact_damage(mass(PropKind::HeavyCrate), speed_after_falling(2.5));
+        assert_eq!(heavy, MAX_HEALTH);
+        let block = impact_damage(mass(PropKind::SteelBlock), speed_after_falling(1.0));
+        assert_eq!(block, MAX_HEALTH);
+        // A steel block pushed by a hammer only bruises.
+        assert!(impact_damage(mass(PropKind::SteelBlock), 1.5) < 5.0);
+    }
+
+    #[test]
+    fn deaths_show_at_the_end_of_interpolation() {
+        let death = Life::Dead(Death {
+            cause: DeathCause::Fall,
+            tick: Tick(10),
+            corpse: 0,
+        });
+        assert_eq!(Life::interpolate(Life::Alive, death, 0.99), Life::Alive);
+        assert_eq!(Life::interpolate(Life::Alive, death, 1.0), death);
+        assert_eq!(
+            death.death().unwrap().respawn_tick(),
+            Tick(10 + RESPAWN_DELAY)
+        );
+    }
+}

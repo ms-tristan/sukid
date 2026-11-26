@@ -4,6 +4,7 @@ use crate::props::PropSpawn;
 use bevy::prelude::*;
 use core::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 use sukid_shared::arena;
+use sukid_shared::city::{DROP_LEDGE_TOP, DROP_TOWER_TOP};
 use sukid_shared::items::ItemKind;
 use sukid_shared::props::PropKind;
 
@@ -95,6 +96,22 @@ const PLAYGROUND: &[Placement] = &[
     Placement::item(ItemKind::Blaster, Vec3::new(0.0, 1.17, 10.0), 0.6),
 ];
 
+/// On top of the drop tower (see `sukid_shared::city`), by its east edge: something to push onto
+/// whoever stands on the dark stone below.
+const DROP_TOWER: &[Placement] = &[
+    Placement::new(PropKind::SteelBlock, Vec3::new(1.1, 0.45, 0.8), 0.0),
+    Placement::new(PropKind::HeavyCrate, Vec3::new(1.3, 0.55, -0.9), 0.0),
+    Placement::new(PropKind::Barrel, Vec3::new(-0.5, 0.5, -1.2), 0.0),
+    Placement::item(ItemKind::Hammer, Vec3::new(-1.0, 0.09, 0.5), 0.3),
+];
+
+/// On the drop tower's ledge, by its east edge: a heavy crate to drag down onto oneself from below,
+/// and a barrel to pull down.
+const DROP_LEDGE: &[Placement] = &[
+    Placement::new(PropKind::HeavyCrate, Vec3::new(0.8, 0.55, 0.3), 0.0),
+    Placement::new(PropKind::Barrel, Vec3::new(0.9, 0.5, -1.0), 0.0),
+];
+
 /// Around each spawn point, to have something to play with before reaching the square. Nothing is
 /// on the spawn point itself.
 const SPAWN_KIT: &[Placement] = &[
@@ -128,7 +145,13 @@ fn placements() -> impl Iterator<Item = (Vec3, &'static Placement)> {
     let playground = PLAYGROUND.iter().map(move |placement| (square, placement));
     let kits = arena::spawn_points()
         .flat_map(|spawn| SPAWN_KIT.iter().map(move |placement| (spawn, placement)));
-    playground.chain(kits)
+    let tower = DROP_TOWER
+        .iter()
+        .map(|placement| (DROP_TOWER_TOP, placement));
+    let ledge = DROP_LEDGE
+        .iter()
+        .map(|placement| (DROP_LEDGE_TOP, placement));
+    playground.chain(kits).chain(tower).chain(ledge)
 }
 
 #[cfg(test)]

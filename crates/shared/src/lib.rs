@@ -6,6 +6,7 @@
 //!   rules. The server runs them to simulate the authoritative world, and each client runs the exact
 //!   same code to predict its own player.
 //! - [`props`]: the physical objects of the world. Only the server simulates them.
+//! - [`life`] and [`ragdoll`]: damage, deaths, and the bodies dead players leave.
 //! - [`auth`]: the connect-token handshake that precedes the game connection.
 //!
 //! Both sides must add [`SharedPlugin`] *after* Lightyear's `ClientPlugins` / `ServerPlugins`, so
@@ -18,10 +19,12 @@ pub mod city;
 pub mod config;
 pub mod inventory;
 pub mod items;
+pub mod life;
 pub mod obstacles;
 pub mod player;
 pub mod props;
 pub mod protocol;
+pub mod ragdoll;
 
 use bevy::prelude::*;
 

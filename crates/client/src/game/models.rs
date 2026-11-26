@@ -96,6 +96,10 @@ impl Part {
             PropShape::Cuboid { size } => PartShape::Cuboid(size),
             PropShape::Sphere { radius } => PartShape::Sphere { radius },
             PropShape::Cylinder { radius, height } => PartShape::Cylinder { radius, height },
+            PropShape::Capsule { radius, length } => PartShape::Cylinder {
+                radius,
+                height: length + 2.0 * radius,
+            },
         };
         Self::new(shape, Vec3::ZERO, look)
     }
@@ -144,6 +148,8 @@ fn band(width: f32, height: f32, y: f32, look: Look) -> Part {
 
 fn parts(kind: PropKind) -> Vec<Part> {
     match kind {
+        // A dead player's body is drawn with the character's model (see `super::corpses`).
+        PropKind::Body(_) => Vec::new(),
         PropKind::Crate => vec![
             Part::whole(kind, WOOD),
             band(0.82, 0.1, 0.34, DARK_WOOD),

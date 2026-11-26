@@ -13,6 +13,9 @@ use bevy::prelude::*;
 use bevy::render::view::{DebandDither, Tonemapping};
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use sukid_shared::arena;
+use sukid_shared::life::Life;
+use sukid_shared::props::PropKind;
+use sukid_shared::ragdoll::{BodyPart, Corpse};
 
 /// Radians per pixel of mouse motion, at a sensitivity setting of 1.
 const BASE_MOUSE_SENSITIVITY: f32 = 0.003;
@@ -151,16 +154,28 @@ fn orbit(
     camera.pitch = (camera.pitch - rotation.y).clamp(PITCH_RANGE.0, PITCH_RANGE.1);
 }
 
+/// How high above the ground the camera looks at a body, as if it were the height of a player.
+const BODY_FOCUS_HEIGHT: f32 = 1.2;
+
 fn follow_local_player(
     camera: Single<(&OrbitCamera, &mut Transform)>,
-    player: Query<(&Transform, &BodyHeight), (LocalPlayer, Without<OrbitCamera>)>,
+    player: Query<(&Transform, &BodyHeight, &Life), (LocalPlayer, Without<OrbitCamera>)>,
+    bodies: Query<(&Corpse, &PropKind, &Transform), Without<OrbitCamera>>,
 ) {
     let (orbit, mut transform) = camera.into_inner();
-    // Until our player spawns, orbit around the arena's center.
-    let (feet, height) = player.single().map_or(
-        (Vec3::ZERO, sukid_shared::player::HEIGHT),
-        |(player, height)| (player.translation, height.0),
-    );
+    // Until our player spawns, orbit around the arena's center; while it's dead, around its body.
+    let (feet, height) = match player.single() {
+        Ok((_, _, Life::Dead(death)))
+            if let Some((.., pelvis)) = bodies.iter().find(|(corpse, kind, _)| {
+                corpse.id == death.corpse && **kind == PropKind::Body(BodyPart::Pelvis)
+            }) =>
+        {
+            let at = pelvis.translation;
+            (at.with_y(arena::ground(at)), BODY_FOCUS_HEIGHT)
+        }
+        Ok((player, height, _)) => (player.translation, height.0),
+        Err(_) => (Vec3::ZERO, sukid_shared::player::HEIGHT),
+    };
     *transform = orbit.transform(feet, height, arena::ground(feet));
 }
 

@@ -1,18 +1,18 @@
-//! What players do with items: picking them up, throwing them back, and the effect of using them.
+//! What players do with items: picking them up and throwing them back. What using them does is in
+//! [`crate::combat`].
 //!
 //! None of it is predicted by clients, as it depends on props, which only the server simulates.
 
 use crate::players::{JustPressed, Motion, PlayerActionSystems};
 use crate::props::PropSpawn;
-use avian3d::prelude::{Forces, WriteRigidBodyForces};
 use bevy::math::ops;
 use bevy::prelude::*;
 use core::f32::consts::TAU;
-use lightyear::prelude::LocalTimeline;
 use lightyear::prelude::input::native::ActionState;
 use sukid_shared::arena::{self, HALF_EXTENT};
 use sukid_shared::inventory::{Inventory, SelectedSlot};
-use sukid_shared::items::{ItemKind, LastUse};
+use sukid_shared::items::ItemKind;
+use sukid_shared::life::Life;
 use sukid_shared::player;
 use sukid_shared::props::{Grabbed, PropCaster, PropKind};
 use sukid_shared::protocol::{Actions, PlayerId, PlayerInput, Position, Stance};
@@ -34,7 +34,7 @@ const MAX_HIT_SPEED: f32 = 14.0;
 pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
         FixedUpdate,
-        (pick_up_items, throw_items, hit_props)
+        (pick_up_items, throw_items)
             .chain()
             .in_set(PlayerActionSystems),
     );
@@ -50,6 +50,7 @@ fn pick_up_items(
         &Stance,
         &SelectedSlot,
         &mut Inventory,
+        &Life,
     )>,
     caster: PropCaster,
     grabbed: Query<&Grabbed>,
@@ -57,8 +58,8 @@ fn pick_up_items(
 ) {
     // Despawning is deferred: two players must not pick up the same item on the same tick.
     let mut taken = Vec::new();
-    for (id, pressed, input, feet, stance, selected, mut inventory) in &mut players {
-        if !pressed.contains(Actions::PICK_UP) {
+    for (id, pressed, input, feet, stance, selected, mut inventory, life) in &mut players {
+        if !pressed.contains(Actions::PICK_UP) || !life.is_alive() {
             continue;
         }
         let eye = player::eye_position(feet.0, *stance);
@@ -91,12 +92,16 @@ fn throw_items(
         &Motion,
         &SelectedSlot,
         &mut Inventory,
+        &Life,
     )>,
     mut commands: Commands,
 ) {
-    for (pressed, input, feet, stance, motion, selected, mut inventory) in &mut players {
+    for (pressed, input, feet, stance, motion, selected, mut inventory, life) in &mut players {
         // Likewise, throwing nothing doesn't access the inventory mutably.
-        if !pressed.contains(Actions::THROW) || inventory.get(selected.0).is_none() {
+        if !pressed.contains(Actions::THROW)
+            || inventory.get(selected.0).is_none()
+            || !life.is_alive()
+        {
             continue;
         }
         let Some(item) = inventory.take(selected.0) else {
@@ -124,33 +129,8 @@ fn throw_origin(eye: Vec3, direction: Vec3) -> Vec3 {
     eye + direction * distance - Vec3::Y * THROW_DROP
 }
 
-/// Applies the uses that started on this tick (see [`sukid_shared::items::ItemSystems`]).
-fn hit_props(
-    timeline: Res<LocalTimeline>,
-    players: Query<(&LastUse, &Position, &Stance)>,
-    caster: PropCaster,
-    mut bodies: Query<Forces>,
-) {
-    for (last_use, feet, stance) in &players {
-        let Some(item_use) = last_use.0.filter(|last| last.tick == timeline.tick()) else {
-            continue;
-        };
-        let usage = item_use.item.definition().usage;
-        let eye = player::eye_position(feet.0, *stance);
-        let direction = item_use.aim.direction();
-        let Some(hit) = caster.cast(eye, direction, usage.range, usage.radius) else {
-            continue;
-        };
-        if let Ok(mut forces) = bodies.get_mut(hit.entity) {
-            let impulse = hit_impulse(usage.impulse, hit.kind.definition().mass);
-            let point = eye + direction * hit.distance;
-            forces.apply_linear_impulse_at_point(direction * impulse, point);
-        }
-    }
-}
-
 /// How hard a hit pushes a prop, so that light ones don't fly away at absurd speeds.
-fn hit_impulse(impulse: f32, mass: f32) -> f32 {
+pub(crate) fn hit_impulse(impulse: f32, mass: f32) -> f32 {
     impulse.min(mass * MAX_HIT_SPEED)
 }
 
@@ -160,14 +140,18 @@ fn drop_items_of_leaving_players(
     players: Query<(&Inventory, &Position)>,
     mut commands: Commands,
 ) {
-    let Ok((inventory, feet)) = players.get(trigger.entity) else {
-        return;
-    };
+    if let Ok((inventory, feet)) = players.get(trigger.entity) {
+        scatter_items(&mut commands, inventory, feet.0);
+    }
+}
+
+/// Puts the items of `inventory` back in the world, spread around feet at `feet`.
+pub(crate) fn scatter_items(commands: &mut Commands, inventory: &Inventory, feet: Vec3) {
     let count = inventory.items().count().max(1) as f32;
     for (index, item) in inventory.items().enumerate() {
         let (sin, cos) = ops::sin_cos(index as f32 / count * TAU);
         let outwards = Vec3::new(cos, 0.0, sin);
-        let from = feet.0 + outwards * player::RADIUS + Vec3::Y * player::HEIGHT / 2.0;
+        let from = feet + outwards * player::RADIUS + Vec3::Y * player::HEIGHT / 2.0;
         commands.spawn(
             PropSpawn {
                 velocity: outwards * SCATTER_SPEED,
