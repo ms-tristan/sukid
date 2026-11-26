@@ -8,9 +8,10 @@ on:
   push:
     branches: [master]
     tags: ["v*"]
-    paths-ignore: ["**.md", ".10x/**"]
+    # Files that never change the build: a change touching only these skips the CI.
+    paths-ignore: &docs ["**.md", ".10x/**", ".claude/**", "tools/**", "LICENSE", ".gitignore", ".github/dependabot.yml"]
   pull_request:
-    paths-ignore: ["**.md", ".10x/**"]
+    paths-ignore: *docs
   workflow_dispatch:
 
 # A newer push to the same branch or PR cancels the run in progress.
