@@ -9,9 +9,9 @@ use bevy::picking::Pickable;
 use bevy::prelude::*;
 use sukid_shared::inventory::{Inventory, SelectedSlot};
 
-const SIZE: f32 = 6.0;
+const SIZE: f32 = 4.0;
 /// How far on the right of the crosshair the prompt is, in pixels: the player is on its left.
-const PROMPT_OFFSET: f32 = 22.0;
+const PROMPT_OFFSET: f32 = 12.0;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(OnEnter(GameState::Playing), spawn);
@@ -50,23 +50,20 @@ fn spawn(mut commands: Commands) {
                         ..default()
                     },
                     BackgroundColor(palette::TEXT),
-                    Outline::new(px(1), px(0), palette::OVERLAY),
+                    Outline::new(px(1), px(0), Color::BLACK),
                 ),
                 (
                     Prompt,
                     Text::default(),
-                    TextFont::from_font_size(16.0),
+                    TextFont::from_font_size(14.0),
                     TextColor(palette::TEXT),
                     // Readable on bright and dark backgrounds alike.
-                    TextShadow {
-                        offset: Vec2::splat(1.5),
-                        color: palette::BACKGROUND,
-                    },
+                    ui::text_shadow(1.0),
                     TextLayout::no_wrap(),
                     Node {
                         position_type: PositionType::Absolute,
                         left: px(PROMPT_OFFSET),
-                        top: px(-10),
+                        top: px(-9),
                         ..default()
                     },
                 ),

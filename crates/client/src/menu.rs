@@ -50,7 +50,6 @@ fn spawn_menu(
     mut form_error: ResMut<FormError>,
 ) {
     form_error.0 = None;
-    commands.spawn((Camera2d, DespawnOnExit(AppState::Menu)));
     commands.spawn((
         DespawnOnExit(AppState::Menu),
         ui::screen(),

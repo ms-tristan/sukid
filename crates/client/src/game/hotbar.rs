@@ -5,14 +5,14 @@ use super::item_icons::ItemIcons;
 use super::players::LocalPlayer;
 use crate::AppState;
 use crate::settings::{Action, InputButton, InputButtonSystems, Settings, WheelNotches};
-use crate::ui::palette;
+use crate::ui::{self, palette};
 use bevy::picking::Pickable;
 use bevy::prelude::*;
 use sukid_shared::inventory::{HotbarSlot, Inventory, SelectedSlot};
 
-const SLOT_SIZE: f32 = 76.0;
+const SLOT_SIZE: f32 = 40.0;
 /// Leaves room for the button selecting the slot, in a corner.
-const ICON_SIZE: f32 = 62.0;
+const ICON_SIZE: f32 = 32.0;
 
 /// The slot the player asks for, sent in its inputs.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -71,10 +71,10 @@ fn spawn(icons: Res<ItemIcons>, mut commands: Commands) {
             DespawnOnExit(AppState::InGame),
             Node {
                 position_type: PositionType::Absolute,
-                bottom: px(16),
+                bottom: px(10),
                 width: percent(100),
                 justify_content: JustifyContent::Center,
-                column_gap: px(8),
+                column_gap: px(5),
                 ..default()
             },
             Pickable::IGNORE,
@@ -88,13 +88,13 @@ fn spawn(icons: Res<ItemIcons>, mut commands: Commands) {
                 width: px(SLOT_SIZE),
                 height: px(SLOT_SIZE),
                 border: px(2).all(),
-                border_radius: BorderRadius::all(px(8)),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 ..default()
             },
-            BackgroundColor(palette::OVERLAY),
-            BorderColor::all(palette::BORDER),
+            ui::raised(palette::SECONDARY),
+            Outline::new(px(1), px(0), Color::BLACK),
+            ui::hard_shadow(2.0),
             Pickable::IGNORE,
             children![
                 (
@@ -111,12 +111,12 @@ fn spawn(icons: Res<ItemIcons>, mut commands: Commands) {
                 (
                     SlotKey(slot),
                     Text::default(),
-                    TextFont::from_font_size(12.0),
-                    TextColor(palette::TEXT_MUTED),
+                    TextFont::from_font_size(11.0),
+                    TextColor(palette::TEXT),
                     Node {
                         position_type: PositionType::Absolute,
-                        left: px(6),
-                        top: px(3),
+                        left: px(2),
+                        top: px(0),
                         ..default()
                     },
                     Pickable::IGNORE,
@@ -129,20 +129,35 @@ fn spawn(icons: Res<ItemIcons>, mut commands: Commands) {
 fn update(
     player: Query<(&Inventory, &SelectedSlot), LocalPlayer>,
     settings: Res<Settings>,
-    mut views: Query<(&SlotView, &mut BorderColor, &mut BackgroundColor)>,
+    mut views: Query<(
+        &SlotView,
+        &mut BorderColor,
+        &mut BackgroundGradient,
+        &mut Outline,
+    )>,
     mut keys: Query<(&SlotKey, &mut Text)>,
     mut items: Query<(&SlotItem, &mut ImageNode, &mut Visibility)>,
 ) {
     let player = player.single().ok();
-    for (view, mut border, mut background) in &mut views {
+    for (view, mut border, mut background, mut outline) in &mut views {
         let is_selected = player.is_some_and(|(_, selected)| selected.0 == view.0);
-        let (border_color, background_color) = if is_selected {
-            (palette::FOCUS_RING, palette::SECONDARY)
+        // The selected slot lights up, ringed in yellow.
+        let (new_background, new_border) = if is_selected {
+            ui::raised(palette::ACCENT)
         } else {
-            (palette::BORDER, palette::OVERLAY)
+            ui::raised(palette::SECONDARY)
         };
-        border.set_if_neq(BorderColor::all(border_color));
-        background.set_if_neq(BackgroundColor(background_color));
+        background.set_if_neq(new_background);
+        border.set_if_neq(new_border);
+        let ring = if is_selected {
+            palette::FOCUS_RING
+        } else {
+            Color::BLACK
+        };
+        if outline.color != ring {
+            outline.color = ring;
+            outline.width = px(if is_selected { 2 } else { 1 });
+        }
     }
     for (key, mut text) in &mut keys {
         let label = settings.bindings.label(Action::select_slot(key.0));

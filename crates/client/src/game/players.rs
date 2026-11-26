@@ -10,8 +10,8 @@
 //! the end of the frame, so a single system copies them into the `Transform`.
 
 use super::PresentationSystems;
-use super::outline::Inked;
-use super::render::{ToonMaterial, flat};
+use super::blob_shadows::BlobShadow;
+use super::render::{Lighting, RetroMaterial, RetroWorld};
 use bevy::gltf::GltfMaterialName;
 use bevy::math::ops;
 use bevy::prelude::*;
@@ -237,6 +237,7 @@ fn spawn_visuals(
     for (entity, id, position, heading) in &players {
         commands.entity(entity).insert((
             PlayerVisuals,
+            BlobShadow { radius: 0.45 },
             BodyHeight(player::HEIGHT),
             Motion::default(),
             Transform::from_translation(position.0).with_rotation(heading.to_quat()),
@@ -266,8 +267,8 @@ fn spawn_visuals(
     }
 }
 
-/// Once a model is spawned: cel-shaded colors and ink outline on its meshes, and its clips on its
-/// animation player.
+/// Once a model is spawned: the game's material on its meshes (the colors of its zones, the face's
+/// drawing), and its clips on its animation player.
 fn setup_character(
     ready: On<WorldInstanceReady>,
     bodies: Query<(&Body, &ChildOf)>,
@@ -279,8 +280,9 @@ fn setup_character(
     gltfs: Res<Assets<Gltf>>,
     mut character: ResMut<CharacterAssets>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
-    mut standard_materials: ResMut<Assets<StandardMaterial>>,
-    mut materials: ResMut<Assets<ToonMaterial>>,
+    standard_materials: Res<Assets<StandardMaterial>>,
+    world: Res<RetroWorld>,
+    mut materials: ResMut<Assets<RetroMaterial>>,
     mut commands: Commands,
 ) {
     let Ok((body, &ChildOf(player))) = bodies.get(ready.entity) else {
@@ -299,25 +301,31 @@ fn setup_character(
     }
     for entity in children.iter_descendants(ready.entity) {
         if let Ok(zone) = zones.get(entity) {
-            // The face keeps its drawing, unshaded like an anime face, cut out along its transparency.
-            if matches!(zone.0.as_str(), "eyes" | "mouth") {
-                if let Ok(face) = drawn.get(entity)
-                    && let Some(mut face) = standard_materials.get_mut(face)
-                {
-                    face.unlit = true;
-                    face.alpha_mode = AlphaMode::Mask(0.5);
-                }
-                continue;
-            }
-            let color = if zone.0 == "cape" {
-                body.color
+            let material = if matches!(zone.0.as_str(), "eyes" | "mouth") {
+                // The face keeps its drawing, cut out along its transparency.
+                let face = drawn
+                    .get(entity)
+                    .ok()
+                    .and_then(|face| standard_materials.get(face));
+                world
+                    .material(
+                        face.map_or(Color::WHITE, |face| face.base_color),
+                        Lighting::Dynamic,
+                    )
+                    .with_texture(face.and_then(|face| face.base_color_texture.clone()))
+                    .with_alpha_mode(AlphaMode::Mask(0.5))
             } else {
-                zone_color(&zone.0)
+                let color = if zone.0 == "cape" {
+                    body.color
+                } else {
+                    zone_color(&zone.0)
+                };
+                world.material(color, Lighting::Dynamic)
             };
             commands
                 .entity(entity)
                 .remove::<MeshMaterial3d<StandardMaterial>>()
-                .insert((MeshMaterial3d(materials.add(flat(color))), Inked::default()));
+                .insert(MeshMaterial3d(materials.add(material)));
         }
         if names
             .get(entity)

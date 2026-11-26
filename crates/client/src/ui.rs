@@ -26,33 +26,123 @@ use bevy::ui_widgets::{
 use bevy::window::PrimaryWindow;
 use core::ops::RangeInclusive;
 
+/// The interface of a PS2-era game: chunky raised boxes (a vertical gradient in a bevel, light on
+/// top and dark below) with hard shadows, a cream frame around panels, bold warm colors. Sizes are
+/// counted in lines of a 448-line picture (see `crate::screen`).
 pub(crate) mod palette {
-    use bevy::color::palettes::tailwind::*;
     use bevy::prelude::Color;
 
-    pub const BACKGROUND: Color = Color::Srgba(SLATE_950);
-    pub const OVERLAY: Color = Color::srgba(0.008, 0.024, 0.09, 0.7);
-    pub const PANEL: Color = Color::Srgba(SLATE_900);
-    pub const FIELD: Color = Color::Srgba(SLATE_950);
-    pub const FIELD_HOVERED: Color = Color::Srgba(SLATE_800);
-    pub const BORDER: Color = Color::Srgba(SLATE_700);
-    pub const TEXT: Color = Color::Srgba(SLATE_100);
-    pub const TEXT_MUTED: Color = Color::Srgba(SLATE_400);
-    pub const ERROR: Color = Color::Srgba(RED_400);
-    pub const HEALTH: Color = Color::Srgba(GREEN_500);
-    pub const ACCENT: Color = Color::Srgba(SKY_600);
-    pub const ACCENT_HOVERED: Color = Color::Srgba(SKY_500);
-    pub const ACCENT_PRESSED: Color = Color::Srgba(SKY_700);
-    pub const SECONDARY: Color = Color::Srgba(SLATE_800);
-    pub const SECONDARY_HOVERED: Color = Color::Srgba(SLATE_700);
-    pub const SECONDARY_PRESSED: Color = Color::Srgba(SLATE_600);
-    pub const SELECTION: Color = Color::Srgba(SKY_800);
-    pub const DISABLED: Color = Color::Srgba(SLATE_700);
+    pub const BACKGROUND: Color = Color::srgb(0.06, 0.05, 0.045);
+    pub const OVERLAY: Color = Color::srgba(0.0, 0.0, 0.0, 0.5);
+    /// A panel's gradient, top to bottom.
+    pub const PANEL_TOP: Color = Color::srgba(0.20, 0.15, 0.11, 0.95);
+    pub const PANEL_BOTTOM: Color = Color::srgba(0.05, 0.04, 0.03, 0.95);
+    /// The frame of panels.
+    pub const FRAME: Color = Color::srgb(0.93, 0.83, 0.60);
+    pub const FIELD: Color = Color::srgb(0.07, 0.06, 0.05);
+    pub const FIELD_HOVERED: Color = Color::srgb(0.16, 0.13, 0.10);
+    pub const TEXT: Color = Color::srgb(0.98, 0.95, 0.88);
+    pub const TEXT_MUTED: Color = Color::srgb(0.76, 0.70, 0.60);
+    pub const TITLE: Color = Color::srgb(1.0, 0.80, 0.26);
+    pub const ERROR: Color = Color::srgb(1.0, 0.36, 0.26);
+    pub const HEALTH: Color = Color::srgb(0.40, 0.86, 0.26);
+    pub const ACCENT: Color = Color::srgb(0.92, 0.50, 0.10);
+    pub const ACCENT_HOVERED: Color = Color::srgb(1.0, 0.62, 0.18);
+    pub const ACCENT_PRESSED: Color = Color::srgb(0.74, 0.36, 0.06);
+    pub const SECONDARY: Color = Color::srgb(0.36, 0.27, 0.20);
+    pub const SECONDARY_HOVERED: Color = Color::srgb(0.47, 0.36, 0.27);
+    pub const SECONDARY_PRESSED: Color = Color::srgb(0.27, 0.20, 0.15);
+    pub const SELECTION: Color = Color::srgb(0.60, 0.34, 0.10);
+    pub const DISABLED: Color = Color::srgb(0.30, 0.28, 0.26);
     /// Bright enough to stand out against every other color of the palette.
-    pub const FOCUS_RING: Color = Color::Srgba(AMBER_300);
+    pub const FOCUS_RING: Color = Color::srgb(1.0, 0.92, 0.30);
+}
+
+/// `color`, lighter (towards white) or darker (towards black) by `amount`, keeping its opacity.
+fn shade(color: Color, amount: f32) -> Color {
+    let srgba = Srgba::from(color);
+    let target = if amount >= 0.0 {
+        Srgba::WHITE
+    } else {
+        Srgba::BLACK
+    };
+    let mixed = srgba.mix(&target, amount.abs());
+    Color::Srgba(mixed.with_alpha(srgba.alpha))
+}
+
+/// A raised box of `color`: lighter on top, with a bevel lit from the top left.
+pub(crate) fn raised(color: Color) -> (BackgroundGradient, BorderColor) {
+    (
+        LinearGradient::to_bottom(vec![
+            ColorStop::auto(shade(color, 0.22)),
+            ColorStop::auto(shade(color, -0.25)),
+        ])
+        .into(),
+        BorderColor {
+            top: shade(color, 0.5),
+            left: shade(color, 0.3),
+            bottom: shade(color, -0.6),
+            right: shade(color, -0.45),
+        },
+    )
+}
+
+/// A sunken box of `color` (a field, a pressed button): its bevel is the other way around.
+pub(crate) fn sunken(color: Color) -> (BackgroundGradient, BorderColor) {
+    (
+        LinearGradient::to_bottom(vec![
+            ColorStop::auto(shade(color, -0.3)),
+            ColorStop::auto(shade(color, 0.08)),
+        ])
+        .into(),
+        BorderColor {
+            top: shade(color, -0.6),
+            left: shade(color, -0.45),
+            bottom: shade(color, 0.45),
+            right: shade(color, 0.3),
+        },
+    )
+}
+
+/// A hard shadow, without blur, `offset` pixels down and to the right.
+pub(crate) fn hard_shadow(offset: f32) -> BoxShadow {
+    BoxShadow::new(
+        Color::srgba(0.0, 0.0, 0.0, 0.75),
+        px(offset),
+        px(offset),
+        px(0),
+        px(0),
+    )
+}
+
+/// The font of titles and big figures: tall and bold. Every other text uses the default font,
+/// which [`plugin`] replaces with a condensed one.
+pub(crate) const DISPLAY_FONT: Handle<Font> =
+    bevy::asset::uuid_handle!("70fbf424-0453-4c22-8fc5-6ebc9e4a4401");
+
+/// Both fonts are built in, like Bevy's own default font: text must show from the first frame.
+const BODY_FONT_DATA: &[u8] = include_bytes!("../assets/fonts/BarlowCondensed-SemiBold.ttf");
+const DISPLAY_FONT_DATA: &[u8] = include_bytes!("../assets/fonts/Anton-Regular.ttf");
+
+/// Every text casts a hard black shadow, to stay readable over anything.
+pub(crate) fn text_shadow(offset: f32) -> TextShadow {
+    TextShadow {
+        offset: Vec2::splat(offset),
+        color: Color::BLACK,
+    }
 }
 
 pub(crate) fn plugin(app: &mut App) {
+    let mut fonts = app.world_mut().resource_mut::<Assets<Font>>();
+    for (handle, data) in [
+        (Handle::default(), BODY_FONT_DATA),
+        (DISPLAY_FONT, DISPLAY_FONT_DATA),
+    ] {
+        if let Err(error) = fonts.insert(&handle, Font::from_bytes(data.to_vec())) {
+            warn!("Cannot use the interface's font: {error}");
+        }
+    }
+    app.add_systems(PostUpdate, shadow_texts);
     app.add_plugins(TabNavigationPlugin);
     app.add_systems(Startup, observe_window_navigation);
     app.add_systems(
@@ -77,6 +167,12 @@ pub(crate) fn plugin(app: &mut App) {
         .add_observer(play_step_sound);
 }
 
+fn shadow_texts(texts: Query<Entity, (Added<Text>, Without<TextShadow>)>, mut commands: Commands) {
+    for text in &texts {
+        commands.entity(text).insert(text_shadow(1.0));
+    }
+}
+
 /// A full-screen node centering its content.
 pub(crate) fn screen() -> Node {
     Node {
@@ -88,31 +184,40 @@ pub(crate) fn screen() -> Node {
     }
 }
 
-/// A column of widgets, on a rounded background.
+/// A column of widgets, in a framed box.
 pub(crate) fn panel() -> impl Bundle {
-    panel_of_width(px(380))
+    panel_of_width(px(300))
 }
 
 /// A wider [`panel`] that never gets taller than the screen: put a [`scroll_area`] in it.
 pub(crate) fn wide_panel() -> impl Bundle {
-    let (mut node, background) = panel_of_width(px(640));
+    let (mut node, rest) = panel_of_width(px(600));
     // Not a percentage: a screen grows with its content, so that wouldn't limit anything.
-    node.max_height = vh(92);
-    (node, background)
+    node.max_height = vh(94);
+    (node, rest)
 }
 
-fn panel_of_width(width: Val) -> (Node, BackgroundColor) {
+fn panel_of_width(width: Val) -> (Node, impl Bundle) {
     (
         Node {
             width,
             max_width: percent(96),
             flex_direction: FlexDirection::Column,
-            row_gap: px(8),
-            padding: px(32).all(),
-            border_radius: BorderRadius::all(px(12)),
+            row_gap: px(5),
+            padding: UiRect::axes(px(16), px(12)),
+            border: px(2).all(),
             ..default()
         },
-        BackgroundColor(palette::PANEL),
+        (
+            BackgroundGradient::from(LinearGradient::to_bottom(vec![
+                ColorStop::auto(palette::PANEL_TOP),
+                ColorStop::auto(palette::PANEL_BOTTOM),
+            ])),
+            BorderColor::all(palette::FRAME),
+            // A black line around the frame, and the panel's shadow.
+            Outline::new(px(1), px(0), Color::BLACK),
+            hard_shadow(5.0),
+        ),
     )
 }
 
@@ -136,10 +241,11 @@ pub(crate) fn scroll_area() -> impl Bundle {
 pub(crate) fn title(text: &str) -> impl Bundle {
     (
         Text::new(text),
-        TextFont::from_font_size(40.0),
-        TextColor(palette::TEXT),
+        TextFont::from_font_size(34.0).with_font(DISPLAY_FONT),
+        TextColor(palette::TITLE),
+        text_shadow(2.0),
         Node {
-            margin: px(8).bottom(),
+            margin: px(2).bottom(),
             align_self: AlignSelf::Center,
             ..default()
         },
@@ -150,7 +256,7 @@ pub(crate) fn title(text: &str) -> impl Bundle {
 pub(crate) fn caption(text: &str) -> impl Bundle {
     (
         Text::new(text),
-        TextFont::from_font_size(14.0),
+        TextFont::from_font_size(12.0),
         TextColor(palette::TEXT_MUTED),
     )
 }
@@ -159,7 +265,7 @@ pub(crate) fn caption(text: &str) -> impl Bundle {
 pub(crate) fn label(text: &str) -> impl Bundle {
     (
         Text::new(text),
-        TextFont::from_font_size(17.0),
+        TextFont::from_font_size(15.0),
         TextColor(palette::TEXT),
         Node {
             flex_grow: 1.0,
@@ -172,15 +278,15 @@ pub(crate) fn label(text: &str) -> impl Bundle {
 pub(crate) fn row() -> Node {
     Node {
         align_items: AlignItems::Center,
-        column_gap: px(12),
-        min_height: px(44),
+        column_gap: px(8),
+        min_height: px(30),
         ..default()
     }
 }
 
 /// The ring drawn around the focused widget; invisible until it gets the focus.
 fn focus_ring() -> Outline {
-    Outline::new(px(2), px(2), Color::NONE)
+    Outline::new(px(2), px(1), Color::NONE)
 }
 
 /// A single-line text field.
@@ -191,7 +297,7 @@ pub(crate) fn text_input(initial_value: &str, max_characters: usize) -> impl Bun
             max_characters: Some(max_characters),
             ..EditableText::new(initial_value)
         },
-        TextFont::from_font_size(18.0),
+        TextFont::from_font_size(15.0),
         TextColor(palette::TEXT),
         TextLayout::no_wrap(),
         TextCursorStyle {
@@ -201,13 +307,11 @@ pub(crate) fn text_input(initial_value: &str, max_characters: usize) -> impl Bun
             ..default()
         },
         Node {
-            padding: UiRect::axes(px(12), px(10)),
-            border: px(1).all(),
-            border_radius: BorderRadius::all(px(6)),
+            padding: UiRect::axes(px(8), px(4)),
+            border: px(2).all(),
             ..default()
         },
-        BackgroundColor(palette::FIELD),
-        BorderColor::all(palette::BORDER),
+        sunken(palette::FIELD),
         TabIndex(0),
         focus_ring(),
     )
@@ -225,7 +329,7 @@ pub(crate) enum ButtonStyle {
 }
 
 impl ButtonStyle {
-    /// Background colors: normal, hovered, pressed.
+    /// Colors: normal, hovered, pressed.
     fn colors(self) -> [Color; 3] {
         match self {
             Self::Primary => [
@@ -238,7 +342,28 @@ impl ButtonStyle {
                 palette::SECONDARY_HOVERED,
                 palette::SECONDARY_PRESSED,
             ],
-            Self::Field => [palette::FIELD, palette::FIELD_HOVERED, palette::SECONDARY],
+            Self::Field => [palette::FIELD, palette::FIELD_HOVERED, palette::FIELD],
+        }
+    }
+
+    /// How it looks in a state: fields are always sunken, buttons sink when pressed.
+    fn look(
+        self,
+        hovered: bool,
+        pressed: bool,
+        disabled: bool,
+    ) -> (BackgroundGradient, BorderColor) {
+        let [normal, hover, press] = self.colors();
+        let color = match (disabled, pressed, hovered) {
+            (true, _, _) => palette::DISABLED,
+            (false, true, _) => press,
+            (false, false, true) => hover,
+            (false, false, false) => normal,
+        };
+        if pressed || self == Self::Field {
+            sunken(color)
+        } else {
+            raised(color)
         }
     }
 }
@@ -265,16 +390,17 @@ fn styled_button(label: &str, style: ButtonStyle) -> impl Bundle {
         TabIndex(0),
         focus_ring(),
         Node {
-            margin: px(8).top(),
-            padding: UiRect::axes(px(16), px(12)),
+            margin: px(5).top(),
+            padding: UiRect::axes(px(12), px(4)),
             justify_content: JustifyContent::Center,
-            border_radius: BorderRadius::all(px(6)),
+            border: px(2).all(),
             ..default()
         },
-        BackgroundColor(style.colors()[0]),
+        style.look(false, false, false),
+        hard_shadow(3.0),
         children![(
             Text::new(label),
-            TextFont::from_font_size(18.0),
+            TextFont::from_font_size(17.0),
             TextColor(palette::TEXT),
         )],
     )
@@ -290,25 +416,23 @@ pub(crate) fn field_button(text: &str, width: Val) -> impl Bundle {
         focus_ring(),
         Node {
             width,
-            height: px(36),
+            height: px(24),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
-            border: px(1).all(),
-            border_radius: BorderRadius::all(px(6)),
+            border: px(2).all(),
             ..default()
         },
-        BackgroundColor(palette::FIELD),
-        BorderColor::all(palette::BORDER),
+        ButtonStyle::Field.look(false, false, false),
         children![(
             Text::new(text),
-            TextFont::from_font_size(16.0),
+            TextFont::from_font_size(14.0),
             TextColor(palette::TEXT),
         )],
     )
 }
 
 /// Width of the controls of a settings row, so that they line up.
-pub(crate) const CONTROL_WIDTH: Val = Val::Px(220.0);
+pub(crate) const CONTROL_WIDTH: Val = Val::Px(170.0);
 
 /// A choice among a few values: Left / Right (or Enter, or a click) cycle through them, which
 /// triggers [`StepChoice`]. Write the current value in its [`ValueText`] child.
@@ -336,21 +460,19 @@ pub(crate) fn stepper() -> impl Bundle {
         focus_ring(),
         Node {
             width: CONTROL_WIDTH,
-            height: px(36),
-            padding: UiRect::horizontal(px(12)),
+            height: px(24),
+            padding: UiRect::horizontal(px(6)),
             justify_content: JustifyContent::SpaceBetween,
             align_items: AlignItems::Center,
-            border: px(1).all(),
-            border_radius: BorderRadius::all(px(6)),
+            border: px(2).all(),
             ..default()
         },
-        BackgroundColor(palette::FIELD),
-        BorderColor::all(palette::BORDER),
+        ButtonStyle::Field.look(false, false, false),
         children![
             arrow_glyph("<"),
             (
                 Text::default(),
-                TextFont::from_font_size(16.0),
+                TextFont::from_font_size(14.0),
                 TextColor(palette::TEXT),
                 ValueText,
             ),
@@ -362,8 +484,8 @@ pub(crate) fn stepper() -> impl Bundle {
 fn arrow_glyph(glyph: &str) -> impl Bundle {
     (
         Text::new(glyph),
-        TextFont::from_font_size(16.0),
-        TextColor(palette::TEXT_MUTED),
+        TextFont::from_font_size(15.0).with_font(DISPLAY_FONT),
+        TextColor(palette::ACCENT_HOVERED),
     )
 }
 
@@ -381,36 +503,35 @@ pub(crate) fn toggle() -> impl Bundle {
         focus_ring(),
         Node {
             width: CONTROL_WIDTH,
-            height: px(36),
-            column_gap: px(12),
+            height: px(24),
+            column_gap: px(8),
             align_items: AlignItems::Center,
-            border_radius: BorderRadius::all(px(6)),
             ..default()
         },
         children![
             (
                 ToggleTrack,
                 Node {
-                    width: px(44),
-                    height: px(24),
-                    padding: px(3).all(),
-                    border_radius: BorderRadius::all(px(12)),
+                    width: px(36),
+                    height: px(18),
+                    padding: px(1).all(),
+                    border: px(2).all(),
                     ..default()
                 },
-                BackgroundColor(palette::SECONDARY),
+                sunken(palette::FIELD),
                 children![(
                     Node {
-                        width: px(18),
-                        height: px(18),
-                        border_radius: BorderRadius::all(px(9)),
+                        width: px(14),
+                        height: px(12),
+                        border: px(2).all(),
                         ..default()
                     },
-                    BackgroundColor(palette::TEXT),
+                    raised(palette::TEXT_MUTED),
                 )],
             ),
             (
                 Text::default(),
-                TextFont::from_font_size(16.0),
+                TextFont::from_font_size(14.0),
                 TextColor(palette::TEXT),
                 ValueText,
             ),
@@ -438,34 +559,33 @@ pub(crate) fn slider(value: f32, range: RangeInclusive<f32>, step: f32) -> impl 
         focus_ring(),
         Node {
             // With the room left for the value on the right, as wide as the other controls.
-            width: px(150),
-            height: px(14),
-            margin: px(70).right(),
-            border_radius: BorderRadius::all(px(7)),
+            width: px(120),
+            height: px(12),
+            margin: px(50).right(),
+            border: px(2).all(),
             ..default()
         },
-        BackgroundColor(palette::SECONDARY),
+        sunken(palette::FIELD),
         children![
             (
                 SliderFill,
                 Node {
                     height: percent(100),
-                    border_radius: BorderRadius::all(px(7)),
                     ..default()
                 },
-                BackgroundColor(palette::ACCENT),
+                raised(palette::ACCENT).0,
             ),
             (
                 Text::default(),
-                TextFont::from_font_size(16.0),
+                TextFont::from_font_size(14.0),
                 TextColor(palette::TEXT),
                 ValueText,
                 Pickable::IGNORE,
                 Node {
                     position_type: PositionType::Absolute,
                     left: percent(100),
-                    top: px(-4),
-                    margin: px(14).left(),
+                    top: px(-6),
+                    margin: px(10).left(),
                     ..default()
                 },
             ),
@@ -481,13 +601,13 @@ pub(crate) fn tab_list() -> impl Bundle {
             activation: TabActivation::Automatic,
         },
         Node {
-            column_gap: px(4),
+            column_gap: px(3),
             padding: px(4).bottom(),
-            margin: px(8).bottom(),
-            border: px(1).bottom(),
+            margin: px(4).bottom(),
+            border: px(2).bottom(),
             ..default()
         },
-        BorderColor::all(palette::BORDER),
+        BorderColor::all(palette::FRAME),
     )
 }
 
@@ -498,15 +618,15 @@ pub(crate) fn tab(label: &str) -> impl Bundle {
         focus_ring(),
         Node {
             flex_grow: 1.0,
-            padding: UiRect::axes(px(8), px(10)),
+            padding: UiRect::axes(px(6), px(3)),
             justify_content: JustifyContent::Center,
-            border_radius: BorderRadius::all(px(6)),
+            border: px(2).all(),
             ..default()
         },
-        BackgroundColor(Color::NONE),
+        raised(palette::SECONDARY),
         children![(
             Text::new(label),
-            TextFont::from_font_size(16.0),
+            TextFont::from_font_size(15.0),
             TextColor(palette::TEXT),
         )],
     )
@@ -519,42 +639,49 @@ fn style_buttons(
             &Hovered,
             Has<Pressed>,
             Has<InteractionDisabled>,
-            &mut BackgroundColor,
+            &mut BackgroundGradient,
+            &mut BorderColor,
         ),
         With<Button>,
     >,
 ) {
-    for (style, hovered, pressed, disabled, mut background) in &mut buttons {
-        let [normal, hover, press] = style.colors();
-        let color = match (disabled, pressed, hovered.get()) {
-            (true, _, _) => palette::DISABLED,
-            (false, true, _) => press,
-            (false, false, true) => hover,
-            (false, false, false) => normal,
-        };
-        background.set_if_neq(BackgroundColor(color));
+    for (style, hovered, pressed, disabled, mut background, mut border) in &mut buttons {
+        let (new_background, new_border) = style.look(hovered.get(), pressed, disabled);
+        background.set_if_neq(new_background);
+        border.set_if_neq(new_border);
     }
 }
 
-fn style_tabs(mut tabs: Query<(&Hovered, Has<Selected>, &mut BackgroundColor), With<Tab>>) {
-    for (hovered, selected, mut background) in &mut tabs {
-        let color = match (selected, hovered.get()) {
-            (true, _) => palette::ACCENT,
-            (false, true) => palette::SECONDARY_HOVERED,
-            (false, false) => palette::SECONDARY,
+fn style_tabs(
+    mut tabs: Query<
+        (
+            &Hovered,
+            Has<Selected>,
+            &mut BackgroundGradient,
+            &mut BorderColor,
+        ),
+        With<Tab>,
+    >,
+) {
+    for (hovered, selected, mut background, mut border) in &mut tabs {
+        let (new_background, new_border) = match (selected, hovered.get()) {
+            (true, _) => raised(palette::ACCENT),
+            (false, true) => raised(palette::SECONDARY_HOVERED),
+            (false, false) => raised(palette::SECONDARY),
         };
-        background.set_if_neq(BackgroundColor(color));
+        background.set_if_neq(new_background);
+        border.set_if_neq(new_border);
     }
 }
 
 fn style_toggles(
     toggles: Query<(&Children, Has<Checked>), With<Checkbox>>,
-    mut tracks: Query<(&mut Node, &mut BackgroundColor), With<ToggleTrack>>,
+    mut tracks: Query<(&mut Node, &mut BackgroundGradient, &mut BorderColor), With<ToggleTrack>>,
     mut texts: Query<&mut Text, With<ValueText>>,
 ) {
     for (children, checked) in &toggles {
         for child in children.iter() {
-            if let Ok((mut node, mut background)) = tracks.get_mut(child) {
+            if let Ok((mut node, mut background, mut border)) = tracks.get_mut(child) {
                 // The knob moves to the right when on.
                 let justify = if checked {
                     JustifyContent::FlexEnd
@@ -564,12 +691,13 @@ fn style_toggles(
                 if node.justify_content != justify {
                     node.justify_content = justify;
                 }
-                let color = if checked {
-                    palette::ACCENT
+                let (new_background, new_border) = if checked {
+                    sunken(palette::ACCENT)
                 } else {
-                    palette::SECONDARY
+                    sunken(palette::FIELD)
                 };
-                background.set_if_neq(BackgroundColor(color));
+                background.set_if_neq(new_background);
+                border.set_if_neq(new_border);
             }
             if let Ok(mut text) = texts.get_mut(child) {
                 let label = if checked { "On" } else { "Off" };
@@ -604,12 +732,12 @@ fn style_focused_text_inputs(
     mut inputs: Query<(Entity, &mut BorderColor), With<TextInput>>,
 ) {
     for (input, mut border) in &mut inputs {
-        let color = if focus.get() == Some(input) {
-            palette::ACCENT
+        let new_border = if focus.get() == Some(input) {
+            BorderColor::all(palette::ACCENT_HOVERED)
         } else {
-            palette::BORDER
+            sunken(palette::FIELD).1
         };
-        border.set_if_neq(BorderColor::all(color));
+        border.set_if_neq(new_border);
     }
 }
 

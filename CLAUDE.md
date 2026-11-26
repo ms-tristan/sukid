@@ -48,6 +48,40 @@ README).
 - New replicated state: component in `shared/src/protocol.rs`, registered with `replicate` (and
   `predict` if the client simulates it). New props/items: see "Extending" in the README.
 
+## Look and feel: a PS2-era game
+
+The game looks, sounds and handles like a PS2-era open-world game (San Andreas is the reference
+for the feel, not for assets). Every visual, audio or UI change must keep that style. See "Look
+and sound" in the README.
+
+- **One world material.** Everything in the world is drawn with `RetroMaterial`
+  (`game/render.rs`, `retro.wesl`): light per vertex, haze per vertex, no PBR. Static scenery is
+  `Lighting::Prelit` (light baked in `city.rs`), what moves is `Lighting::Dynamic`, light sources
+  `Fullbright`, glows `Glow`. Don't add `StandardMaterial` lighting, Bevy lights, shadow maps,
+  SSAO, bloom, HDR, anti-aliasing, outlines or post effects beyond `screen.wesl`.
+- **Shadows are blobs** (`BlobShadow` on whatever moves), lamps and the sun get coronas
+  (`Corona`). New lamps go through `Canvas::light`: they're baked and lit from there.
+- **Colors and light come from `game/atmosphere.rs`.** Tune the sky, haze, sun, ambient, lamps
+  and colour filter there, not in individual materials.
+- **Textures:** small (64 to 256 px), tiling, at most 256 colors, made by
+  `tools/generate_textures.py` (deterministic, standard library only) and loaded through
+  `TextureLibrary`. The city's are projected by position: its models need no UVs.
+- **Models are low-poly:** about 2,500 triangles for a character, a few thousand for a building.
+  Lighten heavy models with a script in `tools/blender/`, not by hand.
+- **The picture is 448 lines** (`screen.rs`), world and interface alike, stretched smoothly with
+  an optional composite filter. Keep the authentic resolution the default.
+- **Interface:** laid out on a 448-line canvas (sizes in `px` are lines of that picture). Use the
+  `ui.rs` helpers: `raised`/`sunken` bevelled boxes with gradients, `hard_shadow`, framed panels,
+  square corners, `palette` colors, `DISPLAY_FONT` for titles and big figures, a hard text shadow.
+  No rounded "web" widgets, flat fills or blurred shadows. Text stays readable at 448 lines
+  (body 14 to 17 px, captions 11 to 12).
+- **Sound:** 22 kHz, through the PS-ADPCM round trip and, for world sounds, the short reverb of
+  `tools/generate_sounds.py`. World sounds are positioned (`PlaySound::at`) and fade with
+  `distance_volume`. Keep the scripts deterministic and the assets free of third-party licences
+  (fonts excepted, under the OFL with their licence files).
+- **Check it by eye:** run a server and a client and look at the result (and listen) before
+  reporting a visual or audio change as done.
+
 ## Style
 
 - `cargo fmt` and `clippy -D warnings` must pass; CI uses the latest stable Rust, whose new lints
@@ -88,4 +122,6 @@ README).
 
 - `.10x/`: specs, ADRs and decision logs from earlier feature work (status in `.10x/status.md`).
 - `tools/generate_sounds.py`: regenerates the WAV files in `crates/client/assets/sounds`.
+- `tools/generate_textures.py`: regenerates the PNG files in `crates/client/assets/textures`.
+- `tools/blender/lowpoly_character.py`: lightens the character (`blender -b --python ...`).
 - `crates/server/Dockerfile`: packages a prebuilt `server` binary (CI passes it as the context).

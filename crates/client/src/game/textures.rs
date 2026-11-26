@@ -1,0 +1,264 @@
+//! The world's textures: small (128 or 256 px), tiling, with few colors, as on a PS2. They're the
+//! PNG files of `assets/textures/`, made by `tools/generate_textures.py`: replacing a file
+//! replaces the texture.
+//!
+//! They're filtered like on the PS2 too: bilinear within a mip level, but no blending between
+//! levels, so the distance shimmers a little. Bevy doesn't make mip levels for PNG files: they're
+//! computed here once a texture is loaded.
+
+use bevy::asset::AssetEvent;
+use bevy::image::{
+    ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor,
+};
+use bevy::platform::collections::HashMap;
+use bevy::prelude::*;
+use bevy::render::render_resource::TextureFormat;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Texture {
+    Stone,
+    Plaster,
+    Wood,
+    Planks,
+    Slate,
+    Tile,
+    Cobbles,
+    Flagstones,
+    Foliage,
+    Bark,
+    Iron,
+    Canvas,
+    Window,
+    Water,
+    Clouds,
+    /// A light's corona.
+    Glow,
+    /// A blob shadow.
+    Blob,
+}
+
+impl Texture {
+    const ALL: [Self; 17] = [
+        Self::Stone,
+        Self::Plaster,
+        Self::Wood,
+        Self::Planks,
+        Self::Slate,
+        Self::Tile,
+        Self::Cobbles,
+        Self::Flagstones,
+        Self::Foliage,
+        Self::Bark,
+        Self::Iron,
+        Self::Canvas,
+        Self::Window,
+        Self::Water,
+        Self::Clouds,
+        Self::Glow,
+        Self::Blob,
+    ];
+
+    /// The file, relative to the `assets` folder.
+    fn path(self) -> &'static str {
+        match self {
+            Self::Stone => "textures/stone.png",
+            Self::Plaster => "textures/plaster.png",
+            Self::Wood => "textures/wood.png",
+            Self::Planks => "textures/planks.png",
+            Self::Slate => "textures/slate.png",
+            Self::Tile => "textures/tile.png",
+            Self::Cobbles => "textures/cobbles.png",
+            Self::Flagstones => "textures/flagstones.png",
+            Self::Foliage => "textures/foliage.png",
+            Self::Bark => "textures/bark.png",
+            Self::Iron => "textures/iron.png",
+            Self::Canvas => "textures/canvas.png",
+            Self::Window => "textures/window.png",
+            Self::Water => "textures/water.png",
+            Self::Clouds => "textures/clouds.png",
+            Self::Glow => "textures/glow.png",
+            Self::Blob => "textures/blob.png",
+        }
+    }
+
+    /// How many meters one repetition of the texture covers on the city's surfaces.
+    pub fn metres(self) -> f32 {
+        match self {
+            Self::Stone => 2.0,
+            Self::Plaster => 3.0,
+            Self::Wood | Self::Planks | Self::Bark => 1.5,
+            Self::Slate | Self::Tile => 2.0,
+            Self::Cobbles => 2.5,
+            Self::Flagstones => 4.0,
+            Self::Foliage => 2.0,
+            Self::Iron => 1.0,
+            Self::Canvas => 2.0,
+            Self::Window => 1.0,
+            Self::Water => 3.0,
+            Self::Clouds | Self::Glow | Self::Blob => 1.0,
+        }
+    }
+}
+
+impl Texture {
+    /// Whether the texture gets mip levels. Coronas and blob shadows are soft gradients that don't
+    /// shimmer; they were drawn blank with generated mip levels.
+    fn mipmapped(self) -> bool {
+        !matches!(self, Self::Glow | Self::Blob)
+    }
+}
+
+/// Every texture, loaded at startup.
+#[derive(Resource)]
+pub(super) struct TextureLibrary(HashMap<Texture, Handle<Image>>);
+
+impl TextureLibrary {
+    pub fn get(&self, texture: Texture) -> Handle<Image> {
+        self.0.get(&texture).cloned().unwrap_or_default()
+    }
+}
+
+impl FromWorld for TextureLibrary {
+    fn from_world(world: &mut World) -> Self {
+        let assets = world.resource::<AssetServer>();
+        let textures = Texture::ALL
+            .into_iter()
+            .map(|texture| {
+                let handle = assets
+                    .load_builder()
+                    .with_settings(|settings: &mut ImageLoaderSettings| {
+                        settings.sampler = ImageSampler::Descriptor(sampler());
+                    })
+                    .load(texture.path());
+                (texture, handle)
+            })
+            .collect();
+        Self(textures)
+    }
+}
+
+/// Repeating, bilinear, nearest mip level.
+fn sampler() -> ImageSamplerDescriptor {
+    ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        mipmap_filter: ImageFilterMode::Nearest,
+        ..default()
+    }
+}
+
+pub(super) fn plugin(app: &mut App) {
+    app.init_resource::<TextureLibrary>();
+    app.add_systems(Update, add_mip_levels);
+}
+
+fn add_mip_levels(
+    mut events: MessageReader<AssetEvent<Image>>,
+    library: Res<TextureLibrary>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    for event in events.read() {
+        let AssetEvent::LoadedWithDependencies { id } = event else {
+            continue;
+        };
+        let mipmapped = library
+            .0
+            .iter()
+            .any(|(texture, handle)| handle.id() == *id && texture.mipmapped());
+        if !mipmapped {
+            continue;
+        }
+        let Some(image) = images.get(*id) else {
+            continue;
+        };
+        let format = image.texture_descriptor.format;
+        if image.texture_descriptor.mip_level_count > 1
+            || !matches!(
+                format,
+                TextureFormat::Rgba8UnormSrgb | TextureFormat::Rgba8Unorm
+            )
+        {
+            continue;
+        }
+        let size = image.size();
+        let Some(data) = image.data.as_deref() else {
+            continue;
+        };
+        let (data, levels) = with_mip_levels(data, size);
+        if let Some(mut image) = images.get_mut(*id) {
+            image.data = Some(data);
+            image.texture_descriptor.mip_level_count = levels;
+        }
+    }
+}
+
+/// The RGBA8 pixels of an image followed by its smaller mip levels, each half the size of the one
+/// before (a 2×2 average), down to 1×1; and the number of levels.
+fn with_mip_levels(pixels: &[u8], size: UVec2) -> (Vec<u8>, u32) {
+    let mut data = pixels.to_vec();
+    let mut level = pixels.to_vec();
+    let mut size = size;
+    let mut levels = 1;
+    while size.x > 1 || size.y > 1 {
+        let next = (size / 2).max(UVec2::ONE);
+        let mut smaller = Vec::with_capacity((next.x * next.y * 4) as usize);
+        for y in 0..next.y {
+            for x in 0..next.x {
+                for channel in 0..4 {
+                    let mut sum = 0u32;
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                        let sx = (x * 2 + dx).min(size.x - 1);
+                        let sy = (y * 2 + dy).min(size.y - 1);
+                        sum += u32::from(level[((sy * size.x + sx) * 4 + channel) as usize]);
+                    }
+                    smaller.push(((sum + 2) / 4) as u8);
+                }
+            }
+        }
+        data.extend_from_slice(&smaller);
+        level = smaller;
+        size = next;
+        levels += 1;
+    }
+    (data, levels)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mip_levels_go_down_to_one_pixel() {
+        let pixels = vec![200; 8 * 4 * 4];
+        let (data, levels) = with_mip_levels(&pixels, UVec2::new(8, 4));
+        // 8×4, 4×2, 2×1, 1×1.
+        assert_eq!(levels, 4);
+        assert_eq!(data.len(), (32 + 8 + 2 + 1) * 4);
+        assert!(data.iter().all(|&value| value == 200));
+    }
+
+    #[test]
+    fn mip_levels_average_the_pixels() {
+        // A black and white checkerboard turns grey.
+        let pixels: Vec<u8> = (0..4)
+            .flat_map(|i| {
+                let value = if i == 0 || i == 3 { 255 } else { 0 };
+                [value; 4]
+            })
+            .collect();
+        let (data, levels) = with_mip_levels(&pixels, UVec2::new(2, 2));
+        assert_eq!(levels, 2);
+        assert_eq!(&data[16..], &[128, 128, 128, 128]);
+    }
+
+    #[test]
+    fn texture_files_exist() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        for texture in Texture::ALL {
+            let path = assets.join(texture.path());
+            assert!(path.is_file(), "missing {}", path.display());
+        }
+    }
+}

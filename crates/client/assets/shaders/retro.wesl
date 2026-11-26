@@ -1,0 +1,110 @@
+// The PS2-era material (see render.rs): a texture times a tint times a light computed per vertex, in a haze
+// computed per vertex. Nothing is lit per pixel: across a triangle, light and haze are interpolated, as the
+// hardware of the time did (Gouraud shading).
+
+import bevy_pbr::render::{
+    forward_io::{Vertex, decompress_vertex},
+    mesh_functions,
+    skinning,
+    view_transformations::position_world_to_clip,
+    mesh_view_bindings::{view, globals},
+};
+
+struct Retro {
+    tint: vec4<f32>,
+    // 0: dynamic (computed here), 1: prelit (vertex colors), 2: fullbright, 3: glow (fullbright, no haze)
+    lighting: u32,
+    alpha_cutoff: f32,
+    scroll: vec2<f32>,
+}
+
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> material: Retro;
+@group(constants::MATERIAL_BIND_GROUP) @binding(1) var base_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(2) var base_sampler: sampler;
+// sun direction, sun color, ambient, fog color, (fog start, fog end, lamp count, fog max),
+// then per lamp: (position, range), (color, 0)
+@group(constants::MATERIAL_BIND_GROUP) @binding(3) var<storage, read> world: array<vec4<f32>>;
+
+const MAX_LIGHT: f32 = 2.0;
+const FIRST_LAMP: u32 = 5u;
+
+struct Varyings {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) light: vec3<f32>,
+    @location(2) fog: f32,
+}
+
+fn dynamic_light(position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    var light = world[2].rgb + world[1].rgb * max(dot(normal, world[0].xyz), 0.0);
+    let lamps = u32(world[4].z);
+    for (var i = 0u; i < lamps; i++) {
+        let lamp = world[FIRST_LAMP + 2u * i];
+        let to_lamp = lamp.xyz - position;
+        let distance = length(to_lamp);
+        if distance >= lamp.w {
+            continue;
+        }
+        let falloff = 1.0 - distance / lamp.w;
+        let facing = max(dot(normal, to_lamp / max(distance, 1e-4)), 0.0) * 0.6 + 0.4;
+        light += world[FIRST_LAMP + 2u * i + 1u].rgb * (falloff * falloff * facing);
+    }
+    return light;
+}
+
+@vertex
+fn vertex(v: Vertex) -> Varyings {
+    var out: Varyings;
+    let u = decompress_vertex(v, v.instance_index);
+@if(SKINNED)
+    let world_from_local = skinning::skin_model(u.joint_indices, u.joint_weights, v.instance_index);
+@else
+    let world_from_local = mesh_functions::get_world_from_local(v.instance_index);
+
+    let position = mesh_functions::mesh_position_local_to_world(world_from_local, vec4<f32>(u.position, 1.0)).xyz;
+    out.position = position_world_to_clip(position);
+
+    var normal = vec3<f32>(0.0, 1.0, 0.0);
+@if(VERTEX_NORMALS && SKINNED)
+    normal = normalize(skinning::skin_normals(world_from_local, u.normal));
+@if(VERTEX_NORMALS && !SKINNED)
+    normal = normalize(mesh_functions::mesh_normal_local_to_world(u.normal, v.instance_index));
+
+    var vertex_color = vec3<f32>(1.0);
+@if(VERTEX_COLORS)
+    vertex_color = u.color.rgb;
+
+    var light = vec3<f32>(1.0);
+    if material.lighting == 0u {
+        light = dynamic_light(position, normal) * vertex_color;
+    } else if material.lighting == 1u {
+        light = vertex_color;
+    }
+    out.light = min(light, vec3<f32>(MAX_LIGHT));
+
+    out.uv = vec2<f32>(0.0);
+@if(VERTEX_UVS_A)
+    out.uv = u.uv + material.scroll * globals.time;
+
+    let haze = world[4];
+    let distance = length(position - view.world_position);
+    out.fog = clamp((distance - haze.x) / (haze.y - haze.x), 0.0, 1.0) * haze.w;
+    if material.lighting == 3u {
+        out.fog = 0.0;
+    }
+    return out;
+}
+
+@fragment
+fn fragment(in: Varyings) -> @location(0) vec4<f32> {
+    let colour = textureSample(base_texture, base_sampler, in.uv) * material.tint;
+    if material.alpha_cutoff > 0.0 && colour.a < material.alpha_cutoff {
+        discard;
+    }
+    let lit = colour.rgb * in.light;
+    if material.lighting == 3u {
+        // Added to what's behind (Bevy's additive blending expects a zero alpha).
+        return vec4<f32>(lit * colour.a, 0.0);
+    }
+    return vec4<f32>(mix(lit, world[3].rgb, in.fog), colour.a);
+}
