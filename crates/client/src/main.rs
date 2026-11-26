@@ -1,6 +1,8 @@
 use bevy::asset::AssetPlugin;
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
+use bevy::render::RenderPlugin;
+use bevy::render::settings::{WgpuFeatures, WgpuSettings};
 use clap::{Parser, ValueEnum};
 use lightyear::prelude::LinkConditionerConfig;
 use sukid_client::assets;
@@ -65,6 +67,18 @@ fn main() -> AppExit {
                         title: "Sukid".into(),
                         ..default()
                     }),
+                    ..default()
+                })
+                .set(RenderPlugin {
+                    render_creation: WgpuSettings {
+                        // Bevy requests every feature the adapter advertises. Mesa's NVK
+                        // advertises cooperative matrices but cannot enable them, which
+                        // makes `vkCreateDevice` fail and the client panic at startup.
+                        // The game does not use them.
+                        disabled_features: Some(WgpuFeatures::EXPERIMENTAL_COOPERATIVE_MATRIX),
+                        ..default()
+                    }
+                    .into(),
                     ..default()
                 })
                 .set(AssetPlugin {
