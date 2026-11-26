@@ -55,7 +55,7 @@ pub fn parse_private_key(hex: &str) -> Result<Key, SettingsError> {
         return Err(SettingsError::InvalidPrivateKey);
     }
     let mut key = [0; PRIVATE_KEY_BYTES];
-    for (byte, pair) in key.iter_mut().zip(hex.chunks_exact(2)) {
+    for (byte, pair) in key.iter_mut().zip(hex.as_chunks::<2>().0) {
         let pair = core::str::from_utf8(pair).map_err(|_| SettingsError::InvalidPrivateKey)?;
         *byte = u8::from_str_radix(pair, 16).map_err(|_| SettingsError::InvalidPrivateKey)?;
     }
