@@ -7,14 +7,13 @@
 
 use std::collections::HashMap;
 
-use super::render::{INK, Pattern, ShadowArea, ToonMaterial, emissive, flat, patterned};
+use super::render::{Inked, Pattern, ShadowArea, ToonMaterial, emissive, flat, patterned};
 use crate::AppState;
 use bevy::asset::RenderAssetUsages;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
-use bevy_mod_outline::{OutlineMode, OutlineVolume};
 use sukid_shared::city::{self, Canvas, HouseKind, Model, PLASTERS, Paint, Shape};
 
 const ZONE: f32 = 80.0;
@@ -382,7 +381,7 @@ impl CityCanvas {
             .add(mesh, t);
     }
 
-    /// Spawns the merged meshes (outlined with bevy_mod_outline) and the lights.
+    /// Spawns the merged meshes (inked) and the lights.
     fn finish(self, commands: &mut Commands, meshes: &mut Assets<Mesh>) {
         // The sun's shadow map covers exactly what casts a shadow.
         let (min, max) = self
@@ -400,16 +399,12 @@ impl CityCanvas {
                 DespawnOnExit(AppState::InGame),
                 Mesh3d(meshes.add(batch.into_mesh())),
                 MeshMaterial3d(material),
-                // The ink line, computed in screen space (jump flood): the same width everywhere.
-                OutlineVolume {
-                    visible: key.outlined,
-                    width: 2.0,
-                    colour: INK,
-                },
-                OutlineMode::FloodFlat,
             ));
             if !key.casts_shadow {
                 e.insert(NotShadowCaster);
+            }
+            if key.outlined {
+                e.insert(Inked::default());
             }
         }
         for (transform, intensity, range) in self.lights {

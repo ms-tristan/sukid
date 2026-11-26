@@ -10,12 +10,11 @@
 //! the end of the frame, so a single system copies them into the `Transform`.
 
 use super::PresentationSystems;
-use super::render::{INK, ToonMaterial, flat};
+use super::render::{Inked, ToonMaterial, flat};
 use bevy::gltf::GltfMaterialName;
 use bevy::math::ops;
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
-use bevy_mod_outline::{OutlineMode, OutlineVolume};
 use core::f32::consts::PI;
 use core::time::Duration;
 use std::collections::VecDeque;
@@ -285,15 +284,7 @@ fn setup_character(
             commands
                 .entity(entity)
                 .remove::<MeshMaterial3d<StandardMaterial>>()
-                .insert((
-                    MeshMaterial3d(materials.add(flat(color))),
-                    OutlineVolume {
-                        visible: true,
-                        width: 2.0,
-                        colour: INK,
-                    },
-                    OutlineMode::FloodFlat,
-                ));
+                .insert((MeshMaterial3d(materials.add(flat(color))), Inked::default()));
         }
         if names
             .get(entity)

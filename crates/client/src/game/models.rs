@@ -3,13 +3,10 @@
 //! Models are assembled from simple shapes. They're only looks: collisions follow the prop's
 //! [definition](sukid_shared::props::PropDefinition), which is the same on every side.
 
-use super::render::{INK, ToonMaterial, emissive, flat};
+use super::render::{Inked, ToonMaterial, emissive, flat, smoothed};
 use bevy::camera::visibility::RenderLayers;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use bevy_mod_outline::{
-    GenerateOutlineNormalsSettings, OutlineMeshExt, OutlineMode, OutlineVolume,
-};
 use sukid_shared::items::ItemKind;
 use sukid_shared::props::{PropKind, PropShape};
 
@@ -90,7 +87,7 @@ impl Part {
     }
 
     fn mesh(&self) -> Mesh {
-        let mut mesh: Mesh = match self.shape {
+        match self.shape {
             PartShape::Cuboid(size) => Cuboid::from_size(size).into(),
             PartShape::Sphere { radius } => Sphere::new(radius).into(),
             PartShape::Cylinder { radius, height } => Cylinder::new(radius, height).into(),
@@ -104,14 +101,7 @@ impl Part {
                 height,
             }
             .into(),
-        };
-        // Extruding along the normals of a hard edge would split the outline there.
-        if let Err(error) =
-            mesh.generate_outline_normals(&GenerateOutlineNormalsSettings::default())
-        {
-            warn!("Cannot outline a model: {error}");
         }
-        mesh
     }
 
     fn material(&self) -> ToonMaterial {
@@ -202,7 +192,8 @@ struct PartAssets {
     mesh: Handle<Mesh>,
     material: Handle<ToonMaterial>,
     center: Vec3,
-    outlined: bool,
+    /// What the ink line is drawn from, for the parts that have one.
+    hull: Option<Handle<Mesh>>,
 }
 
 /// The models of every kind of prop: the ones of a kind share their meshes and materials.
@@ -215,13 +206,21 @@ impl FromWorld for Models {
         for kind in PropKind::all() {
             let assets = parts(kind)
                 .into_iter()
-                .map(|part| PartAssets {
-                    mesh: world.resource_mut::<Assets<Mesh>>().add(part.mesh()),
-                    material: world
-                        .resource_mut::<Assets<ToonMaterial>>()
-                        .add(part.material()),
-                    center: part.center,
-                    outlined: matches!(part.finish, Finish::Matte),
+                .map(|part| {
+                    let mesh = part.mesh();
+                    let mut meshes = world.resource_mut::<Assets<Mesh>>();
+                    // Light sources aren't outlined.
+                    let hull = matches!(part.finish, Finish::Matte)
+                        .then(|| meshes.add(smoothed(&mesh)));
+                    let mesh = meshes.add(mesh);
+                    PartAssets {
+                        mesh,
+                        material: world
+                            .resource_mut::<Assets<ToonMaterial>>()
+                            .add(part.material()),
+                        center: part.center,
+                        hull,
+                    }
                 })
                 .collect();
             models.insert(kind, assets);
@@ -234,15 +233,15 @@ impl FromWorld for Models {
 #[derive(Clone, Debug)]
 pub(super) struct ModelStyle {
     pub layers: RenderLayers,
-    /// In logical pixels.
-    pub outline_width: f32,
+    /// A width in pixels for the ink line of a model that isn't drawn for the screen.
+    pub outline_pixels: Option<f32>,
 }
 
 impl Default for ModelStyle {
     fn default() -> Self {
         Self {
             layers: RenderLayers::default(),
-            outline_width: 2.0,
+            outline_pixels: None,
         }
     }
 }
@@ -264,17 +263,11 @@ impl Models {
                 Transform::from_translation(part.center),
                 style.layers.clone(),
             ));
-            if part.outlined {
-                spawned.insert((
-                    OutlineVolume {
-                        visible: true,
-                        width: style.outline_width,
-                        colour: INK,
-                    },
-                    // Not a flood outline, as on the scenery: each would cost several passes over
-                    // the whole screen, and there can be hundreds of props.
-                    OutlineMode::ExtrudeReal,
-                ));
+            if let Some(hull) = &part.hull {
+                spawned.insert(Inked {
+                    hull: Some(hull.clone()),
+                    pixels: style.outline_pixels,
+                });
             }
         }
     }
