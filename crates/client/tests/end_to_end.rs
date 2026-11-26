@@ -17,11 +17,12 @@ use sukid_shared::inventory::{HotbarSlot, Inventory, SLOT_COUNT, SelectedSlot};
 use sukid_shared::items::{ItemKind, LastUse};
 use sukid_shared::player::{MAX_HEALTH, RADIUS, RUN_SPEED, WALK_SPEED, eye_position};
 use sukid_shared::props::{Grabbed, PropKind};
-// 0.7 × RUN_SPEED is above WALK_SPEED: walking could not cover it.
-const _: () = assert!(0.7 * RUN_SPEED > 1.1 * WALK_SPEED);
 use sukid_shared::protocol::{
     Actions, Health, Orientation, PlayerId, PlayerInput, Position, Stance,
 };
+
+// 0.7 × RUN_SPEED is above WALK_SPEED: walking could not cover it.
+const _: () = assert!(0.7 * RUN_SPEED > 1.1 * WALK_SPEED);
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 

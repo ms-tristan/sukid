@@ -16,7 +16,7 @@ use crate::settings::{Resolution, ScreenFilter, Settings};
 use bevy::asset::uuid::Uuid;
 use bevy::camera::{ImageRenderTarget, NormalizedRenderTarget, RenderTarget};
 use bevy::input::ButtonState;
-use bevy::input::mouse::MouseButtonInput;
+use bevy::input::mouse::{MouseButtonInput, MouseWheel};
 use bevy::input::touch::TouchPhase;
 use bevy::picking::backend::prelude::PointerLocation;
 use bevy::picking::pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput};
@@ -233,7 +233,7 @@ fn drive_interface_pointer(
     pictures: Res<Pictures>,
     pointer: Query<&PointerLocation>,
     mut buttons: MessageReader<MouseButtonInput>,
-    mut wheel: MessageReader<bevy::input::mouse::MouseWheel>,
+    mut wheel: MessageReader<MouseWheel>,
     mut inputs: MessageWriter<PointerInput>,
 ) {
     let target = NormalizedRenderTarget::Image(ImageRenderTarget {

@@ -35,8 +35,12 @@ impl Element for House {
         b.solid(foot - facing * HOUSE_DEPTH / 2.0, half);
         // One house in three is all stone, the others are timber-framed
         let stone = b.rng.chance(0.3);
-        let candidates: Vec<usize> = (0..b.houses().len())
-            .filter(|&i| b.houses()[i].width == width && b.houses()[i].stone == stone)
+        let candidates: Vec<usize> = b
+            .houses()
+            .iter()
+            .enumerate()
+            .filter(|(_, house)| house.width == width && house.stone == stone)
+            .map(|(i, _)| i)
             .collect();
         // Drawn even without candidates (on the server): the colliders that follow must not depend on the models
         let pick = b.rng.pick(candidates.len().max(1));
