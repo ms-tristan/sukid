@@ -2,8 +2,10 @@
 """Generates the game's sound effects into crates/client/assets/sounds/.
 
 The sounds are synthesized (sine sweeps and filtered noise), so they're original and free of any
-licence. The output is deterministic: running this again produces the same files. Only the Python
-standard library is needed:
+licence. They're given the grain of PS2-era sound: 22 kHz samples, a short reverb on the world's
+sounds (like the console's hardware reverb), and a round trip through PS-ADPCM ("VAG"), the
+console's 4-bit sample compression. The output is deterministic: running this again produces the
+same files. Only the Python standard library is needed:
 
     python3 tools/generate_sounds.py
 
@@ -68,6 +70,73 @@ def mix(*tracks, offsets=None):
     return out
 
 
+def reverb(samples, wet, seconds=0.7):
+    """A small Schroeder reverb (four combs, two all-passes), as from a stone street: the dry
+    sound with `wet` of its echoes, followed by `seconds` of tail."""
+    padded = samples + [0.0] * int(seconds * SAMPLE_RATE)
+    combs = [(1116, 0.78), (1188, 0.76), (1277, 0.74), (1356, 0.72)]
+    tail = [0.0] * len(padded)
+    for delay, feedback in combs:
+        delay = delay * SAMPLE_RATE // 44100
+        buffer = [0.0] * len(padded)
+        for i, sample in enumerate(padded):
+            echo = buffer[i - delay] if i >= delay else 0.0
+            buffer[i] = sample + echo * feedback
+            tail[i] += echo / len(combs)
+    for delay, gain in [(556, 0.5), (441, 0.5)]:
+        delay = delay * SAMPLE_RATE // 44100
+        out = [0.0] * len(tail)
+        for i, sample in enumerate(tail):
+            delayed = out[i - delay] if i >= delay else 0.0
+            source = tail[i - delay] if i >= delay else 0.0
+            out[i] = -gain * sample + source + gain * delayed
+        tail = out
+    mixed = [dry + wet * echo for dry, echo in zip(padded, tail)]
+    # Fade the last of the tail out: no click when the sound stops.
+    fade = int(0.05 * SAMPLE_RATE)
+    for i in range(fade):
+        mixed[-1 - i] *= i / fade
+    return mixed
+
+
+# The prediction filters of PS-ADPCM, in 64ths.
+VAG_FILTERS = [(0, 0), (60, 0), (115, -52), (98, -55), (122, -60)]
+
+
+def vag(samples):
+    """Encodes 16-bit samples with PS-ADPCM, then decodes them: blocks of 28 samples, each stored
+    as 4-bit steps from a prediction, with the filter and shift that fit the block best."""
+    out = []
+    s1 = s2 = 0
+    for start in range(0, len(samples), 28):
+        block = samples[start:start + 28]
+        best = None
+        for index, (k1, k2) in enumerate(VAG_FILTERS):
+            # The shift that fits the largest step from the prediction into 4 bits.
+            p1, p2, largest = s1, s2, 0
+            for x in block:
+                largest = max(largest, abs(x - (p1 * k1 + p2 * k2) / 64))
+                p1, p2 = x, p1
+            shift = 12
+            while shift > 0 and largest > 7 * (1 << (12 - shift)):
+                shift -= 1
+            # Encode with the decoder's own state, so that errors don't add up.
+            d1, d2, error, decoded = s1, s2, 0.0, []
+            for x in block:
+                prediction = (d1 * k1 + d2 * k2 + 32) >> 6
+                step = 1 << (12 - shift)
+                nibble = max(-8, min(7, round((x - prediction) / step)))
+                y = max(-32768, min(32767, nibble * step + prediction))
+                error += (x - y) ** 2
+                decoded.append(y)
+                d1, d2 = y, d1
+            if best is None or error < best[0]:
+                best = (error, decoded, d1, d2)
+        _, decoded, s1, s2 = best
+        out.extend(decoded)
+    return out
+
+
 def normalize(samples, peak):
     loudest = max(abs(sample) for sample in samples) or 1.0
     return [sample * peak / loudest for sample in samples]
@@ -75,12 +144,12 @@ def normalize(samples, peak):
 
 def write(name, samples, peak):
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    samples = normalize(samples, peak)
+    samples = vag([round(s * 32767) for s in normalize(samples, peak)])
     with wave.open(str(OUTPUT / name), "wb") as file:
         file.setnchannels(1)
         file.setsampwidth(2)
         file.setframerate(SAMPLE_RATE)
-        file.writeframes(b"".join(struct.pack("<h", round(s * 32767)) for s in samples))
+        file.writeframes(b"".join(struct.pack("<h", s) for s in samples))
     print(f"{name}: {len(samples) / SAMPLE_RATE * 1000:.0f} ms")
 
 
@@ -97,23 +166,23 @@ def main():
         mix(sweep(990, 990, 0.06, decay=0.025), sweep(660, 660, 0.09, decay=0.035), offsets=[0, 0.05]),
         peak=0.4,
     )
-    # Gameplay.
+    # Gameplay: with a little of the street's echo.
     write(
         "footstep.wav",
-        mix(noise(0.08, 0.018, 1.0, 0.82, seed=1), sweep(110, 70, 0.06, decay=0.015, amplitude=0.6)),
+        reverb(mix(noise(0.08, 0.018, 1.0, 0.82, seed=1), sweep(110, 70, 0.06, decay=0.015, amplitude=0.6)), 0.12),
         peak=0.45,
     )
     write(
         "jump.wav",
-        mix(sweep(240, 560, 0.16, shape=0.6, amplitude=0.7), noise(0.16, 0.05, 0.5, 0.6, seed=2)),
+        reverb(mix(sweep(240, 560, 0.16, shape=0.6, amplitude=0.7), noise(0.16, 0.05, 0.5, 0.6, seed=2)), 0.12),
         peak=0.4,
     )
     write(
         "land.wav",
-        mix(sweep(90, 40, 0.18, decay=0.05), noise(0.14, 0.03, 0.9, 0.9, seed=3)),
+        reverb(mix(sweep(90, 40, 0.18, decay=0.05), noise(0.14, 0.03, 0.9, 0.9, seed=3)), 0.18),
         peak=0.6,
     )
-    # Items.
+    # Items. Picking up and selecting are the player's own business: no echo.
     write(
         "item_pick_up.wav",
         mix(sweep(420, 640, 0.07, decay=0.03), sweep(640, 900, 0.09, decay=0.035), offsets=[0, 0.05]),
@@ -121,21 +190,91 @@ def main():
     )
     write(
         "item_throw.wav",
-        mix(noise(0.2, 0.06, 1.0, 0.75, seed=4), sweep(420, 180, 0.16, decay=0.06, amplitude=0.4)),
+        reverb(mix(noise(0.2, 0.06, 1.0, 0.75, seed=4), sweep(420, 180, 0.16, decay=0.06, amplitude=0.4)), 0.15),
         peak=0.4,
     )
     write("item_select.wav", mix(sweep(700, 620, 0.03, decay=0.008), noise(0.03, 0.008, 0.4, 0.5, seed=5)), peak=0.25)
     write(
         "item_swing.wav",
-        mix(noise(0.26, 0.08, 1.0, 0.88, seed=6), sweep(160, 90, 0.2, decay=0.08, amplitude=0.4)),
+        reverb(mix(noise(0.26, 0.08, 1.0, 0.88, seed=6), sweep(160, 90, 0.2, decay=0.08, amplitude=0.4)), 0.15),
         peak=0.5,
     )
     write(
         "item_shot.wav",
-        mix(sweep(1400, 180, 0.18, decay=0.06, shape=0.5), noise(0.12, 0.02, 0.8, 0.4, seed=7)),
+        reverb(mix(sweep(1400, 180, 0.18, decay=0.06, shape=0.5), noise(0.12, 0.02, 0.8, 0.4, seed=7)), 0.3),
         peak=0.45,
     )
+    # Props hitting something: a hollow wooden knock, a ringing metal clank, a soft thud.
+    write(
+        "impact_wood.wav",
+        reverb(
+            mix(
+                sweep(190, 170, 0.12, decay=0.035),
+                sweep(430, 410, 0.08, decay=0.02, amplitude=0.6),
+                sweep(780, 760, 0.05, decay=0.012, amplitude=0.35),
+                noise(0.03, 0.006, 0.9, 0.55, seed=9),
+            ),
+            0.15,
+        ),
+        peak=0.55,
+    )
+    write(
+        "impact_metal.wav",
+        reverb(
+            mix(
+                sweep(410, 405, 0.5, decay=0.16),
+                sweep(1090, 1085, 0.4, decay=0.1, amplitude=0.6),
+                sweep(1830, 1820, 0.3, decay=0.06, amplitude=0.4),
+                sweep(2690, 2680, 0.2, decay=0.04, amplitude=0.3),
+                noise(0.02, 0.004, 0.8, 0.3, seed=10),
+            ),
+            0.2,
+        ),
+        peak=0.5,
+    )
+    write(
+        "impact_soft.wav",
+        reverb(mix(sweep(150, 70, 0.12, decay=0.035), noise(0.05, 0.012, 0.6, 0.9, seed=11)), 0.1),
+        peak=0.55,
+    )
+    write("ambience_city.wav", ambience(20.0), peak=0.5)
 
+
+def ambience(duration):
+    """The town in the background, looping seamlessly: wind rising and falling, the murmur of a
+    distant crowd, and now and then a bird."""
+    rng = random.Random(8)
+    count = int(duration * SAMPLE_RATE)
+    wind, murmur, low_wind, low_murmur, band = [], [], 0.0, 0.0, 0.0
+    for i in range(count):
+        t = i / count
+        # Slow swells that complete whole cycles over the loop, so its end meets its start.
+        swell = 0.6 + 0.4 * math.sin(2 * math.pi * 3 * t) * math.sin(2 * math.pi * 2 * t + 1.0)
+        low_wind = 0.995 * low_wind + 0.005 * rng.uniform(-1, 1)
+        wind.append(low_wind * 9.0 * swell)
+        # The murmur: noise in the band of voices, its loudness wavering like a crowd.
+        low_murmur = 0.9 * low_murmur + 0.1 * rng.uniform(-1, 1)
+        band = 0.7 * band + 0.3 * low_murmur
+        voices = 0.7 + 0.3 * math.sin(2 * math.pi * 11 * t) * math.sin(2 * math.pi * 7 * t)
+        murmur.append((low_murmur - band) * 1.6 * voices)
+    birds = [0.0] * count
+    for k in range(6):
+        start = int((0.08 + k * 0.155 + rng.uniform(0, 0.05)) * count)
+        chirps = rng.randint(2, 4)
+        pitch = rng.uniform(2400, 3600)
+        for c in range(chirps):
+            chirp = sweep(pitch * 1.15, pitch * 0.85, 0.07, decay=0.03, amplitude=0.12)
+            at = start + int(c * 0.11 * SAMPLE_RATE)
+            for j, sample in enumerate(chirp):
+                if at + j < count:
+                    birds[at + j] += sample
+    out = [w + m + b for w, m, b in zip(wind, murmur, birds)]
+    # Crossfade the last half second into the first, so the loop has no seam.
+    fade = int(0.5 * SAMPLE_RATE)
+    for i in range(fade):
+        a = i / fade
+        out[i] = out[i] * a + out[count - fade + i] * (1 - a)
+    return out[: count - fade]
 
 if __name__ == "__main__":
     main()
