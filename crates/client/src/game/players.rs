@@ -18,6 +18,7 @@ use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 use bevy_mod_outline::{OutlineMode, OutlineVolume};
 use core::f32::consts::PI;
 use core::time::Duration;
+use std::collections::VecDeque;
 use lightyear::prelude::{Controlled, FrameInterpolate, Predicted};
 use sukid_shared::protocol::{Heading, PlayerId, Position, Stance, VerticalVelocity};
 use sukid_shared::{arena, player};
@@ -29,9 +30,26 @@ const HAND_BONE: &str = "mixamorig:RightHand";
 const CLIPS: [&str; 4] = ["idle", "walk", "run", "jump"];
 /// How fast the body reaches its new height when crouching or standing up, per second: the
 /// stance changes at once in the simulation, but snapping the body would look jarring.
+/// Where the jump clip is when the feet leave the ground, in seconds: before that, the character
+/// crouches to push off, but the simulation lifts the player at once. The clip's own takeoff and
+/// touchdown (read from its knee bending) are 0.65 s and 1.35 s, as long as a jump on flat ground.
+const JUMP_CLIP_TAKEOFF: f32 = 0.65;
+/// How long a player must be on the ground before the jump clip gives way: when jump is held,
+/// players touch the ground for a tick or two between jumps, and the clip must go on, to restart.
+const LANDING_GRACE: f32 = 0.08;
 const STANCE_SMOOTHING: f32 = 18.0;
-/// How fast the displayed speed follows the real one, per second: positions arrive in steps.
-const SPEED_SMOOTHING: f32 = 12.0;
+/// The speed that picks the clip is the distance covered over this many seconds. Frames don't
+/// cover equal distances (the simulation ticks at a fixed rate, whatever the frame rate), so a
+/// per-frame estimate swings by tens of percent at low frame rates; the distance over a window
+/// doesn't depend on how it was split between frames.
+const SPEED_WINDOW: f32 = 0.25;
+/// Half-width of the speed band around the walk/run midpoint where the clip doesn't change: a
+/// player running at full speed keeps running through the estimate's remaining noise, instead
+/// of restarting the run cycle every few frames.
+const RUN_HYSTERESIS: f32 = 0.7;
+/// Below this speed a walking player stops; above [`WALK_START_SPEED`] an idle one starts walking.
+const WALK_STOP_SPEED: f32 = 0.6;
+const WALK_START_SPEED: f32 = 1.0;
 
 /// Marks the player entities whose visuals were spawned.
 #[derive(Component)]
@@ -52,15 +70,68 @@ struct Body {
 #[derive(Component, Default)]
 struct Motion {
     last: Option<Vec3>,
-    speed: f32,
+    /// The `(frame duration, distance)` of the last frames, spanning about [`SPEED_WINDOW`].
+    recent: VecDeque<(f32, f32)>,
+    /// Their totals.
+    window: (f32, f32),
+    /// The clip playing, to apply hysteresis to the next choice.
+    clip: Clip,
+    /// Whether the player was going up at the last frame: a jump starts when it begins to.
+    rising: bool,
+    /// How long the player has been on the ground, in seconds.
+    grounded_for: f32,
+}
+
+impl Motion {
+    /// Records a frame and returns the speed over the last [`SPEED_WINDOW`] seconds.
+    fn observe(&mut self, dt: f32, moved: f32) -> f32 {
+        self.recent.push_back((dt, moved));
+        self.window.0 += dt;
+        self.window.1 += moved;
+        // Keep the newest frames that fill the window, and no more.
+        while let Some(&(oldest_dt, oldest_moved)) = self.recent.front()
+            && self.window.0 - oldest_dt >= SPEED_WINDOW
+        {
+            self.recent.pop_front();
+            self.window.0 -= oldest_dt;
+            self.window.1 -= oldest_moved;
+        }
+        // Until a full window has been seen, the missing time counts as standing still.
+        self.window.1 / self.window.0.max(SPEED_WINDOW)
+    }
+}
+
+/// The clip for a player moving at `speed`; `previous` is the clip it was playing. Changing clip
+/// restarts the animation, so the thresholds are different to enter and to leave a clip.
+fn choose_clip(previous: Clip, speed: f32, grounded: bool) -> Clip {
+    if !grounded {
+        return Clip::Jump;
+    }
+    let middle = (player::WALK_SPEED + player::RUN_SPEED) / 2.0;
+    let run_above = match previous {
+        Clip::Run => middle - RUN_HYSTERESIS,
+        _ => middle + RUN_HYSTERESIS,
+    };
+    let walk_above = match previous {
+        Clip::Walk | Clip::Run => WALK_STOP_SPEED,
+        _ => WALK_START_SPEED,
+    };
+    if speed > run_above {
+        Clip::Run
+    } else if speed > walk_above {
+        Clip::Walk
+    } else {
+        Clip::Idle
+    }
 }
 
 /// The entity playing a player's animations, inside its model.
 #[derive(Component)]
 struct Rig(Entity);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Clip {
+    #[default]
     Idle,
     Walk,
     Run,
@@ -270,29 +341,36 @@ fn animate(
         let moved = motion
             .last
             .map_or(0.0, |last| (position - last).xz().length());
+        let lifted = motion.last.is_some_and(|last| position.y - last.y > 0.001);
         motion.last = Some(position);
-        motion.speed += (moved / dt - motion.speed) * (SPEED_SMOOTHING * dt).min(1.0);
+        let speed = motion.observe(dt, moved);
 
         // Players also stand on props, which aren't part of the ground.
-        let grounded = vertical_velocity.0 == 0.0 || position.y <= arena::ground(position) + 0.01;
-        let clip = if !grounded {
-            Clip::Jump
-        } else if motion.speed > (player::WALK_SPEED + player::RUN_SPEED) / 2.0 {
-            Clip::Run
-        } else if motion.speed > 0.5 {
-            Clip::Walk
-        } else {
-            Clip::Idle
-        };
+        let on_ground = vertical_velocity.0 == 0.0 || position.y <= arena::ground(position) + 0.01;
+        motion.grounded_for = if on_ground { motion.grounded_for + dt } else { 0.0 };
+        let grounded = motion.grounded_for >= LANDING_GRACE || (on_ground && motion.clip != Clip::Jump);
+        let jump_started = lifted && !motion.rising;
+        motion.rising = lifted;
+        let clip = choose_clip(motion.clip, speed, grounded);
+        motion.clip = clip;
         let node = character.nodes[clip as usize];
         let Ok((mut animation_player, mut transitions)) = animation_players.get_mut(rig) else {
             continue;
         };
         if !animation_player.is_playing_animation(node) {
             let active = transitions.play(&mut animation_player, node, Duration::from_millis(200));
-            if clip != Clip::Jump {
+            if clip == Clip::Jump {
+                active.seek_to(JUMP_CLIP_TAKEOFF);
+            } else {
                 active.repeat();
             }
+        } else if clip == Clip::Jump
+            && jump_started
+            && let Some(active) = animation_player.animation_mut(node)
+        {
+            // Another jump, in a row: the clip starts again.
+            active.replay();
+            active.seek_to(JUMP_CLIP_TAKEOFF);
         }
     }
 }
@@ -370,4 +448,70 @@ fn player_color(id: PlayerId) -> Color {
     // Fibonacci hashing spreads any kind of id evenly around the color wheel.
     let hue = (id.0.to_bits().wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as f32 / (1 << 24) as f32;
     Color::hsl(hue * 360.0, 0.55, 0.35)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Feeds `seconds` of steady motion at `speed`, with frames lasting `frame_times` in turn.
+    fn run(motion: &mut Motion, speed: f32, seconds: f32, frame_times: &[f32]) -> Vec<f32> {
+        let (mut elapsed, mut i, mut estimates) = (0.0, 0, Vec::new());
+        while elapsed < seconds {
+            let dt = frame_times[i % frame_times.len()];
+            estimates.push(motion.observe(dt, speed * dt));
+            elapsed += dt;
+            i += 1;
+        }
+        estimates
+    }
+
+    #[test]
+    fn steady_run_keeps_running_whatever_the_frame_pacing() {
+        // Uneven frames, like a 64 Hz simulation shown at ~30 fps: a few slow ones among them.
+        for frame_times in [
+            vec![1.0 / 30.0],
+            vec![1.0 / 30.0, 1.0 / 30.0, 1.0 / 20.0, 1.0 / 60.0, 1.0 / 14.0],
+            vec![1.0 / 144.0, 1.0 / 144.0, 1.0 / 40.0],
+        ] {
+            let mut motion = Motion::default();
+            let mut clip = Clip::Idle;
+            let mut changes = 0;
+            for speed in run(&mut motion, player::RUN_SPEED, 6.0, &frame_times) {
+                let next = choose_clip(clip, speed, true);
+                changes += usize::from(next != clip);
+                clip = next;
+            }
+            // Idle -> Walk -> Run while accelerating from standing still, then no more changes.
+            assert!(changes <= 2, "{changes} clip changes with frames {frame_times:?}");
+            assert_eq!(clip, Clip::Run);
+        }
+    }
+
+    #[test]
+    fn steady_walk_stays_walking() {
+        let mut motion = Motion::default();
+        let mut clip = Clip::Idle;
+        let frames = [1.0 / 30.0, 1.0 / 14.0, 1.0 / 60.0];
+        for speed in run(&mut motion, player::WALK_SPEED, 6.0, &frames) {
+            clip = choose_clip(clip, speed, true);
+        }
+        assert_eq!(clip, Clip::Walk);
+    }
+
+    #[test]
+    fn stopping_and_jumping_still_react() {
+        let mut motion = Motion::default();
+        run(&mut motion, player::RUN_SPEED, 2.0, &[1.0 / 60.0]);
+        let speeds = run(&mut motion, 0.0, 0.6, &[1.0 / 60.0]);
+        assert_eq!(choose_clip(Clip::Run, *speeds.last().unwrap(), true), Clip::Idle);
+        assert_eq!(choose_clip(Clip::Run, player::RUN_SPEED, false), Clip::Jump);
+    }
+
+    #[test]
+    fn run_and_walk_do_not_flip_inside_the_hysteresis_band() {
+        let middle = (player::WALK_SPEED + player::RUN_SPEED) / 2.0;
+        assert_eq!(choose_clip(Clip::Run, middle, true), Clip::Run);
+        assert_eq!(choose_clip(Clip::Walk, middle, true), Clip::Walk);
+    }
 }
