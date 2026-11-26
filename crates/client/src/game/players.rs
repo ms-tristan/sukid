@@ -378,11 +378,12 @@ fn animate(
             jump_started,
         } = motion.footing(dt, on_ground, lifted);
         let clip = choose_clip(motion.clip, speed, grounded);
-        motion.clip = clip;
         let node = character.nodes[clip as usize];
         let Ok((mut animation_player, mut transitions)) = animation_players.get_mut(rig) else {
             continue;
         };
+        // Only recorded once it can be played: the next choice depends on the clip playing.
+        motion.clip = clip;
         if !animation_player.is_playing_animation(node) {
             let active = transitions.play(&mut animation_player, node, CLIP_BLEND);
             if clip == Clip::Jump {
