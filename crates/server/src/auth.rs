@@ -10,11 +10,12 @@ use bevy::tasks::IoTaskPool;
 use core::net::SocketAddr;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
-use lightyear::netcode::{ConnectToken, Key};
+use lightyear::netcode::{ConnectToken, Key, USER_DATA_BYTES};
 use std::io;
 use std::sync::Arc;
 use sukid_shared::auth::{self, DenyReason, HANDSHAKE_TIMEOUT, TokenRequest, TokenResponse};
 use sukid_shared::config::PROTOCOL_ID;
+use sukid_shared::names::PlayerName;
 
 /// Seconds without receiving any packet after which a connection is dropped (written in tokens).
 pub(crate) const CONNECTION_TIMEOUT_SECS: i32 = 5;
@@ -43,10 +44,14 @@ impl TokenIssuer {
         if request.protocol_id != PROTOCOL_ID {
             return TokenResponse::Denied(DenyReason::IncompatibleVersion);
         }
+        // The client checked it already: only a modified one sends an invalid name.
+        let Ok(name) = PlayerName::new(&request.name) else {
+            return TokenResponse::Denied(DenyReason::InvalidName);
+        };
         // Client ids are random 64-bit values: unpredictable, and collisions are negligible (the
         // game server would refuse a duplicate anyway).
         let client_id = rand::random();
-        match self.connect_token(client_id, request.server_addr) {
+        match self.connect_token(client_id, request.server_addr, &name) {
             Ok(connect_token) => TokenResponse::Granted { connect_token },
             Err(error) => {
                 error!("Failed to generate a connect token: {error}");
@@ -55,9 +60,16 @@ impl TokenIssuer {
         }
     }
 
-    fn connect_token(&self, client_id: u64, public_addr: SocketAddr) -> Result<Vec<u8>> {
+    fn connect_token(
+        &self,
+        client_id: u64,
+        public_addr: SocketAddr,
+        name: &PlayerName,
+    ) -> Result<Vec<u8>> {
         let token = ConnectToken::build(public_addr, PROTOCOL_ID, client_id, self.private_key)
             .internal_addresses(self.game_addr)?
+            // Encrypted with the rest of the private part: netcode hands it back on connection.
+            .user_data(name.to_user_data::<USER_DATA_BYTES>())
             .expire_seconds(TOKEN_EXPIRY_SECS)
             .timeout_seconds(CONNECTION_TIMEOUT_SECS)
             .generate()?;
@@ -135,6 +147,7 @@ mod tests {
         TokenRequest {
             protocol_id,
             server_addr: "203.0.113.7:7777".parse().unwrap(),
+            name: "Carl".into(),
         }
     }
 
@@ -152,6 +165,16 @@ mod tests {
         assert_eq!(
             issuer().respond(&request(PROTOCOL_ID ^ 1)),
             TokenResponse::Denied(DenyReason::IncompatibleVersion)
+        );
+    }
+
+    #[test]
+    fn denies_invalid_names() {
+        let mut invalid = request(PROTOCOL_ID);
+        invalid.name = "\u{202e}".into();
+        assert_eq!(
+            issuer().respond(&invalid),
+            TokenResponse::Denied(DenyReason::InvalidName)
         );
     }
 

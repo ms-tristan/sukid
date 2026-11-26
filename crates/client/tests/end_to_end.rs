@@ -13,16 +13,22 @@ use sukid_client::connection::{ConnectionStatus, JoinServer, LeaveServer, Server
 use sukid_server::{ServerListenAddr, ServerPlugin, ServerSettings};
 use sukid_shared::aim::Aim;
 use sukid_shared::arena;
+use sukid_shared::chat::{ChatChannel, ChatLine, SendChat};
 use sukid_shared::city::DROP_TOWER_TOP;
+use sukid_shared::emotes::{Emote, EmoteKind, PlayEmote};
 use sukid_shared::inventory::{HotbarSlot, Inventory, SLOT_COUNT, SelectedSlot};
 use sukid_shared::items::{ItemKind, LastUse};
 use sukid_shared::life::{DeathCause, Life};
+use sukid_shared::names::PlayerName;
 use sukid_shared::player::{MAX_HEALTH, RADIUS, RUN_SPEED, WALK_SPEED, eye_position};
 use sukid_shared::props::{Grabbed, PropKind};
 use sukid_shared::protocol::{
     Actions, Health, Orientation, PlayerId, PlayerInput, Position, Stance,
 };
 use sukid_shared::ragdoll::{BodyPart, Corpse};
+use sukid_shared::voice::{
+    BLOCK_BYTES, MAX_PACKET_BYTES, VOICE_RANGE, VoiceChannel, VoiceFrame, VoicePacket,
+};
 
 // 0.7 × RUN_SPEED is above WALK_SPEED: walking could not cover it.
 const _: () = assert!(0.7 * RUN_SPEED > 1.1 * WALK_SPEED);
@@ -39,6 +45,25 @@ fn send_test_input(
 ) {
     for mut state in &mut states {
         state.0 = input.0;
+    }
+}
+
+/// The messages of a kind a test client received, in order.
+#[derive(Resource)]
+struct Inbox<M>(Vec<M>);
+
+impl<M> Default for Inbox<M> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+fn collect<M: Send + Sync + 'static>(
+    mut receivers: Query<&mut MessageReceiver<M>>,
+    mut inbox: ResMut<Inbox<M>>,
+) {
+    for mut receiver in &mut receivers {
+        inbox.0.extend(receiver.receive());
     }
 }
 
@@ -71,6 +96,10 @@ impl Harness {
     }
 
     fn add_client(&mut self) -> usize {
+        self.add_named_client("Tester")
+    }
+
+    fn add_named_client(&mut self, name: &str) -> usize {
         let mut client = App::new();
         client.add_plugins((MinimalPlugins, StatesPlugin));
         client.add_plugins(ClientNetworkPlugin {
@@ -82,13 +111,17 @@ impl Harness {
             FixedPreUpdate,
             send_test_input.in_set(InputSystems::WriteClientInputs),
         );
+        client.init_resource::<Inbox<ChatLine>>();
+        client.init_resource::<Inbox<VoiceFrame>>();
+        client.add_systems(Update, (collect::<ChatLine>, collect::<VoiceFrame>));
         client.finish();
         client.cleanup();
         let server = ServerAddress {
             host: "127.0.0.1".into(),
             port: self.port,
         };
-        client.world_mut().trigger(JoinServer(server));
+        let name = PlayerName::new(name).unwrap();
+        client.world_mut().trigger(JoinServer { server, name });
         self.clients.push(client);
         self.clients.len() - 1
     }
@@ -166,7 +199,11 @@ impl Harness {
 
     /// Connects a client, and waits for it to control its player.
     fn join(&mut self) -> (usize, PeerId) {
-        let client = self.add_client();
+        self.join_as("Tester")
+    }
+
+    fn join_as(&mut self, name: &str) -> (usize, PeerId) {
+        let client = self.add_named_client(name);
         self.run_until("the client to connect", |h| {
             h.status(client) == ConnectionStatus::Connected
         });
@@ -286,6 +323,30 @@ impl Harness {
             .iter(world)
             .find(|(id, _)| id.0 == peer)
             .map(|(_, health)| health.current())
+    }
+
+    /// Sends a message from a client to the server, as the game would.
+    fn send_message<M: Send + Sync + 'static, C: Send + Sync + 'static>(
+        &mut self,
+        client: usize,
+        message: M,
+    ) {
+        let world = self.clients[client].world_mut();
+        let mut query = world.query_filtered::<&mut MessageSender<M>, With<Client>>();
+        query.single_mut(world).unwrap().send::<C>(message);
+    }
+
+    /// The chat lines a client received.
+    fn chat(&self, client: usize) -> &[ChatLine] {
+        &self.clients[client].world().resource::<Inbox<ChatLine>>().0
+    }
+
+    /// The voice frames a client received.
+    fn voices(&self, client: usize) -> &[VoiceFrame] {
+        &self.clients[client]
+            .world()
+            .resource::<Inbox<VoiceFrame>>()
+            .0
     }
 
     /// A player as seen by a client: its entity, position, and whether it's predicted.
@@ -876,4 +937,113 @@ fn players_are_hurt_die_and_come_back() {
             .is_some_and(|(_, predicted, _)| predicted.distance(spawn) < 0.02)
     });
     assert_eq!(parts(&mut harness, Some(b)), BodyPart::ALL.len());
+}
+
+#[test]
+fn players_have_names_and_talk_emote_and_speak() {
+    let mut harness = Harness::new();
+    let (a, peer_a) = harness.join_as("Carl");
+    // The same name again: the server tells them apart.
+    let (b, peer_b) = harness.join_as(" Carl ");
+    let name = |h: &mut Harness, client, peer| {
+        h.player::<PlayerName>(client, peer)
+            .map(|name| name.as_str().to_owned())
+    };
+    assert_eq!(name(&mut harness, None, peer_a).as_deref(), Some("Carl"));
+    assert_eq!(name(&mut harness, None, peer_b).as_deref(), Some("Carl 2"));
+    harness.run_until("B to see A's name, and A B's", |h| {
+        name(h, Some(b), peer_a).as_deref() == Some("Carl")
+            && name(h, Some(a), peer_b).as_deref() == Some("Carl 2")
+    });
+    harness.run_until("A to hear that B joined", |h| {
+        h.chat(a).iter().any(|line| {
+            matches!(line, ChatLine::Joined { player, name } if *player == peer_b && name.as_str() == "Carl 2")
+        })
+    });
+
+    // Chat: the server cleans the text, and says who spoke, whatever the client claims.
+    harness.send_message::<_, ChatChannel>(a, SendChat("  hello\u{202e}   world ".into()));
+    let said_by_a = |line: &ChatLine| match line {
+        ChatLine::Said {
+            speaker,
+            name,
+            text,
+        } if *speaker == peer_a => {
+            assert_eq!(name.as_str(), "Carl");
+            Some(text.clone())
+        }
+        _ => None,
+    };
+    harness.run_until("B to read A's message", |h| {
+        h.chat(b).iter().filter_map(said_by_a).count() == 1
+    });
+    assert_eq!(
+        harness.chat(b).iter().find_map(said_by_a).as_deref(),
+        Some("hello world")
+    );
+    // A flood is cut short.
+    for i in 0..20 {
+        harness.send_message::<_, ChatChannel>(a, SendChat(format!("spam {i}")));
+    }
+    harness.run_for(Duration::from_millis(500));
+    let said = harness.chat(b).iter().filter_map(said_by_a).count();
+    assert!((3..10).contains(&said), "{said} messages got through");
+
+    // Emotes: the server starts them for everyone to see, and moving ends them.
+    let emote = |h: &mut Harness, client| h.player::<Emote>(client, peer_a).map(|emote| emote.0);
+    harness.send_message::<_, ChatChannel>(a, PlayEmote(EmoteKind::Wave));
+    harness.run_until("B to see A wave", |h| {
+        emote(h, Some(b)) == Some(Some(EmoteKind::Wave))
+    });
+    harness.set_input(a, Vec2::X);
+    harness.run_until("A's wave to stop as A walks", |h| {
+        emote(h, None) == Some(None) && emote(h, Some(b)) == Some(None)
+    });
+    // A moving player can't start one.
+    harness.run_for(Duration::from_secs(1));
+    harness.send_message::<_, ChatChannel>(a, PlayEmote(EmoteKind::Dance));
+    harness.run_for(Duration::from_millis(300));
+    assert_eq!(emote(&mut harness, None), Some(None));
+    harness.set_input(a, Vec2::ZERO);
+
+    // Voice: forwarded to those close enough, tagged with the speaker, never back to it.
+    let (_, at_a) = harness.server_player(peer_a).unwrap();
+    harness.teleport(b, peer_b, at_a + Vec3::X);
+    let packet = |sequence| VoicePacket {
+        sequence,
+        blocks: (0..MAX_PACKET_BYTES).map(|i| i as u8).collect(),
+    };
+    harness.send_message::<_, VoiceChannel>(a, packet(7));
+    // Not whole blocks: dropped.
+    let mut broken = packet(8);
+    broken.blocks.truncate(BLOCK_BYTES + 1);
+    harness.send_message::<_, VoiceChannel>(a, broken);
+    harness.run_until("B to hear A", |h| !h.voices(b).is_empty());
+    harness.run_for(Duration::from_millis(200));
+    let frame = &harness.voices(b)[0];
+    assert_eq!(frame.speaker, peer_a);
+    assert_eq!((frame.sequence, &frame.blocks), (7, &packet(7).blocks));
+    assert_eq!(
+        harness.voices(b).len(),
+        1,
+        "the broken packet was forwarded"
+    );
+    assert!(harness.voices(a).is_empty(), "A heard itself");
+
+    // Out of earshot, B hears nothing.
+    let side = Vec3::X * arena::HALF_EXTENT.x * 0.8;
+    harness.teleport(a, peer_a, -side);
+    harness.teleport(b, peer_b, side);
+    assert!(2.0 * side.length() > VOICE_RANGE);
+    harness.send_message::<_, VoiceChannel>(a, packet(9));
+    harness.run_for(Duration::from_millis(300));
+    assert_eq!(harness.voices(b).len(), 1, "B heard A from afar");
+
+    // Leaving is announced.
+    harness.clients[b].world_mut().trigger(LeaveServer);
+    harness.run_until("A to hear that B left", |h| {
+        h.chat(a)
+            .iter()
+            .any(|line| matches!(line, ChatLine::Left { player, .. } if *player == peer_b))
+    });
 }

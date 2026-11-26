@@ -7840,6 +7840,7 @@ dependencies = [
  "async-net",
  "bevy",
  "clap",
+ "cpal",
  "dirs",
  "lightyear",
  "ron",

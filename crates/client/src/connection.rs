@@ -22,6 +22,7 @@ use lightyear::prelude::*;
 use std::io;
 use sukid_shared::auth::{self, DenyReason, HANDSHAKE_TIMEOUT, TokenRequest, TokenResponse};
 use sukid_shared::config::{DEFAULT_PORT, PROTOCOL_ID};
+use sukid_shared::names::PlayerName;
 use sukid_shared::protocol::{PlayerId, PlayerInput};
 
 /// The address of a game server. As a resource: the server proposed in the menu.
@@ -41,9 +42,12 @@ impl Default for ServerAddress {
     }
 }
 
-/// Joins a server. Ignored while already connecting or connected.
+/// Joins a server under a name. Ignored while already connecting or connected.
 #[derive(Event, Clone, Debug)]
-pub struct JoinServer(pub ServerAddress);
+pub struct JoinServer {
+    pub server: ServerAddress,
+    pub name: PlayerName,
+}
 
 /// Leaves the server, or cancels the ongoing connection attempt.
 #[derive(Event, Clone, Copy, Debug, Default)]
@@ -137,10 +141,10 @@ fn join(
     if status.is_active() {
         return;
     }
-    let server = trigger.0.clone();
-    info!("Joining {}:{}", server.host, server.port);
+    let JoinServer { server, name } = trigger.event().clone();
+    info!("Joining {}:{} as {name}", server.host, server.port);
     *proposed_server = server.clone();
-    let request = IoTaskPool::get().spawn(request_token(server));
+    let request = IoTaskPool::get().spawn(request_token(server, name));
     commands.entity(*client).insert(PendingToken(request));
     *status = ConnectionStatus::RequestingToken;
 }
@@ -261,7 +265,7 @@ fn take_control(
     }
 }
 
-async fn request_token(server: ServerAddress) -> Result<Ticket, JoinError> {
+async fn request_token(server: ServerAddress, name: PlayerName) -> Result<Ticket, JoinError> {
     // Also accept IPv6 addresses written between brackets, as in URLs.
     let host = server
         .host
@@ -284,6 +288,7 @@ async fn request_token(server: ServerAddress) -> Result<Ticket, JoinError> {
         let request = TokenRequest {
             protocol_id: PROTOCOL_ID,
             server_addr,
+            name: name.into(),
         };
         auth::send(&mut stream, &request).await?;
         auth::receive::<TokenResponse>(&mut stream).await

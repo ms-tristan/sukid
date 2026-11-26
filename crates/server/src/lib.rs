@@ -7,8 +7,11 @@
 // `clippy.toml`).
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
+mod allowance;
 mod auth;
+mod chat;
 mod combat;
+mod emotes;
 mod grabs;
 mod items;
 mod level;
@@ -18,6 +21,7 @@ mod players;
 mod props;
 mod ragdolls;
 mod settings;
+mod voice;
 
 pub use network::ServerListenAddr;
 pub use settings::{PRIVATE_KEY_ENV, ServerSettings, SettingsError, parse_private_key};
@@ -50,6 +54,12 @@ impl Plugin for ServerPlugin {
             items::plugin,
             combat::plugin,
             ragdolls::plugin,
+        ))
+        .add_plugins((
+            allowance::plugin,
+            chat::plugin,
+            emotes::plugin,
+            voice::plugin,
         ));
     }
 }

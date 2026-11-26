@@ -55,6 +55,7 @@ pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         PostUpdate,
         pose_arms
+            .in_set(ArmPoseSystems)
             .after(AnimationSystems)
             .before(TransformSystems::Propagate)
             .run_if(in_state(AppState::InGame)),
@@ -289,14 +290,14 @@ fn arm_target(shown: &ShownUse, item: Option<ItemKind>, aim: Option<Vec3>) -> Op
 }
 
 /// The bones of a player's arm, in the space of the player, as the clip and then this pose them.
-struct Arm<'a, 'w, 's, 't> {
-    transforms: &'a mut Query<'w, 's, &'t mut Transform>,
+pub(super) struct Arm<'a, 'w, 's, 't> {
+    pub transforms: &'a mut Query<'w, 's, &'t mut Transform>,
 }
 
 impl Arm<'_, '_, '_, '_> {
     /// Where `chain`'s last entity is, in the space of the player (each one is the child of the
     /// previous one, and the first one a child of the player).
-    fn compose(&self, chain: &[Entity]) -> Option<Transform> {
+    pub fn compose(&self, chain: &[Entity]) -> Option<Transform> {
         chain.iter().try_fold(Transform::IDENTITY, |space, entity| {
             Some(space.mul_transform(*self.transforms.get(*entity).ok()?))
         })
@@ -304,7 +305,7 @@ impl Arm<'_, '_, '_, '_> {
 
     /// Turns `bone` (a child of `parent`, in the space of the player) towards `rotation`, by
     /// `weight`. Returns where it ends up.
-    fn turn(
+    pub fn turn(
         &mut self,
         parent: &Transform,
         bone: Entity,
@@ -319,7 +320,7 @@ impl Arm<'_, '_, '_, '_> {
     }
 
     /// Points a bone (its `Y` axis, which runs along it) in `direction`.
-    fn point(
+    pub fn point(
         &mut self,
         parent: &Transform,
         bone: Entity,
@@ -333,7 +334,12 @@ impl Arm<'_, '_, '_, '_> {
     }
 }
 
-/// Poses the arm of each player over its clip, and puts its hand (what it holds) at the end.
+/// Where the arm holding an item is posed, over the clips and gestures.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct ArmPoseSystems;
+
+/// Poses the arm of each player over its clip (and its gesture), and puts its hand (what it holds)
+/// at the end.
 fn pose_arms(
     time: Res<Time>,
     mut players: Query<(&Hand, &ArmBones, &mut ShownUse, &Aiming, &Heading)>,

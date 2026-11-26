@@ -2,14 +2,20 @@
 //!
 //! The server is the only authority. Clients never replicate anything: the only way they can act
 //! on the world is by sending a [`PlayerInput`] every tick, which the server validates and applies.
+//! Besides, they talk: chat messages, emote requests and voice packets, which the server checks
+//! too before passing them on (see [`crate::chat`], [`crate::emotes`] and [`crate::voice`]).
 
 use crate::aim::{Aim, Aiming};
+use crate::chat::{ChatChannel, ChatLine, SendChat};
+use crate::emotes::{Emote, PlayEmote};
 use crate::inventory::{HotbarSlot, Inventory, SelectedSlot};
 use crate::items::LastUse;
 use crate::life::Life;
+use crate::names::PlayerName;
 use crate::player;
 use crate::props::{Grabbed, PropKind};
 use crate::ragdoll::Corpse;
+use crate::voice::{VoiceChannel, VoiceFrame, VoicePacket};
 use bevy::curve::{Curve, Ease, FunctionCurve, Interval};
 use bevy::ecs::entity::MapEntities;
 use bevy::math::ops;
@@ -38,6 +44,8 @@ impl Plugin for ProtocolPlugin {
         // Server -> clients. The owning client predicts its player (rolling back when the server
         // disagrees, with a smoothed visual correction); other clients interpolate between updates.
         app.component::<PlayerId>().replicate_once();
+        // Chosen before joining, and sealed in the connect token: it never changes.
+        app.component::<PlayerName>().replicate_once();
         // Server-authoritative: replicated as-is, never predicted nor written by a client.
         app.component::<Health>().replicate();
         // Also decided by the server alone. The owner predicts it all the same: it stops its
@@ -89,6 +97,34 @@ impl Plugin for ProtocolPlugin {
             .add_linear_interpolation();
         app.component::<Grabbed>().replicate();
         app.component::<Corpse>().replicate_once();
+
+        // Gestures are decided by the server, and shown as they come: nobody predicts them.
+        app.component::<Emote>().replicate();
+
+        // What players say to each other. Chat lines and emote requests must all arrive, in order.
+        app.add_channel::<ChatChannel>(ChannelSettings {
+            mode: ChannelMode::OrderedReliable(ReliableSettings::default()),
+            ..default()
+        })
+        .add_direction(NetworkDirection::Bidirectional);
+        app.register_message::<SendChat>()
+            .add_direction(NetworkDirection::ClientToServer);
+        app.register_message::<PlayEmote>()
+            .add_direction(NetworkDirection::ClientToServer);
+        app.register_message::<ChatLine>()
+            .add_direction(NetworkDirection::ServerToClient);
+        // Voice must arrive at once or not at all: a resent packet would come too late to play.
+        app.add_channel::<VoiceChannel>(ChannelSettings {
+            mode: ChannelMode::UnorderedUnreliable,
+            // A packet left behind by the bandwidth limiter is stale by the next frame.
+            retry_unsent_messages: false,
+            ..default()
+        })
+        .add_direction(NetworkDirection::Bidirectional);
+        app.register_message::<VoicePacket>()
+            .add_direction(NetworkDirection::ClientToServer);
+        app.register_message::<VoiceFrame>()
+            .add_direction(NetworkDirection::ServerToClient);
     }
 }
 
@@ -474,6 +510,11 @@ impl Actions {
     /// These buttons, plus `actions` if `held`.
     pub const fn with(self, actions: Self, held: bool) -> Self {
         if held { Self(self.0 | actions.0) } else { self }
+    }
+
+    /// Whether any button of `actions` is held.
+    pub const fn intersects(self, actions: Self) -> bool {
+        self.0 & actions.0 != 0
     }
 
     /// These buttons, except those of `actions`.

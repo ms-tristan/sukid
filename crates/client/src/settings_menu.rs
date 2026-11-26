@@ -6,11 +6,12 @@
 
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect};
+use crate::microphone::{InputDevices, Microphone};
 use crate::settings::{
     self, Action, ButtonMode, DisplayMode, InputButton, Resolution, SaveSettings, ScreenFilter,
     Settings, Slot,
 };
-use crate::ui::{self, BackButton, StepChoice, ValueText, palette};
+use crate::ui::{self, BackButton, CONTROL_WIDTH, StepChoice, ValueText, palette};
 use bevy::diagnostic::FrameCount;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::tab_navigation::TabGroup;
@@ -61,12 +62,14 @@ pub(crate) fn plugin(app: &mut App) {
             sync_controls,
             sync_binding_buttons,
             update_hint,
+            (list_microphones, sync_microphone_choice, test_microphone),
         )
             .run_if(in_state(SettingsMenu::Open)),
     );
     app.add_observer(on_toggle_changed)
         .add_observer(on_slider_changed)
         .add_observer(on_choice_stepped)
+        .add_observer(on_microphone_stepped)
         .add_observer(on_binding_activated)
         .add_observer(on_binding_key);
 }
@@ -159,6 +162,10 @@ enum Control {
         get: fn(&Settings) -> usize,
         set: fn(&mut Settings, usize),
     },
+    /// The input device to talk with: a choice among the devices found when the menu opens.
+    Microphone,
+    /// How loud the microphone is, while push to talk is held.
+    MicrophoneLevel,
 }
 
 const HOLD_OR_TOGGLE: &[&str] = &["Hold", "Toggle"];
@@ -380,6 +387,41 @@ const AUDIO: &[SettingSpec] = &[
             set: |settings, value| settings.audio.mute_in_background = value,
         },
     },
+    SettingSpec {
+        label: "Voice chat",
+        control: Control::Toggle {
+            get: |settings| settings.audio.voice_chat,
+            set: |settings, value| settings.audio.voice_chat = value,
+        },
+    },
+    SettingSpec {
+        label: "Voice volume",
+        control: Control::Slider {
+            get: |settings| settings.audio.voice_volume,
+            set: |settings, value| settings.audio.voice_volume = value,
+            range: settings::VOLUME_RANGE,
+            step: VOLUME_STEP,
+            format: percentage,
+        },
+    },
+    SettingSpec {
+        label: "Microphone",
+        control: Control::Microphone,
+    },
+    SettingSpec {
+        label: "Microphone volume",
+        control: Control::Slider {
+            get: |settings| settings.audio.microphone_volume,
+            set: |settings, value| settings.audio.microphone_volume = value,
+            range: settings::VOLUME_RANGE,
+            step: VOLUME_STEP,
+            format: percentage,
+        },
+    },
+    SettingSpec {
+        label: "Microphone level",
+        control: Control::MicrophoneLevel,
+    },
 ];
 
 /// The widget editing a setting.
@@ -561,6 +603,35 @@ fn spawn_section(commands: &mut Commands, content: Entity, section: Section, set
             Control::Choice { .. } => {
                 commands.spawn((ChildOf(row), ui::stepper(), control));
             }
+            Control::Microphone => {
+                commands.spawn((ChildOf(row), ui::stepper(), MicrophoneChoice));
+            }
+            Control::MicrophoneLevel => {
+                let level = commands
+                    .spawn((
+                        Node {
+                            width: percent(0),
+                            height: percent(100),
+                            ..default()
+                        },
+                        ui::raised(palette::HEALTH).0,
+                        MicrophoneMeter,
+                    ))
+                    .id();
+                commands
+                    .spawn((
+                        ChildOf(row),
+                        Node {
+                            width: CONTROL_WIDTH,
+                            height: px(14),
+                            padding: px(1).all(),
+                            border: px(2).all(),
+                            ..default()
+                        },
+                        ui::sunken(palette::FIELD),
+                    ))
+                    .add_child(level);
+            }
         }
     }
 }
@@ -662,6 +733,8 @@ fn sync_controls(
                 .copied()
                 .unwrap_or_default()
                 .to_owned(),
+            // Shown by their own systems.
+            Control::Microphone | Control::MicrophoneLevel => continue,
         };
         for child in children.iter() {
             if let Ok(mut value_text) = texts.get_mut(child)
@@ -697,13 +770,130 @@ fn sync_binding_buttons(
     }
 }
 
-fn update_hint(section: Res<CurrentSection>, mut hint: Single<&mut Text, With<Hint>>) {
+fn update_hint(
+    section: Res<CurrentSection>,
+    settings: Res<Settings>,
+    microphone: Res<Microphone>,
+    mut hint: Single<&mut Text, With<Hint>>,
+) {
     let text = match section.0 {
-        Section::Bindings => "Enter: change a binding · Delete: unbind it · Escape: back",
-        _ => "Tab or arrows: move · Left/Right: adjust · Escape: back",
+        Section::Bindings => {
+            "Enter: change a binding · Delete: unbind it · Escape: back".to_owned()
+        }
+        Section::Audio if microphone.failed() => {
+            "The microphone could not be opened · Escape: back".to_owned()
+        }
+        Section::Audio if settings.audio.voice_chat => format!(
+            "Hold {} to test the microphone · Left/Right: adjust · Escape: back",
+            settings.bindings.label(Action::PushToTalk)
+        ),
+        _ => "Tab or arrows: move · Left/Right: adjust · Escape: back".to_owned(),
     };
     if hint.0 != text {
-        hint.0 = text.to_owned();
+        hint.0 = text;
+    }
+}
+
+/// The choice of the microphone.
+#[derive(Component, Clone, Copy, Debug)]
+struct MicrophoneChoice;
+
+/// The bar of the microphone's level.
+#[derive(Component, Clone, Copy, Debug)]
+struct MicrophoneMeter;
+
+/// Names longer than this, in characters, are cut: they must fit in the choice.
+const MAX_DEVICE_NAME: usize = 22;
+
+/// Lists the microphones when their choice is shown: one may have been plugged in since.
+fn list_microphones(
+    choices: Query<(), Added<MicrophoneChoice>>,
+    mut devices: ResMut<InputDevices>,
+) {
+    if !choices.is_empty() {
+        devices.refresh();
+    }
+}
+
+/// The choices: the system's default, then every device found.
+fn microphone_options(devices: &InputDevices) -> Vec<Option<String>> {
+    let found = devices
+        .list
+        .iter()
+        .flatten()
+        .map(|(id, _)| Some(id.clone()));
+    core::iter::once(None).chain(found).collect()
+}
+
+fn on_microphone_stepped(
+    step: On<StepChoice>,
+    choices: Query<(), With<MicrophoneChoice>>,
+    devices: Res<InputDevices>,
+    mut settings: ResMut<Settings>,
+) {
+    if !choices.contains(step.entity) {
+        return;
+    }
+    let options = microphone_options(&devices);
+    // A device that isn't connected anymore counts as the default.
+    let current = options
+        .iter()
+        .position(|option| *option == settings.audio.microphone)
+        .unwrap_or_default();
+    let index = (current as i32 + step.delta).rem_euclid(options.len() as i32);
+    settings.audio.microphone = options[index as usize].clone();
+}
+
+fn sync_microphone_choice(
+    settings: Res<Settings>,
+    devices: Res<InputDevices>,
+    choices: Query<&Children, With<MicrophoneChoice>>,
+    mut texts: Query<&mut Text, With<ValueText>>,
+) {
+    let name = match &settings.audio.microphone {
+        None => "System default",
+        Some(id) => match devices.name(id) {
+            Some(name) => name,
+            None if devices.list.is_none() => "…",
+            None => "Not connected",
+        },
+    };
+    let text = if name.chars().count() > MAX_DEVICE_NAME {
+        let cut: String = name.chars().take(MAX_DEVICE_NAME - 1).collect();
+        format!("{}…", cut.trim_end())
+    } else {
+        name.to_owned()
+    };
+    for children in &choices {
+        for child in children.iter() {
+            if let Ok(mut value) = texts.get_mut(child)
+                && value.0 != text
+            {
+                value.0.clone_from(&text);
+            }
+        }
+    }
+}
+
+/// While push to talk is held, the microphone records (nothing is sent) and its level shows.
+fn test_microphone(
+    settings: Res<Settings>,
+    buttons: Res<ButtonInput<InputButton>>,
+    capture: Res<BindingCapture>,
+    mut microphone: ResMut<Microphone>,
+    mut meters: Query<&mut Node, With<MicrophoneMeter>>,
+) {
+    if meters.is_empty() {
+        return;
+    }
+    let testing = settings.audio.voice_chat
+        && capture.button.is_none()
+        && settings.bindings.pressed(Action::PushToTalk, &buttons);
+    if testing {
+        microphone.record(&settings.audio);
+    }
+    for mut meter in &mut meters {
+        meter.width = percent(microphone.level() * 100.0);
     }
 }
 
@@ -928,9 +1118,23 @@ mod tests {
                         assert_eq!(get(&settings), index, "{}", spec.label);
                     }
                 }
+                Control::Microphone | Control::MicrophoneLevel => {}
             }
         }
         assert_ne!(settings, Settings::default());
+    }
+
+    #[test]
+    fn the_default_microphone_comes_first() {
+        let devices = InputDevices {
+            list: Some(vec![("alsa:mic".into(), "Headset".into())]),
+            ..default()
+        };
+        assert_eq!(
+            microphone_options(&devices),
+            [None, Some("alsa:mic".to_owned())]
+        );
+        assert_eq!(microphone_options(&InputDevices::default()), [None]);
     }
 
     #[test]

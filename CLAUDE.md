@@ -33,9 +33,11 @@ README).
   features to `sukid_server` or `sukid_shared`.
 - **Gameplay rules live in `shared` and run in `FixedUpdate`** (64 Hz), deterministically: the
   client replays them for prediction. Movement is the pure function `player::step`.
-- **Clients only send inputs** (`PlayerInput`, 8 bytes, quantized). The server validates every
-  input and decides every action (reach, strength, cooldowns, inventory). Never trust a value from
-  the client that the server can compute.
+- **Clients only send inputs** (`PlayerInput`, 8 bytes, quantized), plus what players say: chat
+  text, emote requests and voice packets, as messages. The server validates every input and
+  message and decides every action (reach, strength, cooldowns, inventory, who spoke). Never trust
+  a value from the client that the server can compute. Messages from clients are rate-limited
+  (`server/allowance.rs`): give a new kind its own allowance.
 - **Bump `PROTOCOL_REVISION`** in `crates/shared/src/config.rs` whenever the wire format or a
   replicated component changes incompatibly. The `Protocol` workflow fails a PR that changes
   `shared/src/protocol.rs` or `auth.rs` without it, unless labelled `protocol-compatible`.
@@ -80,7 +82,7 @@ and sound" in the README.
   No rounded "web" widgets, flat fills or blurred shadows. Text stays readable at 448 lines
   (body 14 to 17 px, captions 11 to 12).
 - **Sound:** 22 kHz, through the PS-ADPCM round trip and, for world sounds, the short reverb of
-  `tools/generate_sounds.py`. World sounds are positioned (`PlaySound::at`) and fade with
+  `tools/generate_sounds.py` (voice: 8 kHz, PS-ADPCM on the wire, the same reverb at playback). World sounds are positioned (`PlaySound::at`) and fade with
   `distance_volume`. Keep the scripts deterministic and the assets free of third-party licences
   (fonts excepted, under the OFL with their licence files).
 - **Check it by eye:** run a server and a client and look at the result (and listen) before

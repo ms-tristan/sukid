@@ -35,6 +35,15 @@ const ARM_BONES: [&str; 4] = [
     "mixamorig:RightForeArm",
     "mixamorig:RightHand",
 ];
+/// The bones of the other arm, which only gestures move.
+const LEFT_ARM_BONES: [&str; 4] = [
+    "mixamorig:LeftShoulder",
+    "mixamorig:LeftArm",
+    "mixamorig:LeftForeArm",
+    "mixamorig:LeftHand",
+];
+/// The bones gestures turn the upper body and the head with.
+const SPINE_BONES: [&str; 3] = ["mixamorig:Spine", "mixamorig:Neck", "mixamorig:Head"];
 /// The glTF animation names of the character's clips, in the order of [`Clip`].
 const CLIPS: [&str; 6] = ["idle", "walk", "run", "jump", "crouch_idle", "crouch_walk"];
 /// A player moving away from where it faces (aiming while walking backwards) plays its walk
@@ -221,6 +230,24 @@ pub(super) struct ArmBones {
     pub hand: Entity,
 }
 
+/// A bone, and the bones it hangs from, from the character's model (a child of the player) down
+/// to its parent.
+#[derive(Clone, Debug)]
+pub(super) struct Bone {
+    pub parents: Vec<Entity>,
+    pub bone: Entity,
+}
+
+/// The other bones that gestures move (the right arm is [`ArmBones`]).
+#[derive(Component, Clone, Debug)]
+pub(super) struct GestureBones {
+    pub left_arm: ArmBones,
+    /// Turns the upper body.
+    pub spine: Bone,
+    pub neck: Bone,
+    pub head: Entity,
+}
+
 /// Filter matching the player controlled by this client.
 pub(super) type LocalPlayer = (With<PlayerVisuals>, With<Controlled>);
 
@@ -341,9 +368,9 @@ fn setup_character(
             .iter_descendants(ready.entity)
             .find(|entity| names.get(*entity).is_ok_and(|n| n.as_str() == name))
     };
-    if let [Some(shoulder), Some(upper_arm), Some(forearm), Some(hand)] = ARM_BONES.map(bone) {
-        // From the shoulder up to the model, then the other way around.
-        let mut chain = vec![shoulder];
+    // From a bone up to the model, then the other way around.
+    let path = |bone: Entity| {
+        let mut chain = vec![bone];
         while let Some(&last) = chain.last()
             && last != ready.entity
             && let Ok(&ChildOf(parent)) = parents.get(last)
@@ -351,11 +378,35 @@ fn setup_character(
             chain.push(parent);
         }
         chain.reverse();
-        commands.entity(player).insert(ArmBones {
-            chain,
+        chain
+    };
+    let arm = |names: [&str; 4]| match names.map(bone) {
+        [Some(shoulder), Some(upper_arm), Some(forearm), Some(hand)] => Some(ArmBones {
+            chain: path(shoulder),
             upper_arm,
             forearm,
             hand,
+        }),
+        _ => None,
+    };
+    let right_arm = arm(ARM_BONES);
+    let left_arm = arm(LEFT_ARM_BONES);
+    if let Some(right_arm) = right_arm {
+        commands.entity(player).insert(right_arm);
+    }
+    let hanging = |bone: Entity| {
+        let mut parents = path(bone);
+        parents.pop();
+        Bone { parents, bone }
+    };
+    if let (Some(left_arm), [Some(spine), Some(neck), Some(head)]) =
+        (left_arm, SPINE_BONES.map(bone))
+    {
+        commands.entity(player).insert(GestureBones {
+            left_arm,
+            spine: hanging(spine),
+            neck: hanging(neck),
+            head,
         });
     }
 }
@@ -576,9 +627,18 @@ fn hide_the_dead(
 
 /// A distinct, stable color per player.
 pub(super) fn player_color(peer: PeerId) -> Color {
+    Color::hsl(player_hue(peer), 0.55, 0.35)
+}
+
+/// The player's color, light enough for its name to stand out in the interface.
+pub(super) fn name_color(peer: PeerId) -> Color {
+    Color::hsl(player_hue(peer), 0.8, 0.7)
+}
+
+fn player_hue(peer: PeerId) -> f32 {
     // Fibonacci hashing spreads any kind of id evenly around the color wheel.
     let hue = (peer.to_bits().wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as f32 / (1 << 24) as f32;
-    Color::hsl(hue * 360.0, 0.55, 0.35)
+    hue * 360.0
 }
 
 #[cfg(test)]

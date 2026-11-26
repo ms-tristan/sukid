@@ -29,7 +29,7 @@ const MAX_SOUND_DURATION: Duration = Duration::from_secs(5);
 
 /// Positions are scaled by this before panning: Bevy would also make sounds fainter beyond one
 /// (scaled) meter, which callers already do their own way. Up to 50 m, only the panning applies.
-const SPATIAL_SCALE: f32 = 0.02;
+pub(crate) const SPATIAL_SCALE: f32 = 0.02;
 
 const AMBIENCE: &str = "sounds/ambience_city.wav";
 
@@ -50,6 +50,8 @@ pub(crate) enum SoundEffect {
     Confirm,
     /// A menu was closed, or an action cancelled.
     Back,
+    /// A player said something in the chat.
+    Chat,
     Footstep,
     Jump,
     Land,
@@ -70,10 +72,11 @@ pub(crate) enum SoundEffect {
 }
 
 impl SoundEffect {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 15] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
+        Self::Chat,
         Self::Footstep,
         Self::Jump,
         Self::Land,
@@ -93,6 +96,7 @@ impl SoundEffect {
             Self::Focus => "sounds/ui_focus.wav",
             Self::Confirm => "sounds/ui_confirm.wav",
             Self::Back => "sounds/ui_back.wav",
+            Self::Chat => "sounds/ui_chat.wav",
             Self::Footstep => "sounds/footstep.wav",
             Self::Jump => "sounds/jump.wav",
             Self::Land => "sounds/land.wav",
@@ -109,7 +113,7 @@ impl SoundEffect {
 
     fn category(self) -> SoundCategory {
         match self {
-            Self::Focus | Self::Confirm | Self::Back => SoundCategory::Interface,
+            Self::Focus | Self::Confirm | Self::Back | Self::Chat => SoundCategory::Interface,
             Self::Footstep
             | Self::Jump
             | Self::Land
