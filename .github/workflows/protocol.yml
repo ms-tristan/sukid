@@ -1,0 +1,33 @@
+name: Protocol
+
+# A client and a server with different wire formats must refuse each other instead of misreading
+# packets: changing the protocol without bumping PROTOCOL_REVISION breaks that silently.
+# Add the `protocol-compatible` label to a PR whose protocol change is compatible (docs, renames...).
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths:
+      - crates/shared/src/protocol.rs
+      - crates/shared/src/auth.rs
+
+permissions:
+  contents: read
+
+jobs:
+  revision:
+    name: PROTOCOL_REVISION bumped
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'protocol-compatible') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff "$BASE"...HEAD -- crates/shared/src/config.rs | grep -q '^+const PROTOCOL_REVISION'; then
+            echo "PROTOCOL_REVISION was bumped."
+            exit 0
+          fi
+          echo "::error file=crates/shared/src/config.rs::The protocol changed (protocol.rs or auth.rs) but PROTOCOL_REVISION didn't. Bump it, or add the 'protocol-compatible' label if old clients and servers still understand each other."
+          exit 1
