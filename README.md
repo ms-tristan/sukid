@@ -124,7 +124,7 @@ directory during development.
 
 ## Deployment
 
-Each push to `master` publishes a server image, and each release a versioned one:
+Each push to `main` publishes a server image, and each release a versioned one:
 
 ```sh
 docker run -d --name sukid -p 7777:7777/udp -p 7777:7777/tcp ghcr.io/ms-tristan/sukid-server:latest
@@ -154,7 +154,7 @@ Continuous integration ([`ci.yml`](.github/workflows/ci.yml)):
 | Trigger | Jobs |
 | --- | --- |
 | Pull request | Format, Clippy, Test, cargo-deny (vulnerabilities, licenses, sources) |
-| Push to `master` | The above, plus MSRV check, Linux release build, server image on GHCR |
+| Push to `main` | The above, plus MSRV check, Linux release build, server image on GHCR |
 | `v*` tag | The above, plus Windows build and GitHub Release |
 
 Dependabot opens grouped weekly updates for Cargo and GitHub Actions. Bevy, Lightyear and Avian
