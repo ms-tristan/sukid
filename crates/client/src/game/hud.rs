@@ -44,29 +44,29 @@ fn spawn_hud(mut commands: Commands) {
             width: percent(100),
             justify_content: JustifyContent::SpaceBetween,
             align_items: AlignItems::Center,
-            column_gap: px(12),
-            padding: px(12).all(),
+            column_gap: px(8),
+            padding: px(10).all(),
             ..default()
         },
         children![
             (
                 Node {
-                    width: px(220),
-                    height: px(14),
-                    border: px(1).all(),
-                    border_radius: BorderRadius::all(px(7)),
+                    width: px(130),
+                    height: px(12),
+                    padding: px(1).all(),
+                    border: px(2).all(),
                     ..default()
                 },
-                BackgroundColor(palette::OVERLAY),
-                BorderColor::all(palette::BORDER),
+                ui::sunken(palette::FIELD),
+                Outline::new(px(1), px(0), Color::BLACK),
+                ui::hard_shadow(2.0),
                 children![(
                     Node {
                         width: percent(100),
                         height: percent(100),
-                        border_radius: BorderRadius::all(px(6)),
                         ..default()
                     },
-                    BackgroundColor(palette::HEALTH),
+                    ui::raised(palette::HEALTH).0,
                     HealthBar,
                 )],
             ),

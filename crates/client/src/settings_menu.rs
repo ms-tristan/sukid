@@ -7,7 +7,8 @@
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect};
 use crate::settings::{
-    self, Action, ButtonMode, DisplayMode, InputButton, SaveSettings, Settings, Slot,
+    self, Action, ButtonMode, DisplayMode, InputButton, Resolution, SaveSettings, ScreenFilter,
+    Settings, Slot,
 };
 use crate::ui::{self, BackButton, StepChoice, ValueText, palette};
 use bevy::diagnostic::FrameCount;
@@ -287,13 +288,37 @@ const VIDEO: &[SettingSpec] = &[
         },
     },
     SettingSpec {
-        label: "Render scale",
-        control: Control::Slider {
-            get: |settings| settings.video.render_scale,
-            set: |settings, value| settings.video.render_scale = value,
-            range: settings::RENDER_SCALE_RANGE,
-            step: 0.05,
-            format: percentage,
+        label: "Resolution",
+        control: Control::Choice {
+            options: &["448 lines", "Native"],
+            get: |settings| match settings.video.resolution {
+                Resolution::Authentic => 0,
+                Resolution::Native => 1,
+            },
+            set: |settings, index| {
+                settings.video.resolution = if index == 1 {
+                    Resolution::Native
+                } else {
+                    Resolution::Authentic
+                };
+            },
+        },
+    },
+    SettingSpec {
+        label: "Screen filter",
+        control: Control::Choice {
+            options: &["Off", "Composite"],
+            get: |settings| match settings.video.screen_filter {
+                ScreenFilter::Off => 0,
+                ScreenFilter::Composite => 1,
+            },
+            set: |settings, index| {
+                settings.video.screen_filter = if index == 1 {
+                    ScreenFilter::Composite
+                } else {
+                    ScreenFilter::Off
+                };
+            },
         },
     },
     SettingSpec {
@@ -301,13 +326,6 @@ const VIDEO: &[SettingSpec] = &[
         control: Control::Toggle {
             get: |settings| settings.video.shadows,
             set: |settings, value| settings.video.shadows = value,
-        },
-    },
-    SettingSpec {
-        label: "Anti-aliasing",
-        control: Control::Toggle {
-            get: |settings| settings.video.anti_aliasing,
-            set: |settings, value| settings.video.anti_aliasing = value,
         },
     },
 ];
@@ -340,6 +358,16 @@ const AUDIO: &[SettingSpec] = &[
         control: Control::Slider {
             get: |settings| settings.audio.interface_volume,
             set: |settings, value| settings.audio.interface_volume = value,
+            range: settings::VOLUME_RANGE,
+            step: VOLUME_STEP,
+            format: percentage,
+        },
+    },
+    SettingSpec {
+        label: "Ambience volume",
+        control: Control::Slider {
+            get: |settings| settings.audio.ambience_volume,
+            set: |settings, value| settings.audio.ambience_volume = value,
             range: settings::VOLUME_RANGE,
             step: VOLUME_STEP,
             format: percentage,
@@ -451,14 +479,14 @@ fn spawn_menu(
         ui::caption(""),
         Hint,
         Node {
-            margin: px(8).top(),
+            margin: px(4).top(),
             ..default()
         },
     ));
     commands.spawn((
         ChildOf(panel),
         Node {
-            column_gap: px(12),
+            column_gap: px(8),
             justify_content: JustifyContent::End,
             ..default()
         },
@@ -503,7 +531,7 @@ fn spawn_section(commands: &mut Commands, content: Entity, section: Section, set
             for slot in Slot::ALL {
                 commands.spawn((
                     ChildOf(row),
-                    ui::field_button("", px(150)),
+                    ui::field_button("", px(110)),
                     BindingButton { action, slot },
                 ));
             }

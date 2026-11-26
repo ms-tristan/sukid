@@ -1,96 +1,69 @@
-//! The world around the city: the painted sky and the late-afternoon sun.
-//! The city itself is drawn by [`super::city`].
+//! The world around the city: the sky, a gradient dome with a slow layer of clouds. The sun is a
+//! corona (see [`super::coronas`]); its light is in the materials (see [`super::render`]). The city
+//! itself is drawn by [`super::city`].
 
-use super::render::SUN_ILLUMINANCE;
+use super::atmosphere::ATMOSPHERE;
+use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
-use crate::settings::Settings;
-use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster, NotShadowReceiver};
+use bevy::math::Affine2;
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 use bevy::render::render_resource::Face;
 
 /// Radius of the sky dome, in meters: beyond the far scenery.
 const SKY_RADIUS: f32 = 2500.0;
+/// The clouds are a little inside the sky.
+const CLOUD_RADIUS: f32 = 2400.0;
+/// How many times the cloud texture goes around the sky, and from the top down to the horizon.
+const CLOUD_REPEAT: Vec2 = Vec2::new(6.0, 3.0);
+/// How fast the clouds drift, in turns of the texture per second.
+const CLOUD_DRIFT: f32 = 0.0015;
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(OnEnter(AppState::InGame), (spawn_sky, spawn_sun));
-    app.add_systems(
-        Update,
-        apply_shadow_setting.run_if(in_state(AppState::InGame)),
-    );
+    app.add_systems(OnEnter(AppState::InGame), spawn_sky);
+    app.add_systems(Update, drift_clouds.run_if(in_state(AppState::InGame)));
 }
 
-/// The light of the world.
+/// The cloud layer.
 #[derive(Component)]
-struct Sun;
+struct Clouds;
 
-fn apply_shadow_setting(
-    settings: Res<Settings>,
-    mut suns: Query<&mut DirectionalLight, With<Sun>>,
-) {
-    for mut light in &mut suns {
-        if light.shadow_maps_enabled != settings.video.shadows {
-            light.shadow_maps_enabled = settings.video.shadows;
-        }
+/// The color of the sky at height `h` on a unit sphere (0 at the horizon, 1 at the zenith).
+fn sky_color(h: f32) -> LinearRgba {
+    let zenith = LinearRgba::from(ATMOSPHERE.sky_zenith);
+    let middle = LinearRgba::from(ATMOSPHERE.sky_middle);
+    let horizon = LinearRgba::from(ATMOSPHERE.sky_horizon);
+    let h = h.max(0.0);
+    if h < 0.15 {
+        horizon.mix(&middle, h / 0.15)
+    } else {
+        middle.mix(&zenith, ((h - 0.15) / 0.55).min(1.0))
     }
 }
 
-/// The late-afternoon sun, low in the west: one facade out of two in the light, long shadows.
-fn spawn_sun(mut commands: Commands) {
-    commands.spawn((
-        Name::new("Sun"),
-        Sun,
-        DespawnOnExit(AppState::InGame),
-        DirectionalLight {
-            color: Color::srgb(1.0, 0.78, 0.58),
-            illuminance: SUN_ILLUMINANCE,
-            shadow_maps_enabled: true,
-            ..default()
-        },
-        // A single cascade, as far as the eye goes: `render::fix_sun_shadow` then pins it on the
-        // city, not on the view.
-        CascadeShadowConfigBuilder {
-            num_cascades: 1,
-            maximum_distance: 3000.0,
-            ..default()
-        }
-        .build(),
-        Transform::from_xyz(-1.0, 0.42, 0.3).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
+/// A sphere seen from inside, with a color per vertex computed from its height.
+fn dome(radius: f32, color: impl Fn(f32) -> [f32; 4]) -> Mesh {
+    // Few faces: the gradient is interpolated between vertices, as it was.
+    let mut mesh = Sphere::new(radius).mesh().uv(24, 16);
+    if let Some(VertexAttributeValues::Float32x3(positions)) =
+        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+    {
+        let colours: Vec<[f32; 4]> = positions.iter().map(|p| color(p[1] / radius)).collect();
+        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colours);
+    }
+    mesh
 }
 
-/// The painted sky: a gradient dome, from night blue at the zenith to burnt amber at the horizon.
 fn spawn_sky(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    textures: Res<TextureLibrary>,
 ) {
-    let mut mesh = Sphere::new(SKY_RADIUS).mesh().uv(64, 32);
-    let Some(VertexAttributeValues::Float32x3(positions)) =
-        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
-    else {
-        return;
-    };
-    let zenith = LinearRgba::from(Color::srgb(0.04, 0.045, 0.09));
-    let middle = LinearRgba::from(Color::srgb(0.16, 0.13, 0.20));
-    let horizon = LinearRgba::from(Color::srgb(0.55, 0.28, 0.18));
-    let colours: Vec<[f32; 4]> = positions
-        .iter()
-        .map(|p| {
-            let h = (p[1] / SKY_RADIUS).max(0.0);
-            let c = if h < 0.12 {
-                horizon.mix(&middle, h / 0.12)
-            } else {
-                middle.mix(&zenith, ((h - 0.12) / 0.5).min(1.0))
-            };
-            c.to_f32_array()
-        })
-        .collect();
-    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colours);
     commands.spawn((
         Name::new("Sky"),
         DespawnOnExit(AppState::InGame),
-        Mesh3d(meshes.add(mesh)),
+        Mesh3d(meshes.add(dome(SKY_RADIUS, |h| sky_color(h).to_f32_array()))),
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: Color::WHITE,
             unlit: true,
@@ -98,7 +71,53 @@ fn spawn_sky(
             fog_enabled: false,
             ..default()
         })),
-        NotShadowCaster,
-        NotShadowReceiver,
     ));
+    // Thickest a little above the horizon; gone at the zenith and below the horizon.
+    let cloud_cover = |h: f32| {
+        let rise = (h / 0.08).clamp(0.0, 1.0);
+        let fade = 1.0 - ((h - 0.25) / 0.5).clamp(0.0, 1.0);
+        [1.0, 1.0, 1.0, rise * fade * 0.85]
+    };
+    commands.spawn((
+        Name::new("Clouds"),
+        Clouds,
+        DespawnOnExit(AppState::InGame),
+        Mesh3d(meshes.add(dome(CLOUD_RADIUS, cloud_cover))),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.92, 0.84),
+            base_color_texture: Some(textures.get(Texture::Clouds)),
+            uv_transform: Affine2::from_scale(CLOUD_REPEAT),
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            cull_mode: Some(Face::Front),
+            fog_enabled: false,
+            ..default()
+        })),
+    ));
+}
+
+fn drift_clouds(
+    time: Res<Time>,
+    clouds: Query<&MeshMaterial3d<StandardMaterial>, With<Clouds>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    for material in &clouds {
+        if let Some(mut material) = materials.get_mut(material) {
+            let offset = Vec2::new(time.elapsed_secs() * CLOUD_DRIFT, 0.0);
+            material.uv_transform =
+                Affine2::from_scale_angle_translation(CLOUD_REPEAT, 0.0, offset * CLOUD_REPEAT);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sky_goes_from_the_horizon_to_the_zenith() {
+        assert_eq!(sky_color(0.0), LinearRgba::from(ATMOSPHERE.sky_horizon));
+        assert_eq!(sky_color(-0.5), LinearRgba::from(ATMOSPHERE.sky_horizon));
+        assert_eq!(sky_color(1.0), LinearRgba::from(ATMOSPHERE.sky_zenith));
+    }
 }

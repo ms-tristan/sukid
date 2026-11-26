@@ -9,6 +9,7 @@ mod audio;
 pub mod connection;
 mod game;
 mod menu;
+mod screen;
 mod settings;
 mod settings_menu;
 mod ui;
@@ -71,6 +72,7 @@ impl Plugin for ClientPlugin {
         app.add_plugins((
             settings::plugin,
             audio::plugin,
+            screen::plugin,
             ui::plugin,
             settings_menu::plugin,
             menu::plugin,

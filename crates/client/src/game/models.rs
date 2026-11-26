@@ -3,30 +3,52 @@
 //! Models are assembled from simple shapes. They're only looks: collisions follow the prop's
 //! [definition](sukid_shared::props::PropDefinition), which is the same on every side.
 
-use super::render::{Inked, ToonMaterial, emissive, flat, smoothed};
+use super::render::{Lighting, RetroMaterial, RetroWorld};
+use super::textures::{Texture, TextureLibrary};
 use bevy::camera::visibility::RenderLayers;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use sukid_shared::items::ItemKind;
 use sukid_shared::props::{PropKind, PropShape};
 
-const WOOD: Color = Color::srgb(0.62, 0.43, 0.24);
-const DARK_WOOD: Color = Color::srgb(0.4, 0.26, 0.14);
-const STEEL: Color = Color::srgb(0.55, 0.58, 0.62);
-const DARK_STEEL: Color = Color::srgb(0.2, 0.22, 0.26);
-const RED: Color = Color::srgb(0.72, 0.2, 0.16);
-const ORANGE: Color = Color::srgb(0.95, 0.5, 0.15);
-const GREEN: Color = Color::srgb(0.25, 0.36, 0.28);
-const YELLOW: Color = Color::srgb(0.9, 0.72, 0.15);
-/// How bright glowing parts are.
-const GLOW: f32 = 60.0;
-const CYAN: Color = Color::srgb(0.2, 0.85, 0.95);
+/// What a part is made of: a texture (if any) tinted by a color.
+#[derive(Clone, Copy, Debug)]
+struct Look {
+    color: Color,
+    texture: Option<Texture>,
+}
+
+impl Look {
+    const fn flat(color: Color) -> Self {
+        Self {
+            color,
+            texture: None,
+        }
+    }
+
+    const fn textured(color: Color, texture: Texture) -> Self {
+        Self {
+            color,
+            texture: Some(texture),
+        }
+    }
+}
+
+const WOOD: Look = Look::textured(Color::srgb(1.0, 0.92, 0.82), Texture::Planks);
+const DARK_WOOD: Look = Look::textured(Color::srgb(0.6, 0.5, 0.42), Texture::Planks);
+const STEEL: Look = Look::textured(Color::linear_rgb(1.5, 1.55, 1.65), Texture::Iron);
+const DARK_STEEL: Look = Look::textured(Color::srgb(0.62, 0.64, 0.68), Texture::Iron);
+const RED: Look = Look::textured(Color::srgb(0.95, 0.38, 0.30), Texture::Planks);
+const ORANGE: Look = Look::flat(Color::srgb(0.95, 0.5, 0.15));
+const GREEN: Look = Look::textured(Color::srgb(0.55, 0.75, 0.55), Texture::Planks);
+const YELLOW: Look = Look::flat(Color::srgb(0.9, 0.72, 0.15));
+const CYAN: Look = Look::flat(Color::srgb(0.35, 0.9, 1.0));
 
 /// A shape of a model, centered on `center`, in the local space of the prop.
 struct Part {
     shape: PartShape,
     center: Vec3,
-    color: Color,
+    look: Look,
     finish: Finish,
 }
 
@@ -48,18 +70,18 @@ enum PartShape {
 }
 
 enum Finish {
-    /// Cel-shaded and outlined, like the rest of the game.
+    /// Lit like the rest of the world.
     Matte,
     /// A light source.
     Glowing,
 }
 
 impl Part {
-    fn new(shape: PartShape, center: Vec3, color: Color) -> Self {
+    fn new(shape: PartShape, center: Vec3, look: Look) -> Self {
         Self {
             shape,
             center,
-            color,
+            look,
             finish: Finish::Matte,
         }
     }
@@ -69,21 +91,21 @@ impl Part {
     }
 
     /// The shape of the prop itself.
-    fn whole(kind: PropKind, color: Color) -> Self {
+    fn whole(kind: PropKind, look: Look) -> Self {
         let shape = match kind.definition().shape {
             PropShape::Cuboid { size } => PartShape::Cuboid(size),
             PropShape::Sphere { radius } => PartShape::Sphere { radius },
             PropShape::Cylinder { radius, height } => PartShape::Cylinder { radius, height },
         };
-        Self::new(shape, Vec3::ZERO, color)
+        Self::new(shape, Vec3::ZERO, look)
     }
 
-    fn cuboid(size: Vec3, center: Vec3, color: Color) -> Self {
-        Self::new(PartShape::Cuboid(size), center, color)
+    fn cuboid(size: Vec3, center: Vec3, look: Look) -> Self {
+        Self::new(PartShape::Cuboid(size), center, look)
     }
 
-    fn cylinder(radius: f32, height: f32, center: Vec3, color: Color) -> Self {
-        Self::new(PartShape::Cylinder { radius, height }, center, color)
+    fn cylinder(radius: f32, height: f32, center: Vec3, look: Look) -> Self {
+        Self::new(PartShape::Cylinder { radius, height }, center, look)
     }
 
     fn mesh(&self) -> Mesh {
@@ -104,17 +126,20 @@ impl Part {
         }
     }
 
-    fn material(&self) -> ToonMaterial {
-        match self.finish {
-            Finish::Matte => flat(self.color),
-            Finish::Glowing => emissive(self.color.to_linear() * GLOW),
-        }
+    fn material(&self, world: &RetroWorld, textures: &TextureLibrary) -> RetroMaterial {
+        let lighting = match self.finish {
+            Finish::Matte => Lighting::Dynamic,
+            Finish::Glowing => Lighting::Fullbright,
+        };
+        world
+            .material(self.look.color, lighting)
+            .with_texture(self.look.texture.map(|texture| textures.get(texture)))
     }
 }
 
 /// A thin band around a box, at some height.
-fn band(width: f32, height: f32, y: f32, color: Color) -> Part {
-    Part::cuboid(Vec3::new(width, height, width), Vec3::Y * y, color)
+fn band(width: f32, height: f32, y: f32, look: Look) -> Part {
+    Part::cuboid(Vec3::new(width, height, width), Vec3::Y * y, look)
 }
 
 fn parts(kind: PropKind) -> Vec<Part> {
@@ -190,10 +215,8 @@ fn parts(kind: PropKind) -> Vec<Part> {
 
 struct PartAssets {
     mesh: Handle<Mesh>,
-    material: Handle<ToonMaterial>,
+    material: Handle<RetroMaterial>,
     center: Vec3,
-    /// What the ink line is drawn from, for the parts that have one.
-    hull: Option<Handle<Mesh>>,
 }
 
 /// The models of every kind of prop: the ones of a kind share their meshes and materials.
@@ -207,19 +230,14 @@ impl FromWorld for Models {
             let assets = parts(kind)
                 .into_iter()
                 .map(|part| {
-                    let mesh = part.mesh();
-                    let mut meshes = world.resource_mut::<Assets<Mesh>>();
-                    // Light sources aren't outlined.
-                    let hull = matches!(part.finish, Finish::Matte)
-                        .then(|| meshes.add(smoothed(&mesh)));
-                    let mesh = meshes.add(mesh);
+                    let material = part.material(
+                        world.resource::<RetroWorld>(),
+                        world.resource::<TextureLibrary>(),
+                    );
                     PartAssets {
-                        mesh,
-                        material: world
-                            .resource_mut::<Assets<ToonMaterial>>()
-                            .add(part.material()),
+                        mesh: world.resource_mut::<Assets<Mesh>>().add(part.mesh()),
+                        material: world.resource_mut::<Assets<RetroMaterial>>().add(material),
                         center: part.center,
-                        hull,
                     }
                 })
                 .collect();
@@ -230,20 +248,9 @@ impl FromWorld for Models {
 }
 
 /// How a model is drawn.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct ModelStyle {
     pub layers: RenderLayers,
-    /// A width in pixels for the ink line of a model that isn't drawn for the screen.
-    pub outline_pixels: Option<f32>,
-}
-
-impl Default for ModelStyle {
-    fn default() -> Self {
-        Self {
-            layers: RenderLayers::default(),
-            outline_pixels: None,
-        }
-    }
 }
 
 impl Models {
@@ -256,19 +263,13 @@ impl Models {
         style: &ModelStyle,
     ) {
         for part in self.0.get(&kind).into_iter().flatten() {
-            let mut spawned = commands.spawn((
+            commands.spawn((
                 ChildOf(parent),
                 Mesh3d(part.mesh.clone()),
                 MeshMaterial3d(part.material.clone()),
                 Transform::from_translation(part.center),
                 style.layers.clone(),
             ));
-            if let Some(hull) = &part.hull {
-                spawned.insert(Inked {
-                    hull: Some(hull.clone()),
-                    pixels: style.outline_pixels,
-                });
-            }
         }
     }
 }

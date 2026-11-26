@@ -22,8 +22,6 @@ pub(crate) const MOUSE_SENSITIVITY_RANGE: RangeInclusive<f32> = 0.1..=3.0;
 pub(crate) const INTERFACE_SCALE_RANGE: RangeInclusive<f32> = 0.75..=2.0;
 /// Vertical field of view, in degrees.
 pub(crate) const FIELD_OF_VIEW_RANGE: RangeInclusive<f32> = 35.0..=90.0;
-/// How many pixels the world is drawn with, compared to the window, on each axis.
-pub(crate) const RENDER_SCALE_RANGE: RangeInclusive<f32> = 0.5..=1.0;
 pub(crate) const VOLUME_RANGE: RangeInclusive<f32> = 0.0..=1.0;
 
 #[derive(Resource, Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -93,10 +91,11 @@ pub(crate) struct VideoSettings {
     pub vsync: bool,
     /// Vertical field of view, in degrees.
     pub field_of_view: f32,
-    /// The resolution of the world, compared to the window's: lower is faster but blurrier.
-    pub render_scale: f32,
+    /// How many lines the world is drawn with.
+    pub resolution: Resolution,
+    pub screen_filter: ScreenFilter,
+    /// Blob shadows under players and props.
     pub shadows: bool,
-    pub anti_aliasing: bool,
 }
 
 impl Default for VideoSettings {
@@ -106,11 +105,31 @@ impl Default for VideoSettings {
             vsync: true,
             // Bevy's default perspective.
             field_of_view: 45.0,
-            render_scale: 1.0,
+            resolution: Resolution::Authentic,
+            screen_filter: ScreenFilter::Composite,
             shadows: true,
-            anti_aliasing: true,
         }
     }
+}
+
+/// How many lines the world is drawn with (the interface always has the window's resolution).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Resolution {
+    /// 448 lines, as most PS2 games put on a TV.
+    #[default]
+    Authentic,
+    /// As many as the window has.
+    Native,
+}
+
+/// How the picture is put on screen.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ScreenFilter {
+    /// Clean, only smoothed when stretched.
+    Off,
+    /// Soft, like through the composite cable of a console.
+    #[default]
+    Composite,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -130,6 +149,8 @@ pub(crate) struct AudioSettings {
     pub effects_volume: f32,
     /// Menu sounds.
     pub interface_volume: f32,
+    /// The city's background sound.
+    pub ambience_volume: f32,
     /// Silence the game while its window isn't focused.
     pub mute_in_background: bool,
 }
@@ -140,6 +161,7 @@ impl Default for AudioSettings {
             master_volume: 0.8,
             effects_volume: 1.0,
             interface_volume: 1.0,
+            ambience_volume: 0.6,
             mute_in_background: false,
         }
     }
@@ -177,16 +199,12 @@ impl Settings {
             FIELD_OF_VIEW_RANGE,
             defaults.video.field_of_view,
         );
-        video.render_scale = clamp(
-            video.render_scale,
-            RENDER_SCALE_RANGE,
-            defaults.video.render_scale,
-        );
         let audio = &mut self.audio;
         for (volume, default) in [
             (&mut audio.master_volume, defaults.audio.master_volume),
             (&mut audio.effects_volume, defaults.audio.effects_volume),
             (&mut audio.interface_volume, defaults.audio.interface_volume),
+            (&mut audio.ambience_volume, defaults.audio.ambience_volume),
         ] {
             *volume = clamp(*volume, VOLUME_RANGE, default);
         }
@@ -266,7 +284,6 @@ mod tests {
         settings.gameplay.mouse_sensitivity = 100.0;
         settings.hud.interface_scale = f32::NAN;
         settings.video.field_of_view = -5.0;
-        settings.video.render_scale = 0.01;
         settings.audio.master_volume = f32::INFINITY;
         settings.audio.effects_volume = 1.5;
         let settings = settings.sanitized();
@@ -279,12 +296,21 @@ mod tests {
             HudSettings::default().interface_scale
         );
         assert_eq!(settings.video.field_of_view, *FIELD_OF_VIEW_RANGE.start());
-        assert_eq!(settings.video.render_scale, *RENDER_SCALE_RANGE.start());
         assert_eq!(
             settings.audio.master_volume,
             AudioSettings::default().master_volume
         );
         assert_eq!(settings.audio.effects_volume, 1.0);
+    }
+
+    #[test]
+    fn files_with_removed_settings_still_load() {
+        // Written before the resolution setting replaced the render scale, and anti-aliasing was
+        // removed.
+        let file = "(video: (render_scale: 0.75, anti_aliasing: false, shadows: false))";
+        let settings: Settings = ron::from_str(file).unwrap();
+        assert!(!settings.video.shadows);
+        assert_eq!(settings.video.resolution, Resolution::Authentic);
     }
 
     #[test]

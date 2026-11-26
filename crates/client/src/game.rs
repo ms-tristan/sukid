@@ -1,12 +1,16 @@
 //! The 3D game: arena, players, props, items, third-person camera, controls and HUD.
 
 mod aiming;
+pub(crate) mod atmosphere;
+mod blob_shadows;
 mod camera;
 mod city;
+mod coronas;
 mod crosshair;
 mod held_items;
 mod hotbar;
 mod hud;
+mod impact_sounds;
 mod input;
 mod item_icons;
 mod models;
@@ -14,7 +18,7 @@ mod player_sounds;
 mod players;
 mod props;
 mod render;
-mod render_scale;
+mod textures;
 mod world;
 
 use crate::AppState;
@@ -62,15 +66,15 @@ pub(crate) fn plugin(app: &mut App) {
             .after(RollbackSystems::VisualCorrection)
             .before(TransformSystems::Propagate),
     );
+    // First: the others' materials need the world's light and textures.
+    app.add_plugins((render::plugin, textures::plugin));
     app.add_plugins((
-        render::plugin,
         city::plugin,
         world::plugin,
         players::plugin,
         props::plugin,
         held_items::plugin,
         camera::plugin,
-        render_scale::plugin,
         aiming::plugin,
         input::plugin,
         hud::plugin,
@@ -78,7 +82,8 @@ pub(crate) fn plugin(app: &mut App) {
         item_icons::plugin,
         hotbar::plugin,
         player_sounds::plugin,
-    ));
+    ))
+    .add_plugins((coronas::plugin, blob_shadows::plugin, impact_sounds::plugin));
     app.add_systems(
         Update,
         (

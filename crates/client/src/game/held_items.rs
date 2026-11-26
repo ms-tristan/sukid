@@ -4,7 +4,7 @@ use super::camera::OrbitCamera;
 use super::models::{ModelStyle, Models};
 use super::players::{Hand, LocalPlayer, PlayerVisuals};
 use crate::AppState;
-use crate::audio::{PlaySound, SoundEffect};
+use crate::audio::{PlaySound, SoundEffect, distance_volume};
 use bevy::math::ops;
 use bevy::prelude::*;
 use core::f32::consts::PI;
@@ -30,8 +30,6 @@ const TRACER_COLOR: LinearRgba = LinearRgba::new(0.4, 1.0, 1.0, 1.0);
 const HOLD_OFFSET: Vec3 = Vec3::new(0.14, 0.18, -0.22);
 /// Where shots leave the hand, in front of it.
 const MUZZLE: Vec3 = Vec3::new(0.0, 0.08, -0.45);
-/// Uses by other players can't be heard from further than this, in meters.
-const HEARING_DISTANCE: f32 = 40.0;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
@@ -185,10 +183,12 @@ fn show_uses(
         let volume = if is_local {
             1.0
         } else {
-            1.0 - camera.translation.distance(feet.0) / HEARING_DISTANCE
+            distance_volume(camera.translation, feet.0)
         };
         if volume > 0.0 {
-            commands.trigger(PlaySound::new(effect).with_volume(volume));
+            let sound = PlaySound::new(effect).with_volume(volume);
+            // Ours is heard from where we are; others' come from where they are.
+            commands.trigger(if is_local { sound } else { sound.at(feet.0) });
         }
     }
 }

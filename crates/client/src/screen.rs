@@ -1,0 +1,390 @@
+//! The picture as a PS2 put it on a TV, menus included.
+//!
+//! The world and the interface are each drawn in a small image, 448 lines high like the console's
+//! usual output (or as big as the window, in the settings). One pass (screen.wesl) then puts them
+//! on the window, stretched smoothly:
+//! - the world through the colour filter (the picture plus itself tinted, for a warm, washed-out
+//!   haze), the interface over it, untouched by the filter, as consoles drew their HUD last;
+//! - both, optionally, through the softness of a composite video signal.
+//!
+//! The interface is laid out on a canvas of [`INTERFACE_LINES`] logical pixels in height,
+//! whatever the window's size: it's as big on screen as it was on a TV. As it isn't drawn in the
+//! window, the mouse reaches it through a virtual pointer (see [`drive_interface_pointer`]).
+
+use crate::game::atmosphere::ATMOSPHERE;
+use crate::settings::{Resolution, ScreenFilter, Settings};
+use bevy::asset::uuid::Uuid;
+use bevy::camera::{ImageRenderTarget, NormalizedRenderTarget, RenderTarget};
+use bevy::input::ButtonState;
+use bevy::input::mouse::MouseButtonInput;
+use bevy::input::touch::TouchPhase;
+use bevy::picking::backend::prelude::PointerLocation;
+use bevy::picking::pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput};
+use bevy::picking::{Pickable, PickingSystems};
+use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, TextureFormat};
+use bevy::render::view::Tonemapping;
+use bevy::shader::ShaderRef;
+use bevy::ui_render::prelude::{MaterialNode, UiMaterial, UiMaterialPlugin};
+use bevy::window::PrimaryWindow;
+
+/// The height of the picture at the authentic resolution, in lines.
+const AUTHENTIC_LINES: u32 = 448;
+/// The height of the interface's canvas, in logical pixels: sizes in the interface are counted in
+/// lines of a PS2 picture.
+pub(crate) const INTERFACE_LINES: f32 = 448.0;
+/// The mouse, as seen by the interface.
+const INTERFACE_POINTER: PointerId = PointerId::Custom(Uuid::from_u128(0x5ac1_d001));
+
+pub(crate) fn plugin(app: &mut App) {
+    app.add_plugins(UiMaterialPlugin::<ScreenMaterial>::default());
+    app.add_systems(Startup, spawn_screen);
+    app.add_systems(PostUpdate, fit_pictures);
+    app.add_systems(First, drive_interface_pointer.in_set(PickingSystems::Input));
+}
+
+/// The images the world and the interface are drawn in. The game's camera draws in `world`.
+#[derive(Resource, Debug)]
+pub(crate) struct Pictures {
+    pub world: Handle<Image>,
+    interface: Handle<Image>,
+    size: UVec2,
+}
+
+impl Pictures {
+    /// How a camera draws in `image`, at `size` pixels: one logical pixel per line of a PS2
+    /// picture.
+    fn target(image: &Handle<Image>, size: UVec2) -> RenderTarget {
+        RenderTarget::Image(ImageRenderTarget {
+            handle: image.clone(),
+            scale_factor: size.y as f32 / INTERFACE_LINES,
+        })
+    }
+
+    /// The target of the camera drawing the world.
+    pub fn world_target(&self) -> RenderTarget {
+        Self::target(&self.world, self.size)
+    }
+}
+
+#[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
+struct ScreenMaterial {
+    /// The colour filter: color and strength (alpha).
+    #[uniform(0)]
+    colour_filter: LinearRgba,
+    /// The size of the pictures, in pixels.
+    #[uniform(0)]
+    source_size: Vec2,
+    /// Whether to imitate a composite video signal.
+    #[uniform(0)]
+    composite: u32,
+    /// Whether the world is drawn (only in game).
+    #[uniform(0)]
+    show_world: u32,
+    #[texture(1)]
+    #[sampler(2)]
+    world: Handle<Image>,
+    #[texture(3)]
+    #[sampler(4)]
+    interface: Handle<Image>,
+}
+
+impl UiMaterial for ScreenMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/screen.wesl".into()
+    }
+}
+
+/// Draws the interface.
+#[derive(Component)]
+struct InterfaceCamera;
+
+/// Shows the pictures in the window.
+#[derive(Component)]
+struct Screen;
+
+/// The size of the pictures for a window of `window` pixels.
+fn picture_size(window: UVec2, resolution: Resolution) -> UVec2 {
+    let window = window.max(UVec2::ONE);
+    match resolution {
+        Resolution::Native => window,
+        Resolution::Authentic if window.y <= AUTHENTIC_LINES => window,
+        Resolution::Authentic => {
+            // The window's shape, as a PS2 game in widescreen kept 448 lines.
+            let width = (window.x as f32 * AUTHENTIC_LINES as f32 / window.y as f32).round();
+            UVec2::new((width as u32).max(1), AUTHENTIC_LINES)
+        }
+    }
+}
+
+fn picture(size: UVec2) -> Image {
+    Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None)
+}
+
+fn spawn_screen(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<ScreenMaterial>>,
+) {
+    // Replaced by `fit_pictures` once the window's size is known.
+    let size = UVec2::ONE;
+    let pictures = Pictures {
+        world: images.add(picture(size)),
+        interface: images.add(picture(size)),
+        size,
+    };
+    commands.spawn((
+        Name::new("Interface camera"),
+        InterfaceCamera,
+        Camera2d,
+        Camera {
+            // After the world.
+            order: 1,
+            clear_color: ClearColorConfig::Custom(Color::NONE),
+            ..default()
+        },
+        Pictures::target(&pictures.interface, size),
+        IsDefaultUiCamera,
+        Tonemapping::None,
+        Msaa::Off,
+    ));
+    let window_camera = commands
+        .spawn((
+            Name::new("Window camera"),
+            Camera2d,
+            Camera {
+                order: 2,
+                clear_color: ClearColorConfig::Custom(Color::BLACK),
+                ..default()
+            },
+            Tonemapping::None,
+            Msaa::Off,
+        ))
+        .id();
+    commands.spawn((
+        Name::new("Screen"),
+        Screen,
+        UiTargetCamera(window_camera),
+        MaterialNode(materials.add(ScreenMaterial {
+            colour_filter: ATMOSPHERE.colour_filter,
+            source_size: size.as_vec2(),
+            composite: 0,
+            show_world: 0,
+            world: pictures.world.clone(),
+            interface: pictures.interface.clone(),
+        })),
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            ..default()
+        },
+        Pickable::IGNORE,
+    ));
+    commands.spawn(INTERFACE_POINTER);
+    commands.insert_resource(pictures);
+}
+
+/// Keeps the pictures at the right size, and the screen's settings up to date.
+fn fit_pictures(
+    settings: Res<Settings>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    mut pictures: ResMut<Pictures>,
+    mut interface_camera: Single<&mut RenderTarget, With<InterfaceCamera>>,
+    world_cameras: Query<&RenderTarget, (With<Camera3d>, Without<InterfaceCamera>)>,
+    screen: Single<&MaterialNode<ScreenMaterial>, With<Screen>>,
+    mut materials: ResMut<Assets<ScreenMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let video = &settings.video;
+    let size = picture_size(window.physical_size(), video.resolution);
+    if pictures.size != size {
+        pictures.size = size;
+        pictures.world = images.add(picture(size));
+        pictures.interface = images.add(picture(size));
+        **interface_camera = Pictures::target(&pictures.interface, size);
+    }
+    let show_world = world_cameras
+        .iter()
+        .any(|target| target.as_image() == Some(&pictures.world));
+    let composite = u32::from(video.screen_filter == ScreenFilter::Composite);
+    let source_size = size.as_vec2();
+    let changed = materials.get(&screen.0).is_some_and(|material| {
+        material.world != pictures.world
+            || material.interface != pictures.interface
+            || material.source_size != source_size
+            || material.composite != composite
+            || material.show_world != u32::from(show_world)
+    });
+    // Only touched when it changes: a modified material is sent to the GPU again.
+    if changed && let Some(mut material) = materials.get_mut(&screen.0) {
+        material.world = pictures.world.clone();
+        material.interface = pictures.interface.clone();
+        material.source_size = source_size;
+        material.composite = composite;
+        material.show_world = u32::from(show_world);
+    }
+}
+
+/// Moves the interface's pointer with the mouse, and presses its buttons: where the cursor is in
+/// the window is where it is in the interface's picture, which covers the window.
+fn drive_interface_pointer(
+    window: Single<&Window, With<PrimaryWindow>>,
+    pictures: Res<Pictures>,
+    pointer: Query<&PointerLocation>,
+    mut buttons: MessageReader<MouseButtonInput>,
+    mut wheel: MessageReader<bevy::input::mouse::MouseWheel>,
+    mut inputs: MessageWriter<PointerInput>,
+) {
+    let target = NormalizedRenderTarget::Image(ImageRenderTarget {
+        handle: pictures.interface.clone(),
+        scale_factor: pictures.size.y as f32 / INTERFACE_LINES,
+    });
+    let last = pointer
+        .iter()
+        .find_map(|location| location.location.as_ref())
+        .filter(|location| location.target == target)
+        .map(|location| location.position);
+    let position = window.physical_cursor_position().map(|cursor| {
+        cursor * pictures.size.as_vec2() / window.physical_size().max(UVec2::ONE).as_vec2()
+    });
+    let location = |position: Vec2| Location {
+        target: target.clone(),
+        position,
+    };
+    if let Some(position) = position
+        && last != Some(position)
+    {
+        inputs.write(PointerInput::new(
+            INTERFACE_POINTER,
+            location(position),
+            PointerAction::Move {
+                delta: position - last.unwrap_or(position),
+            },
+        ));
+    }
+    let Some(position) = position.or(last) else {
+        buttons.clear();
+        wheel.clear();
+        return;
+    };
+    for input in buttons.read() {
+        let button = match input.button {
+            MouseButton::Left => PointerButton::Primary,
+            MouseButton::Right => PointerButton::Secondary,
+            MouseButton::Middle => PointerButton::Middle,
+            _ => continue,
+        };
+        let action = match input.state {
+            ButtonState::Pressed => PointerAction::Press(button),
+            ButtonState::Released => PointerAction::Release(button),
+        };
+        inputs.write(PointerInput::new(
+            INTERFACE_POINTER,
+            location(position),
+            action,
+        ));
+    }
+    for scroll in wheel.read() {
+        inputs.write(PointerInput::new(
+            INTERFACE_POINTER,
+            location(position),
+            PointerAction::Scroll {
+                unit: scroll.unit,
+                x: scroll.x,
+                y: scroll.y,
+                phase: TouchPhase::Moved,
+            },
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_authentic_picture_has_448_lines_and_the_window_s_shape() {
+        let size = picture_size(UVec2::new(2560, 1600), Resolution::Authentic);
+        assert_eq!(size, UVec2::new(717, 448));
+        let size = picture_size(UVec2::new(1920, 1080), Resolution::Authentic);
+        assert_eq!(size, UVec2::new(796, 448));
+    }
+
+    #[test]
+    fn small_windows_and_native_resolution_keep_their_pixels() {
+        let small = UVec2::new(640, 400);
+        assert_eq!(picture_size(small, Resolution::Authentic), small);
+        let big = UVec2::new(2560, 1600);
+        assert_eq!(picture_size(big, Resolution::Native), big);
+        // As when the window is minimized.
+        assert_eq!(picture_size(UVec2::ZERO, Resolution::Authentic), UVec2::ONE);
+    }
+
+    #[test]
+    fn the_interface_canvas_is_always_448_lines_high() {
+        for (window, resolution) in [
+            (UVec2::new(2560, 1600), Resolution::Authentic),
+            (UVec2::new(2560, 1600), Resolution::Native),
+            (UVec2::new(640, 400), Resolution::Authentic),
+        ] {
+            let size = picture_size(window, resolution);
+            let RenderTarget::Image(target) = Pictures::target(&Handle::default(), size) else {
+                panic!("the interface is drawn in an image");
+            };
+            let logical_height = size.y as f32 / target.scale_factor;
+            assert!((logical_height - INTERFACE_LINES).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn settings_apply_while_running() {
+        let mut app = App::new();
+        app.init_resource::<Assets<Image>>()
+            .init_resource::<Assets<ScreenMaterial>>()
+            .init_resource::<Settings>()
+            .init_resource::<bevy::picking::pointer::PointerMap>()
+            .add_systems(Startup, spawn_screen)
+            .add_systems(Update, fit_pictures);
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        let window = Window::default().physical_size();
+        let mut state_with = |resolution: Resolution, filter: ScreenFilter| {
+            let mut settings = app.world_mut().resource_mut::<Settings>();
+            settings.video.resolution = resolution;
+            settings.video.screen_filter = filter;
+            app.update();
+            let world = app.world_mut();
+            let pictures = world.resource::<Pictures>();
+            let (world_picture, size) = (pictures.world.clone(), pictures.size);
+            let image = world
+                .resource::<Assets<Image>>()
+                .get(&world_picture)
+                .unwrap();
+            assert_eq!(image.size(), size);
+            let material = world
+                .query::<&MaterialNode<ScreenMaterial>>()
+                .single(world)
+                .unwrap();
+            let material = world
+                .resource::<Assets<ScreenMaterial>>()
+                .get(&material.0)
+                .unwrap();
+            assert_eq!(material.world, world_picture);
+            assert_eq!(material.source_size, size.as_vec2());
+            (size, material.composite)
+        };
+        let authentic = picture_size(window, Resolution::Authentic);
+        assert_eq!(
+            state_with(Resolution::Authentic, ScreenFilter::Composite),
+            (authentic, 1)
+        );
+        assert_eq!(
+            state_with(Resolution::Native, ScreenFilter::Off),
+            (window, 0)
+        );
+        assert_eq!(
+            state_with(Resolution::Authentic, ScreenFilter::Off),
+            (authentic, 0)
+        );
+    }
+}

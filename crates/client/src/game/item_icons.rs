@@ -5,29 +5,28 @@
 //! (it has its own render layer). It's dismantled once the image is complete.
 
 use super::models::{ModelStyle, Models};
-use super::render::{EV100, SUN_ILLUMINANCE};
 use bevy::camera::visibility::RenderLayers;
-use bevy::camera::{Exposure, Hdr, RenderTarget, ScalingMode};
+use bevy::camera::{RenderTarget, ScalingMode};
 use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::render_resource::{TextureFormat, TextureUsages};
-use bevy::render::view::Tonemapping;
+use bevy::render::view::{DebandDither, Tonemapping};
 use core::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 use core::time::Duration;
 use sukid_shared::items::ItemKind;
 use sukid_shared::props::PropKind;
 
-/// Width and height of an icon, in pixels: sharp on large screens, with a scaled interface.
-const ICON_SIZE: u32 = 256;
+/// Width and height of an icon, in pixels: small, like the textures of the era, and smoothed when
+/// shown bigger.
+const ICON_SIZE: u32 = 64;
 /// How much of its icon an item fills.
 const FILL: f32 = 0.84;
-/// Icons are shown several times smaller than they're drawn, and so are their outlines.
-const OUTLINE_WIDTH: f32 = 6.0;
 /// The render layer of the studio.
 const LAYER: usize = 1;
-/// Lamps light every layer: the studio is out of reach of the city's.
+/// The world's lamps light everything near them: the studio is out of their reach.
 const STUDIO: Vec3 = Vec3::new(0.0, -1_000.0, 0.0);
-/// Outlines may be drawn a little after the items, as they're compiled separately.
+/// The materials of some parts may be drawn a little after the others, as their shaders are
+/// compiled separately.
 const SETTLING_TIME: Duration = Duration::from_secs(2);
 
 pub(super) fn plugin(app: &mut App) {
@@ -92,24 +91,11 @@ fn build_studio(models: Res<Models>, mut images: ResMut<Assets<Image>>, mut comm
             },
             ..OrthographicProjection::default_3d()
         }),
-        // As in the game: the materials are tuned for it.
-        (Hdr, Tonemapping::TonyMcMapface, Exposure { ev100: EV100 }),
-        AmbientLight {
-            brightness: 1_500.0,
-            ..default()
-        },
+        // As in the game: the items are lit by the world's sun (see `render`).
+        Tonemapping::None,
+        DebandDither::Disabled,
+        Msaa::Off,
         Transform::from_translation(STUDIO + Vec3::Z * 5.0),
-        layers.clone(),
-    ));
-    commands.spawn((
-        Name::new("Icon light"),
-        StudioPart,
-        DirectionalLight {
-            illuminance: SUN_ILLUMINANCE,
-            shadow_maps_enabled: false,
-            ..default()
-        },
-        Transform::from_xyz(-0.5, 1.0, 1.2).looking_at(Vec3::ZERO, Vec3::Y),
         layers.clone(),
     ));
     for (index, item) in ItemKind::ALL.into_iter().enumerate() {
@@ -124,7 +110,6 @@ fn build_studio(models: Res<Models>, mut images: ResMut<Assets<Image>>, mut comm
             .id();
         let style = ModelStyle {
             layers: layers.clone(),
-            outline_pixels: Some(OUTLINE_WIDTH),
         };
         models.attach(&mut commands, model, PropKind::Item(item), &style);
     }

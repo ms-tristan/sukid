@@ -1,22 +1,19 @@
 //! Third-person camera, over the shoulder of the local player.
 
+use super::atmosphere::ATMOSPHERE;
 use super::players::{BodyHeight, LocalPlayer};
-use super::render::EV100;
 use super::{GameState, PresentationSystems};
 use crate::AppState;
-use crate::settings::Settings;
-use bevy::camera::{Exposure, Hdr};
+use crate::screen::Pictures;
+use crate::settings::{Action, InputButton, Settings};
+use bevy::camera::RenderTarget;
 use bevy::input::InputSystems;
 use bevy::input::mouse::AccumulatedMouseMotion;
-use bevy::light::ShadowFilteringMethod;
-use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
-use bevy::render::view::Tonemapping;
+use bevy::render::view::{DebandDither, Tonemapping};
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use sukid_shared::arena;
 
-/// Behind the sky dome, only seen if it fails to load.
-const SKY_COLOR: Color = Color::srgb(0.16, 0.13, 0.20);
 /// Radians per pixel of mouse motion, at a sensitivity setting of 1.
 const BASE_MOUSE_SENSITIVITY: f32 = 0.003;
 const PITCH_RANGE: (f32, f32) = (-1.3, 0.9);
@@ -28,6 +25,12 @@ const FOCUS_BELOW_TOP: f32 = 0.2;
 const SHOULDER_OFFSET: f32 = 0.75;
 /// Keeps the camera above the ground when looking up.
 const MIN_CAMERA_HEIGHT: f32 = 0.3;
+/// While aiming, the field of view narrows to this fraction of the setting's, and the mouse turns
+/// the camera this much slower: aiming at a distant target stays as precise as close up.
+const AIM_FIELD_OF_VIEW: f32 = 0.6;
+const AIM_SENSITIVITY: f32 = 0.55;
+/// How fast the zoom follows the aim button, per second.
+const AIM_SPEED: f32 = 14.0;
 
 /// Where the camera orbits around the local player.
 #[derive(Component, Debug)]
@@ -36,6 +39,8 @@ pub(super) struct OrbitCamera {
     pub yaw: f32,
     /// Rotation around the horizontal axis, in radians (negative looks down).
     pitch: f32,
+    /// How far the camera is zoomed in, from 0 (not aiming) to 1 (aiming).
+    zoom: f32,
 }
 
 impl Default for OrbitCamera {
@@ -43,6 +48,7 @@ impl Default for OrbitCamera {
         Self {
             yaw: 0.0,
             pitch: -0.25,
+            zoom: 0.0,
         }
     }
 }
@@ -85,49 +91,46 @@ pub(super) fn plugin(app: &mut App) {
     );
     app.add_systems(
         Update,
-        apply_video_settings.run_if(in_state(AppState::InGame)),
+        (aim, apply_video_settings, follow_picture)
+            .chain()
+            .run_if(in_state(AppState::InGame)),
     );
 }
 
-fn spawn_camera(mut commands: Commands) {
+/// The picture is replaced when the window's size or the resolution setting change.
+fn follow_picture(
+    pictures: Res<Pictures>,
+    mut target: Single<&mut RenderTarget, With<OrbitCamera>>,
+) {
+    if pictures.is_changed() && target.as_image() != Some(&pictures.world) {
+        **target = pictures.world_target();
+    }
+}
+
+fn spawn_camera(pictures: Res<Pictures>, mut commands: Commands) {
     commands.spawn((
+        // Drawn in a small picture, put on screen by `crate::screen`.
+        pictures.world_target(),
         Name::new("Camera"),
         DespawnOnExit(AppState::InGame),
         Camera3d::default(),
         Camera {
-            clear_color: ClearColorConfig::Custom(SKY_COLOR),
+            // Behind the sky dome, only seen if it fails to load.
+            clear_color: ClearColorConfig::Custom(ATMOSPHERE.fog),
             ..default()
         },
-        // The toon shader is tuned for this exposure (see `render`).
-        Hdr,
-        Tonemapping::TonyMcMapface,
-        Exposure { ev100: EV100 },
-        Bloom {
-            intensity: 0.02,
-            ..Bloom::NATURAL
-        },
-        // A soft shadow filter, cut sharp again by the cel shader: a hard but smooth edge.
-        ShadowFilteringMethod::Gaussian,
+        // The materials compute final colors themselves (see `render`): no HDR, no tone mapping,
+        // and no anti-aliasing, as on the consoles of the time.
+        Tonemapping::None,
+        DebandDither::Disabled,
+        Msaa::Off,
         Projection::Perspective(PerspectiveProjection {
             far: 3000.0,
             ..default()
         }),
-        // Evening haze: the distance melts into the sky.
-        DistanceFog {
-            color: Color::srgb(0.17, 0.14, 0.20),
-            falloff: FogFalloff::from_visibility_colors(
-                1500.0,
-                Color::srgb(0.15, 0.13, 0.20),
-                Color::srgb(0.45, 0.27, 0.20),
-            ),
-            ..default()
-        },
-        AmbientLight {
-            color: Color::srgb(0.55, 0.58, 0.85),
-            brightness: 250.0,
-            ..default()
-        },
         OrbitCamera::default(),
+        // Positioned sounds are heard from the camera.
+        SpatialListener::new(0.3),
         Transform::default(),
     ));
 }
@@ -139,7 +142,8 @@ fn orbit(
 ) {
     let gameplay = &settings.gameplay;
     // Mouse motion is already a distance: it must not be scaled by the frame time.
-    let mut rotation = motion.delta * BASE_MOUSE_SENSITIVITY * gameplay.mouse_sensitivity;
+    let sensitivity = gameplay.mouse_sensitivity * (1.0 + (AIM_SENSITIVITY - 1.0) * camera.zoom);
+    let mut rotation = motion.delta * BASE_MOUSE_SENSITIVITY * sensitivity;
     if gameplay.invert_vertical_look {
         rotation.y = -rotation.y;
     }
@@ -160,25 +164,47 @@ fn follow_local_player(
     *transform = orbit.transform(feet, height, arena::ground(feet));
 }
 
-fn apply_video_settings(
+/// Zooms in while the aim button is held (and only while playing: not in the pause menu).
+fn aim(
+    time: Res<Time>,
+    buttons: Res<ButtonInput<InputButton>>,
     settings: Res<Settings>,
-    camera: Single<(&mut Projection, &mut Msaa), With<OrbitCamera>>,
+    state: Res<State<GameState>>,
+    mut camera: Single<&mut OrbitCamera>,
 ) {
-    let video = &settings.video;
-    let (mut projection, mut msaa) = camera.into_inner();
-    let fov = video.field_of_view.to_radians();
+    let aiming =
+        *state.get() == GameState::Playing && settings.bindings.pressed(Action::Aim, &buttons);
+    let target = if aiming { 1.0 } else { 0.0 };
+    let zoom = approach(camera.zoom, target, time.delta_secs());
+    if camera.zoom != zoom {
+        camera.zoom = zoom;
+    }
+}
+
+/// `current` moved towards `target` for `dt` seconds, smoothly, snapping when it's close.
+fn approach(current: f32, target: f32, dt: f32) -> f32 {
+    let next = current + (target - current) * (1.0 - (-AIM_SPEED * dt).exp());
+    if (target - next).abs() < 1e-3 {
+        target
+    } else {
+        next
+    }
+}
+
+/// The field of view, in radians, `zoom` of the way to aiming.
+fn field_of_view(setting_degrees: f32, zoom: f32) -> f32 {
+    setting_degrees.to_radians() * (1.0 + (AIM_FIELD_OF_VIEW - 1.0) * zoom)
+}
+
+fn apply_video_settings(settings: Res<Settings>, camera: Single<(&OrbitCamera, &mut Projection)>) {
+    let (orbit, mut projection) = camera.into_inner();
+    let fov = field_of_view(settings.video.field_of_view, orbit.zoom);
     if let Projection::Perspective(perspective) = projection.as_ref()
         && perspective.fov != fov
         && let Projection::Perspective(perspective) = projection.as_mut()
     {
         perspective.fov = fov;
     }
-    let samples = if video.anti_aliasing {
-        Msaa::Sample4
-    } else {
-        Msaa::Off
-    };
-    msaa.set_if_neq(samples);
 }
 
 fn grab_cursor(mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>) {
@@ -197,9 +223,33 @@ mod tests {
     use sukid_shared::player::{CROUCH_HEIGHT, HEIGHT, RADIUS};
 
     #[test]
+    fn aiming_narrows_the_view_smoothly() {
+        assert_eq!(field_of_view(45.0, 0.0), 45f32.to_radians());
+        assert!((field_of_view(45.0, 1.0) - 27f32.to_radians()).abs() < 1e-5);
+        // A frame at 60 Hz goes part of the way; a quarter of a second gets there.
+        let first = approach(0.0, 1.0, 1.0 / 60.0);
+        assert!(first > 0.1 && first < 0.5, "{first}");
+        let mut zoom = 0.0;
+        for _ in 0..15 {
+            zoom = approach(zoom, 1.0, 1.0 / 60.0);
+        }
+        assert!(zoom > 0.9);
+        let mut zoom = 0.9;
+        for _ in 0..60 {
+            zoom = approach(zoom, 0.0, 1.0 / 60.0);
+        }
+        assert_eq!(zoom, 0.0);
+    }
+
+    #[test]
     fn the_player_is_on_the_left_of_the_crosshair() {
         for yaw in [0.0, 1.0, -2.5] {
-            let camera = OrbitCamera { yaw, pitch: -0.2 }.transform(Vec3::ZERO, HEIGHT, 0.0);
+            let camera = OrbitCamera {
+                yaw,
+                pitch: -0.2,
+                ..default()
+            }
+            .transform(Vec3::ZERO, HEIGHT, 0.0);
             // In the space of the camera, the line of the crosshair is the -Z axis.
             let head = camera
                 .to_matrix()
@@ -214,7 +264,11 @@ mod tests {
     fn looking_up_keeps_the_direction_and_stays_above_the_floor() {
         for height in [HEIGHT, CROUCH_HEIGHT] {
             for pitch in [PITCH_RANGE.0, -0.3, 0.0, 0.4, PITCH_RANGE.1] {
-                let camera = OrbitCamera { yaw: 0.7, pitch };
+                let camera = OrbitCamera {
+                    yaw: 0.7,
+                    pitch,
+                    ..default()
+                };
                 // As on the floor of a building.
                 let transform = camera.transform(Vec3::Y * 61.0, height, 61.0);
                 assert!(transform.translation.y >= 61.0 + MIN_CAMERA_HEIGHT - 1e-3);

@@ -2,16 +2,19 @@
 //! models of houses, props and landmarks, and simple shapes for the rest.
 //!
 //! Static scenery never moves, so instead of thousands of entities it is merged into one mesh per
-//! material, per 80 m zone (small enough for the GPU to skip what is off screen), per
-//! shadow/outline flag.
+//! material, per 80 m zone (small enough for the GPU to skip what is off screen). Its light is
+//! baked into the vertex colors (see [`super::render`]); big triangles are cut first, so that
+//! light and haze vary across a street.
 
 use std::collections::HashMap;
 
-use super::render::{Inked, Pattern, ShadowArea, ToonMaterial, emissive, flat, patterned};
+use super::atmosphere::ATMOSPHERE;
+use super::coronas::Corona;
+use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld, bake_light};
+use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
 use bevy::asset::RenderAssetUsages;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
-use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use sukid_shared::city::{self, Canvas, HouseKind, Model, PLASTERS, Paint, Shape};
@@ -136,7 +139,9 @@ fn model_parts(
 fn build_city(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<ToonMaterial>>,
+    mut materials: ResMut<Assets<RetroMaterial>>,
+    world: Res<RetroWorld>,
+    textures: Res<TextureLibrary>,
     models: Res<CityModels>,
     gltfs: Res<Assets<Gltf>>,
     gltf_meshes: Res<Assets<GltfMesh>>,
@@ -153,131 +158,198 @@ fn build_city(
             .iter()
             .map(|(name, h)| (*name, model_parts(h, &gltfs, &gltf_meshes, &meshes)))
             .collect(),
-        palette: Palette::create(&mut materials),
+        palette: Palette::create(&world, &textures, &mut materials),
         shapes: HashMap::new(),
         batches: HashMap::new(),
-        lights: Vec::new(),
+        lamps: Vec::new(),
     };
     city::build(&mut canvas);
     canvas.finish(&mut commands, &mut meshes);
 }
 
-/// The scenery materials, created once.
+/// How a surface of the city looks.
+#[derive(Clone)]
+struct Surface {
+    material: Handle<RetroMaterial>,
+    lighting: Lighting,
+    /// How many meters one repetition of its texture covers.
+    metres: f32,
+}
+
+/// The scenery's surfaces, created once.
 struct Palette {
-    stone: Handle<ToonMaterial>,
-    dark_stone: Handle<ToonMaterial>,
-    light_stone: Handle<ToonMaterial>,
-    plasters: Vec<Handle<ToonMaterial>>,
-    wood: Handle<ToonMaterial>,
-    slate: Handle<ToonMaterial>,
-    tile: Handle<ToonMaterial>,
-    square: Handle<ToonMaterial>,
-    ground_inlay: Handle<ToonMaterial>,
-    road: Handle<ToonMaterial>,
-    foliage: Handle<ToonMaterial>,
-    iron: Handle<ToonMaterial>,
-    red: Handle<ToonMaterial>,
-    ochre: Handle<ToonMaterial>,
-    produce: Handle<ToonMaterial>,
-    water: Handle<ToonMaterial>,
-    bronze: Handle<ToonMaterial>,
-    glass: Handle<ToonMaterial>,
-    lit_window: Handle<ToonMaterial>,
-    lantern: Handle<ToonMaterial>,
-    stained_glass: Handle<ToonMaterial>,
+    stone: Surface,
+    dark_stone: Surface,
+    light_stone: Surface,
+    plasters: Vec<Surface>,
+    wood: Surface,
+    slate: Surface,
+    tile: Surface,
+    square: Surface,
+    ground_inlay: Surface,
+    road: Surface,
+    foliage: Surface,
+    bark: Surface,
+    iron: Surface,
+    red: Surface,
+    ochre: Surface,
+    produce: Surface,
+    water: Surface,
+    bronze: Surface,
+    glass: Surface,
+    lit_window: Surface,
+    lantern: Surface,
+    stained_glass: Surface,
+}
+
+/// Makes the surfaces of the palette.
+struct SurfaceMaker<'a> {
+    world: &'a RetroWorld,
+    textures: &'a TextureLibrary,
+    materials: &'a mut Assets<RetroMaterial>,
+}
+
+impl SurfaceMaker<'_> {
+    fn make(&mut self, tint: Color, texture: Option<Texture>, lighting: Lighting) -> Surface {
+        let material = self
+            .world
+            .material(tint, lighting)
+            .with_texture(texture.map(|t| self.textures.get(t)));
+        self.add(material, lighting, texture)
+    }
+
+    /// A prelit, textured surface.
+    fn prelit(&mut self, tint: Color, texture: Texture) -> Surface {
+        self.make(tint, Some(texture), Lighting::Prelit)
+    }
+
+    fn add(
+        &mut self,
+        material: RetroMaterial,
+        lighting: Lighting,
+        texture: Option<Texture>,
+    ) -> Surface {
+        Surface {
+            material: self.materials.add(material),
+            lighting,
+            metres: texture.map_or(1.0, Texture::metres),
+        }
+    }
 }
 
 impl Palette {
-    fn create(materials: &mut Assets<ToonMaterial>) -> Self {
-        let mut add = |m: ToonMaterial| materials.add(m);
+    fn create(
+        world: &RetroWorld,
+        textures: &TextureLibrary,
+        materials: &mut Assets<RetroMaterial>,
+    ) -> Self {
+        let mut s = SurfaceMaker {
+            world,
+            textures,
+            materials,
+        };
         let srgb = Color::srgb;
         let plasters = [
-            srgb(0.52, 0.48, 0.42),
-            srgb(0.48, 0.42, 0.33),
-            srgb(0.38, 0.40, 0.43),
-            srgb(0.46, 0.36, 0.31),
-            srgb(0.50, 0.48, 0.45),
+            srgb(0.95, 0.88, 0.76),
+            srgb(0.90, 0.76, 0.56),
+            srgb(0.78, 0.80, 0.82),
+            srgb(0.90, 0.72, 0.64),
+            srgb(0.94, 0.92, 0.88),
         ];
         debug_assert_eq!(plasters.len(), PLASTERS);
+        let water = world
+            .material(Color::srgba(1.0, 1.0, 1.0, 0.78), Lighting::Prelit)
+            .with_texture(Some(textures.get(Texture::Water)))
+            .with_alpha_mode(AlphaMode::Blend)
+            .with_scroll(Vec2::new(0.03, 0.017));
         Self {
-            stone: add(patterned(srgb(0.50, 0.48, 0.46), Pattern::Stone)),
-            dark_stone: add(patterned(srgb(0.30, 0.29, 0.30), Pattern::Stone)),
-            light_stone: add(patterned(srgb(0.58, 0.56, 0.52), Pattern::Stone)),
+            stone: s.prelit(Color::WHITE, Texture::Stone),
+            dark_stone: s.prelit(srgb(0.62, 0.60, 0.62), Texture::Stone),
+            light_stone: s.prelit(Color::linear_rgb(1.25, 1.2, 1.12), Texture::Stone),
             plasters: plasters
-                .map(|c| add(patterned(c, Pattern::Plaster)))
+                .map(|tint| s.prelit(tint, Texture::Plaster))
                 .to_vec(),
-            wood: add(patterned(srgb(0.19, 0.13, 0.10), Pattern::Wood)),
-            slate: add(patterned(srgb(0.22, 0.24, 0.29), Pattern::Slate)),
-            tile: add(patterned(srgb(0.38, 0.23, 0.18), Pattern::Tile)),
-            square: add(patterned(srgb(0.36, 0.34, 0.33), Pattern::Cobbles)),
-            ground_inlay: add(flat(srgb(0.25, 0.24, 0.24))),
-            road: add(patterned(srgb(0.29, 0.28, 0.29), Pattern::Flagstones)),
-            foliage: add(flat(srgb(0.13, 0.17, 0.12))),
-            iron: add(flat(srgb(0.08, 0.08, 0.09))),
-            red: add(flat(srgb(0.62, 0.07, 0.06))),
-            ochre: add(flat(srgb(0.70, 0.50, 0.20))),
-            produce: add(flat(srgb(0.45, 0.30, 0.12))),
-            water: add(ToonMaterial {
-                base: StandardMaterial {
-                    base_color: srgb(0.05, 0.07, 0.09),
-                    perceptual_roughness: 0.08,
-                    reflectance: 0.6,
-                    ..default()
-                },
-                ..flat(Color::BLACK)
-            }),
-            bronze: add(flat(srgb(0.20, 0.27, 0.25))),
-            glass: add(flat(srgb(0.06, 0.07, 0.09))),
-            lit_window: add(emissive(LinearRgba::rgb(120.0, 62.0, 22.0))),
-            lantern: add(emissive(LinearRgba::rgb(450.0, 235.0, 80.0))),
-            stained_glass: add(emissive(LinearRgba::rgb(180.0, 80.0, 36.0))),
+            wood: s.prelit(Color::WHITE, Texture::Wood),
+            slate: s.prelit(Color::WHITE, Texture::Slate),
+            tile: s.prelit(Color::WHITE, Texture::Tile),
+            square: s.prelit(Color::WHITE, Texture::Cobbles),
+            ground_inlay: s.prelit(srgb(0.55, 0.55, 0.58), Texture::Flagstones),
+            road: s.prelit(Color::WHITE, Texture::Flagstones),
+            foliage: s.prelit(Color::WHITE, Texture::Foliage),
+            bark: s.prelit(Color::WHITE, Texture::Bark),
+            iron: s.prelit(Color::WHITE, Texture::Iron),
+            red: s.prelit(srgb(0.86, 0.22, 0.16), Texture::Canvas),
+            ochre: s.prelit(srgb(0.92, 0.70, 0.32), Texture::Canvas),
+            produce: s.make(srgb(0.55, 0.38, 0.18), None, Lighting::Prelit),
+            water: s.add(water, Lighting::Prelit, Some(Texture::Water)),
+            bronze: s.prelit(srgb(0.48, 0.66, 0.58), Texture::Iron),
+            glass: s.prelit(srgb(0.30, 0.33, 0.38), Texture::Window),
+            lit_window: s.make(
+                srgb(1.0, 0.80, 0.48),
+                Some(Texture::Window),
+                Lighting::Fullbright,
+            ),
+            lantern: s.make(srgb(1.0, 0.88, 0.60), None, Lighting::Fullbright),
+            stained_glass: s.make(
+                srgb(0.95, 0.48, 0.26),
+                Some(Texture::Window),
+                Lighting::Fullbright,
+            ),
         }
     }
 
-    fn paint(&self, paint: Paint) -> Handle<ToonMaterial> {
+    fn paint(&self, paint: Paint) -> &Surface {
         match paint {
-            Paint::Stone => self.stone.clone(),
-            Paint::DarkStone => self.dark_stone.clone(),
-            Paint::Plaster(i) => self.plasters[i % self.plasters.len()].clone(),
-            Paint::Wood => self.wood.clone(),
-            Paint::Slate => self.slate.clone(),
-            Paint::Tile => self.tile.clone(),
-            Paint::Square => self.square.clone(),
-            Paint::GroundInlay => self.ground_inlay.clone(),
-            Paint::Road => self.road.clone(),
-            Paint::Foliage => self.foliage.clone(),
-            Paint::Water => self.water.clone(),
-            Paint::Glass => self.glass.clone(),
-            Paint::StainedGlass => self.stained_glass.clone(),
+            Paint::Stone => &self.stone,
+            Paint::DarkStone => &self.dark_stone,
+            Paint::Plaster(i) => &self.plasters[i % self.plasters.len()],
+            Paint::Wood => &self.wood,
+            Paint::Slate => &self.slate,
+            Paint::Tile => &self.tile,
+            Paint::Square => &self.square,
+            Paint::GroundInlay => &self.ground_inlay,
+            Paint::Road => &self.road,
+            Paint::Foliage => &self.foliage,
+            Paint::Water => &self.water,
+            Paint::Glass => &self.glass,
+            Paint::StainedGlass => &self.stained_glass,
         }
     }
 
-    /// The game material carrying this name in Blender.
-    fn by_name(&self, name: &str) -> Handle<ToonMaterial> {
+    /// The surface of the material carrying this name in Blender.
+    fn by_name(&self, name: &str) -> &Surface {
         match name {
-            "stone" => self.stone.clone(),
-            "dark_stone" => self.dark_stone.clone(),
-            "light_stone" => self.light_stone.clone(),
-            "wood" | "bark" => self.wood.clone(),
-            "slate" => self.slate.clone(),
-            "tile" => self.tile.clone(),
-            "glass" => self.glass.clone(),
-            "lit_window" => self.lit_window.clone(),
-            "iron" => self.iron.clone(),
-            "water" => self.water.clone(),
-            "bronze" => self.bronze.clone(),
-            "lantern_glass" => self.lantern.clone(),
-            "canvas_red" | "canvas" => self.red.clone(),
-            "canvas_ochre" => self.ochre.clone(),
-            "produce" => self.produce.clone(),
-            "foliage" => self.foliage.clone(),
+            "stone" => &self.stone,
+            "dark_stone" => &self.dark_stone,
+            "light_stone" => &self.light_stone,
+            "wood" => &self.wood,
+            "bark" => &self.bark,
+            "slate" => &self.slate,
+            "tile" => &self.tile,
+            "glass" => &self.glass,
+            "lit_window" => &self.lit_window,
+            "iron" => &self.iron,
+            "water" => &self.water,
+            "bronze" => &self.bronze,
+            "lantern_glass" => &self.lantern,
+            "canvas_red" | "canvas" => &self.red,
+            "canvas_ochre" => &self.ochre,
+            "produce" => &self.produce,
+            "foliage" => &self.foliage,
             n if n.starts_with("plaster_") => {
                 let i: usize = n["plaster_".len()..].parse().unwrap_or(0);
-                self.plasters[i % self.plasters.len()].clone()
+                &self.plasters[i % self.plasters.len()]
             }
-            _ => self.stone.clone(),
+            _ => &self.stone,
         }
     }
+}
+
+/// The longest a triangle's edge may be at `position`: vertices carry the light and the haze, so
+/// big triangles are cut where the camera can come close; farther out, coarser is enough.
+fn max_edge(position: Vec3) -> f32 {
+    let from_city = position.x.abs().max(position.z.abs()) - 240.0;
+    4.0 + 0.12 * from_city.max(0.0)
 }
 
 /// Vertices gathered from many shapes, which become a single mesh.
@@ -285,11 +357,12 @@ impl Palette {
 struct Batch {
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
+    uvs: Vec<[f32; 2]>,
     indices: Vec<u32>,
 }
 
 impl Batch {
-    fn add(&mut self, mesh: &Mesh, t: &Transform) {
+    fn add(&mut self, mesh: &Mesh, t: &Transform, metres: f32) {
         let (
             Some(VertexAttributeValues::Float32x3(pos)),
             Some(VertexAttributeValues::Float32x3(nor)),
@@ -300,42 +373,147 @@ impl Batch {
         else {
             return;
         };
-        let base = self.positions.len() as u32;
         let matrix = t.to_matrix();
         let inverse_scale = t.scale.recip();
-        self.positions.extend(
-            pos.iter()
-                .map(|p| matrix.transform_point3(Vec3::from(*p)).to_array()),
-        );
-        self.normals.extend(nor.iter().map(|n| {
-            (t.rotation * (Vec3::from(*n) * inverse_scale))
-                .normalize_or_zero()
-                .to_array()
-        }));
-        match mesh.indices() {
-            Some(Indices::U16(i)) => self.indices.extend(i.iter().map(|i| base + *i as u32)),
-            Some(Indices::U32(i)) => self.indices.extend(i.iter().map(|i| base + i)),
-            None => self.indices.extend(base..base + pos.len() as u32),
+        let mut positions: Vec<Vec3> = pos
+            .iter()
+            .map(|p| matrix.transform_point3(Vec3::from(*p)))
+            .collect();
+        let mut normals: Vec<Vec3> = nor
+            .iter()
+            .map(|n| (t.rotation * (Vec3::from(*n) * inverse_scale)).normalize_or_zero())
+            .collect();
+        let indices: Vec<u32> = match mesh.indices() {
+            Some(Indices::U16(i)) => i.iter().map(|i| u32::from(*i)).collect(),
+            Some(Indices::U32(i)) => i.clone(),
+            None => (0..pos.len() as u32).collect(),
+        };
+        let triangles = indices.as_chunks::<3>().0.to_vec();
+        let triangles = subdivide(&mut positions, &mut normals, triangles, max_edge);
+        let base = self.positions.len() as u32;
+        for (p, n) in positions.iter().zip(&normals) {
+            self.positions.push(p.to_array());
+            self.normals.push(n.to_array());
+            self.uvs.push((surface_uv(*p, *n) / metres).to_array());
         }
+        self.indices
+            .extend(triangles.iter().flatten().map(|index| base + index));
     }
 
-    fn into_mesh(self) -> Mesh {
-        Mesh::new(
+    fn into_mesh(self, light: Option<Vec<[f32; 4]>>) -> Mesh {
+        let mut mesh = Mesh::new(
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::default(),
         )
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
-        .with_inserted_indices(Indices::U32(self.indices))
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
+        .with_inserted_indices(Indices::U32(self.indices));
+        if let Some(light) = light {
+            mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, light);
+        }
+        mesh
+    }
+}
+
+/// Texture coordinates projected on a surface from its position and normal, in meters: u
+/// horizontal along the face, v downwards (or down the slope). Seen from the side, flat ground
+/// uses x and z.
+fn surface_uv(p: Vec3, n: Vec3) -> Vec2 {
+    if n.y.abs() > 0.97 {
+        return Vec2::new(p.x, p.z);
+    }
+    let t = Vec3::Y.cross(n).normalize_or_zero();
+    let b = n.cross(t);
+    Vec2::new(p.dot(t), -p.dot(b))
+}
+
+/// Cuts every triangle whose longest edge is longer than `max_edge` (at its middle) in two, until
+/// none is. New vertices are shared between the triangles on both sides of a cut edge.
+fn subdivide(
+    positions: &mut Vec<Vec3>,
+    normals: &mut Vec<Vec3>,
+    triangles: Vec<[u32; 3]>,
+    max_edge: impl Fn(Vec3) -> f32,
+) -> Vec<[u32; 3]> {
+    let mut middles: HashMap<(u32, u32), u32> = HashMap::new();
+    let mut pending = triangles;
+    let mut done = Vec::with_capacity(pending.len());
+    while let Some(triangle) = pending.pop() {
+        let edge_length = |i: usize| {
+            let (a, b) = (triangle[i], triangle[(i + 1) % 3]);
+            positions[a as usize].distance(positions[b as usize])
+        };
+        let longest = (0..3)
+            .max_by(|a, b| edge_length(*a).total_cmp(&edge_length(*b)))
+            .unwrap_or(0);
+        let (a, b, c) = (
+            triangle[longest],
+            triangle[(longest + 1) % 3],
+            triangle[(longest + 2) % 3],
+        );
+        let middle_position = (positions[a as usize] + positions[b as usize]) / 2.0;
+        if edge_length(longest) <= max_edge(middle_position) {
+            done.push(triangle);
+            continue;
+        }
+        let middle = *middles.entry((a.min(b), a.max(b))).or_insert_with(|| {
+            let normal = (normals[a as usize] + normals[b as usize])
+                .try_normalize()
+                .unwrap_or(normals[a as usize]);
+            positions.push(middle_position);
+            normals.push(normal);
+            positions.len() as u32 - 1
+        });
+        // The same winding as the original triangle.
+        pending.push([a, middle, c]);
+        pending.push([middle, b, c]);
+    }
+    done
+}
+
+/// The lamps near each place, to bake the light quickly.
+struct LampGrid {
+    cells: HashMap<(i32, i32), Vec<Lamp>>,
+}
+
+impl LampGrid {
+    const CELL: f32 = 16.0;
+
+    fn new(lamps: &[Lamp]) -> Self {
+        let mut cells: HashMap<(i32, i32), Vec<Lamp>> = HashMap::new();
+        for lamp in lamps {
+            let (min, max) = (
+                Self::cell(lamp.position - Vec3::splat(lamp.range)),
+                Self::cell(lamp.position + Vec3::splat(lamp.range)),
+            );
+            for x in min.0..=max.0 {
+                for z in min.1..=max.1 {
+                    cells.entry((x, z)).or_default().push(*lamp);
+                }
+            }
+        }
+        Self { cells }
+    }
+
+    fn cell(position: Vec3) -> (i32, i32) {
+        (
+            (position.x / Self::CELL).floor() as i32,
+            (position.z / Self::CELL).floor() as i32,
+        )
+    }
+
+    fn near(&self, position: Vec3) -> &[Lamp] {
+        self.cells
+            .get(&Self::cell(position))
+            .map_or(&[], Vec::as_slice)
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct BatchKey {
-    material: AssetId<ToonMaterial>,
+    material: AssetId<RetroMaterial>,
     zone: (i32, i32),
-    casts_shadow: bool,
-    outlined: bool,
 }
 
 struct CityCanvas {
@@ -345,79 +523,57 @@ struct CityCanvas {
     palette: Palette,
     /// Each shape is meshed once per size.
     shapes: HashMap<String, Mesh>,
-    batches: HashMap<BatchKey, (Handle<ToonMaterial>, Batch)>,
-    lights: Vec<(Transform, f32, f32)>,
+    batches: HashMap<BatchKey, (Surface, Batch)>,
+    lamps: Vec<Lamp>,
 }
 
 impl CityCanvas {
-    fn add(&mut self, material: Handle<ToonMaterial>, mesh: &Mesh, t: &Transform, outlined: bool) {
-        // Small outlined shapes (stones, sills, shutters...) cast no shadow: it would barely show,
-        // and every caster in the shadow map has a cost.
-        let mut casts_shadow = outlined;
-        if outlined
-            && let Some(VertexAttributeValues::Float32x3(vertices)) =
-                mesh.attribute(Mesh::ATTRIBUTE_POSITION)
-        {
-            let (min, max) = vertices.iter().fold((Vec3::MAX, Vec3::MIN), |(a, b), p| {
-                (a.min(Vec3::from(*p)), b.max(Vec3::from(*p)))
-            });
-            let size = (max - min) * t.scale;
-            casts_shadow = size.max_element() >= 2.5 && size.min_element() >= 0.2;
-        }
+    fn add(&mut self, surface: Surface, mesh: &Mesh, t: &Transform) {
         let zone = (
             (t.translation.x / ZONE).floor() as i32,
             (t.translation.z / ZONE).floor() as i32,
         );
         let key = BatchKey {
-            material: material.id(),
+            material: surface.material.id(),
             zone,
-            casts_shadow,
-            outlined,
         };
+        let metres = surface.metres;
         self.batches
             .entry(key)
-            .or_insert_with(|| (material, Batch::default()))
+            .or_insert_with(|| (surface, Batch::default()))
             .1
-            .add(mesh, t);
+            .add(mesh, t, metres);
     }
 
-    /// Spawns the merged meshes (inked) and the lights.
+    /// Bakes the light into the merged meshes, and spawns them with the lamps' glows.
     fn finish(self, commands: &mut Commands, meshes: &mut Assets<Mesh>) {
-        // The sun's shadow map covers exactly what casts a shadow.
-        let (min, max) = self
-            .batches
-            .iter()
-            .filter(|(key, _)| key.casts_shadow)
-            .flat_map(|(_, (_, batch))| &batch.positions)
-            .fold((Vec3::MAX, Vec3::MIN), |(a, b), p| {
-                (a.min(Vec3::from(*p)), b.max(Vec3::from(*p)))
+        let grid = LampGrid::new(&self.lamps);
+        for (surface, batch) in self.batches.into_values() {
+            let light = (surface.lighting == Lighting::Prelit).then(|| {
+                batch
+                    .positions
+                    .iter()
+                    .zip(&batch.normals)
+                    .map(|(p, n)| {
+                        let (p, n) = (Vec3::from(*p), Vec3::from(*n));
+                        bake_light(&ATMOSPHERE, p, n, grid.near(p))
+                            .extend(1.0)
+                            .to_array()
+                    })
+                    .collect()
             });
-        commands.insert_resource(ShadowArea { min, max });
-        for (key, (material, batch)) in self.batches {
-            let mut e = commands.spawn((
-                CityPart,
-                DespawnOnExit(AppState::InGame),
-                Mesh3d(meshes.add(batch.into_mesh())),
-                MeshMaterial3d(material),
-            ));
-            if !key.casts_shadow {
-                e.insert(NotShadowCaster);
-            }
-            if key.outlined {
-                e.insert(Inked::default());
-            }
-        }
-        for (transform, intensity, range) in self.lights {
             commands.spawn((
                 CityPart,
                 DespawnOnExit(AppState::InGame),
-                PointLight {
-                    color: Color::srgb(1.0, 0.62, 0.3),
-                    intensity,
-                    range,
-                    ..default()
-                },
-                transform,
+                Mesh3d(meshes.add(batch.into_mesh(light))),
+                MeshMaterial3d(surface.material),
+            ));
+        }
+        for lamp in &self.lamps {
+            commands.spawn((
+                CityPart,
+                DespawnOnExit(AppState::InGame),
+                Corona::lamp(lamp.position, lamp.brightness),
             ));
         }
     }
@@ -428,14 +584,14 @@ impl Canvas for CityCanvas {
         &self.houses
     }
 
-    fn shape(&mut self, paint: Paint, shape: Shape, transform: Transform, outlined: bool) {
+    fn shape(&mut self, paint: Paint, shape: Shape, transform: Transform, _outlined: bool) {
         let mesh = self
             .shapes
             .entry(format!("{shape:?}"))
             .or_insert_with(|| mesh(shape))
             .clone();
-        let material = self.palette.paint(paint);
-        self.add(material, &mesh, &transform, outlined);
+        let surface = self.palette.paint(paint).clone();
+        self.add(surface, &mesh, &transform);
     }
 
     fn model(&mut self, model: Model, transform: Transform) {
@@ -443,16 +599,14 @@ impl Canvas for CityCanvas {
             Model::House(i) => self.house_parts.get(i),
             Model::Prop(name) => self.props.get(name),
         };
-        // Water and glass are not outlined.
         for (name, mesh) in parts.cloned().unwrap_or_default() {
-            let outlined = !matches!(name.as_str(), "water" | "lantern_glass" | "lit_window");
-            let material = self.palette.by_name(&name);
-            self.add(material, &mesh, &transform, outlined);
+            let surface = self.palette.by_name(&name).clone();
+            self.add(surface, &mesh, &transform);
         }
     }
 
     fn light(&mut self, transform: Transform, intensity: f32, range: f32) {
-        self.lights.push((transform, intensity, range));
+        self.lamps.push(Lamp::new(&transform, intensity, range));
     }
 }
 
@@ -571,4 +725,96 @@ fn prism(width: f32, height: f32, depth: f32) -> Mesh {
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_edges_are_cut_until_short_enough() {
+        // A 10 m square of two triangles.
+        let mut positions = vec![
+            Vec3::ZERO,
+            Vec3::new(10.0, 0.0, 0.0),
+            Vec3::new(10.0, 0.0, 10.0),
+            Vec3::new(0.0, 0.0, 10.0),
+        ];
+        let mut normals = vec![Vec3::Y; 4];
+        let triangles = subdivide(
+            &mut positions,
+            &mut normals,
+            vec![[0, 2, 1], [0, 3, 2]],
+            |_| 3.0,
+        );
+        assert!(triangles.len() > 8);
+        let mut area = 0.0;
+        for [a, b, c] in &triangles {
+            let (a, b, c) = (
+                positions[*a as usize],
+                positions[*b as usize],
+                positions[*c as usize],
+            );
+            for (from, to) in [(a, b), (b, c), (c, a)] {
+                assert!(from.distance(to) <= 3.0 + 1e-4);
+            }
+            let cross = (b - a).cross(c - a);
+            // Wound the same way as the original triangles.
+            assert!(cross.y > 0.0);
+            area += cross.length() / 2.0;
+        }
+        assert!((area - 100.0).abs() < 1e-2, "{area}");
+        assert!(normals.iter().all(|n| *n == Vec3::Y));
+    }
+
+    #[test]
+    fn cut_edges_share_their_new_vertex() {
+        let mut positions = vec![
+            Vec3::ZERO,
+            Vec3::new(10.0, 0.0, 0.0),
+            Vec3::new(10.0, 0.0, 10.0),
+            Vec3::new(0.0, 0.0, 10.0),
+        ];
+        let mut normals = vec![Vec3::Y; 4];
+        subdivide(
+            &mut positions,
+            &mut normals,
+            vec![[0, 2, 1], [0, 3, 2]],
+            |_| 12.0,
+        );
+        // Only the shared diagonal (14 m) is cut, once.
+        assert_eq!(positions.len(), 5);
+    }
+
+    #[test]
+    fn triangles_are_coarser_far_from_the_city() {
+        assert_eq!(max_edge(Vec3::new(100.0, 0.0, -200.0)), 4.0);
+        assert!(max_edge(Vec3::new(800.0, 0.0, 0.0)) > 50.0);
+    }
+
+    #[test]
+    fn textures_follow_the_faces() {
+        // On a wall facing +Z, u runs along x and v downwards.
+        let a = surface_uv(Vec3::new(0.0, 2.0, 0.0), Vec3::Z);
+        let b = surface_uv(Vec3::new(1.0, 1.0, 0.0), Vec3::Z);
+        assert!((a.x - b.x).abs() == 1.0);
+        assert_eq!(b.y - a.y, 1.0);
+        // On the ground, x and z.
+        assert_eq!(
+            surface_uv(Vec3::new(3.0, 0.0, 4.0), Vec3::Y),
+            Vec2::new(3.0, 4.0)
+        );
+    }
+
+    #[test]
+    fn the_grid_finds_the_lamps_in_range() {
+        let lamp = Lamp {
+            position: Vec3::new(30.0, 4.0, 30.0),
+            range: 14.0,
+            brightness: 1.0,
+        };
+        let grid = LampGrid::new(&[lamp]);
+        assert_eq!(grid.near(Vec3::new(40.0, 0.0, 25.0)), &[lamp]);
+        assert!(grid.near(Vec3::new(-40.0, 0.0, 25.0)).is_empty());
+    }
 }

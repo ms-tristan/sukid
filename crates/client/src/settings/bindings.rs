@@ -24,6 +24,8 @@ pub(crate) enum Action {
     Use,
     PickUp,
     Throw,
+    /// Zoom in and turn slower, while held.
+    Aim,
     SelectSlot1,
     SelectSlot2,
     SelectSlot3,
@@ -35,7 +37,7 @@ pub(crate) enum Action {
 
 impl Action {
     /// Every action, in the order the settings menu lists them.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::MoveForward,
         Self::MoveBackward,
         Self::MoveLeft,
@@ -46,6 +48,7 @@ impl Action {
         Self::Use,
         Self::PickUp,
         Self::Throw,
+        Self::Aim,
         Self::SelectSlot1,
         Self::SelectSlot2,
         Self::SelectSlot3,
@@ -80,6 +83,7 @@ impl Action {
             Self::Use => "Use item / drag props",
             Self::PickUp => "Pick up item",
             Self::Throw => "Throw item",
+            Self::Aim => "Aim (zoom)",
             Self::SelectSlot1 => "Select slot 1",
             Self::SelectSlot2 => "Select slot 2",
             Self::SelectSlot3 => "Select slot 3",
@@ -103,6 +107,7 @@ impl Action {
             Self::Use => (Mouse(MouseButton::Left), None),
             Self::PickUp => (Key(KeyCode::KeyE), None),
             Self::Throw => (Key(KeyCode::KeyZ), None),
+            Self::Aim => (Mouse(MouseButton::Right), None),
             Self::SelectSlot1 => (Key(KeyCode::Digit1), None),
             Self::SelectSlot2 => (Key(KeyCode::Digit2), None),
             Self::SelectSlot3 => (Key(KeyCode::Digit3), None),

@@ -4,11 +4,12 @@
 //! [`super::players`]), slightly in the past.
 
 use super::PresentationSystems;
+use super::blob_shadows::BlobShadow;
 use super::models::{ModelStyle, Models};
 use super::players::{Hand, PlayerVisuals};
 use crate::AppState;
 use bevy::prelude::*;
-use sukid_shared::props::{Grabbed, PropKind};
+use sukid_shared::props::{Grabbed, PropKind, PropShape};
 use sukid_shared::protocol::{Orientation, PlayerId, Position};
 
 /// The line between a player and the prop it holds.
@@ -38,10 +39,22 @@ fn spawn_visuals(
     for (entity, kind, position, orientation) in &props {
         commands.entity(entity).insert((
             PropVisuals,
+            BlobShadow {
+                radius: shadow_radius(*kind),
+            },
             Transform::from_translation(position.0).with_rotation(orientation.0),
             Visibility::default(),
         ));
         models.attach(&mut commands, entity, *kind, &ModelStyle::default());
+    }
+}
+
+/// About the size of the prop seen from above, whichever way it lies.
+fn shadow_radius(kind: PropKind) -> f32 {
+    match kind.definition().shape {
+        PropShape::Cuboid { size } => size.max_element() * 0.55,
+        PropShape::Sphere { radius } => radius,
+        PropShape::Cylinder { radius, height } => radius.max(height * 0.5),
     }
 }
 

@@ -10,15 +10,16 @@
 //! the end of the frame, so a single system copies them into the `Transform`.
 
 use super::PresentationSystems;
-use super::render::{Inked, ToonMaterial, flat};
+use super::blob_shadows::BlobShadow;
+use super::render::{Lighting, RetroMaterial, RetroWorld};
 use bevy::gltf::GltfMaterialName;
 use bevy::math::ops;
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 use core::f32::consts::PI;
 use core::time::Duration;
-use std::collections::VecDeque;
 use lightyear::prelude::{Controlled, FrameInterpolate, Predicted};
+use std::collections::VecDeque;
 use sukid_shared::protocol::{Heading, PlayerId, Position, Stance, VerticalVelocity};
 use sukid_shared::{arena, player};
 
@@ -204,6 +205,7 @@ fn spawn_visuals(
     for (entity, id, position, heading) in &players {
         commands.entity(entity).insert((
             PlayerVisuals,
+            BlobShadow { radius: 0.45 },
             BodyHeight(player::HEIGHT),
             Motion::default(),
             Transform::from_translation(position.0).with_rotation(heading.to_quat()),
@@ -233,8 +235,8 @@ fn spawn_visuals(
     }
 }
 
-/// Once a model is spawned: cel-shaded colors and ink outline on its meshes, and its clips on its
-/// animation player.
+/// Once a model is spawned: the game's material on its meshes (the colors of its zones, the face's
+/// drawing), and its clips on its animation player.
 fn setup_character(
     ready: On<WorldInstanceReady>,
     bodies: Query<(&Body, &ChildOf)>,
@@ -246,8 +248,9 @@ fn setup_character(
     gltfs: Res<Assets<Gltf>>,
     mut character: ResMut<CharacterAssets>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
-    mut standard_materials: ResMut<Assets<StandardMaterial>>,
-    mut materials: ResMut<Assets<ToonMaterial>>,
+    standard_materials: Res<Assets<StandardMaterial>>,
+    world: Res<RetroWorld>,
+    mut materials: ResMut<Assets<RetroMaterial>>,
     mut commands: Commands,
 ) {
     let Ok((body, &ChildOf(player))) = bodies.get(ready.entity) else {
@@ -266,25 +269,31 @@ fn setup_character(
     }
     for entity in children.iter_descendants(ready.entity) {
         if let Ok(zone) = zones.get(entity) {
-            // The face keeps its drawing, unshaded like an anime face, cut out along its transparency.
-            if matches!(zone.0.as_str(), "eyes" | "mouth") {
-                if let Ok(face) = drawn.get(entity)
-                    && let Some(mut face) = standard_materials.get_mut(face)
-                {
-                    face.unlit = true;
-                    face.alpha_mode = AlphaMode::Mask(0.5);
-                }
-                continue;
-            }
-            let color = if zone.0 == "cape" {
-                body.color
+            let material = if matches!(zone.0.as_str(), "eyes" | "mouth") {
+                // The face keeps its drawing, cut out along its transparency.
+                let face = drawn
+                    .get(entity)
+                    .ok()
+                    .and_then(|face| standard_materials.get(face));
+                world
+                    .material(
+                        face.map_or(Color::WHITE, |face| face.base_color),
+                        Lighting::Dynamic,
+                    )
+                    .with_texture(face.and_then(|face| face.base_color_texture.clone()))
+                    .with_alpha_mode(AlphaMode::Mask(0.5))
             } else {
-                zone_color(&zone.0)
+                let color = if zone.0 == "cape" {
+                    body.color
+                } else {
+                    zone_color(&zone.0)
+                };
+                world.material(color, Lighting::Dynamic)
             };
             commands
                 .entity(entity)
                 .remove::<MeshMaterial3d<StandardMaterial>>()
-                .insert((MeshMaterial3d(materials.add(flat(color))), Inked::default()));
+                .insert(MeshMaterial3d(materials.add(material)));
         }
         if names
             .get(entity)
@@ -338,8 +347,13 @@ fn animate(
 
         // Players also stand on props, which aren't part of the ground.
         let on_ground = vertical_velocity.0 == 0.0 || position.y <= arena::ground(position) + 0.01;
-        motion.grounded_for = if on_ground { motion.grounded_for + dt } else { 0.0 };
-        let grounded = motion.grounded_for >= LANDING_GRACE || (on_ground && motion.clip != Clip::Jump);
+        motion.grounded_for = if on_ground {
+            motion.grounded_for + dt
+        } else {
+            0.0
+        };
+        let grounded =
+            motion.grounded_for >= LANDING_GRACE || (on_ground && motion.clip != Clip::Jump);
         let jump_started = lifted && !motion.rising;
         motion.rising = lifted;
         let clip = choose_clip(motion.clip, speed, grounded);
@@ -474,7 +488,10 @@ mod tests {
                 clip = next;
             }
             // Idle -> Walk -> Run while accelerating from standing still, then no more changes.
-            assert!(changes <= 2, "{changes} clip changes with frames {frame_times:?}");
+            assert!(
+                changes <= 2,
+                "{changes} clip changes with frames {frame_times:?}"
+            );
             assert_eq!(clip, Clip::Run);
         }
     }
@@ -495,7 +512,10 @@ mod tests {
         let mut motion = Motion::default();
         run(&mut motion, player::RUN_SPEED, 2.0, &[1.0 / 60.0]);
         let speeds = run(&mut motion, 0.0, 0.6, &[1.0 / 60.0]);
-        assert_eq!(choose_clip(Clip::Run, *speeds.last().unwrap(), true), Clip::Idle);
+        assert_eq!(
+            choose_clip(Clip::Run, *speeds.last().unwrap(), true),
+            Clip::Idle
+        );
         assert_eq!(choose_clip(Clip::Run, player::RUN_SPEED, false), Clip::Jump);
     }
 
