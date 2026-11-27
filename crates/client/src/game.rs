@@ -19,12 +19,14 @@ mod hud;
 mod impact_sounds;
 mod input;
 mod item_icons;
+mod item_wheel;
 mod models;
 mod name_tags;
 mod player_sounds;
 mod players;
 mod props;
 mod render;
+mod rumble;
 mod textures;
 mod voice;
 mod world;
@@ -42,7 +44,7 @@ use lightyear::prelude::RollbackSystems;
 /// still): the pause menu, typing in the chat, or choosing an emote.
 #[derive(SubStates, Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[source(AppState = AppState::InGame)]
-enum GameState {
+pub(crate) enum GameState {
     #[default]
     Playing,
     Paused,
@@ -91,6 +93,7 @@ pub(crate) fn plugin(app: &mut App) {
         hud::plugin,
         crosshair::plugin,
         item_icons::plugin,
+        item_wheel::plugin,
         hotbar::plugin,
         player_sounds::plugin,
     ))
@@ -100,6 +103,7 @@ pub(crate) fn plugin(app: &mut App) {
         impact_sounds::plugin,
         corpses::plugin,
         death::plugin,
+        rumble::plugin,
     ))
     .add_plugins((
         name_tags::plugin,

@@ -5,6 +5,7 @@
 //! [`Health`] and [`Life`] of the local player.
 
 use super::players::LocalPlayer;
+use super::rumble::Rumble;
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect};
 use crate::screen::ScreenEffects;
@@ -179,9 +180,15 @@ fn feel_wounds(
     if let (Some(now), Some(before)) = (health, *last)
         && now < before
     {
-        let wound = ((before - now) / FULL_HURT_DAMAGE).clamp(0.25, 1.0) * MAX_HURT;
-        hurt = hurt.max(wound);
+        let wound = ((before - now) / FULL_HURT_DAMAGE).clamp(0.25, 1.0);
+        hurt = hurt.max(wound * MAX_HURT);
         commands.trigger(PlaySound::new(SoundEffect::ImpactSoft).with_speed(0.6));
+        // The wound that takes the last health point is a death.
+        commands.trigger(if now > 0.0 {
+            Rumble::Wound(wound)
+        } else {
+            Rumble::Death
+        });
     }
     *last = health;
     if effects.hurt != hurt {

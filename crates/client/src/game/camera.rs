@@ -1,9 +1,11 @@
 //! Third-person camera, over the shoulder of the local player.
 
 use super::atmosphere::ATMOSPHERE;
+use super::item_wheel::ItemWheel;
 use super::players::{BodyHeight, LocalPlayer};
 use super::{GameState, PresentationSystems};
 use crate::AppState;
+use crate::gamepad;
 use crate::screen::Pictures;
 use crate::settings::{Action, InputButton, Settings};
 use bevy::camera::RenderTarget;
@@ -19,6 +21,8 @@ use sukid_shared::ragdoll::{BodyPart, Corpse};
 
 /// Radians per pixel of mouse motion, at a sensitivity setting of 1.
 const BASE_MOUSE_SENSITIVITY: f32 = 0.003;
+/// Radians per second of a fully tilted right stick, horizontally and vertically.
+const STICK_LOOK_SPEED: Vec2 = Vec2::new(3.2, 2.0);
 const PITCH_RANGE: (f32, f32) = (-1.3, 0.9);
 /// How far behind the player the camera is, in meters.
 const DISTANCE: f32 = 4.5;
@@ -138,15 +142,32 @@ fn spawn_camera(pictures: Res<Pictures>, mut commands: Commands) {
     ));
 }
 
-fn orbit(
+pub(super) fn orbit(
     motion: Res<AccumulatedMouseMotion>,
+    gamepads: Query<&Gamepad>,
+    time: Res<Time>,
+    wheel: Res<ItemWheel>,
     settings: Res<Settings>,
     mut camera: Single<&mut OrbitCamera>,
 ) {
     let gameplay = &settings.gameplay;
     // Mouse motion is already a distance: it must not be scaled by the frame time.
-    let sensitivity = gameplay.mouse_sensitivity * (1.0 + (AIM_SENSITIVITY - 1.0) * camera.zoom);
-    let mut rotation = motion.delta * BASE_MOUSE_SENSITIVITY * sensitivity;
+    let aim_slowdown = 1.0 + (AIM_SENSITIVITY - 1.0) * camera.zoom;
+    let mouse = motion.delta * BASE_MOUSE_SENSITIVITY * gameplay.mouse_sensitivity;
+    // A stick is a speed, unlike the mouse. Squared: precise when barely tilted, fast at full tilt.
+    // Its Y axis points up, the mouse's down.
+    let stick = if wheel.owns_stick() {
+        Vec2::ZERO
+    } else {
+        gamepad::stick(
+            gamepads.iter(),
+            Gamepad::right_stick,
+            gameplay.stick_dead_zone,
+        )
+    };
+    let stick = stick * stick.length() * Vec2::new(1.0, -1.0);
+    let stick_speed = STICK_LOOK_SPEED * gameplay.stick_sensitivity;
+    let mut rotation = (mouse + stick * stick_speed * time.delta_secs()) * aim_slowdown;
     if gameplay.invert_vertical_look {
         rotation.y = -rotation.y;
     }

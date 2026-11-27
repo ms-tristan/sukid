@@ -4,6 +4,7 @@
 //! defaults keep the same layout on every keyboard: WASD is ZQSD on an AZERTY keyboard.
 
 use super::buttons::{self, InputButton, WheelDirection, WheelNotches};
+use crate::gamepad::PadStyle;
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -33,6 +34,8 @@ pub(crate) enum Action {
     SelectSlot5,
     NextSlot,
     PreviousSlot,
+    /// Gamepad only: held, the right stick picks a slot on a wheel; tapped, it's the previous one.
+    ItemWheel,
     /// Open the chat line.
     Chat,
     /// Open the list of emotes.
@@ -43,7 +46,7 @@ pub(crate) enum Action {
 
 impl Action {
     /// Every action, in the order the settings menu lists them.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::MoveForward,
         Self::MoveBackward,
         Self::MoveLeft,
@@ -62,6 +65,7 @@ impl Action {
         Self::SelectSlot5,
         Self::NextSlot,
         Self::PreviousSlot,
+        Self::ItemWheel,
         Self::Chat,
         Self::Emotes,
         Self::PushToTalk,
@@ -100,6 +104,7 @@ impl Action {
             Self::SelectSlot5 => "Select slot 5",
             Self::NextSlot => "Next slot",
             Self::PreviousSlot => "Previous slot",
+            Self::ItemWheel => "Item wheel / previous",
             Self::Chat => "Chat",
             Self::Emotes => "Emotes",
             Self::PushToTalk => "Push to talk",
@@ -127,34 +132,112 @@ impl Action {
             Self::SelectSlot5 => (Key(KeyCode::Digit5), None),
             Self::NextSlot => (Wheel(WheelDirection::Down), None),
             Self::PreviousSlot => (Wheel(WheelDirection::Up), None),
+            // The keyboard picks slots with their numbers.
+            Self::ItemWheel => return self.with_default_pad(None, None),
             Self::Chat => (Key(KeyCode::KeyT), None),
             Self::Emotes => (Key(KeyCode::KeyG), None),
             Self::PushToTalk => (Key(KeyCode::KeyV), None),
         };
+        self.with_default_pad(Some(primary), secondary)
+    }
+
+    fn with_default_pad(
+        self,
+        primary: Option<InputButton>,
+        secondary: Option<InputButton>,
+    ) -> Binding {
         Binding {
-            primary: Some(primary),
+            primary,
             secondary,
+            gamepad: self.default_pad().map_or(PadSlot::Unbound, PadSlot::Button),
         }
+    }
+
+    /// The gamepad button of the default layout: the one of most third-person and shooting games
+    /// (jump on the bottom button, crouch on the right one, run by clicking the left stick).
+    /// Movement is on that stick, and chatting needs a keyboard anyway.
+    fn default_pad(self) -> Option<GamepadButton> {
+        use GamepadButton as Pad;
+        Some(match self {
+            Self::Jump => Pad::South,
+            Self::Crouch => Pad::East,
+            Self::PickUp => Pad::West,
+            Self::Throw => Pad::North,
+            Self::Run => Pad::LeftThumb,
+            Self::PushToTalk => Pad::RightThumb,
+            Self::Aim => Pad::LeftTrigger2,
+            Self::Use => Pad::RightTrigger2,
+            Self::ItemWheel => Pad::LeftTrigger,
+            Self::NextSlot => Pad::RightTrigger,
+            Self::Emotes => Pad::DPadRight,
+            Self::MoveForward
+            | Self::MoveBackward
+            | Self::MoveLeft
+            | Self::MoveRight
+            | Self::SelectSlot1
+            | Self::SelectSlot2
+            | Self::SelectSlot3
+            | Self::SelectSlot4
+            | Self::SelectSlot5
+            | Self::PreviousSlot
+            | Self::Chat => return None,
+        })
+    }
+
+    /// Whether only a gamepad can do it: no key can be bound to it.
+    pub fn is_gamepad_only(self) -> bool {
+        self == Self::ItemWheel
     }
 }
 
-/// One of the two buttons an action can be bound to.
+/// One of the buttons an action can be bound to: two for the keyboard and mouse, one for the
+/// gamepad.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Slot {
     Primary,
     Secondary,
+    Gamepad,
 }
 
 impl Slot {
-    pub const ALL: [Self; 2] = [Self::Primary, Self::Secondary];
+    pub const ALL: [Self; 3] = [Self::Primary, Self::Secondary, Self::Gamepad];
+
+    /// Whether a button can be bound to this slot. Reserved ones never can: Escape and Start open
+    /// and close the menus, and cancel rebinding; Delete, Backspace and Select unbind.
+    pub fn accepts(self, button: InputButton) -> bool {
+        match (self, button) {
+            (Self::Gamepad, InputButton::Pad(pad)) => !matches!(
+                pad,
+                GamepadButton::Start
+                    | GamepadButton::Select
+                    | GamepadButton::Mode
+                    | GamepadButton::Other(_)
+            ),
+            (Self::Gamepad, _) | (_, InputButton::Pad(_)) => false,
+            (_, InputButton::Key(KeyCode::Escape | KeyCode::Delete | KeyCode::Backspace)) => false,
+            (_, button) => button.is_bindable(),
+        }
+    }
 }
 
-/// The buttons bound to an action: either triggers it.
+/// The gamepad button of an action.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum PadSlot {
+    /// Not said by the settings file (written before gamepads, for instance): the default one,
+    /// unless it's bound to something else. [`KeyBindings::sanitized`] settles it.
+    #[default]
+    Default,
+    Unbound,
+    Button(GamepadButton),
+}
+
+/// The buttons bound to an action: any triggers it.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(default)]
 pub(crate) struct Binding {
     pub primary: Option<InputButton>,
     pub secondary: Option<InputButton>,
+    pub gamepad: PadSlot,
 }
 
 impl Binding {
@@ -162,24 +245,32 @@ impl Binding {
         match slot {
             Slot::Primary => self.primary,
             Slot::Secondary => self.secondary,
+            Slot::Gamepad => match self.gamepad {
+                PadSlot::Button(button) => Some(InputButton::Pad(button)),
+                PadSlot::Default | PadSlot::Unbound => None,
+            },
         }
     }
 
-    fn get_mut(&mut self, slot: Slot) -> &mut Option<InputButton> {
+    fn set(&mut self, slot: Slot, button: Option<InputButton>) {
         match slot {
-            Slot::Primary => &mut self.primary,
-            Slot::Secondary => &mut self.secondary,
+            Slot::Primary => self.primary = button,
+            Slot::Secondary => self.secondary = button,
+            Slot::Gamepad => {
+                self.gamepad = match button {
+                    Some(InputButton::Pad(button)) => PadSlot::Button(button),
+                    _ => PadSlot::Unbound,
+                };
+            }
         }
     }
 
-    fn buttons(&self) -> impl Iterator<Item = InputButton> {
-        [self.primary, self.secondary].into_iter().flatten()
+    fn buttons(&self) -> impl Iterator<Item = InputButton> + use<> {
+        let binding = *self;
+        Slot::ALL
+            .into_iter()
+            .filter_map(move |slot| binding.get(slot))
     }
-}
-
-/// Whether a button can't be bound: Escape opens and closes the menus, and cancels rebinding.
-fn is_reserved(button: InputButton) -> bool {
-    button == InputButton::Key(KeyCode::Escape) || !button.is_bindable()
 }
 
 /// The binding of every action. A button triggers at most one action.
@@ -213,6 +304,21 @@ impl KeyBindings {
         buttons.any_just_pressed(self.get(action).buttons())
     }
 
+    /// Whether a key or a mouse button bound to the action is held, whatever the gamepad does.
+    pub fn keys_pressed(&self, action: Action, buttons: &ButtonInput<InputButton>) -> bool {
+        let binding = self.get(action);
+        buttons.any_pressed(binding.primary.into_iter().chain(binding.secondary))
+    }
+
+    pub fn keys_just_pressed(&self, action: Action, buttons: &ButtonInput<InputButton>) -> bool {
+        let binding = self.get(action);
+        buttons.any_just_pressed(binding.primary.into_iter().chain(binding.secondary))
+    }
+
+    pub fn pad_just_pressed(&self, action: Action, buttons: &ButtonInput<InputButton>) -> bool {
+        buttons.any_just_pressed(self.get(action).get(Slot::Gamepad))
+    }
+
     /// How many times an action was triggered on this frame: the mouse wheel can turn several
     /// notches at once.
     pub fn presses(
@@ -227,32 +333,66 @@ impl KeyBindings {
             .sum()
     }
 
-    /// The name of the button to press for an action, to tell the player.
-    pub fn label(&self, action: Action) -> String {
-        self.get(action)
-            .buttons()
-            .next()
-            .map_or_else(|| "Unbound".to_owned(), InputButton::label)
+    /// The name of the button to press for an action, on the device the player is using.
+    pub fn label(&self, action: Action, device: Option<PadStyle>) -> String {
+        let binding = self.get(action);
+        let button = match device {
+            Some(_) => binding.get(Slot::Gamepad),
+            None => binding.primary.or(binding.secondary),
+        };
+        button.map_or_else(
+            || "Unbound".to_owned(),
+            |button| button.label(device.unwrap_or_default()),
+        )
     }
 
-    /// Binds `button` to a slot of `action` (`None` clears the slot). The button is unbound from
-    /// any other action first, so that it never triggers two. Reserved buttons are ignored.
+    /// The binding a button triggers, if any.
+    pub fn holder(&self, button: InputButton) -> Option<(Action, Slot)> {
+        Action::ALL.into_iter().find_map(|action| {
+            let binding = self.get(action);
+            Slot::ALL
+                .into_iter()
+                .find(|slot| binding.get(*slot) == Some(button))
+                .map(|slot| (action, slot))
+        })
+    }
+
+    /// Binds `button` to a slot of `action` (`None` clears the slot). A button never triggers two:
+    /// if another slot had it, the two swap, that one taking what this one had (nothing if it was
+    /// unbound). Buttons the slot doesn't accept are ignored.
     pub fn bind(&mut self, action: Action, slot: Slot, button: Option<InputButton>) {
-        if button.is_some_and(is_reserved) {
+        if button.is_some_and(|button| !slot.accepts(button)) {
             return;
         }
         if let Some(button) = button {
+            // Slots that can share a button accept the same ones: the swap always fits.
+            let previous = self.get(action).get(slot);
             for binding in self.0.values_mut() {
-                for slot in Slot::ALL {
-                    if binding.get(slot) == Some(button) {
-                        *binding.get_mut(slot) = None;
+                for other in Slot::ALL {
+                    if binding.get(other) == Some(button) {
+                        binding.set(other, previous);
                     }
                 }
             }
         }
         let mut binding = self.get(action);
-        *binding.get_mut(slot) = button;
+        binding.set(slot, button);
         self.0.insert(action, binding);
+    }
+
+    /// Back to the default buttons of the gamepad, or of the keyboard and mouse: the other keeps
+    /// the player's choices.
+    pub fn reset(&mut self, gamepad: bool) {
+        for action in Action::ALL {
+            let default = action.default_binding();
+            let mut binding = self.get(action);
+            if gamepad {
+                binding.gamepad = default.gamepad;
+            } else {
+                (binding.primary, binding.secondary) = (default.primary, default.secondary);
+            }
+            self.0.insert(action, binding);
+        }
     }
 
     /// Lists every action, drops reserved buttons and those bound twice, as a hand-edited file may
@@ -268,14 +408,28 @@ impl KeyBindings {
             .into_iter()
             .filter(|action| !self.0.contains_key(action));
         for action in explicit.chain(defaulted) {
-            let mut binding = self.get(action);
+            let mut binding = self.0.get(&action).copied().unwrap_or_else(|| Binding {
+                gamepad: PadSlot::Default,
+                ..action.default_binding()
+            });
             for slot in Slot::ALL {
-                let button = binding.get_mut(slot);
-                if button.is_some_and(|button| is_reserved(button) || !used.insert(button)) {
-                    *button = None;
+                if let Some(button) = binding.get(slot)
+                    && (!slot.accepts(button) || !used.insert(button))
+                {
+                    binding.set(slot, None);
                 }
             }
             sanitized.insert(action, binding);
+        }
+        // Once the file's gamepad buttons are taken, the others get what is left of the defaults.
+        for (action, binding) in &mut sanitized {
+            if binding.gamepad == PadSlot::Default {
+                let free = action
+                    .default_pad()
+                    .map(InputButton::Pad)
+                    .filter(|button| used.insert(*button));
+                binding.set(Slot::Gamepad, free);
+            }
         }
         Self(sanitized)
     }
@@ -291,11 +445,7 @@ mod tests {
         let bindings = KeyBindings::default();
         let mut keys: Vec<_> = Action::ALL
             .into_iter()
-            .flat_map(|action| {
-                let binding = bindings.get(action);
-                [binding.primary, binding.secondary]
-            })
-            .flatten()
+            .flat_map(|action| bindings.get(action).buttons())
             .collect();
         let count = keys.len();
         keys.sort_by_key(|key| format!("{key:?}"));
@@ -305,7 +455,7 @@ mod tests {
     }
 
     #[test]
-    fn binding_a_key_unbinds_it_elsewhere() {
+    fn a_key_taken_by_an_empty_slot_leaves_the_other_one_empty() {
         let mut bindings = KeyBindings::default();
         bindings.bind(Action::Jump, Slot::Secondary, Some(Key(KeyCode::KeyW)));
         assert_eq!(
@@ -317,6 +467,25 @@ mod tests {
             bindings.get(Action::MoveForward).secondary,
             Some(Key(KeyCode::ArrowUp))
         );
+    }
+
+    #[test]
+    fn taking_a_button_in_use_swaps_the_two() {
+        let mut bindings = KeyBindings::default();
+        bindings.bind(Action::Jump, Slot::Primary, Some(Key(KeyCode::KeyE)));
+        assert_eq!(bindings.label(Action::Jump, None), "E");
+        assert_eq!(bindings.label(Action::PickUp, None), "Space");
+        // Between the two keys of an action too.
+        let up = Some(Key(KeyCode::ArrowUp));
+        bindings.bind(Action::MoveForward, Slot::Primary, up);
+        let forward = bindings.get(Action::MoveForward);
+        assert_eq!(forward.primary, up);
+        assert_eq!(forward.secondary, Some(Key(KeyCode::KeyW)));
+        // Binding what is already there changes nothing.
+        let before = bindings.clone();
+        bindings.bind(Action::MoveForward, Slot::Primary, up);
+        assert_eq!(bindings, before);
+        assert_eq!(bindings.clone().sanitized(), bindings);
     }
 
     #[test]
@@ -338,6 +507,7 @@ mod tests {
         let jump = Binding {
             primary: Some(Key(KeyCode::KeyC)),
             secondary: Some(Key(KeyCode::Escape)),
+            gamepad: PadSlot::Unbound,
         };
         map.insert(Action::Jump, jump);
         map.insert(Action::Run, jump);
@@ -345,7 +515,11 @@ mod tests {
         // Bound twice in the file: the action listed first in the menu keeps the key.
         assert_eq!(bindings.get(Action::Run).primary, Some(Key(KeyCode::KeyC)));
         assert_eq!(bindings.get(Action::Run).secondary, None);
-        assert_eq!(bindings.get(Action::Jump), Binding::default());
+        let nothing = Binding {
+            gamepad: PadSlot::Unbound,
+            ..default()
+        };
+        assert_eq!(bindings.get(Action::Jump), nothing);
         // Crouch wasn't in the file: it gets its defaults, except the key Jump took.
         assert_eq!(
             bindings.get(Action::Crouch).primary,
@@ -380,9 +554,8 @@ mod tests {
             Slot::Primary,
             Some(Wheel(WheelDirection::Up)),
         );
-        assert_eq!(bindings.label(Action::Throw), "Wheel up");
-        assert_eq!(bindings.get(Action::PreviousSlot).primary, None);
-        assert_eq!(bindings.label(Action::PreviousSlot), "Unbound");
+        assert_eq!(bindings.label(Action::Throw, None), "Wheel up");
+        assert_eq!(bindings.label(Action::PreviousSlot, None), "Z");
         let mut buttons = ButtonInput::default();
         buttons.press(Mouse(MouseButton::Right));
         assert!(bindings.pressed(Action::Jump, &buttons));
@@ -407,12 +580,74 @@ mod tests {
         })";
         let bindings: KeyBindings = ron::from_str(text).unwrap();
         let bindings = bindings.sanitized();
-        assert_eq!(bindings.label(Action::MoveForward), "W");
-        assert_eq!(bindings.label(Action::Jump), "E");
+        assert_eq!(bindings.label(Action::MoveForward, None), "W");
+        assert_eq!(bindings.label(Action::Jump, None), "E");
         // New actions get their defaults, unless the player already uses them for something else.
-        assert_eq!(bindings.label(Action::Use), "Left click");
-        assert_eq!(bindings.label(Action::PickUp), "Unbound");
+        assert_eq!(bindings.label(Action::Use, None), "Left click");
+        assert_eq!(bindings.label(Action::PickUp, None), "Unbound");
         let saved = ron::to_string(&bindings).unwrap();
         assert_eq!(ron::from_str::<KeyBindings>(&saved).unwrap(), bindings);
+    }
+
+    #[test]
+    fn each_device_is_reset_on_its_own() {
+        let mut changed = KeyBindings::default();
+        changed.bind(Action::Jump, Slot::Primary, Some(Key(KeyCode::KeyJ)));
+        // Taken from Crouch.
+        let south = Some(InputButton::Pad(GamepadButton::East));
+        changed.bind(Action::Jump, Slot::Gamepad, south);
+
+        let mut bindings = changed.clone();
+        bindings.reset(true);
+        assert_eq!(bindings.label(Action::Jump, None), "J");
+        for action in Action::ALL {
+            let defaults = KeyBindings::default().get(action);
+            assert_eq!(bindings.get(action).gamepad, defaults.gamepad);
+        }
+
+        let mut bindings = changed.clone();
+        bindings.reset(false);
+        assert_eq!(bindings.label(Action::Jump, None), "Space");
+        assert_eq!(bindings.get(Action::Jump).get(Slot::Gamepad), south);
+        // Crouch got Jump's button in exchange, and keeps it.
+        let swapped = PadSlot::Button(GamepadButton::South);
+        assert_eq!(bindings.get(Action::Crouch).gamepad, swapped);
+        assert_eq!(bindings.clone().sanitized(), bindings);
+    }
+
+    #[test]
+    fn the_gamepad_has_its_own_slot() {
+        use InputButton::Pad;
+        let mut bindings = KeyBindings::default();
+        bindings.bind(Action::Run, Slot::Gamepad, Some(Pad(GamepadButton::South)));
+        // They swap: Jump takes the button Run had.
+        assert_eq!(bindings.label(Action::Jump, Some(PadStyle::Xbox)), "LS");
+        bindings.bind(Action::Jump, Slot::Gamepad, Some(Pad(GamepadButton::South)));
+        let ps = Some(PadStyle::PlayStation);
+        assert_eq!(bindings.label(Action::Jump, ps), "✕");
+        // The keys are left alone, and slots don't take each other's buttons.
+        assert_eq!(bindings.label(Action::Jump, None), "Space");
+        bindings.bind(Action::Jump, Slot::Primary, Some(Pad(GamepadButton::West)));
+        bindings.bind(Action::Jump, Slot::Gamepad, Some(Key(KeyCode::KeyJ)));
+        bindings.bind(Action::Jump, Slot::Gamepad, Some(Pad(GamepadButton::Start)));
+        assert_eq!(bindings.label(Action::Jump, ps), "✕");
+        let saved = ron::to_string(&bindings).unwrap();
+        let loaded: KeyBindings = ron::from_str(&saved).unwrap();
+        assert_eq!(loaded.sanitized(), bindings);
+    }
+
+    #[test]
+    fn files_from_before_gamepads_get_the_default_layout() {
+        let text = "({
+            Run: (primary: Some(ShiftLeft), secondary: None),
+            Jump: (primary: Some(Space), secondary: None, gamepad: Button(West)),
+        })";
+        let bindings = ron::from_str::<KeyBindings>(text).unwrap().sanitized();
+        let pad = |action| bindings.get(action).gamepad;
+        assert_eq!(pad(Action::Throw), PadSlot::Button(GamepadButton::North));
+        // The file's choice wins over the default of PickUp.
+        assert_eq!(pad(Action::Jump), PadSlot::Button(GamepadButton::West));
+        assert_eq!(pad(Action::PickUp), PadSlot::Unbound);
+        assert_eq!(pad(Action::Run), PadSlot::Button(GamepadButton::LeftThumb));
     }
 }

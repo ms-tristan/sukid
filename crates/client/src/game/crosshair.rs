@@ -2,7 +2,9 @@
 
 use super::GameState;
 use super::aiming::Target;
+use super::item_wheel::ItemWheel;
 use super::players::LocalPlayer;
+use crate::gamepad::{ActiveGamepad, PadStyle};
 use crate::settings::{Action, Settings};
 use crate::ui::{self, palette};
 use bevy::picking::Pickable;
@@ -55,6 +57,7 @@ fn spawn(mut commands: Commands) {
                 (
                     Prompt,
                     Text::default(),
+                    ui::GlyphText::default(),
                     TextFont::from_font_size(14.0),
                     TextColor(palette::TEXT),
                     // Readable on bright and dark backgrounds alike.
@@ -75,9 +78,11 @@ fn spawn(mut commands: Commands) {
 fn update(
     target: Res<Target>,
     settings: Res<Settings>,
+    device: Res<ActiveGamepad>,
+    wheel: Res<ItemWheel>,
     player: Query<(&Inventory, &SelectedSlot), LocalPlayer>,
     mut crosshair: Single<&mut BackgroundColor, With<Crosshair>>,
-    mut prompt: Single<&mut Text, With<Prompt>>,
+    mut prompt: Single<&mut ui::GlyphText, With<Prompt>>,
 ) {
     let hands = player.single().map(Hands::of).unwrap_or_default();
     let color = match *target {
@@ -86,7 +91,12 @@ fn update(
         Target::Grabbing => palette::ACCENT_HOVERED,
     };
     crosshair.set_if_neq(BackgroundColor(color));
-    let text = describe(*target, hands, &settings);
+    // The wheel opens over the crosshair: no prompt across it.
+    let text = if wheel.is_open() {
+        String::new()
+    } else {
+        describe(*target, hands, &settings, device.0)
+    };
     if prompt.0 != text {
         prompt.0 = text;
     }
@@ -108,7 +118,7 @@ impl Hands {
     }
 }
 
-fn describe(target: Target, hands: Hands, settings: &Settings) -> String {
+fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<PadStyle>) -> String {
     let Target::Prop(hit) = target else {
         return String::new();
     };
@@ -118,13 +128,16 @@ fn describe(target: Target, hands: Hands, settings: &Settings) -> String {
         lines.push(if hands.inventory_is_full {
             "Inventory full".to_owned()
         } else {
-            format!("[{}] Pick up", settings.bindings.label(Action::PickUp))
+            format!(
+                "[{}] Pick up",
+                settings.bindings.label(Action::PickUp, device)
+            )
         });
     }
     if hands.are_empty {
         lines.push(format!(
             "[{}] Hold to drag",
-            settings.bindings.label(Action::Use)
+            settings.bindings.label(Action::Use, device)
         ));
     }
     lines.join("\n")
@@ -146,7 +159,7 @@ mod tests {
             are_empty,
             inventory_is_full,
         };
-        describe(Target::Prop(hit), hands, &Settings::default())
+        describe(Target::Prop(hit), hands, &Settings::default(), None)
     }
 
     #[test]
@@ -162,7 +175,12 @@ mod tests {
             "Bat (1.5 kg)\n[E] Pick up\n[Left click] Hold to drag"
         );
         assert_eq!(prompt(bat, false, true), "Bat (1.5 kg)\nInventory full");
-        let nothing = describe(Target::Nothing, Hands::default(), &Settings::default());
+        let nothing = describe(
+            Target::Nothing,
+            Hands::default(),
+            &Settings::default(),
+            None,
+        );
         assert_eq!(nothing, "");
     }
 }

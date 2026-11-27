@@ -9,7 +9,9 @@ mod audio;
 pub mod connection;
 pub mod discovery;
 mod game;
+mod gamepad;
 mod menu;
+mod menu_prompts;
 mod microphone;
 mod screen;
 mod settings;
@@ -79,6 +81,8 @@ impl Plugin for ClientPlugin {
             screen::plugin,
             ui::plugin,
             settings_menu::plugin,
+            gamepad::plugin,
+            menu_prompts::plugin,
             menu::plugin,
             game::plugin,
         ));

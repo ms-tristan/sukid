@@ -1,5 +1,6 @@
-//! What an action can be bound to: keys, mouse buttons and the mouse wheel.
+//! What triggers an action: keys, mouse buttons, the mouse wheel and gamepad buttons.
 
+use crate::gamepad::PadStyle;
 use bevy::input::InputSystems;
 use bevy::input::keyboard::NativeKeyCode;
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
@@ -15,6 +16,8 @@ pub(crate) enum InputButton {
     Mouse(MouseButton),
     /// A notch of the mouse wheel. It's pressed and released at once: it can't be held.
     Wheel(WheelDirection),
+    /// A button of the gamepad. Bound to the gamepad slot of an action, which saves it on its own.
+    Pad(GamepadButton),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -88,6 +91,7 @@ fn gather_buttons(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     notches: Res<WheelNotches>,
+    gamepads: Query<&Gamepad>,
     mut buttons: ResMut<ButtonInput<InputButton>>,
 ) {
     buttons.bypass_change_detection().clear();
@@ -98,6 +102,21 @@ fn gather_buttons(
     }
     let released = (keys.get_just_released().copied().map(InputButton::Key))
         .chain(mouse.get_just_released().copied().map(InputButton::Mouse));
+    for button in released {
+        buttons.release(button);
+    }
+    for gamepad in &gamepads {
+        for button in gamepad.get_just_pressed() {
+            buttons.press(InputButton::Pad(*button));
+        }
+    }
+    // Checked against what is held, so that unplugging a gamepad releases its buttons.
+    let released: Vec<_> = (buttons.get_pressed().copied())
+        .filter(|button| match button {
+            InputButton::Pad(pad) => !gamepads.iter().any(|gamepad| gamepad.pressed(*pad)),
+            _ => false,
+        })
+        .collect();
     for button in released {
         buttons.release(button);
     }
@@ -145,8 +164,8 @@ impl InputButton {
             .map(|(name, _)| *name)
     }
 
-    /// A short, readable name, as printed on a US keyboard.
-    pub fn label(self) -> String {
+    /// A short, readable name, as printed on a US keyboard or on the player's gamepad.
+    pub fn label(self, pad: PadStyle) -> String {
         match self {
             Self::Key(key) => key_name(key),
             Self::Mouse(MouseButton::Left) => "Left click".to_owned(),
@@ -157,6 +176,7 @@ impl InputButton {
             Self::Mouse(MouseButton::Other(number)) => format!("Mouse {number}"),
             Self::Wheel(WheelDirection::Up) => "Wheel up".to_owned(),
             Self::Wheel(WheelDirection::Down) => "Wheel down".to_owned(),
+            Self::Pad(button) => pad.name(button),
         }
     }
 }
@@ -286,15 +306,18 @@ mod tests {
 
     #[test]
     fn buttons_have_readable_names() {
-        let key = |key| InputButton::Key(key).label();
+        let key = |key| InputButton::Key(key).label(PadStyle::Xbox);
         assert_eq!(key(KeyCode::KeyW), "W");
         assert_eq!(key(KeyCode::Digit3), "3");
         assert_eq!(key(KeyCode::ShiftLeft), "Left Shift");
         assert_eq!(key(KeyCode::Numpad7), "Numpad 7");
         assert_eq!(key(KeyCode::F5), "F5");
-        assert_eq!(InputButton::Mouse(MouseButton::Left).label(), "Left click");
         assert_eq!(
-            InputButton::Wheel(WheelDirection::Down).label(),
+            InputButton::Mouse(MouseButton::Left).label(PadStyle::Xbox),
+            "Left click"
+        );
+        assert_eq!(
+            InputButton::Wheel(WheelDirection::Down).label(PadStyle::Xbox),
             "Wheel down"
         );
     }

@@ -10,6 +10,7 @@ use super::aiming::{Bodies, first_body};
 use super::camera::OrbitCamera;
 use super::models::{ModelStyle, Models};
 use super::players::{ArmBones, Hand, LocalPlayer, PlayerVisuals};
+use super::rumble::Rumble;
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect, distance_volume};
 use bevy::app::AnimationSystems;
@@ -231,6 +232,9 @@ fn show_uses(
                         age: 0.0,
                     },
                 ));
+                if is_local {
+                    commands.trigger(Rumble::Shot);
+                }
                 SoundEffect::Shot
             }
         };
