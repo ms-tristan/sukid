@@ -57,6 +57,7 @@ fn spawn(mut commands: Commands) {
                 (
                     Prompt,
                     Text::default(),
+                    ui::GlyphText::default(),
                     TextFont::from_font_size(14.0),
                     TextColor(palette::TEXT),
                     // Readable on bright and dark backgrounds alike.
@@ -81,7 +82,7 @@ fn update(
     wheel: Res<ItemWheel>,
     player: Query<(&Inventory, &SelectedSlot), LocalPlayer>,
     mut crosshair: Single<&mut BackgroundColor, With<Crosshair>>,
-    mut prompt: Single<&mut Text, With<Prompt>>,
+    mut prompt: Single<&mut ui::GlyphText, With<Prompt>>,
 ) {
     let hands = player.single().map(Hands::of).unwrap_or_default();
     let color = match *target {

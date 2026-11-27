@@ -131,29 +131,35 @@ the focus, left/right adjust values and switch tabs, <kbd>Enter</kbd>/<kbd>Space
 ### Gamepad
 
 A gamepad works as soon as it's plugged in, next to the keyboard and mouse. While it's the last
-thing you touched, the interface names its buttons instead of keys (PlayStation names for Sony
-pads, Xbox ones for the others) and the hotbar becomes a small wheel in the bottom right corner,
-with `L1`/`R1` above it. Defaults, as on a
-PlayStation pad:
+thing you touched, the hotbar becomes a small wheel in the bottom right corner and the interface
+names its buttons instead of keys. The game tells PlayStation, Xbox and Nintendo pads apart by
+their maker, or their name for pads made by others, and shows their symbols or letters; unknown
+ones are named like Xbox pads (so are pads emulating one).
 
-| Action | Button |
-| --- | --- |
-| Move (tilt further to go faster) / look | Left stick / right stick |
-| Run / jump | Cross / Square (A / X on Xbox) |
-| Crouch | Press the left stick |
-| Aim / use the held item or drag a prop | L2 / R2 |
-| Pick up the item aimed at / throw the held one | Triangle (Y) / D-pad down |
-| Previous / next hotbar slot | Tap L1 / R1 |
-| Item wheel: point at a slot, release to take it | Hold L1 and tilt the right stick (you can keep moving) |
-| Emotes: open the list (also closes it) | D-pad right |
-| Talk to the players around | Hold the right stick pressed |
-| Pause or resume | Start |
-| Menus: move the focus, adjust values | D-pad |
-| Menus: activate / go back | Cross / Circle (A / B) |
-| Bindings: unbind the focused one | Triangle (Y) |
+The default layout follows most third-person and shooting games. Buttons are listed by position:
 
-The sticks, Start (pause) and Circle (back) can't be rebound. Typing (chat, name, server address)
-needs a keyboard.
+| Action | Xbox | PlayStation | Nintendo |
+| --- | --- | --- | --- |
+| Move (tilt further to go faster) / look | Left / right stick | Left / right stick | Left / right stick |
+| Jump | A | ✕ | B |
+| Crouch (press again to stand up) | B | ○ | A |
+| Pick up the item aimed at | X | □ | Y |
+| Throw the held item | Y | △ | X |
+| Run, until you stop (click the stick) | LS | L3 | LS |
+| Aim / use the held item or drag a prop | LT / RT | L2 / R2 | ZL / ZR |
+| Previous / next hotbar slot | Tap LB / RB | Tap L1 / R1 | Tap L / R |
+| Item wheel: point with the right stick, release to take | Hold LB | Hold L1 | Hold L |
+| Emotes: open the list (also closes it) | D-pad right | D-pad right | D-pad right |
+| Talk to the players around | Hold RS | Hold R3 | Hold RS |
+| Pause or resume | Menu | Start | + |
+| Menus: move the focus, adjust values | D-pad | D-pad | D-pad |
+| Menus: activate / go back | A / B | ✕ / ○ | A / B |
+| Bindings: unbind the focused one | Y | △ | X |
+
+With a gamepad, crouching is always a toggle and a run ends when you stop; jumping or running
+stands you up (the *Hold or toggle* settings are for the keyboard). A button still held when a menu
+closes does nothing in game until pressed again. The sticks and Start can't be rebound (Start
+cancels rebinding). Typing (chat, name, server address) needs a keyboard.
 
 ## Look and sound
 
@@ -337,7 +343,8 @@ crates/
         ├── models/     glTF models (the character is lightened by tools/blender/lowpoly_character.py,
         │               its crouching clips made by tools/blender/crouch_clips.py)
         ├── shaders/    the world's material (retro.wesl) and the screen pass (screen.wesl)
-        └── fonts/      the interface's fonts (SIL Open Font License, see the OFL files)
+        └── fonts/      the interface's fonts (SIL Open Font License, see the OFL files), and the
+                        gamepad symbols, made by tools/generate_button_font.py
 ```
 
 The client and server crates are libraries with a small `main.rs`: `ServerPlugin` and

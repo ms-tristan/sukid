@@ -23,6 +23,7 @@ pub(super) fn plugin(app: &mut App) {
             .run_if(in_state(GameState::Playing)),
     );
     app.add_systems(OnExit(AppState::InGame), forget_presses);
+    app.add_systems(OnEnter(GameState::Playing), ignore_held_pad_buttons);
     app.add_systems(
         FixedPreUpdate,
         write_input.in_set(InputSystems::WriteClientInputs),
@@ -47,6 +48,43 @@ struct ActionPresses {
     run_toggled: bool,
     crouch_toggled: bool,
     tapped: Actions,
+    pad: PadStance,
+}
+
+/// Running and crouching with a gamepad, as most games do it: a click of the stick runs until the
+/// player stops, and crouching is toggled, so that no thumb has to stay on a button.
+#[derive(Default, Debug)]
+struct PadStance {
+    running: bool,
+    crouching: bool,
+}
+
+impl PadStance {
+    /// Takes the buttons just pressed. Running and jumping stand the player up.
+    fn press(&mut self, run: bool, crouch: bool, jump: bool) {
+        if crouch {
+            self.crouching = !self.crouching;
+            self.running &= !self.crouching;
+        }
+        if run {
+            self.running = !self.running;
+            self.crouching &= !self.running;
+        }
+        if jump {
+            self.crouching = false;
+        }
+    }
+}
+
+/// A button pressed in a menu isn't one pressed in game: still held when the menu closes (the one
+/// that validated or went back), it does nothing until pressed again.
+fn ignore_held_pad_buttons(mut buttons: ResMut<ButtonInput<InputButton>>) {
+    let held: Vec<_> = (buttons.get_pressed().copied())
+        .filter(|button| matches!(button, InputButton::Pad(_)))
+        .collect();
+    for button in held {
+        buttons.reset(button);
+    }
 }
 
 fn record_presses(
@@ -56,10 +94,15 @@ fn record_presses(
 ) {
     let bindings = &settings.bindings;
     let gameplay = &settings.gameplay;
-    if gameplay.run_mode == ButtonMode::Toggle && bindings.just_pressed(Action::Run, &buttons) {
+    let pad = |action| bindings.pad_just_pressed(action, &buttons);
+    presses
+        .pad
+        .press(pad(Action::Run), pad(Action::Crouch), pad(Action::Jump));
+    if gameplay.run_mode == ButtonMode::Toggle && bindings.keys_just_pressed(Action::Run, &buttons) {
         presses.run_toggled = !presses.run_toggled;
     }
-    if gameplay.crouch_mode == ButtonMode::Toggle && bindings.just_pressed(Action::Crouch, &buttons)
+    if gameplay.crouch_mode == ButtonMode::Toggle
+        && bindings.keys_just_pressed(Action::Crouch, &buttons)
     {
         presses.crouch_toggled = !presses.crouch_toggled;
     }
@@ -93,25 +136,29 @@ fn write_input(
             let bindings = &settings.bindings;
             let gameplay = &settings.gameplay;
             let held = |action, mode, toggled| match mode {
-                ButtonMode::Hold => bindings.pressed(action, &buttons),
+                ButtonMode::Hold => bindings.keys_pressed(action, &buttons),
                 ButtonMode::Toggle => toggled,
             };
+            let stick = gamepad::stick(&gamepads, Gamepad::left_stick);
+            let direction = movement_direction(bindings, &buttons, stick, camera.yaw);
+            // Stopping ends the run started with the gamepad.
+            presses.pad.running &= direction != Vec2::ZERO;
             let mut actions = presses
                 .tapped
                 .with(
                     Actions::RUN,
-                    held(Action::Run, gameplay.run_mode, presses.run_toggled),
+                    presses.pad.running
+                        || held(Action::Run, gameplay.run_mode, presses.run_toggled),
                 )
                 .with(
                     Actions::CROUCH,
-                    held(Action::Crouch, gameplay.crouch_mode, presses.crouch_toggled),
+                    presses.pad.crouching
+                        || held(Action::Crouch, gameplay.crouch_mode, presses.crouch_toggled),
                 )
                 .with(Actions::AIM, bindings.pressed(Action::Aim, &buttons));
             for (action, bit) in TAPPED_ACTIONS {
                 actions = actions.with(bit, bindings.pressed(action, &buttons));
             }
-            let stick = gamepad::stick(&gamepads, Gamepad::left_stick);
-            let direction = movement_direction(bindings, &buttons, stick, camera.yaw);
             PlayerInput::new(direction, actions)
         }
         // Stop moving while paused.
@@ -179,5 +226,34 @@ mod tests {
         assert!(half.distance(Vec2::NEG_Y * 0.5) < 1e-6, "{half}");
         let both = movement_direction(&bindings, &keys(&[KeyCode::KeyW]), Vec2::Y, 0.0);
         assert!((both.length() - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_gamepad_toggles_running_and_crouching() {
+        let mut stance = PadStance::default();
+        stance.press(false, true, false);
+        assert!(stance.crouching && !stance.running);
+        stance.press(true, false, false);
+        assert!(stance.running && !stance.crouching);
+        stance.press(false, true, false);
+        assert!(stance.crouching && !stance.running);
+        stance.press(false, false, true);
+        assert!(!stance.crouching);
+    }
+
+    #[test]
+    fn buttons_held_through_a_menu_are_ignored_until_pressed_again() {
+        let pad = InputButton::Pad(GamepadButton::East);
+        let key = InputButton::Key(KeyCode::KeyW);
+        let mut app = App::new();
+        let mut buttons = ButtonInput::default();
+        buttons.press(pad);
+        buttons.press(key);
+        app.insert_resource(buttons);
+        app.add_systems(Update, ignore_held_pad_buttons);
+        app.update();
+        let buttons = app.world().resource::<ButtonInput<InputButton>>();
+        assert!(!buttons.pressed(pad) && !buttons.just_pressed(pad));
+        assert!(buttons.pressed(key));
     }
 }

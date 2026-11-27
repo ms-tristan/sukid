@@ -18,44 +18,85 @@ use bevy::window::PrimaryWindow;
 /// Sticks don't rest exactly at their center: below this tilt, they're not touched.
 const DEADZONE: f32 = 0.2;
 
-/// What is printed on the buttons.
+/// What is printed on the buttons. Buttons are told apart by where they are: [`GamepadButton::South`]
+/// is the bottom one, whatever its name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum PadStyle {
+    /// Also those that couldn't be told apart: most pads for computers copy it.
     #[default]
-    PlayStation,
-    /// Xbox pads, and most of the others.
     Xbox,
+    PlayStation,
+    Nintendo,
 }
 
-/// The USB vendor id of Sony.
+/// The USB vendor ids of the console makers.
+const MICROSOFT: u16 = 0x045e;
 const SONY: u16 = 0x054c;
+const NINTENDO: u16 = 0x057e;
+
+/// Words in the names of pads made by others for a console.
+const PLAYSTATION_NAMES: [&str; 6] = ["playstation", "dualsense", "dualshock", "ps3", "ps4", "ps5"];
+const NINTENDO_NAMES: [&str; 4] = ["nintendo", "switch", "joy-con", "gamecube"];
 
 impl PadStyle {
-    fn of(gamepad: &Gamepad) -> Self {
-        if gamepad.vendor_id() == Some(SONY) {
+    /// Who made the pad says it best. Pads in an emulation mode report who they emulate.
+    fn of(vendor: Option<u16>, name: &str) -> Self {
+        match vendor {
+            Some(MICROSOFT) => return Self::Xbox,
+            Some(SONY) => return Self::PlayStation,
+            Some(NINTENDO) => return Self::Nintendo,
+            _ => {}
+        }
+        let name = name.to_ascii_lowercase();
+        let has = |words: &[&str]| words.iter().any(|word| name.contains(word));
+        if has(&PLAYSTATION_NAMES) {
             Self::PlayStation
+        } else if has(&NINTENDO_NAMES) {
+            Self::Nintendo
         } else {
             Self::Xbox
         }
     }
 
+    /// The button validating in the menus: the bottom one, except on Nintendo's pads, where
+    /// it's the right one (their A).
+    pub fn confirm(self) -> GamepadButton {
+        match self {
+            Self::Nintendo => GamepadButton::East,
+            Self::Xbox | Self::PlayStation => GamepadButton::South,
+        }
+    }
+
+    /// The button going back in the menus.
+    pub fn back(self) -> GamepadButton {
+        match self {
+            Self::Nintendo => GamepadButton::South,
+            Self::Xbox | Self::PlayStation => GamepadButton::East,
+        }
+    }
+
+    /// The name of a button. PlayStation's face buttons are their symbols, drawn by
+    /// [`crate::ui::GlyphText`].
     pub fn name(self, button: GamepadButton) -> String {
         use GamepadButton as Pad;
-        let ps = self == Self::PlayStation;
-        let pick = |playstation, xbox| if ps { playstation } else { xbox };
+        let pick = |xbox, playstation, nintendo| match self {
+            Self::Xbox => xbox,
+            Self::PlayStation => playstation,
+            Self::Nintendo => nintendo,
+        };
         match button {
-            Pad::South => pick("Cross", "A"),
-            Pad::East => pick("Circle", "B"),
-            Pad::West => pick("Square", "X"),
-            Pad::North => pick("Triangle", "Y"),
-            Pad::LeftTrigger => pick("L1", "LB"),
-            Pad::RightTrigger => pick("R1", "RB"),
-            Pad::LeftTrigger2 => pick("L2", "LT"),
-            Pad::RightTrigger2 => pick("R2", "RT"),
-            Pad::LeftThumb => pick("L3", "LS"),
-            Pad::RightThumb => pick("R3", "RS"),
-            Pad::Select => pick("Select", "View"),
-            Pad::Start => pick("Start", "Menu"),
+            Pad::South => pick("A", "✕", "B"),
+            Pad::East => pick("B", "○", "A"),
+            Pad::West => pick("X", "□", "Y"),
+            Pad::North => pick("Y", "△", "X"),
+            Pad::LeftTrigger => pick("LB", "L1", "L"),
+            Pad::RightTrigger => pick("RB", "R1", "R"),
+            Pad::LeftTrigger2 => pick("LT", "L2", "ZL"),
+            Pad::RightTrigger2 => pick("RT", "R2", "ZR"),
+            Pad::LeftThumb => pick("LS", "L3", "LS"),
+            Pad::RightThumb => pick("RS", "R3", "RS"),
+            Pad::Select => pick("View", "Select", "-"),
+            Pad::Start => pick("Menu", "Start", "+"),
             Pad::DPadUp => "D-pad up",
             Pad::DPadDown => "D-pad down",
             Pad::DPadLeft => "D-pad left",
@@ -66,27 +107,31 @@ impl PadStyle {
     }
 }
 
+fn style_of(gamepad: &Gamepad, name: Option<&Name>) -> PadStyle {
+    PadStyle::of(gamepad.vendor_id(), name.map_or("", Name::as_str))
+}
+
 /// The gamepad the player is using, if the last thing they touched is one: the interface then
 /// names its buttons rather than keys.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ActiveGamepad(pub Option<PadStyle>);
 
 fn follow_device(
-    gamepads: Query<&Gamepad>,
+    gamepads: Query<(&Gamepad, Option<&Name>)>,
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     mut active: ResMut<ActiveGamepad>,
 ) {
-    let used = gamepads.iter().find(|pad| {
+    let used = gamepads.iter().find(|(pad, _)| {
         pad.get_just_pressed().next().is_some()
             || tilt(pad.left_stick()) != Vec2::ZERO
             || tilt(pad.right_stick()) != Vec2::ZERO
     });
     // The gamepad first: in menus, it types keys on the same frame (see `type_keys`).
-    if let Some(pad) = used {
-        active.set_if_neq(ActiveGamepad(Some(PadStyle::of(pad))));
+    if let Some((pad, name)) = used {
+        active.set_if_neq(ActiveGamepad(Some(style_of(pad, name))));
     } else if keys.get_just_pressed().next().is_some()
         || mouse.get_just_pressed().next().is_some()
         || motion.delta != Vec2::ZERO
@@ -118,7 +163,7 @@ pub(crate) fn stick<'a>(
         .unwrap_or_default()
 }
 
-/// What a button types in the menus. The D-pad moves the focus with (Shift+)Tab: text fields
+/// What a button types in the menus, named as on an Xbox pad (see [`in_menus`]). The D-pad moves the focus with (Shift+)Tab: text fields
 /// keep the up and down arrows for themselves.
 const MENU_KEYS: [(GamepadButton, &[(KeyCode, Key)]); 7] = [
     (GamepadButton::DPadUp, &[(KeyCode::ShiftLeft, Key::Shift), (KeyCode::Tab, Key::Tab)]),
@@ -148,8 +193,17 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_systems(PreUpdate, follow_device.after(InputSystems));
 }
 
+/// The button of a pad doing what `button` of an Xbox pad does in the menus.
+fn in_menus(button: GamepadButton, style: PadStyle) -> GamepadButton {
+    match button {
+        GamepadButton::South => style.confirm(),
+        GamepadButton::East => style.back(),
+        other => other,
+    }
+}
+
 fn type_keys(
-    gamepads: Query<&Gamepad>,
+    gamepads: Query<(&Gamepad, Option<&Name>)>,
     window: Query<Entity, With<PrimaryWindow>>,
     state: Option<Res<State<GameState>>>,
     capture: Option<Res<BindingCapture>>,
@@ -162,18 +216,27 @@ fn type_keys(
     };
     // Outside of a game, there is no state: that is the main menu.
     let playing = state.is_some_and(|state| *state.get() == GameState::Playing);
-    // While a key is being rebound, the pad must not bind what it types: it can only cancel.
+    // While a button is being rebound, every one of them can be chosen: only Start cancels.
     let capturing = capture.is_some_and(|capture| capture.is_capturing());
     let mut navigated = false;
     let mappings = MENU_KEYS.into_iter().chain([PAUSE_KEY]);
     for ((button, keys), typed) in mappings.zip(typed.iter_mut()) {
-        let allowed = button == PAUSE_KEY.0
-            || (!playing && (!capturing || button == GamepadButton::East));
-        let state = if !*typed && allowed && gamepads.iter().any(|pad| pad.just_pressed(button)) {
+        let allowed = button == PAUSE_KEY.0 || (!playing && !capturing);
+        let just_pressed = || {
+            gamepads
+                .iter()
+                .any(|(pad, name)| pad.just_pressed(in_menus(button, style_of(pad, name))))
+        };
+        let held = || {
+            gamepads
+                .iter()
+                .any(|(pad, name)| pad.pressed(in_menus(button, style_of(pad, name))))
+        };
+        let state = if !*typed && allowed && just_pressed() {
             navigated = !playing;
             ButtonState::Pressed
         // Also when the gamepad was unplugged, or the menu closed: no key stays down.
-        } else if *typed && !gamepads.iter().any(|pad| pad.pressed(button)) {
+        } else if *typed && !held() {
             ButtonState::Released
         } else {
             continue;
@@ -207,6 +270,29 @@ mod tests {
         assert_eq!(tilt(Vec2::X), Vec2::X);
         // Square gates report more than 1 in diagonals.
         assert!((tilt(Vec2::ONE).length() - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn pads_are_recognised_by_their_maker_or_their_name() {
+        use PadStyle::{Nintendo, PlayStation, Xbox};
+        assert_eq!(PadStyle::of(Some(SONY), "Wireless Controller"), PlayStation);
+        assert_eq!(PadStyle::of(Some(NINTENDO), "Pro Controller"), Nintendo);
+        assert_eq!(PadStyle::of(Some(MICROSOFT), "X-Box 360 pad"), Xbox);
+        // Made by others.
+        assert_eq!(PadStyle::of(Some(0x0f0d), "HORI Fighting Stick PS4"), PlayStation);
+        assert_eq!(PadStyle::of(Some(0x20d6), "PowerA Nintendo Switch Controller"), Nintendo);
+        // Unknown: Xbox.
+        assert_eq!(PadStyle::of(Some(0x2dc8), "8BitDo Pro 2"), Xbox);
+        assert_eq!(PadStyle::of(None, ""), Xbox);
+    }
+
+    #[test]
+    fn nintendo_pads_validate_with_their_a() {
+        let confirm = in_menus(GamepadButton::South, PadStyle::Nintendo);
+        assert_eq!(PadStyle::Nintendo.name(confirm), "A");
+        assert_eq!(in_menus(GamepadButton::East, PadStyle::Nintendo), GamepadButton::South);
+        assert_eq!(in_menus(GamepadButton::South, PadStyle::Xbox), GamepadButton::South);
+        assert_eq!(in_menus(GamepadButton::DPadUp, PadStyle::Nintendo), GamepadButton::DPadUp);
     }
 
     #[test]

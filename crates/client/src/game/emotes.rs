@@ -117,10 +117,10 @@ fn spawn_list(device: Res<ActiveGamepad>, mut commands: Commands) {
     let help = match device.0 {
         Some(style) => format!(
             "D-pad: choose · {}: play · {}: back",
-            style.name(GamepadButton::South),
-            style.name(GamepadButton::East)
+            style.name(style.confirm()),
+            style.name(style.back())
         ),
         None => "Or type /wave, /cheer... in the chat".to_owned(),
     };
-    commands.spawn((ChildOf(panel), ui::caption(&help)));
+    commands.spawn((ChildOf(panel), ui::caption(""), ui::GlyphText(help)));
 }

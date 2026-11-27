@@ -12,7 +12,7 @@ use crate::settings::{
     self, Action, ButtonMode, DisplayMode, InputButton, Resolution, SaveSettings, ScreenFilter,
     Settings, Slot,
 };
-use crate::ui::{self, BackButton, CONTROL_WIDTH, StepChoice, ValueText, palette};
+use crate::ui::{self, BackButton, CONTROL_WIDTH, GlyphText, StepChoice, ValueText, palette};
 use bevy::diagnostic::FrameCount;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::tab_navigation::TabGroup;
@@ -530,6 +530,7 @@ fn spawn_menu(
     commands.spawn((
         ChildOf(panel),
         ui::caption(""),
+        GlyphText::default(),
         Hint,
         Node {
             margin: px(4).top(),
@@ -791,7 +792,8 @@ fn sync_binding_buttons(
     capture: Res<BindingCapture>,
     device: Res<ActiveGamepad>,
     buttons: Query<(Entity, &BindingButton, &Children)>,
-    mut texts: Query<(&mut Text, &mut TextColor)>,
+    mut texts: Query<(Option<&mut GlyphText>, &mut TextColor), With<Text>>,
+    mut commands: Commands,
 ) {
     for (entity, button, children) in &buttons {
         let bound = settings.bindings.get(button.action).get(button.slot);
@@ -801,9 +803,16 @@ fn sync_binding_buttons(
             None => ("Unbound".to_owned(), palette::TEXT_MUTED),
         };
         for child in children.iter() {
-            if let Ok((mut text, mut text_color)) = texts.get_mut(child) {
-                if text.0 != label {
-                    text.0.clone_from(&label);
+            if let Ok((text, mut text_color)) = texts.get_mut(child) {
+                match text {
+                    Some(mut text) => {
+                        if text.0 != label {
+                            text.0.clone_from(&label);
+                        }
+                    }
+                    None => {
+                        commands.entity(child).insert(GlyphText(label.clone()));
+                    }
                 }
                 text_color.set_if_neq(TextColor(color));
             }
@@ -816,13 +825,13 @@ fn update_hint(
     settings: Res<Settings>,
     device: Res<ActiveGamepad>,
     microphone: Res<Microphone>,
-    mut hint: Single<&mut Text, With<Hint>>,
+    mut hint: Single<&mut GlyphText, With<Hint>>,
 ) {
     let (confirm, unbind, back) = match device.0 {
         Some(style) => (
-            style.name(GamepadButton::South),
+            style.name(style.confirm()),
             style.name(GamepadButton::North),
-            style.name(GamepadButton::East),
+            style.name(style.back()),
         ),
         None => ("Enter".to_owned(), "Delete".to_owned(), "Escape".to_owned()),
     };
@@ -954,7 +963,7 @@ fn test_microphone(
 
 fn capture_prompt(slot: Slot, device: Option<PadStyle>) -> String {
     let cancel = match device {
-        Some(style) => style.name(GamepadButton::East),
+        Some(style) => style.name(GamepadButton::Start),
         None => "Escape".to_owned(),
     };
     match slot {
@@ -995,7 +1004,8 @@ fn sync_capture_overlay(
             ui::panel(),
             children![
                 ui::label(button.action.label()),
-                ui::caption(&capture_prompt(button.slot, device.0)),
+                ui::caption(""),
+                GlyphText(capture_prompt(button.slot, device.0)),
             ],
         )],
     ));
