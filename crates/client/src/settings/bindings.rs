@@ -346,18 +346,20 @@ impl KeyBindings {
         )
     }
 
-    /// Binds `button` to a slot of `action` (`None` clears the slot). The button is unbound from
-    /// any other action first, so that it never triggers two. Buttons the slot doesn't accept are
-    /// ignored.
+    /// Binds `button` to a slot of `action` (`None` clears the slot). A button never triggers two:
+    /// if another slot had it, the two swap, that one taking what this one had (nothing if it was
+    /// unbound). Buttons the slot doesn't accept are ignored.
     pub fn bind(&mut self, action: Action, slot: Slot, button: Option<InputButton>) {
         if button.is_some_and(|button| !slot.accepts(button)) {
             return;
         }
         if let Some(button) = button {
+            // Slots that can share a button accept the same ones: the swap always fits.
+            let previous = self.get(action).get(slot);
             for binding in self.0.values_mut() {
-                for slot in Slot::ALL {
-                    if binding.get(slot) == Some(button) {
-                        binding.set(slot, None);
+                for other in Slot::ALL {
+                    if binding.get(other) == Some(button) {
+                        binding.set(other, previous);
                     }
                 }
             }
@@ -442,7 +444,7 @@ mod tests {
     }
 
     #[test]
-    fn binding_a_key_unbinds_it_elsewhere() {
+    fn a_key_taken_by_an_empty_slot_leaves_the_other_one_empty() {
         let mut bindings = KeyBindings::default();
         bindings.bind(Action::Jump, Slot::Secondary, Some(Key(KeyCode::KeyW)));
         assert_eq!(
@@ -454,6 +456,25 @@ mod tests {
             bindings.get(Action::MoveForward).secondary,
             Some(Key(KeyCode::ArrowUp))
         );
+    }
+
+    #[test]
+    fn taking_a_button_in_use_swaps_the_two() {
+        let mut bindings = KeyBindings::default();
+        bindings.bind(Action::Jump, Slot::Primary, Some(Key(KeyCode::KeyE)));
+        assert_eq!(bindings.label(Action::Jump, None), "E");
+        assert_eq!(bindings.label(Action::PickUp, None), "Space");
+        // Between the two keys of an action too.
+        let up = Some(Key(KeyCode::ArrowUp));
+        bindings.bind(Action::MoveForward, Slot::Primary, up);
+        let forward = bindings.get(Action::MoveForward);
+        assert_eq!(forward.primary, up);
+        assert_eq!(forward.secondary, Some(Key(KeyCode::KeyW)));
+        // Binding what is already there changes nothing.
+        let before = bindings.clone();
+        bindings.bind(Action::MoveForward, Slot::Primary, up);
+        assert_eq!(bindings, before);
+        assert_eq!(bindings.clone().sanitized(), bindings);
     }
 
     #[test]
@@ -523,8 +544,7 @@ mod tests {
             Some(Wheel(WheelDirection::Up)),
         );
         assert_eq!(bindings.label(Action::Throw, None), "Wheel up");
-        assert_eq!(bindings.get(Action::PreviousSlot).primary, None);
-        assert_eq!(bindings.label(Action::PreviousSlot, None), "Unbound");
+        assert_eq!(bindings.label(Action::PreviousSlot, None), "Z");
         let mut buttons = ButtonInput::default();
         buttons.press(Mouse(MouseButton::Right));
         assert!(bindings.pressed(Action::Jump, &buttons));
@@ -578,7 +598,9 @@ mod tests {
         bindings.reset(false);
         assert_eq!(bindings.label(Action::Jump, None), "Space");
         assert_eq!(bindings.get(Action::Jump).get(Slot::Gamepad), south);
-        assert_eq!(bindings.get(Action::Crouch).gamepad, PadSlot::Unbound);
+        // Crouch got Jump's button in exchange, and keeps it.
+        let swapped = PadSlot::Button(GamepadButton::South);
+        assert_eq!(bindings.get(Action::Crouch).gamepad, swapped);
         assert_eq!(bindings.clone().sanitized(), bindings);
     }
 
@@ -587,7 +609,8 @@ mod tests {
         use InputButton::Pad;
         let mut bindings = KeyBindings::default();
         bindings.bind(Action::Run, Slot::Gamepad, Some(Pad(GamepadButton::South)));
-        assert_eq!(bindings.label(Action::Jump, Some(PadStyle::Xbox)), "Unbound");
+        // They swap: Jump takes the button Run had.
+        assert_eq!(bindings.label(Action::Jump, Some(PadStyle::Xbox)), "LS");
         bindings.bind(Action::Jump, Slot::Gamepad, Some(Pad(GamepadButton::South)));
         let ps = Some(PadStyle::PlayStation);
         assert_eq!(bindings.label(Action::Jump, ps), "✕");
