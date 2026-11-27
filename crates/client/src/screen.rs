@@ -15,12 +15,12 @@
 
 use crate::game::atmosphere::ATMOSPHERE;
 use crate::settings::{Resolution, ScreenFilter, Settings};
-use bevy::asset::uuid::Uuid;
 use bevy::camera::{ImageRenderTarget, NormalizedRenderTarget, RenderTarget};
 use bevy::input::ButtonState;
 use bevy::input::mouse::{MouseButtonInput, MouseWheel};
 use bevy::input::touch::TouchPhase;
 use bevy::picking::backend::prelude::PointerLocation;
+use bevy::picking::input::PointerInputSettings;
 use bevy::picking::pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::picking::{Pickable, PickingSystems};
 use bevy::prelude::*;
@@ -35,8 +35,9 @@ const AUTHENTIC_LINES: u32 = 448;
 /// The height of the interface's canvas, in logical pixels: sizes in the interface are counted in
 /// lines of a PS2 picture.
 pub(crate) const INTERFACE_LINES: f32 = 448.0;
-/// The mouse, as seen by the interface.
-const INTERFACE_POINTER: PointerId = PointerId::Custom(Uuid::from_u128(0x5ac1_d001));
+/// The mouse, as seen by the interface. It is Bevy's own mouse pointer, driven by
+/// [`drive_interface_pointer`] instead of Bevy's input, because Bevy only sets `Hovered` for it.
+const INTERFACE_POINTER: PointerId = PointerId::Mouse;
 
 pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<ScreenEffects>();
@@ -44,6 +45,12 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_systems(Startup, spawn_screen);
     app.add_systems(PostUpdate, fit_pictures);
     app.add_systems(First, drive_interface_pointer.in_set(PickingSystems::Input));
+    // Bevy would drive the mouse pointer from the window, where it sees nothing but the window
+    // itself: each click would take the focus away from the field just clicked.
+    app.insert_resource(PointerInputSettings {
+        is_mouse_enabled: false,
+        ..default()
+    });
 }
 
 /// What happens to the picture of the world, each from 0 (nothing) to 1.
@@ -200,7 +207,6 @@ fn spawn_screen(
         },
         Pickable::IGNORE,
     ));
-    commands.spawn(INTERFACE_POINTER);
     commands.insert_resource(pictures);
 }
 
