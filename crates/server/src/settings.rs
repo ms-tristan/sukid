@@ -13,6 +13,11 @@ pub struct ServerSettings {
     pub bind: SocketAddr,
     /// Maximum number of players connected at the same time.
     pub max_players: usize,
+    /// Name shown in the LAN server list.
+    pub name: String,
+    /// UDP address answering LAN discovery probes, `None` to stay invisible on the LAN. Port `0`
+    /// lets the OS pick, see [`DiscoveryAddr`](crate::DiscoveryAddr).
+    pub discovery: Option<SocketAddr>,
     /// Key signing and encrypting connect tokens. Whoever knows it can let anyone in: keep it secret.
     pub private_key: Key,
 }
@@ -86,6 +91,8 @@ mod tests {
         let settings = ServerSettings {
             bind: "0.0.0.0:7777".parse().unwrap(),
             max_players: 8,
+            name: "Test".into(),
+            discovery: None,
             private_key: [0xab; PRIVATE_KEY_BYTES],
         };
         assert!(!format!("{settings:?}").contains("171"));

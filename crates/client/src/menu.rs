@@ -2,15 +2,18 @@
 
 use crate::AppState;
 use crate::connection::{ConnectionStatus, JoinServer, LeaveServer, ServerAddress};
+use crate::discovery::{LanServer, LanServers};
 use crate::settings::{SaveSettings, Settings};
 use crate::settings_menu::{self, CoveredBySettings, SettingsMenu};
 use crate::ui::{self, palette};
 use bevy::input::keyboard::KeyboardInput;
-use bevy::input_focus::tab_navigation::TabGroup;
+use bevy::input_focus::tab_navigation::{TabGroup, TabIndex};
 use bevy::input_focus::{AutoFocus, FocusedInput};
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::text::{EditableText, EditableTextFilter};
-use bevy::ui_widgets::{Activate, observe};
+use bevy::ui::InteractionDisabled;
+use bevy::ui_widgets::{Activate, Button, observe};
 use sukid_shared::names::{MAX_NAME_CHARS, PlayerName};
 
 /// Longest possible DNS name.
@@ -24,7 +27,7 @@ pub(crate) fn plugin(app: &mut App) {
     );
     app.add_systems(
         Update,
-        (update_status_text, update_join_button).run_if(in_state(AppState::Menu)),
+        (update_status_text, update_join_button, update_lan_list).run_if(in_state(AppState::Menu)),
     );
     app.add_observer(submit);
 }
@@ -44,6 +47,10 @@ struct JoinButton;
 #[derive(Component)]
 struct StatusText;
 
+/// The column listing the servers found on the local network.
+#[derive(Component)]
+struct LanList;
+
 /// Submits the form: requested by the Join button, or by pressing Enter in a field.
 #[derive(Event)]
 struct Submit;
@@ -61,52 +68,165 @@ fn spawn_menu(
     form_error.0 = None;
     commands.spawn((
         DespawnOnExit(AppState::Menu),
-        ui::screen(),
+        Node {
+            column_gap: px(16),
+            ..ui::screen()
+        },
         BackgroundColor(palette::BACKGROUND),
         TabGroup::new(0),
         CoveredBySettings,
         observe(submit_on_enter),
-        children![(
-            ui::panel(),
-            children![
-                ui::title("SUKID"),
-                ui::caption("Your name"),
-                (
-                    ui::text_input(&settings.name, MAX_NAME_CHARS),
-                    EditableTextFilter::new(PlayerName::allows),
-                    NameInput,
-                ),
-                ui::caption("Server address"),
-                (
-                    ui::text_input(&server.host, MAX_HOST_LEN),
-                    EditableTextFilter::new(|c| !c.is_whitespace() && !c.is_control()),
-                    HostInput,
-                ),
-                ui::caption("Port"),
-                (
-                    ui::text_input(&server.port.to_string(), 5),
-                    EditableTextFilter::new(|c| c.is_ascii_digit()),
-                    PortInput,
-                ),
-                (ui::button("Join"), JoinButton, observe(on_join_button)),
-                (ui::caption(""), StatusText),
-                (
-                    ui::secondary_button("Settings"),
-                    observe(
-                        |_: On<Activate>, next_state: ResMut<NextState<SettingsMenu>>| {
-                            settings_menu::open(next_state);
-                        }
+        children![
+            (
+                ui::panel(),
+                children![
+                    ui::title("SUKID"),
+                    ui::caption("Your name"),
+                    (
+                        ui::text_input(&settings.name, MAX_NAME_CHARS),
+                        EditableTextFilter::new(PlayerName::allows),
+                        NameInput,
                     ),
-                ),
-                (
-                    ui::secondary_button("Quit"),
-                    observe(|_: On<Activate>, mut exit: MessageWriter<AppExit>| {
-                        exit.write(AppExit::Success);
-                    }),
-                ),
-            ],
-        )],
+                    ui::caption("Server address"),
+                    (
+                        ui::text_input(&server.host, MAX_HOST_LEN),
+                        EditableTextFilter::new(|c| !c.is_whitespace() && !c.is_control()),
+                        HostInput,
+                    ),
+                    ui::caption("Port"),
+                    (
+                        ui::text_input(&server.port.to_string(), 5),
+                        EditableTextFilter::new(|c| c.is_ascii_digit()),
+                        PortInput,
+                    ),
+                    (ui::button("Join"), JoinButton, observe(on_join_button)),
+                    (ui::caption(""), StatusText),
+                    (
+                        ui::secondary_button("Settings"),
+                        observe(
+                            |_: On<Activate>, next_state: ResMut<NextState<SettingsMenu>>| {
+                                settings_menu::open(next_state);
+                            }
+                        ),
+                    ),
+                    (
+                        ui::secondary_button("Quit"),
+                        observe(|_: On<Activate>, mut exit: MessageWriter<AppExit>| {
+                            exit.write(AppExit::Success);
+                        }),
+                    ),
+                ],
+            ),
+            (
+                ui::panel(),
+                children![
+                    ui::title("LAN"),
+                    ui::caption("Servers on your local network"),
+                    (
+                        LanList,
+                        Node {
+                            flex_direction: FlexDirection::Column,
+                            row_gap: px(4),
+                            ..default()
+                        },
+                    ),
+                ],
+            )
+        ],
     ));
+}
+
+/// Fills the LAN panel with one row per server, when the list changes (or the menu opens).
+fn update_lan_list(
+    servers: Res<LanServers>,
+    list: Single<(Entity, Ref<LanList>)>,
+    mut commands: Commands,
+) {
+    let (list, marker) = list.into_inner();
+    if !servers.is_changed() && !marker.is_added() {
+        return;
+    }
+    let mut list = commands.entity(list);
+    list.despawn_children();
+    if servers.0.is_empty() {
+        list.with_child(ui::caption("Searching\u{2026}"));
+        return;
+    }
+    list.with_children(|list| {
+        for server in &servers.0 {
+            let row = list.spawn(lan_row(server)).id();
+            if !server.compatible {
+                list.commands().entity(row).insert(InteractionDisabled);
+            }
+        }
+    });
+}
+
+/// A button for a server: its name and players on a line, its address below. Servers of another
+/// version are greyed out and can't be joined.
+fn lan_row(server: &LanServer) -> impl Bundle {
+    let (color, players) = if server.compatible {
+        (
+            palette::TEXT,
+            format!("{}/{}", server.players, server.max_players),
+        )
+    } else {
+        (palette::TEXT_MUTED, "Other version".to_owned())
+    };
+    let addr = server.addr;
+    let compatible = server.compatible;
+    (
+        Button,
+        ui::ButtonStyle::Field,
+        Hovered::default(),
+        TabIndex(0),
+        ui::focus_ring(),
+        Node {
+            flex_direction: FlexDirection::Column,
+            padding: UiRect::axes(px(8), px(2)),
+            border: px(2).all(),
+            ..default()
+        },
+        ui::sunken(palette::FIELD),
+        children![
+            (
+                Node {
+                    justify_content: JustifyContent::SpaceBetween,
+                    column_gap: px(8),
+                    ..default()
+                },
+                children![
+                    (
+                        Text::new(server.name.clone()),
+                        TextFont::from_font_size(15.0),
+                        TextColor(color),
+                    ),
+                    (
+                        Text::new(players),
+                        TextFont::from_font_size(14.0),
+                        TextColor(palette::TEXT_MUTED),
+                    ),
+                ],
+            ),
+            (
+                Text::new(addr.to_string()),
+                TextFont::from_font_size(12.0),
+                TextColor(palette::TEXT_MUTED),
+            ),
+        ],
+        observe(
+            move |_: On<Activate>,
+                  mut host: Single<&mut EditableText, (With<HostInput>, Without<PortInput>)>,
+                  mut port: Single<&mut EditableText, (With<PortInput>, Without<HostInput>)>,
+                  mut commands: Commands| {
+                if compatible {
+                    host.editor_mut().set_text(&addr.ip().to_string());
+                    port.editor_mut().set_text(&addr.port().to_string());
+                    commands.trigger(Submit);
+                }
+            },
+        ),
+    )
 }
 
 /// The first time, the name is what's missing; then, the server most likely changes.
