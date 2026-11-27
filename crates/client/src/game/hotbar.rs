@@ -12,6 +12,7 @@ use crate::ui::{self, palette};
 use bevy::picking::Pickable;
 use bevy::prelude::*;
 use sukid_shared::inventory::{HotbarSlot, Inventory, SLOT_COUNT, SelectedSlot};
+use sukid_shared::items::ItemKind;
 
 pub(super) const SLOT_SIZE: f32 = 40.0;
 const SLOT_GAP: f32 = 5.0;
@@ -262,23 +263,7 @@ fn update(
     let player = player.single().ok();
     for (view, mut border, mut background, mut outline) in &mut views {
         let is_selected = player.is_some_and(|(_, selected)| selected.0 == view.0);
-        // The selected slot lights up, ringed in yellow.
-        let (new_background, new_border) = if is_selected {
-            ui::raised(palette::ACCENT)
-        } else {
-            ui::raised(palette::SECONDARY)
-        };
-        background.set_if_neq(new_background);
-        border.set_if_neq(new_border);
-        let ring = if is_selected {
-            palette::FOCUS_RING
-        } else {
-            Color::BLACK
-        };
-        if outline.color != ring {
-            outline.color = ring;
-            outline.width = px(if is_selected { 2 } else { 1 });
-        }
+        highlight_slot(is_selected, &mut border, &mut background, &mut outline);
     }
     for (key, mut text) in &mut keys {
         let label = settings.bindings.label(Action::select_slot(key.0), None);
@@ -296,14 +281,46 @@ fn update(
         }
     }
     for (slot, mut image, mut visibility) in &mut items {
-        let Some(item) = player.and_then(|(inventory, _)| inventory.get(slot.0)) else {
-            visibility.set_if_neq(Visibility::Hidden);
-            continue;
-        };
-        visibility.set_if_neq(Visibility::Inherited);
-        let rect = Some(ItemIcons::rect(item));
-        if image.rect != rect {
-            image.rect = rect;
-        }
+        let item = player.and_then(|(inventory, _)| inventory.get(slot.0));
+        show_item(item, &mut image, &mut visibility);
+    }
+}
+
+/// Lights up a slot if it's the chosen one, ringed in yellow: in the hotbar as on the wheels.
+/// Only writes what changes, for change detection.
+pub(super) fn highlight_slot(
+    is_chosen: bool,
+    border: &mut Mut<BorderColor>,
+    background: &mut Mut<BackgroundGradient>,
+    outline: &mut Mut<Outline>,
+) {
+    let (fill, ring, width) = if is_chosen {
+        (palette::ACCENT, palette::FOCUS_RING, 2)
+    } else {
+        (palette::SECONDARY, Color::BLACK, 1)
+    };
+    let (new_background, new_border) = ui::raised(fill);
+    background.set_if_neq(new_background);
+    border.set_if_neq(new_border);
+    if outline.color != ring {
+        outline.color = ring;
+        outline.width = px(width);
+    }
+}
+
+/// Shows the icon of what a slot contains, or nothing.
+pub(super) fn show_item(
+    item: Option<ItemKind>,
+    image: &mut Mut<ImageNode>,
+    visibility: &mut Mut<Visibility>,
+) {
+    let Some(item) = item else {
+        visibility.set_if_neq(Visibility::Hidden);
+        return;
+    };
+    visibility.set_if_neq(Visibility::Inherited);
+    let rect = Some(ItemIcons::rect(item));
+    if image.rect != rect {
+        image.rect = rect;
     }
 }

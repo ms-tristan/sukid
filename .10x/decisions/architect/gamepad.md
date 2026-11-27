@@ -17,4 +17,6 @@
 ## Pending
 
 - Rumble on bat and hammer hits: the server judges hits and doesn't tell the attacker. To be decided.
-- PlayStation and Nintendo pads have only been simulated: to be tried with real ones.
+- Gamepads while the window isn't focused: they still work in the menus. To be decided.
+- PlayStation and Nintendo pads have only been simulated: to be tried with real ones. So is the
+  Windows build.

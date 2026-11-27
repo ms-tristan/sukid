@@ -3,7 +3,7 @@
 //! games with a quick bar, just takes the previous slot.
 
 use super::GameState;
-use super::hotbar::WantedSlot;
+use super::hotbar::{WantedSlot, highlight_slot, show_item};
 use super::item_icons::ItemIcons;
 use super::players::LocalPlayer;
 use crate::audio::{PlaySound, SoundEffect};
@@ -278,34 +278,10 @@ fn show(
     let item = |slot| inventory.and_then(|inventory| inventory.get(slot));
     let chosen = wheel.pointed.unwrap_or(wanted.0);
     for (view, mut border, mut background, mut outline) in &mut slots {
-        let is_chosen = view.0 == chosen;
-        let (new_background, new_border) = ui::raised(if is_chosen {
-            palette::ACCENT
-        } else {
-            palette::SECONDARY
-        });
-        background.set_if_neq(new_background);
-        border.set_if_neq(new_border);
-        let ring = if is_chosen {
-            palette::FOCUS_RING
-        } else {
-            Color::BLACK
-        };
-        if outline.color != ring {
-            outline.color = ring;
-            outline.width = px(if is_chosen { 2 } else { 1 });
-        }
+        highlight_slot(view.0 == chosen, &mut border, &mut background, &mut outline);
     }
     for (slot, mut image, mut visibility) in &mut items {
-        let Some(item) = item(slot.0) else {
-            visibility.set_if_neq(Visibility::Hidden);
-            continue;
-        };
-        visibility.set_if_neq(Visibility::Inherited);
-        let rect = Some(ItemIcons::rect(item));
-        if image.rect != rect {
-            image.rect = rect;
-        }
+        show_item(item(slot.0), &mut image, &mut visibility);
     }
     let name = item(chosen).map_or("Empty", |item| item.definition().prop.label);
     for mut text in &mut label {

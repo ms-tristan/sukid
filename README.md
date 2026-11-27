@@ -51,8 +51,11 @@ items, and talk: text chat, emotes and proximity voice.
 - **PS2-era look and sound.** 448-line picture, per-vertex lighting, small palettized textures,
   low-poly models, ADPCM-crunched sounds and a chunky console-style interface.
   See [Look and sound](#look-and-sound).
+- **Gamepad support.** PlayStation, Xbox and Nintendo pads, shown with their own buttons: a
+  rebindable layout, an item wheel, vibrations, and prompts in the menus.
+  See [Gamepad](#gamepad).
 - **Keyboard-friendly menus.** Main menu, pause menu and settings (gameplay, bindings, HUD, video,
-  audio), all usable without a mouse.
+  audio), all usable without a mouse, with the keyboard or a gamepad.
 - **Secure by default.** Encrypted, signed transport and server-issued connect tokens.
   See [Security](#security).
 
@@ -171,14 +174,15 @@ The default layout follows most third-person and shooting games. Buttons are lis
 In the bindings, the reset button only resets the device in use (*Reset gamepad*, or *Reset
 keyboard and mouse*), after asking to confirm.
 
-With a gamepad, crouching is always a toggle (players always respawn standing) and a run ends when you stop; running stands you up,
-jumping doesn't (the *Hold or toggle* settings are for the keyboard). A button still held when a menu
-closes does nothing in game until pressed again. The sticks, Start and Select can't be rebound.
-While a binding waits for a button, Start (or Escape) cancels, keeping the previous one, and Select
-(or Delete) unbinds it. Giving an action a button another one uses asks for confirmation, then
-swaps the two: the other action gets the previous one (none if the slot was unbound). On screen,
-Start is `☰`, Select is `▭` (PlayStation) or `⧉` (Xbox), Nintendo's are `⊕` and `⊖`, the D-pad `✚`
-and the left stick `◉`. Typing (chat, name, server address) needs a keyboard.
+With a gamepad, crouching is always a toggle (players always respawn standing) and a run ends when
+you stop; running stands you up, jumping doesn't (the *Hold or toggle* settings are for the
+keyboard). A button still held when a menu closes does nothing in game until pressed again. The
+sticks, Start and Select can't be rebound. While a binding waits for a button, Start (or Escape)
+cancels, keeping the previous one, and Select (or Delete) unbinds it. Giving an action a button
+another one uses asks for confirmation, then swaps the two: the other action gets the previous one
+(none if the slot was unbound). On screen, Start is `☰`, Select is `▭` (PlayStation) or `⧉` (Xbox),
+Nintendo's are `⊕` and `⊖`, the D-pad `✚` and the left stick `◉`. Typing (chat, name, server
+address) needs a keyboard.
 
 *Settings → Gameplay* sets how fast the right stick turns the camera (*Stick sensitivity*) and the
 dead zone of both sticks (*Stick dead zone*, 20 % by default: raise it if a stick drifts). While it's
@@ -363,7 +367,8 @@ crates/
     ├── connection.rs connection lifecycle (token request, connect, disconnect)
     ├── menu.rs       main menu, with the list of LAN servers
     ├── menu_prompts.rs   with a gamepad, the bar saying which buttons do what in the menus
-    ├── gamepad.rs    gamepad sticks, button names, and menus (typed as keys)
+    ├── gamepad.rs    gamepads, with gamepad/: pad styles and button names, which device is in
+    │                 use, sticks, menus (typed as keys)
     ├── discovery.rs  looks for servers on the local network while in the menu
     ├── settings.rs   player settings and key bindings, saved to a RON file
     ├── settings_menu.rs  the settings screen and its sections, with settings_menu/: controls,
