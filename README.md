@@ -143,7 +143,8 @@ column, left/right in a row), <kbd>Enter</kbd>/<kbd>Space</kbd> activate,
 
 ### Gamepad
 
-A gamepad works as soon as it's plugged in, next to the keyboard and mouse. While it's the last
+A gamepad works as soon as it's plugged in, next to the keyboard and mouse; it's ignored while the
+game's window isn't focused. While it's the last
 thing you touched, the hotbar becomes a small wheel in the bottom right corner and the interface
 names its buttons instead of keys. The game tells PlayStation, Xbox and Nintendo pads apart by
 their maker, or their name for pads made by others, and shows their symbols or letters; unknown
@@ -368,7 +369,7 @@ crates/
     ├── menu.rs       main menu, with the list of LAN servers
     ├── menu_prompts.rs   with a gamepad, the bar saying which buttons do what in the menus
     ├── gamepad.rs    gamepads, with gamepad/: pad styles and button names, which device is in
-    │                 use, sticks, menus (typed as keys)
+    │                 use, sticks, menus (typed as keys), ignored without focus
     ├── discovery.rs  looks for servers on the local network while in the menu
     ├── settings.rs   player settings and key bindings, saved to a RON file
     ├── settings_menu.rs  the settings screen and its sections, with settings_menu/: controls,

@@ -13,10 +13,10 @@
 | Respawning | Players come back standing, even if crouching was toggled | Crouching belongs to the life that ended. |
 | Microphone icon | Beside the small wheel with a gamepad; unchanged with a keyboard | The hotbar it sat next to is hidden with a gamepad. |
 | Rumble | On wounds, death and blaster shots, 0–100 % setting, only while the gamepad is in use. Not in menus nor on the item wheel; dragging props left out | Agreed placements. |
+| Window not focused | Gamepads are ignored | Unlike the keyboard and mouse, a pad would keep acting on a game behind another window. |
 
 ## Pending
 
 - Rumble on bat and hammer hits: the server judges hits and doesn't tell the attacker. To be decided.
-- Gamepads while the window isn't focused: they still work in the menus. To be decided.
 - PlayStation and Nintendo pads have only been simulated: to be tried with real ones. So is the
   Windows build.
