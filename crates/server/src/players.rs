@@ -1,16 +1,20 @@
 //! Spawns a player for each connected client and enforces who controls what.
 
 use crate::combat::{PoseHistory, Vitals};
+use crate::emotes::Gesturing;
 use bevy::prelude::*;
+use lightyear::netcode::TokenUserData;
 use lightyear::prelude::input::native::{ActionState, NativeStateSequence};
 use lightyear::prelude::server::input::{InputValidationAppExt, authorize_controlled_targets};
 use lightyear::prelude::server::*;
 use lightyear::prelude::*;
 use sukid_shared::aim::Aiming;
 use sukid_shared::arena;
+use sukid_shared::emotes::Emote;
 use sukid_shared::inventory::{Inventory, SelectedSlot};
 use sukid_shared::items::LastUse;
 use sukid_shared::life::Life;
+use sukid_shared::names::PlayerName;
 use sukid_shared::player::PlayerMovementSystems;
 use sukid_shared::protocol::{
     Actions, Heading, Health, PlayerId, PlayerInput, Position, Stance, VerticalVelocity,
@@ -86,17 +90,24 @@ fn measure_motion(time: Res<Time<Fixed>>, mut players: Query<(&Position, &mut Mo
 /// Spawns the player of a client once netcode has authenticated it.
 fn spawn_player(
     trigger: On<Add<Connected>>,
-    clients: Query<&RemoteId, With<ClientOf>>,
+    clients: Query<(&RemoteId, Option<&TokenUserData>), With<ClientOf>>,
+    names: Query<&PlayerName>,
     mut commands: Commands,
 ) {
-    let Ok(&RemoteId(peer)) = clients.get(trigger.entity) else {
+    let Ok((&RemoteId(peer), user_data)) = clients.get(trigger.entity) else {
         return;
     };
+    // Our tokens always carry a valid name; one issued elsewhere may not.
+    let chosen = user_data
+        .and_then(|data| PlayerName::from_user_data(&data.0))
+        .unwrap_or_default();
+    let name = unique_name(chosen, &names);
     let position = spawn_point(peer.to_bits());
     let player = commands
         .spawn((
-            Name::new(format!("Player {peer}")),
+            Name::new(format!("Player {peer} ({name})")),
             PlayerId(peer),
+            name,
             (
                 Position(position),
                 Heading::default(),
@@ -110,6 +121,7 @@ fn spawn_player(
                 SelectedSlot::default(),
                 LastUse::default(),
                 Aiming::default(),
+                Emote::default(),
             ),
             (
                 JustPressed::default(),
@@ -119,6 +131,7 @@ fn spawn_player(
                 },
                 Vitals::default(),
                 PoseHistory::default(),
+                Gesturing::default(),
             ),
             Replicate::to_clients(NetworkTarget::All),
             // The owner predicts its player to hide latency; others see it interpolated.
@@ -133,6 +146,18 @@ fn spawn_player(
         ))
         .id();
     info!("{peer} joined (player {player})");
+}
+
+/// `name`, or the same with the first number that no player uses: players must be told apart.
+fn unique_name(name: PlayerName, names: &Query<&PlayerName>) -> PlayerName {
+    let taken = |candidate: &PlayerName| names.iter().any(|name| name == candidate);
+    if !taken(&name) {
+        return name;
+    }
+    (2..)
+        .map(|number| name.numbered(number))
+        .find(|candidate| !taken(candidate))
+        .unwrap_or(name)
 }
 
 fn log_disconnection(

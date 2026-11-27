@@ -40,6 +40,9 @@ pub struct TokenRequest {
     /// the server writes it in the token's public part, while the encrypted part carries the
     /// server's own address. It therefore only affects the requesting client.
     pub server_addr: SocketAddr,
+    /// The name the player chose. The server checks it (see [`crate::names::PlayerName`]) and
+    /// seals it in the token.
+    pub name: String,
 }
 
 /// The server's answer to a [`TokenRequest`].
@@ -56,6 +59,8 @@ pub enum TokenResponse {
 pub enum DenyReason {
     #[error("the client and the server run incompatible versions")]
     IncompatibleVersion,
+    #[error("this name can't be used")]
+    InvalidName,
     #[error("the server could not issue a connect token")]
     ServerError,
 }
@@ -115,6 +120,7 @@ mod tests {
         let request = TokenRequest {
             protocol_id: 42,
             server_addr: "192.168.1.10:7777".parse().unwrap(),
+            name: "Carl".into(),
         };
         let mut buffer = Cursor::new(Vec::new());
         block_on(send(&mut buffer, &request)).unwrap();

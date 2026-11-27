@@ -17,6 +17,7 @@ use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
 use core::ops::RangeInclusive;
 use serde::{Deserialize, Serialize};
+use sukid_shared::names::PlayerName;
 
 pub(crate) const MOUSE_SENSITIVITY_RANGE: RangeInclusive<f32> = 0.1..=3.0;
 pub(crate) const INTERFACE_SCALE_RANGE: RangeInclusive<f32> = 0.75..=2.0;
@@ -27,6 +28,8 @@ pub(crate) const VOLUME_RANGE: RangeInclusive<f32> = 0.0..=1.0;
 #[derive(Resource, Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
 pub(crate) struct Settings {
+    /// The name to join servers with, as typed in the menu (checked when joining).
+    pub name: String,
     pub gameplay: GameplaySettings,
     pub bindings: KeyBindings,
     pub hud: HudSettings,
@@ -141,7 +144,7 @@ pub(crate) enum DisplayMode {
 }
 
 /// Volumes are slider positions between 0 and 1 (see [`AudioSettings::gain`]).
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub(crate) struct AudioSettings {
     pub master_volume: f32,
@@ -153,6 +156,14 @@ pub(crate) struct AudioSettings {
     pub ambience_volume: f32,
     /// Silence the game while its window isn't focused.
     pub mute_in_background: bool,
+    /// Talk with push to talk, and hear the players around. Off, the microphone is never opened.
+    pub voice_chat: bool,
+    /// Other players' voices.
+    pub voice_volume: f32,
+    /// The id of the input device to talk with, `None` for the system's default.
+    pub microphone: Option<String>,
+    /// How much the microphone is amplified (see `crate::microphone`).
+    pub microphone_volume: f32,
 }
 
 impl Default for AudioSettings {
@@ -163,6 +174,10 @@ impl Default for AudioSettings {
             interface_volume: 1.0,
             ambience_volume: 0.6,
             mute_in_background: false,
+            voice_chat: true,
+            voice_volume: 1.0,
+            microphone: None,
+            microphone_volume: 0.5,
         }
     }
 }
@@ -178,6 +193,11 @@ impl AudioSettings {
 }
 
 impl Settings {
+    /// The name to join with: the one chosen, if it's valid.
+    pub fn player_name(&self) -> PlayerName {
+        PlayerName::new(&self.name).unwrap_or_default()
+    }
+
     /// Brings hand-edited values back into their valid range.
     fn sanitized(mut self) -> Self {
         let defaults = Self::default();
@@ -205,6 +225,11 @@ impl Settings {
             (&mut audio.effects_volume, defaults.audio.effects_volume),
             (&mut audio.interface_volume, defaults.audio.interface_volume),
             (&mut audio.ambience_volume, defaults.audio.ambience_volume),
+            (&mut audio.voice_volume, defaults.audio.voice_volume),
+            (
+                &mut audio.microphone_volume,
+                defaults.audio.microphone_volume,
+            ),
         ] {
             *volume = clamp(*volume, VOLUME_RANGE, default);
         }

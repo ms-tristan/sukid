@@ -1,7 +1,8 @@
-//! The main menu: choose a server and join it.
+//! The main menu: choose a name and a server, and join it.
 
 use crate::AppState;
 use crate::connection::{ConnectionStatus, JoinServer, LeaveServer, ServerAddress};
+use crate::settings::{SaveSettings, Settings};
 use crate::settings_menu::{self, CoveredBySettings, SettingsMenu};
 use crate::ui::{self, palette};
 use bevy::input::keyboard::KeyboardInput;
@@ -10,19 +11,26 @@ use bevy::input_focus::{AutoFocus, FocusedInput};
 use bevy::prelude::*;
 use bevy::text::{EditableText, EditableTextFilter};
 use bevy::ui_widgets::{Activate, observe};
+use sukid_shared::names::{MAX_NAME_CHARS, PlayerName};
 
 /// Longest possible DNS name.
 const MAX_HOST_LEN: usize = 253;
 
 pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<FormError>();
-    app.add_systems(OnEnter(AppState::Menu), spawn_menu);
+    app.add_systems(
+        OnEnter(AppState::Menu),
+        (spawn_menu, focus_first_field).chain(),
+    );
     app.add_systems(
         Update,
         (update_status_text, update_join_button).run_if(in_state(AppState::Menu)),
     );
     app.add_observer(submit);
 }
+
+#[derive(Component)]
+struct NameInput;
 
 #[derive(Component)]
 struct HostInput;
@@ -47,6 +55,7 @@ struct FormError(Option<String>);
 fn spawn_menu(
     mut commands: Commands,
     server: Res<ServerAddress>,
+    settings: Res<Settings>,
     mut form_error: ResMut<FormError>,
 ) {
     form_error.0 = None;
@@ -61,12 +70,17 @@ fn spawn_menu(
             ui::panel(),
             children![
                 ui::title("SUKID"),
+                ui::caption("Your name"),
+                (
+                    ui::text_input(&settings.name, MAX_NAME_CHARS),
+                    EditableTextFilter::new(PlayerName::allows),
+                    NameInput,
+                ),
                 ui::caption("Server address"),
                 (
                     ui::text_input(&server.host, MAX_HOST_LEN),
                     EditableTextFilter::new(|c| !c.is_whitespace() && !c.is_control()),
                     HostInput,
-                    AutoFocus,
                 ),
                 ui::caption("Port"),
                 (
@@ -95,6 +109,21 @@ fn spawn_menu(
     ));
 }
 
+/// The first time, the name is what's missing; then, the server most likely changes.
+fn focus_first_field(
+    settings: Res<Settings>,
+    name: Single<Entity, With<NameInput>>,
+    host: Single<Entity, With<HostInput>>,
+    mut commands: Commands,
+) {
+    let field = if settings.name.is_empty() {
+        *name
+    } else {
+        *host
+    };
+    commands.entity(field).insert(AutoFocus);
+}
+
 fn on_join_button(_: On<Activate>, status: Res<ConnectionStatus>, mut commands: Commands) {
     if status.is_active() {
         commands.trigger(LeaveServer);
@@ -118,18 +147,31 @@ fn submit_on_enter(mut input: On<FocusedInput<KeyboardInput>>, mut commands: Com
 fn submit(
     _: On<Submit>,
     status: Res<ConnectionStatus>,
+    name: Single<&EditableText, With<NameInput>>,
     host: Single<&EditableText, With<HostInput>>,
     port: Single<&EditableText, With<PortInput>>,
+    mut settings: ResMut<Settings>,
     mut form_error: ResMut<FormError>,
     mut commands: Commands,
 ) {
     if status.is_active() {
         return;
     }
+    let name = match PlayerName::new(&name.value().to_string()) {
+        Ok(name) => name,
+        Err(error) => {
+            form_error.0 = Some(error.to_string());
+            return;
+        }
+    };
     match parse_server_address(&host.value().to_string(), &port.value().to_string()) {
         Ok(server) => {
             form_error.0 = None;
-            commands.trigger(JoinServer(server));
+            if settings.name != name.as_str() {
+                settings.name = name.to_string();
+                commands.trigger(SaveSettings);
+            }
+            commands.trigger(JoinServer { server, name });
         }
         Err(error) => form_error.0 = Some(error.to_owned()),
     }

@@ -166,6 +166,12 @@ def main():
         mix(sweep(990, 990, 0.06, decay=0.025), sweep(660, 660, 0.09, decay=0.035), offsets=[0, 0.05]),
         peak=0.4,
     )
+    # A chat line: two soft, quick notes going up, quieter than the menus.
+    write(
+        "ui_chat.wav",
+        mix(sweep(1180, 1180, 0.04, decay=0.015), sweep(1580, 1580, 0.06, decay=0.02), offsets=[0, 0.035]),
+        peak=0.28,
+    )
     # Gameplay: with a little of the street's echo.
     write(
         "footstep.wav",

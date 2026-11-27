@@ -1,14 +1,18 @@
-//! The 3D game: arena, players, props, items, third-person camera, controls and HUD.
+//! The 3D game: arena, players, props, items, third-person camera, controls and HUD, and how
+//! players talk: names above heads, chat, emotes and voice.
 
 mod aiming;
 pub(crate) mod atmosphere;
 mod blob_shadows;
 mod camera;
+mod chat;
 mod city;
 mod coronas;
 mod corpses;
 mod crosshair;
 mod death;
+mod emotes;
+mod gestures;
 mod held_items;
 mod hotbar;
 mod hud;
@@ -16,11 +20,13 @@ mod impact_sounds;
 mod input;
 mod item_icons;
 mod models;
+mod name_tags;
 mod player_sounds;
 mod players;
 mod props;
 mod render;
 mod textures;
+mod voice;
 mod world;
 
 use crate::AppState;
@@ -32,13 +38,16 @@ use bevy::window::WindowFocused;
 use lightyear::frame_interpolation::{FrameInterpolationPlugin, FrameInterpolationSystems};
 use lightyear::prelude::RollbackSystems;
 
-/// Whether the player is playing or in the pause menu (where the cursor is released).
+/// Whether the player is playing, or in a menu (where the cursor is released and the player stands
+/// still): the pause menu, typing in the chat, or choosing an emote.
 #[derive(SubStates, Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[source(AppState = AppState::InGame)]
 enum GameState {
     #[default]
     Playing,
     Paused,
+    Chatting,
+    ChoosingEmote,
 }
 
 /// Order of the presentation systems, which turn the simulation state into what is rendered.
@@ -91,6 +100,13 @@ pub(crate) fn plugin(app: &mut App) {
         impact_sounds::plugin,
         corpses::plugin,
         death::plugin,
+    ))
+    .add_plugins((
+        name_tags::plugin,
+        chat::plugin,
+        emotes::plugin,
+        gestures::plugin,
+        voice::plugin,
     ));
     app.add_systems(
         Update,
@@ -112,7 +128,7 @@ fn toggle_pause(
     if keys.just_pressed(KeyCode::Escape) {
         match state.get() {
             GameState::Playing => next_state.set(GameState::Paused),
-            GameState::Paused => {
+            GameState::Paused | GameState::Chatting | GameState::ChoosingEmote => {
                 next_state.set(GameState::Playing);
                 commands.trigger(PlaySound::new(SoundEffect::Back));
             }

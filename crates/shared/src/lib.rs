@@ -7,6 +7,8 @@
 //!   same code to predict its own player.
 //! - [`props`]: the physical objects of the world. Only the server simulates them.
 //! - [`life`] and [`ragdoll`]: damage, deaths, and the bodies dead players leave.
+//! - [`names`], [`chat`], [`emotes`] and [`voice`]: how players call themselves and talk to each
+//!   other.
 //! - [`auth`]: the connect-token handshake that precedes the game connection.
 //!
 //! Both sides must add [`SharedPlugin`] *after* Lightyear's `ClientPlugins` / `ServerPlugins`, so
@@ -15,16 +17,20 @@
 pub mod aim;
 pub mod arena;
 pub mod auth;
+pub mod chat;
 pub mod city;
 pub mod config;
+pub mod emotes;
 pub mod inventory;
 pub mod items;
 pub mod life;
+pub mod names;
 pub mod obstacles;
 pub mod player;
 pub mod props;
 pub mod protocol;
 pub mod ragdoll;
+pub mod voice;
 
 use bevy::prelude::*;
 

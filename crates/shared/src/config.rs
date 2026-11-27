@@ -16,8 +16,8 @@ pub const DEFAULT_PORT: u16 = 7777;
 
 /// Revision of the network protocol. Bump it whenever the wire format or the replicated components
 /// change incompatibly (2: run, jump and crouch; 3: health, props, items and inventories; 4: aiming,
-/// damage, deaths and bodies).
-const PROTOCOL_REVISION: u32 = 4;
+/// damage, deaths and bodies; 5: names, chat, emotes and voice).
+const PROTOCOL_REVISION: u32 = 5;
 
 /// Identifies this version of the network protocol.
 ///

@@ -9,6 +9,7 @@ mod audio;
 pub mod connection;
 mod game;
 mod menu;
+mod microphone;
 mod screen;
 mod settings;
 mod settings_menu;
@@ -72,6 +73,7 @@ impl Plugin for ClientPlugin {
         app.add_plugins((
             settings::plugin,
             audio::plugin,
+            microphone::plugin,
             screen::plugin,
             ui::plugin,
             settings_menu::plugin,
@@ -81,8 +83,13 @@ impl Plugin for ClientPlugin {
         if self.auto_connect {
             app.add_systems(
                 Startup,
-                |address: Res<ServerAddress>, mut commands: Commands| {
-                    commands.trigger(JoinServer(address.clone()));
+                |address: Res<ServerAddress>,
+                 settings: Res<settings::Settings>,
+                 mut commands: Commands| {
+                    commands.trigger(JoinServer {
+                        server: address.clone(),
+                        name: settings.player_name(),
+                    });
                 },
             );
         }

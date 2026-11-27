@@ -33,11 +33,17 @@ pub(crate) enum Action {
     SelectSlot5,
     NextSlot,
     PreviousSlot,
+    /// Open the chat line.
+    Chat,
+    /// Open the list of emotes.
+    Emotes,
+    /// Talk to those around, while held.
+    PushToTalk,
 }
 
 impl Action {
     /// Every action, in the order the settings menu lists them.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 21] = [
         Self::MoveForward,
         Self::MoveBackward,
         Self::MoveLeft,
@@ -56,6 +62,9 @@ impl Action {
         Self::SelectSlot5,
         Self::NextSlot,
         Self::PreviousSlot,
+        Self::Chat,
+        Self::Emotes,
+        Self::PushToTalk,
     ];
 
     const SELECT_SLOT: [Self; SLOT_COUNT] = [
@@ -91,6 +100,9 @@ impl Action {
             Self::SelectSlot5 => "Select slot 5",
             Self::NextSlot => "Next slot",
             Self::PreviousSlot => "Previous slot",
+            Self::Chat => "Chat",
+            Self::Emotes => "Emotes",
+            Self::PushToTalk => "Push to talk",
         }
     }
 
@@ -115,6 +127,9 @@ impl Action {
             Self::SelectSlot5 => (Key(KeyCode::Digit5), None),
             Self::NextSlot => (Wheel(WheelDirection::Down), None),
             Self::PreviousSlot => (Wheel(WheelDirection::Up), None),
+            Self::Chat => (Key(KeyCode::KeyT), None),
+            Self::Emotes => (Key(KeyCode::KeyG), None),
+            Self::PushToTalk => (Key(KeyCode::KeyV), None),
         };
         Binding {
             primary: Some(primary),
