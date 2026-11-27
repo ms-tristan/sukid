@@ -565,8 +565,15 @@ fn spawn_menu(
                     |_: On<Activate>,
                      section: Res<CurrentSection>,
                      device: Res<ActiveGamepad>,
-                     mut settings: ResMut<Settings>| {
-                        section.0.reset(&mut settings, device.0.is_some());
+                     mut settings: ResMut<Settings>,
+                     mut commands: Commands| {
+                        let gamepad = device.0.is_some();
+                        // Bindings take time to set up: losing them must be a choice.
+                        if section.0 == Section::Bindings {
+                            spawn_reset_dialog(&mut commands, gamepad);
+                        } else {
+                            section.0.reset(&mut settings, gamepad);
+                        }
                     }
                 ),
             ),
@@ -745,13 +752,21 @@ fn hide_covered_screens(
 fn close_on_escape(
     keys: Res<ButtonInput<KeyCode>>,
     capture: Res<BindingCapture>,
+    dialogs: Query<Entity, With<ResetDialog>>,
+    reset: Query<Entity, With<ResetButton>>,
+    mut focus: ResMut<InputFocus>,
     next_state: ResMut<NextState<SettingsMenu>>,
     mut commands: Commands,
 ) {
     // While capturing, Escape cancels the capture instead (see `on_binding_key`).
     if keys.just_pressed(KeyCode::Escape) && capture.button.is_none() {
         commands.trigger(PlaySound::new(SoundEffect::Back));
-        close(next_state);
+        // Over the menu, the dialog is what Escape closes.
+        if dialogs.is_empty() {
+            close(next_state);
+        } else {
+            close_reset_dialog(&dialogs, &reset, &mut focus, &mut commands);
+        }
     }
 }
 
@@ -833,6 +848,89 @@ fn sync_binding_buttons(
                 text_color.set_if_neq(TextColor(color));
             }
         }
+    }
+}
+
+/// Asks before resetting the bindings.
+#[derive(Component, Clone, Copy, Debug)]
+struct ResetDialog;
+
+/// What the dialog warns of: what will be lost, and what won't.
+fn reset_warning(gamepad: bool) -> &'static str {
+    if gamepad {
+        "Your gamepad buttons will be lost. Keys and mouse buttons are kept."
+    } else {
+        "Your keys and mouse buttons will be lost. Gamepad buttons are kept."
+    }
+}
+
+/// What it resets is settled when it opens: picking up the mouse to answer doesn't change it.
+fn spawn_reset_dialog(commands: &mut Commands, gamepad: bool) {
+    let question = format!("{}?", reset_label(Section::Bindings, gamepad));
+    let screen = commands
+        .spawn((
+            Name::new("Reset confirmation"),
+            DespawnOnExit(SettingsMenu::Open),
+            ResetDialog,
+            ui::screen(),
+            GlobalZIndex(1),
+            BackgroundColor(palette::OVERLAY),
+            // The focus stays within the dialog.
+            TabGroup::modal(),
+        ))
+        .id();
+    let panel = commands
+        .spawn((
+            ChildOf(screen),
+            ui::panel(),
+            children![ui::label(&question), ui::caption(reset_warning(gamepad))],
+        ))
+        .id();
+    // The safe answer first, and focused: pressing twice by mistake loses nothing.
+    commands.spawn((
+        ChildOf(panel),
+        ui::button("Cancel"),
+        BackButton,
+        AutoFocus,
+        observe(
+            |_: On<Activate>,
+             dialogs: Query<Entity, With<ResetDialog>>,
+             reset: Query<Entity, With<ResetButton>>,
+             mut focus: ResMut<InputFocus>,
+             mut commands: Commands| {
+                close_reset_dialog(&dialogs, &reset, &mut focus, &mut commands);
+            },
+        ),
+    ));
+    commands.spawn((
+        ChildOf(panel),
+        ui::secondary_button("Reset"),
+        observe(
+            move |_: On<Activate>,
+                  dialogs: Query<Entity, With<ResetDialog>>,
+                  reset: Query<Entity, With<ResetButton>>,
+                  mut focus: ResMut<InputFocus>,
+                  mut settings: ResMut<Settings>,
+                  mut commands: Commands| {
+                Section::Bindings.reset(&mut settings, gamepad);
+                close_reset_dialog(&dialogs, &reset, &mut focus, &mut commands);
+            },
+        ),
+    ));
+}
+
+/// Closes the dialog, and gives the focus back to the button that opened it.
+fn close_reset_dialog(
+    dialogs: &Query<Entity, With<ResetDialog>>,
+    reset: &Query<Entity, With<ResetButton>>,
+    focus: &mut InputFocus,
+    commands: &mut Commands,
+) {
+    for dialog in dialogs {
+        commands.entity(dialog).despawn();
+    }
+    if let Some(button) = reset.iter().next() {
+        focus.set(button, FocusCause::Navigated);
     }
 }
 
