@@ -125,7 +125,8 @@ every 3 m, the 12 m platform is deadly, and its props can be pushed onto whoever
 stone below. From under its 3.6 m ledge, drag the heavy crate down onto yourself.
 
 Menus work with the keyboard alone: <kbd>Tab</kbd>/<kbd>Shift+Tab</kbd> or the up/down arrows move
-the focus, left/right adjust values and switch tabs, <kbd>Enter</kbd>/<kbd>Space</kbd> activate,
+the focus, left/right adjust values and switch tabs (the bindings are a grid: up/down stay in a
+column, left/right in a row), <kbd>Enter</kbd>/<kbd>Space</kbd> activate,
 <kbd>Esc</kbd> goes back.
 
 ### Gamepad
@@ -152,7 +153,7 @@ The default layout follows most third-person and shooting games. Buttons are lis
 | Emotes: open the list (also closes it) | D-pad right | D-pad right | D-pad right |
 | Talk to the players around | Hold RS | Hold R3 | Hold RS |
 | Pause or resume | Menu | Start | + |
-| Menus: move the focus, adjust values | D-pad | D-pad | D-pad |
+| Menus: move the focus, adjust values (hold to repeat) | D-pad or left stick | D-pad or left stick | D-pad or left stick |
 | Menus: activate / go back | A / B | ✕ / ○ | A / B |
 | Bindings: unbind the focused one | Y | △ | X |
 
