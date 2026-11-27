@@ -312,7 +312,10 @@ mod tests {
         assert_eq!(key(KeyCode::ShiftLeft), "Left Shift");
         assert_eq!(key(KeyCode::Numpad7), "Numpad 7");
         assert_eq!(key(KeyCode::F5), "F5");
-        assert_eq!(InputButton::Mouse(MouseButton::Left).label(PadStyle::Xbox), "Left click");
+        assert_eq!(
+            InputButton::Mouse(MouseButton::Left).label(PadStyle::Xbox),
+            "Left click"
+        );
         assert_eq!(
             InputButton::Wheel(WheelDirection::Down).label(PadStyle::Xbox),
             "Wheel down"

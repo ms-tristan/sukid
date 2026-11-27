@@ -9,8 +9,8 @@ use crate::audio::{PlaySound, SoundEffect};
 use crate::gamepad::{ActiveGamepad, MOVE_SYMBOLS, PadStyle};
 use crate::microphone::{InputDevices, Microphone};
 use crate::settings::{
-    self, Action, ButtonMode, DisplayMode, InputButton, KeyBindings, Resolution, SaveSettings, ScreenFilter,
-    Settings, Slot,
+    self, Action, ButtonMode, DisplayMode, InputButton, KeyBindings, Resolution, SaveSettings,
+    ScreenFilter, Settings, Slot,
 };
 use crate::ui::{self, BackButton, CONTROL_WIDTH, GlyphText, StepChoice, ValueText, palette};
 use bevy::diagnostic::FrameCount;
@@ -1132,7 +1132,9 @@ fn update_hint(
     };
     let text = match section.0 {
         Section::Bindings => {
-            format!("{move_with}: move · {confirm}: change a binding · {unbind}: unbind it · {back}: back")
+            format!(
+                "{move_with}: move · {confirm}: change a binding · {unbind}: unbind it · {back}: back"
+            )
         }
         Section::Audio if microphone.failed() => {
             format!("The microphone could not be opened · {back}: back")
@@ -1436,7 +1438,13 @@ fn on_binding_key(
             button: InputButton::Key(key_code),
         };
         let pad = device.0.unwrap_or_default();
-        rebind(&mut commands, &mut settings, wanted, pad, input.focused_entity);
+        rebind(
+            &mut commands,
+            &mut settings,
+            wanted,
+            pad,
+            input.focused_entity,
+        );
     }
 }
 
@@ -1460,7 +1468,9 @@ fn has_slot(action: Action, slot: Slot) -> bool {
 /// From a binding button: Up and Down stay in its column (skipping the rows without it), Left and
 /// Right in its row.
 fn from_binding(action: Action, slot: Slot, key: KeyCode) -> Destination {
-    let row = Action::ALL.iter().position(|candidate| *candidate == action);
+    let row = Action::ALL
+        .iter()
+        .position(|candidate| *candidate == action);
     let (Some(row), Some(column)) = (row, Slot::ALL.iter().position(|other| *other == slot)) else {
         return Destination::Nowhere;
     };
@@ -1475,9 +1485,7 @@ fn from_binding(action: Action, slot: Slot, key: KeyCode) -> Destination {
     };
     match key {
         KeyCode::ArrowUp => (Action::ALL[..row].iter().rev().find(in_column))
-            .map_or(Destination::Tab, |above| {
-                Destination::Binding(*above, slot)
-            }),
+            .map_or(Destination::Tab, |above| Destination::Binding(*above, slot)),
         KeyCode::ArrowDown => (Action::ALL[row + 1..].iter().find(in_column))
             .map_or(Destination::Reset, |below| {
                 Destination::Binding(*below, slot)
@@ -1521,7 +1529,9 @@ fn navigate_bindings(
         from_binding(button.action, button.slot, key)
     } else if reset.contains(focused) || back.contains(focused) {
         match key {
-            KeyCode::ArrowUp => Destination::Binding(Action::ALL[Action::ALL.len() - 1], Slot::Gamepad),
+            KeyCode::ArrowUp => {
+                Destination::Binding(Action::ALL[Action::ALL.len() - 1], Slot::Gamepad)
+            }
             KeyCode::ArrowLeft => Destination::Reset,
             KeyCode::ArrowRight => Destination::Back,
             _ => Destination::Nowhere,
@@ -1616,9 +1626,18 @@ mod tests {
         let (left, right) = (KeyCode::ArrowLeft, KeyCode::ArrowRight);
         let jump = |slot, key| from(Action::Jump, slot, key);
         assert_eq!(jump(Slot::Gamepad, up), Binding(Action::Run, Slot::Gamepad));
-        assert_eq!(jump(Slot::Primary, down), Binding(Action::Crouch, Slot::Primary));
-        assert_eq!(jump(Slot::Primary, right), Binding(Action::Jump, Slot::Secondary));
-        assert_eq!(jump(Slot::Gamepad, left), Binding(Action::Jump, Slot::Secondary));
+        assert_eq!(
+            jump(Slot::Primary, down),
+            Binding(Action::Crouch, Slot::Primary)
+        );
+        assert_eq!(
+            jump(Slot::Primary, right),
+            Binding(Action::Jump, Slot::Secondary)
+        );
+        assert_eq!(
+            jump(Slot::Gamepad, left),
+            Binding(Action::Jump, Slot::Secondary)
+        );
         assert_eq!(jump(Slot::Primary, left), Nowhere);
         assert_eq!(jump(Slot::Gamepad, right), Nowhere);
         // Out of the grid, at the top and at the bottom.
@@ -1654,7 +1673,10 @@ mod tests {
         assert!(consequences.ends_with("\"Crouch\" loses it and gets nothing."));
         // A free button, or the one already there, is bound right away.
         for button in [GamepadButton::DPadLeft, GamepadButton::South] {
-            assert_eq!(swap_warning(&bindings, wanted(Action::Jump, button), pad), None);
+            assert_eq!(
+                swap_warning(&bindings, wanted(Action::Jump, button), pad),
+                None
+            );
         }
     }
 

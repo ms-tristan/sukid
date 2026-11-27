@@ -126,8 +126,7 @@ const DISPLAY_FONT_DATA: &[u8] = include_bytes!("../assets/fonts/Anton-Regular.t
 
 /// The symbols of gamepad buttons, which the other fonts don't all have: drawn by
 /// `tools/generate_button_font.py`.
-const BUTTON_FONT: Handle<Font> =
-    bevy::asset::uuid_handle!("0b6a4f0e-8d0c-4f57-9a43-9c1f6e2b7d15");
+const BUTTON_FONT: Handle<Font> = bevy::asset::uuid_handle!("0b6a4f0e-8d0c-4f57-9a43-9c1f6e2b7d15");
 const BUTTON_FONT_DATA: &[u8] = include_bytes!("../assets/fonts/SukidButtons.ttf");
 
 /// The text of an entity with a [`Text`] that may name gamepad buttons: set it here instead, and
@@ -997,7 +996,10 @@ mod tests {
 
     #[test]
     fn button_symbols_get_their_own_run() {
-        let texts: Vec<_> = runs("[□] Pick up ✕○").into_iter().map(|(run, _)| run).collect();
+        let texts: Vec<_> = runs("[□] Pick up ✕○")
+            .into_iter()
+            .map(|(run, _)| run)
+            .collect();
         assert_eq!(texts, ["[", "□", "] Pick up ", "✕", "○"]);
         assert!(runs("").is_empty());
     }

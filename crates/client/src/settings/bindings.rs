@@ -149,9 +149,7 @@ impl Action {
         Binding {
             primary,
             secondary,
-            gamepad: self
-                .default_pad()
-                .map_or(PadSlot::Unbound, PadSlot::Button),
+            gamepad: self.default_pad().map_or(PadSlot::Unbound, PadSlot::Button),
         }
     }
 
@@ -269,7 +267,9 @@ impl Binding {
 
     fn buttons(&self) -> impl Iterator<Item = InputButton> + use<> {
         let binding = *self;
-        Slot::ALL.into_iter().filter_map(move |slot| binding.get(slot))
+        Slot::ALL
+            .into_iter()
+            .filter_map(move |slot| binding.get(slot))
     }
 }
 

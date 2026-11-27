@@ -69,7 +69,13 @@ impl ItemWheel {
     }
 
     /// Advances by a frame of `dt` seconds. `stick` is the tilt of the right stick.
-    fn update(&mut self, just_pressed: bool, pressed: bool, stick: Vec2, dt: f32) -> Option<Choice> {
+    fn update(
+        &mut self,
+        just_pressed: bool,
+        pressed: bool,
+        stick: Vec2,
+        dt: f32,
+    ) -> Option<Choice> {
         if just_pressed {
             self.held = Some(0.0);
             self.pointed = None;
@@ -108,7 +114,11 @@ fn pointed_slot(stick: Vec2) -> Option<HotbarSlot> {
     if stick.length() < POINTING_TILT {
         return None;
     }
-    HotbarSlot::all().max_by(|a, b| direction(*a).dot(stick).total_cmp(&direction(*b).dot(stick)))
+    HotbarSlot::all().max_by(|a, b| {
+        direction(*a)
+            .dot(stick)
+            .total_cmp(&direction(*b).dot(stick))
+    })
 }
 
 fn choose(
@@ -126,7 +136,7 @@ fn choose(
         bindings.just_pressed(Action::ItemWheel, &buttons),
         bindings.pressed(Action::ItemWheel, &buttons),
         gamepad::stick(
-            &gamepads,
+            gamepads.iter(),
             Gamepad::right_stick,
             settings.gameplay.stick_dead_zone,
         ),
@@ -330,7 +340,10 @@ mod tests {
         let mut wheel = ItemWheel::default();
         assert_eq!(wheel.update(true, true, Vec2::X, 0.05), None);
         assert!(!wheel.is_open() && !wheel.owns_stick());
-        assert_eq!(wheel.update(false, false, Vec2::X, 0.05), Some(Choice::Previous));
+        assert_eq!(
+            wheel.update(false, false, Vec2::X, 0.05),
+            Some(Choice::Previous)
+        );
     }
 
     #[test]

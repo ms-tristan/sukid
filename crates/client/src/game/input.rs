@@ -98,7 +98,8 @@ fn record_presses(
     let gameplay = &settings.gameplay;
     let pad = |action| bindings.pad_just_pressed(action, &buttons);
     presses.pad.press(pad(Action::Run), pad(Action::Crouch));
-    if gameplay.run_mode == ButtonMode::Toggle && bindings.keys_just_pressed(Action::Run, &buttons) {
+    if gameplay.run_mode == ButtonMode::Toggle && bindings.keys_just_pressed(Action::Run, &buttons)
+    {
         presses.run_toggled = !presses.run_toggled;
     }
     if gameplay.crouch_mode == ButtonMode::Toggle
@@ -155,7 +156,11 @@ fn write_input(
                 ButtonMode::Hold => bindings.keys_pressed(action, &buttons),
                 ButtonMode::Toggle => toggled,
             };
-            let stick = gamepad::stick(&gamepads, Gamepad::left_stick, gameplay.stick_dead_zone);
+            let stick = gamepad::stick(
+                gamepads.iter(),
+                Gamepad::left_stick,
+                gameplay.stick_dead_zone,
+            );
             let direction = movement_direction(bindings, &buttons, stick, camera.yaw);
             // Stopping ends the run started with the gamepad.
             presses.pad.running &= direction != Vec2::ZERO;
@@ -233,9 +238,19 @@ mod tests {
         // Secondary bindings work too, and opposite keys cancel out.
         let right = movement_direction(&bindings, &keys(&[KeyCode::ArrowRight]), Vec2::ZERO, 0.0);
         assert!(right.distance(Vec2::X) < 1e-6, "{right}");
-        let none = movement_direction(&bindings, &keys(&[KeyCode::KeyA, KeyCode::KeyD]), Vec2::ZERO, 0.0);
+        let none = movement_direction(
+            &bindings,
+            &keys(&[KeyCode::KeyA, KeyCode::KeyD]),
+            Vec2::ZERO,
+            0.0,
+        );
         assert_eq!(none, Vec2::ZERO);
-        let diagonal = movement_direction(&bindings, &keys(&[KeyCode::KeyW, KeyCode::KeyD]), Vec2::ZERO, 0.0);
+        let diagonal = movement_direction(
+            &bindings,
+            &keys(&[KeyCode::KeyW, KeyCode::KeyD]),
+            Vec2::ZERO,
+            0.0,
+        );
         assert!((diagonal.length() - 1.0).abs() < 1e-6);
         // The stick is analog, and adds to the keys without going faster.
         let half = movement_direction(&bindings, &keys(&[]), Vec2::Y * 0.5, 0.0);

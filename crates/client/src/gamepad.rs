@@ -177,14 +177,29 @@ type Keys = &'static [(KeyCode, Key)];
 /// What a button types in the menus, named as on an Xbox pad (see [`in_menus`]).
 const MENU_KEYS: [(GamepadButton, Keys); 9] = [
     (GamepadButton::DPadUp, &[(KeyCode::ArrowUp, Key::ArrowUp)]),
-    (GamepadButton::DPadDown, &[(KeyCode::ArrowDown, Key::ArrowDown)]),
-    (GamepadButton::DPadLeft, &[(KeyCode::ArrowLeft, Key::ArrowLeft)]),
-    (GamepadButton::DPadRight, &[(KeyCode::ArrowRight, Key::ArrowRight)]),
+    (
+        GamepadButton::DPadDown,
+        &[(KeyCode::ArrowDown, Key::ArrowDown)],
+    ),
+    (
+        GamepadButton::DPadLeft,
+        &[(KeyCode::ArrowLeft, Key::ArrowLeft)],
+    ),
+    (
+        GamepadButton::DPadRight,
+        &[(KeyCode::ArrowRight, Key::ArrowRight)],
+    ),
     (GamepadButton::South, &[(KeyCode::Enter, Key::Enter)]),
     (GamepadButton::East, &[(KeyCode::Escape, Key::Escape)]),
     // The previous and next tab, in the settings.
-    (GamepadButton::LeftTrigger, &[(KeyCode::PageUp, Key::PageUp)]),
-    (GamepadButton::RightTrigger, &[(KeyCode::PageDown, Key::PageDown)]),
+    (
+        GamepadButton::LeftTrigger,
+        &[(KeyCode::PageUp, Key::PageUp)],
+    ),
+    (
+        GamepadButton::RightTrigger,
+        &[(KeyCode::PageDown, Key::PageDown)],
+    ),
     // Unbinds, in the bindings.
     (GamepadButton::North, &[(KeyCode::Delete, Key::Delete)]),
 ];
@@ -241,8 +256,7 @@ struct MenuButton {
 }
 
 /// Pauses and resumes, like Escape, in game as in the menus.
-const PAUSE_KEY: (GamepadButton, Keys) =
-    (GamepadButton::Start, &[(KeyCode::Escape, Key::Escape)]);
+const PAUSE_KEY: (GamepadButton, Keys) = (GamepadButton::Start, &[(KeyCode::Escape, Key::Escape)]);
 
 pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<ActiveGamepad>();
@@ -373,8 +387,14 @@ mod tests {
         assert_eq!(PadStyle::of(Some(NINTENDO), "Pro Controller"), Nintendo);
         assert_eq!(PadStyle::of(Some(MICROSOFT), "X-Box 360 pad"), Xbox);
         // Made by others.
-        assert_eq!(PadStyle::of(Some(0x0f0d), "HORI Fighting Stick PS4"), PlayStation);
-        assert_eq!(PadStyle::of(Some(0x20d6), "PowerA Nintendo Switch Controller"), Nintendo);
+        assert_eq!(
+            PadStyle::of(Some(0x0f0d), "HORI Fighting Stick PS4"),
+            PlayStation
+        );
+        assert_eq!(
+            PadStyle::of(Some(0x20d6), "PowerA Nintendo Switch Controller"),
+            Nintendo
+        );
         // Unknown: Xbox.
         assert_eq!(PadStyle::of(Some(0x2dc8), "8BitDo Pro 2"), Xbox);
         assert_eq!(PadStyle::of(None, ""), Xbox);
@@ -384,15 +404,30 @@ mod tests {
     fn nintendo_pads_validate_with_their_a() {
         let confirm = in_menus(GamepadButton::South, PadStyle::Nintendo);
         assert_eq!(PadStyle::Nintendo.name(confirm), "A");
-        assert_eq!(in_menus(GamepadButton::East, PadStyle::Nintendo), GamepadButton::South);
-        assert_eq!(in_menus(GamepadButton::South, PadStyle::Xbox), GamepadButton::South);
-        assert_eq!(in_menus(GamepadButton::DPadUp, PadStyle::Nintendo), GamepadButton::DPadUp);
+        assert_eq!(
+            in_menus(GamepadButton::East, PadStyle::Nintendo),
+            GamepadButton::South
+        );
+        assert_eq!(
+            in_menus(GamepadButton::South, PadStyle::Xbox),
+            GamepadButton::South
+        );
+        assert_eq!(
+            in_menus(GamepadButton::DPadUp, PadStyle::Nintendo),
+            GamepadButton::DPadUp
+        );
     }
 
     #[test]
     fn the_left_stick_navigates_in_its_main_direction() {
-        assert_eq!(stick_direction(Vec2::new(0.1, -0.9)), Some(GamepadButton::DPadDown));
-        assert_eq!(stick_direction(Vec2::new(-0.9, 0.3)), Some(GamepadButton::DPadLeft));
+        assert_eq!(
+            stick_direction(Vec2::new(0.1, -0.9)),
+            Some(GamepadButton::DPadDown)
+        );
+        assert_eq!(
+            stick_direction(Vec2::new(-0.9, 0.3)),
+            Some(GamepadButton::DPadLeft)
+        );
         assert_eq!(stick_direction(Vec2::Y * 0.4), None);
     }
 
