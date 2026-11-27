@@ -19,6 +19,7 @@ mod hud;
 mod impact_sounds;
 mod input;
 mod item_icons;
+mod item_wheel;
 mod models;
 mod name_tags;
 mod player_sounds;
@@ -91,6 +92,7 @@ pub(crate) fn plugin(app: &mut App) {
         hud::plugin,
         crosshair::plugin,
         item_icons::plugin,
+        item_wheel::plugin,
         hotbar::plugin,
         player_sounds::plugin,
     ))

@@ -4,6 +4,7 @@ use super::GameState;
 use super::item_icons::ItemIcons;
 use super::players::LocalPlayer;
 use crate::AppState;
+use crate::gamepad::ActiveGamepad;
 use crate::settings::{Action, InputButton, InputButtonSystems, Settings, WheelNotches};
 use crate::ui::{self, palette};
 use bevy::picking::Pickable;
@@ -67,6 +68,29 @@ struct SlotKey(HotbarSlot);
 #[derive(Component, Clone, Copy)]
 struct SlotItem(HotbarSlot);
 
+/// The gamepad button changing slots, shown above an end of the hotbar while a gamepad is used.
+#[derive(Component, Clone, Copy)]
+struct PadHint(Action);
+
+fn pad_hint(action: Action, left: Val, right: Val) -> impl Bundle {
+    (
+        PadHint(action),
+        Text::default(),
+        TextFont::from_font_size(12.0),
+        TextColor(palette::TITLE),
+        ui::text_shadow(1.0),
+        TextLayout::no_wrap(),
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(-18),
+            left,
+            right,
+            ..default()
+        },
+        Pickable::IGNORE,
+    )
+}
+
 fn spawn(icons: Res<ItemIcons>, mut commands: Commands) {
     let hotbar = commands
         .spawn((
@@ -84,7 +108,7 @@ fn spawn(icons: Res<ItemIcons>, mut commands: Commands) {
         ))
         .id();
     for slot in HotbarSlot::all() {
-        commands.spawn((
+        let mut view = commands.spawn((
             ChildOf(hotbar),
             SlotView(slot),
             Node {
@@ -126,12 +150,19 @@ fn spawn(icons: Res<ItemIcons>, mut commands: Commands) {
                 ),
             ],
         ));
+        if slot.index() == 0 {
+            view.with_child(pad_hint(Action::ItemWheel, px(0), Val::Auto));
+        } else if slot.index() == SLOT_COUNT - 1 {
+            view.with_child(pad_hint(Action::NextSlot, Val::Auto, px(0)));
+        }
     }
 }
 
 fn update(
     player: Query<(&Inventory, &SelectedSlot), LocalPlayer>,
     settings: Res<Settings>,
+    device: Res<ActiveGamepad>,
+    mut hints: Query<(&PadHint, &mut Text), Without<SlotKey>>,
     mut views: Query<(
         &SlotView,
         &mut BorderColor,
@@ -163,7 +194,20 @@ fn update(
         }
     }
     for (key, mut text) in &mut keys {
-        let label = settings.bindings.label(Action::select_slot(key.0));
+        // A gamepad has no button per slot.
+        let label = match device.0 {
+            Some(_) => String::new(),
+            None => settings.bindings.label(Action::select_slot(key.0), None),
+        };
+        if text.0 != label {
+            text.0 = label;
+        }
+    }
+    for (hint, mut text) in &mut hints {
+        let label = match device.0 {
+            Some(style) => settings.bindings.label(hint.0, Some(style)),
+            None => String::new(),
+        };
         if text.0 != label {
             text.0 = label;
         }

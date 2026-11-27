@@ -85,7 +85,8 @@ Start several clients to see each other. The first build compiles Bevy and takes
 
 ## Playing
 
-Controls are rebindable in **Settings → Bindings**, to keys, mouse buttons or the wheel.
+Controls are rebindable in **Settings → Bindings**: keys, mouse buttons or the wheel, and a gamepad
+button.
 
 | Action | Default |
 | --- | --- |
@@ -129,8 +130,10 @@ the focus, left/right adjust values and switch tabs, <kbd>Enter</kbd>/<kbd>Space
 
 ### Gamepad
 
-A gamepad works as soon as it's plugged in, next to the keyboard and mouse. Its layout is fixed
-(named here as on a PlayStation pad):
+A gamepad works as soon as it's plugged in, next to the keyboard and mouse. While it's the last
+thing you touched, the interface names its buttons instead of keys (PlayStation names for Sony
+pads, Xbox ones for the others) and `L1`/`R1` appear above the hotbar. Defaults, as on a
+PlayStation pad:
 
 | Action | Button |
 | --- | --- |
@@ -139,14 +142,17 @@ A gamepad works as soon as it's plugged in, next to the keyboard and mouse. Its 
 | Crouch | Press the left stick |
 | Aim / use the held item or drag a prop | L2 / R2 |
 | Pick up the item aimed at / throw the held one | Triangle (Y) / D-pad down |
-| Previous / next hotbar slot | L1 / R1 |
+| Previous / next hotbar slot | Tap L1 / R1 |
+| Item wheel: point at a slot, release to take it | Hold L1 and tilt the right stick (you can keep moving) |
 | Emotes: open the list (also closes it) | D-pad right |
 | Talk to the players around | Hold the right stick pressed |
 | Pause or resume | Start |
 | Menus: move the focus, adjust values | D-pad |
 | Menus: activate / go back | Cross / Circle (A / B) |
+| Bindings: unbind the focused one | Triangle (Y) |
 
-Typing (chat, name, server address) needs a keyboard, and the on-screen prompts name keys.
+The sticks, Start (pause) and Circle (back) can't be rebound. Typing (chat, name, server address)
+needs a keyboard.
 
 ## Look and sound
 
@@ -313,7 +319,7 @@ crates/
 └── client/     game client
     ├── connection.rs connection lifecycle (token request, connect, disconnect)
     ├── menu.rs       main menu
-    ├── gamepad.rs    gamepad layout, sticks, and menus (typed as keys)
+    ├── gamepad.rs    gamepad sticks, button names, and menus (typed as keys)
     ├── settings.rs   player settings and key bindings, saved to a RON file
     ├── settings_menu.rs  the settings screen
     ├── audio.rs      sound effects: files, volumes, playback
@@ -321,7 +327,7 @@ crates/
     ├── ui.rs         palette, widgets and keyboard navigation (Bevy's headless widgets)
     ├── screen.rs     the 448-line picture, colour filter, composite-video pass, death and hurt
     ├── game/         city, players, props and held items (posed arms), bodies of the dead,
-    │                 death screen, camera, aiming, input, HUD, rendering (render, textures,
+    │                 death screen, camera, aiming, input, HUD, item wheel, rendering (render, textures,
     │                 atmosphere, coronas, blob shadows), impact sounds, name tags, chat, emotes
     │                 and gestures, voice (microphone, playback)
     └── assets/

@@ -2,10 +2,11 @@
 //!
 //! It edits the [`Settings`] resource directly, so that every change applies right away, and saves
 //! them when it closes. Each section is a list of [`SettingSpec`]s: adding a setting to the menu is
-//! adding a spec. Bindings have their own layout (two buttons per action) and a capture mode.
+//! adding a spec. Bindings have their own layout (two keys and a gamepad button per action) and a capture mode.
 
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect};
+use crate::gamepad::{ActiveGamepad, PadStyle};
 use crate::microphone::{InputDevices, Microphone};
 use crate::settings::{
     self, Action, ButtonMode, DisplayMode, InputButton, Resolution, SaveSettings, ScreenFilter,
@@ -54,7 +55,7 @@ pub(crate) fn plugin(app: &mut App) {
         (
             close_on_escape,
             (
-                capture_mouse,
+                capture_buttons,
                 cancel_capture_on_focus_loss,
                 sync_capture_overlay,
             )
@@ -428,6 +429,10 @@ const AUDIO: &[SettingSpec] = &[
 #[derive(Component, Clone, Copy)]
 struct SettingControl(&'static SettingSpec);
 
+/// The width of a binding button, and of the two of the keyboard with the gap between them.
+const BINDING_WIDTH: f32 = 110.0;
+const KEY_COLUMNS_WIDTH: f32 = 2.0 * BINDING_WIDTH + 8.0;
+
 #[derive(Component, Clone, Copy, Debug)]
 struct SectionTab(Section);
 
@@ -568,6 +573,23 @@ fn spawn_section(commands: &mut Commands, content: Entity, section: Section, set
         .despawn_children()
         .insert(ScrollPosition::default());
     if section == Section::Bindings {
+        let header = commands
+            .spawn((ChildOf(content), ui::row(), children![ui::label("")]))
+            .id();
+        for (title, width) in [
+            ("Keyboard and mouse", KEY_COLUMNS_WIDTH),
+            ("Gamepad", BINDING_WIDTH),
+        ] {
+            commands.spawn((
+                ChildOf(header),
+                Node {
+                    width: px(width),
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                children![ui::caption(title)],
+            ));
+        }
         for action in Action::ALL {
             let row = commands
                 .spawn((
@@ -576,10 +598,22 @@ fn spawn_section(commands: &mut Commands, content: Entity, section: Section, set
                     children![ui::label(action.label())],
                 ))
                 .id();
-            for slot in Slot::ALL {
+            if action.is_gamepad_only() {
                 commands.spawn((
                     ChildOf(row),
-                    ui::field_button("", px(110)),
+                    Node {
+                        width: px(KEY_COLUMNS_WIDTH),
+                        ..default()
+                    },
+                ));
+            }
+            for slot in Slot::ALL {
+                if action.is_gamepad_only() && slot != Slot::Gamepad {
+                    continue;
+                }
+                commands.spawn((
+                    ChildOf(row),
+                    ui::field_button("", px(BINDING_WIDTH)),
                     BindingButton { action, slot },
                 ));
             }
@@ -755,6 +789,7 @@ fn sync_controls(
 fn sync_binding_buttons(
     settings: Res<Settings>,
     capture: Res<BindingCapture>,
+    device: Res<ActiveGamepad>,
     buttons: Query<(Entity, &BindingButton, &Children)>,
     mut texts: Query<(&mut Text, &mut TextColor)>,
 ) {
@@ -762,7 +797,7 @@ fn sync_binding_buttons(
         let bound = settings.bindings.get(button.action).get(button.slot);
         let (label, color) = match bound {
             _ if capture.button == Some(entity) => ("...".to_owned(), palette::TEXT),
-            Some(bound) => (bound.label(), palette::TEXT),
+            Some(bound) => (bound.label(device.0.unwrap_or_default()), palette::TEXT),
             None => ("Unbound".to_owned(), palette::TEXT_MUTED),
         };
         for child in children.iter() {
@@ -779,21 +814,35 @@ fn sync_binding_buttons(
 fn update_hint(
     section: Res<CurrentSection>,
     settings: Res<Settings>,
+    device: Res<ActiveGamepad>,
     microphone: Res<Microphone>,
     mut hint: Single<&mut Text, With<Hint>>,
 ) {
+    let (confirm, unbind, back) = match device.0 {
+        Some(style) => (
+            style.name(GamepadButton::South),
+            style.name(GamepadButton::North),
+            style.name(GamepadButton::East),
+        ),
+        None => ("Enter".to_owned(), "Delete".to_owned(), "Escape".to_owned()),
+    };
+    let move_with = if device.0.is_some() {
+        "D-pad"
+    } else {
+        "Tab or arrows"
+    };
     let text = match section.0 {
         Section::Bindings => {
-            "Enter: change a binding · Delete: unbind it · Escape: back".to_owned()
+            format!("{confirm}: change a binding · {unbind}: unbind it · {back}: back")
         }
         Section::Audio if microphone.failed() => {
-            "The microphone could not be opened · Escape: back".to_owned()
+            format!("The microphone could not be opened · {back}: back")
         }
         Section::Audio if settings.audio.voice_chat => format!(
-            "Hold {} to test the microphone · Left/Right: adjust · Escape: back",
-            settings.bindings.label(Action::PushToTalk)
+            "Hold {} to test the microphone · Left/Right: adjust · {back}: back",
+            settings.bindings.label(Action::PushToTalk, device.0)
         ),
-        _ => "Tab or arrows: move · Left/Right: adjust · Escape: back".to_owned(),
+        _ => format!("{move_with}: move · Left/Right: adjust · {back}: back"),
     };
     if hint.0 != text {
         hint.0 = text;
@@ -903,8 +952,22 @@ fn test_microphone(
     }
 }
 
+fn capture_prompt(slot: Slot, device: Option<PadStyle>) -> String {
+    let cancel = match device {
+        Some(style) => style.name(GamepadButton::East),
+        None => "Escape".to_owned(),
+    };
+    match slot {
+        Slot::Gamepad => format!("Press a button of the gamepad. {cancel} cancels."),
+        Slot::Primary | Slot::Secondary => {
+            format!("Press a key or a mouse button, or scroll. {cancel} cancels.")
+        }
+    }
+}
+
 fn sync_capture_overlay(
     capture: Res<BindingCapture>,
+    device: Res<ActiveGamepad>,
     buttons: Query<&BindingButton>,
     overlays: Query<Entity, With<CaptureOverlay>>,
     mut commands: Commands,
@@ -932,7 +995,7 @@ fn sync_capture_overlay(
             ui::panel(),
             children![
                 ui::label(button.action.label()),
-                ui::caption("Press a key or a mouse button, or scroll. Escape cancels."),
+                ui::caption(&capture_prompt(button.slot, device.0)),
             ],
         )],
     ));
@@ -1039,6 +1102,10 @@ fn on_binding_key(
     if capture.changed_on_frame == frame.0 {
         return; // The press that started the capture.
     }
+    // A gamepad button is awaited (see `capture_buttons`): keys only cancel.
+    if slot == Slot::Gamepad && key_code != KeyCode::Escape {
+        return;
+    }
     capture.button = None;
     capture.changed_on_frame = frame.0;
     if key_code == KeyCode::Escape {
@@ -1052,8 +1119,9 @@ fn on_binding_key(
     }
 }
 
-/// While a binding button waits for a key, a click or a scroll becomes its binding too.
-fn capture_mouse(
+/// While a binding button waits, a click, a scroll or a gamepad button (as its slot accepts)
+/// becomes its binding too.
+fn capture_buttons(
     buttons: Res<ButtonInput<InputButton>>,
     binding_buttons: Query<&BindingButton>,
     frame: Res<FrameCount>,
@@ -1074,7 +1142,7 @@ fn capture_mouse(
     let pressed = buttons
         .get_just_pressed()
         .copied()
-        .find(|button| !matches!(button, InputButton::Key(_)) && button.is_bindable());
+        .find(|button| !matches!(button, InputButton::Key(_)) && slot.accepts(*button));
     if let Some(button) = pressed {
         capture.button = None;
         capture.changed_on_frame = frame.0;

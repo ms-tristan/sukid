@@ -1,6 +1,7 @@
 //! Third-person camera, over the shoulder of the local player.
 
 use super::atmosphere::ATMOSPHERE;
+use super::item_wheel::ItemWheel;
 use super::players::{BodyHeight, LocalPlayer};
 use super::{GameState, PresentationSystems};
 use crate::AppState;
@@ -141,10 +142,11 @@ fn spawn_camera(pictures: Res<Pictures>, mut commands: Commands) {
     ));
 }
 
-fn orbit(
+pub(super) fn orbit(
     motion: Res<AccumulatedMouseMotion>,
     gamepads: Query<&Gamepad>,
     time: Res<Time>,
+    wheel: Res<ItemWheel>,
     settings: Res<Settings>,
     mut camera: Single<&mut OrbitCamera>,
 ) {
@@ -154,7 +156,11 @@ fn orbit(
     let mouse = motion.delta * BASE_MOUSE_SENSITIVITY * gameplay.mouse_sensitivity;
     // A stick is a speed, unlike the mouse. Squared: precise when barely tilted, fast at full tilt.
     // Its Y axis points up, the mouse's down.
-    let stick = gamepad::stick(&gamepads, Gamepad::right_stick);
+    let stick = if wheel.owns_stick() {
+        Vec2::ZERO
+    } else {
+        gamepad::stick(&gamepads, Gamepad::right_stick)
+    };
     let stick = stick * stick.length() * Vec2::new(1.0, -1.0);
     let mut rotation = (mouse + stick * STICK_LOOK_SPEED * time.delta_secs()) * aim_slowdown;
     if gameplay.invert_vertical_look {

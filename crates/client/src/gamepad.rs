@@ -1,15 +1,16 @@
-//! Playing with a gamepad: a fixed layout, added to the key bindings, the two sticks, and the menus.
+//! Playing with a gamepad: its sticks, the names of its buttons, and the menus. Which button does
+//! what is in the bindings, with the keys.
 //!
 //! The menus already work with the keyboard alone: rather than teaching every widget about
 //! gamepads, the pad types the keys they listen to.
 
 use crate::game::GameState;
-use crate::settings::Action;
 use crate::settings_menu::BindingCapture;
 use bevy::input::ButtonState;
 use bevy::input::InputSystems;
 use bevy::input::gamepad::gamepad_event_processing_system;
 use bevy::input::keyboard::{Key, KeyboardInput, keyboard_input_system};
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::input_focus::InputFocusVisible;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -17,35 +18,83 @@ use bevy::window::PrimaryWindow;
 /// Sticks don't rest exactly at their center: below this tilt, they're not touched.
 const DEADZONE: f32 = 0.2;
 
-/// The button that triggers an action. Movement is on the left stick, and chatting needs a
-/// keyboard anyway.
-///
-/// East (back, in the menus) does nothing in game: still held when a menu closes, it would act.
-pub(crate) fn button(action: Action) -> Option<GamepadButton> {
-    use GamepadButton as Pad;
-    Some(match action {
-        Action::Run => Pad::South,
-        Action::Jump => Pad::West,
-        Action::Throw => Pad::DPadDown,
-        Action::PickUp => Pad::North,
-        Action::Aim => Pad::LeftTrigger2,
-        Action::Use => Pad::RightTrigger2,
-        Action::PreviousSlot => Pad::LeftTrigger,
-        Action::NextSlot => Pad::RightTrigger,
-        Action::Crouch => Pad::LeftThumb,
-        Action::PushToTalk => Pad::RightThumb,
-        Action::Emotes => Pad::DPadRight,
-        Action::MoveForward
-        | Action::MoveBackward
-        | Action::MoveLeft
-        | Action::MoveRight
-        | Action::SelectSlot1
-        | Action::SelectSlot2
-        | Action::SelectSlot3
-        | Action::SelectSlot4
-        | Action::SelectSlot5
-        | Action::Chat => return None,
-    })
+/// What is printed on the buttons.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum PadStyle {
+    #[default]
+    PlayStation,
+    /// Xbox pads, and most of the others.
+    Xbox,
+}
+
+/// The USB vendor id of Sony.
+const SONY: u16 = 0x054c;
+
+impl PadStyle {
+    fn of(gamepad: &Gamepad) -> Self {
+        if gamepad.vendor_id() == Some(SONY) {
+            Self::PlayStation
+        } else {
+            Self::Xbox
+        }
+    }
+
+    pub fn name(self, button: GamepadButton) -> String {
+        use GamepadButton as Pad;
+        let ps = self == Self::PlayStation;
+        let pick = |playstation, xbox| if ps { playstation } else { xbox };
+        match button {
+            Pad::South => pick("Cross", "A"),
+            Pad::East => pick("Circle", "B"),
+            Pad::West => pick("Square", "X"),
+            Pad::North => pick("Triangle", "Y"),
+            Pad::LeftTrigger => pick("L1", "LB"),
+            Pad::RightTrigger => pick("R1", "RB"),
+            Pad::LeftTrigger2 => pick("L2", "LT"),
+            Pad::RightTrigger2 => pick("R2", "RT"),
+            Pad::LeftThumb => pick("L3", "LS"),
+            Pad::RightThumb => pick("R3", "RS"),
+            Pad::Select => pick("Select", "View"),
+            Pad::Start => pick("Start", "Menu"),
+            Pad::DPadUp => "D-pad up",
+            Pad::DPadDown => "D-pad down",
+            Pad::DPadLeft => "D-pad left",
+            Pad::DPadRight => "D-pad right",
+            other => return format!("Pad {other:?}"),
+        }
+        .to_owned()
+    }
+}
+
+/// The gamepad the player is using, if the last thing they touched is one: the interface then
+/// names its buttons rather than keys.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ActiveGamepad(pub Option<PadStyle>);
+
+fn follow_device(
+    gamepads: Query<&Gamepad>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    motion: Res<AccumulatedMouseMotion>,
+    scroll: Res<AccumulatedMouseScroll>,
+    mut active: ResMut<ActiveGamepad>,
+) {
+    let used = gamepads.iter().find(|pad| {
+        pad.get_just_pressed().next().is_some()
+            || tilt(pad.left_stick()) != Vec2::ZERO
+            || tilt(pad.right_stick()) != Vec2::ZERO
+    });
+    // The gamepad first: in menus, it types keys on the same frame (see `type_keys`).
+    if let Some(pad) = used {
+        active.set_if_neq(ActiveGamepad(Some(PadStyle::of(pad))));
+    } else if keys.get_just_pressed().next().is_some()
+        || mouse.get_just_pressed().next().is_some()
+        || motion.delta != Vec2::ZERO
+        || scroll.delta != Vec2::ZERO
+        || gamepads.is_empty()
+    {
+        active.set_if_neq(ActiveGamepad(None));
+    }
 }
 
 /// How far a stick is tilted (a length of at most 1), ignoring the dead zone around its center.
@@ -71,13 +120,15 @@ pub(crate) fn stick<'a>(
 
 /// What a button types in the menus. The D-pad moves the focus with (Shift+)Tab: text fields
 /// keep the up and down arrows for themselves.
-const MENU_KEYS: [(GamepadButton, &[(KeyCode, Key)]); 6] = [
+const MENU_KEYS: [(GamepadButton, &[(KeyCode, Key)]); 7] = [
     (GamepadButton::DPadUp, &[(KeyCode::ShiftLeft, Key::Shift), (KeyCode::Tab, Key::Tab)]),
     (GamepadButton::DPadDown, &[(KeyCode::Tab, Key::Tab)]),
     (GamepadButton::DPadLeft, &[(KeyCode::ArrowLeft, Key::ArrowLeft)]),
     (GamepadButton::DPadRight, &[(KeyCode::ArrowRight, Key::ArrowRight)]),
     (GamepadButton::South, &[(KeyCode::Enter, Key::Enter)]),
     (GamepadButton::East, &[(KeyCode::Escape, Key::Escape)]),
+    // Unbinds, in the bindings.
+    (GamepadButton::North, &[(KeyCode::Delete, Key::Delete)]),
 ];
 
 /// Pauses and resumes, like Escape, in game as in the menus.
@@ -85,6 +136,7 @@ const PAUSE_KEY: (GamepadButton, &[(KeyCode, Key)]) =
     (GamepadButton::Start, &[(KeyCode::Escape, Key::Escape)]);
 
 pub(crate) fn plugin(app: &mut App) {
+    app.init_resource::<ActiveGamepad>();
     // Between the two: the keys are typed on the frame the button is pressed.
     app.add_systems(
         PreUpdate,
@@ -93,6 +145,7 @@ pub(crate) fn plugin(app: &mut App) {
             .after(gamepad_event_processing_system)
             .before(keyboard_input_system),
     );
+    app.add_systems(PreUpdate, follow_device.after(InputSystems));
 }
 
 fn type_keys(
@@ -146,7 +199,6 @@ fn type_keys(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::platform::collections::HashSet;
 
     #[test]
     fn sticks_have_a_dead_zone_and_reach_full_tilt() {
@@ -155,15 +207,6 @@ mod tests {
         assert_eq!(tilt(Vec2::X), Vec2::X);
         // Square gates report more than 1 in diagonals.
         assert!((tilt(Vec2::ONE).length() - 1.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn each_button_triggers_one_action_and_start_none() {
-        let buttons: Vec<_> = Action::ALL.into_iter().filter_map(button).collect();
-        let distinct: HashSet<_> = buttons.iter().collect();
-        assert_eq!(distinct.len(), buttons.len());
-        assert!(!buttons.contains(&PAUSE_KEY.0));
-        assert!(!buttons.contains(&GamepadButton::East));
     }
 
     #[test]

@@ -4,6 +4,7 @@
 
 use super::GameState;
 use crate::AppState;
+use crate::gamepad::ActiveGamepad;
 use crate::settings::{Action, InputButton, InputButtonSystems, Settings};
 use crate::ui;
 use bevy::input_focus::AutoFocus;
@@ -81,7 +82,7 @@ fn pick_with_keys(
     }
 }
 
-fn spawn_list(mut commands: Commands) {
+fn spawn_list(device: Res<ActiveGamepad>, mut commands: Commands) {
     let list = commands
         .spawn((
             DespawnOnExit(GameState::ChoosingEmote),
@@ -95,7 +96,11 @@ fn spawn_list(mut commands: Commands) {
     for (index, kind) in EmoteKind::ALL.into_iter().enumerate() {
         let mut button = commands.spawn((
             ChildOf(panel),
-            ui::secondary_button(&format!("{}   {}", index + 1, kind.label())),
+            // A gamepad has no numbers: it moves through the list.
+            ui::secondary_button(&match device.0 {
+                Some(_) => kind.label().to_owned(),
+                None => format!("{}   {}", index + 1, kind.label()),
+            }),
             observe(
                 move |_: On<Activate>,
                       mut next_state: ResMut<NextState<GameState>>,
@@ -109,8 +114,13 @@ fn spawn_list(mut commands: Commands) {
             button.insert(AutoFocus);
         }
     }
-    commands.spawn((
-        ChildOf(panel),
-        ui::caption("Or type /wave, /cheer... in the chat"),
-    ));
+    let help = match device.0 {
+        Some(style) => format!(
+            "D-pad: choose · {}: play · {}: back",
+            style.name(GamepadButton::South),
+            style.name(GamepadButton::East)
+        ),
+        None => "Or type /wave, /cheer... in the chat".to_owned(),
+    };
+    commands.spawn((ChildOf(panel), ui::caption(&help)));
 }
