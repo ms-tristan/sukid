@@ -124,7 +124,7 @@ pub(crate) const DISPLAY_FONT: Handle<Font> =
 const BODY_FONT_DATA: &[u8] = include_bytes!("../assets/fonts/BarlowCondensed-SemiBold.ttf");
 const DISPLAY_FONT_DATA: &[u8] = include_bytes!("../assets/fonts/Anton-Regular.ttf");
 
-/// The symbols of PlayStation's face buttons, which the other fonts don't all have: drawn by
+/// The symbols of gamepad buttons, which the other fonts don't all have: drawn by
 /// `tools/generate_button_font.py`.
 const BUTTON_FONT: Handle<Font> =
     bevy::asset::uuid_handle!("0b6a4f0e-8d0c-4f57-9a43-9c1f6e2b7d15");
@@ -135,25 +135,36 @@ const BUTTON_FONT_DATA: &[u8] = include_bytes!("../assets/fonts/SukidButtons.ttf
 #[derive(Component, Default, Debug)]
 pub(crate) struct GlyphText(pub String);
 
-/// The color of a button's symbol, as printed on the pad.
-fn symbol_color(character: char) -> Option<Color> {
+/// A character of the button font.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Symbol {
+    /// In the color it's printed in on the pad.
+    Colored(Color),
+    /// In the color of the text around it.
+    Plain,
+}
+
+fn symbol(character: char) -> Option<Symbol> {
+    use Symbol::{Colored, Plain};
     Some(match character {
-        '✕' => Color::srgb(0.55, 0.70, 1.0),
-        '○' => Color::srgb(1.0, 0.45, 0.42),
-        '□' => Color::srgb(0.95, 0.60, 0.88),
-        '△' => Color::srgb(0.40, 0.90, 0.68),
+        '✕' => Colored(Color::srgb(0.55, 0.70, 1.0)),
+        '○' => Colored(Color::srgb(1.0, 0.45, 0.42)),
+        '□' => Colored(Color::srgb(0.95, 0.60, 0.88)),
+        '△' => Colored(Color::srgb(0.40, 0.90, 0.68)),
+        // D-pad, left stick, Start, Select (PlayStation's, then Xbox's View).
+        '✚' | '◉' | '☰' | '▭' | '⧉' => Plain,
         _ => return None,
     })
 }
 
-/// Splits a text into runs of one font: each symbol on its own, with its color.
-fn runs(text: &str) -> Vec<(String, Option<Color>)> {
-    let mut runs: Vec<(String, Option<Color>)> = Vec::new();
+/// Splits a text into runs of one font: each symbol on its own.
+fn runs(text: &str) -> Vec<(String, Option<Symbol>)> {
+    let mut runs: Vec<(String, Option<Symbol>)> = Vec::new();
     for character in text.chars() {
-        let color = symbol_color(character);
+        let symbol = symbol(character);
         match runs.last_mut() {
-            Some((run, None)) if color.is_none() => run.push(character),
-            _ => runs.push((character.to_string(), color)),
+            Some((run, None)) if symbol.is_none() => run.push(character),
+            _ => runs.push((character.to_string(), symbol)),
         }
     }
     runs
@@ -175,7 +186,11 @@ fn draw_glyph_texts(
             if symbol.is_some() {
                 font.font = BUTTON_FONT.into();
             }
-            root.with_child((TextSpan::new(run), font, TextColor(symbol.unwrap_or(color.0))));
+            let color = match symbol {
+                Some(Symbol::Colored(own)) => own,
+                Some(Symbol::Plain) | None => color.0,
+            };
+            root.with_child((TextSpan::new(run), font, TextColor(color)));
         }
     }
 }

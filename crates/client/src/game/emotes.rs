@@ -4,7 +4,7 @@
 
 use super::GameState;
 use crate::AppState;
-use crate::gamepad::ActiveGamepad;
+use crate::gamepad::{ActiveGamepad, MOVE_SYMBOLS};
 use crate::settings::{Action, InputButton, InputButtonSystems, Settings};
 use crate::ui;
 use bevy::input_focus::AutoFocus;
@@ -116,7 +116,7 @@ fn spawn_list(device: Res<ActiveGamepad>, mut commands: Commands) {
     }
     let help = match device.0 {
         Some(style) => format!(
-            "D-pad: choose · {}: play · {}: back",
+            "{MOVE_SYMBOLS}: choose · {}: play · {}: back",
             style.name(style.confirm()),
             style.name(style.back())
         ),

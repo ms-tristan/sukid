@@ -3,8 +3,8 @@
 
 use crate::AppState;
 use crate::game::GameState;
-use crate::gamepad::{ActiveGamepad, PadStyle};
-use crate::settings_menu::{ResetDialog, SettingsMenu};
+use crate::gamepad::{ActiveGamepad, MOVE_SYMBOLS, PadStyle};
+use crate::settings_menu::{ConfirmDialog, SettingsMenu};
 use crate::ui::{self, GlyphText, palette};
 use bevy::picking::Pickable;
 use bevy::prelude::*;
@@ -19,20 +19,20 @@ pub(crate) fn plugin(app: &mut App) {
 enum Menu {
     Main,
     Pause,
-    ResetDialog,
+    Dialog,
 }
 
 fn prompts(menu: Menu, style: PadStyle) -> String {
     let confirm = style.name(style.confirm());
     let back = style.name(style.back());
-    let common = format!("D-pad / left stick: move   {confirm}: select");
+    let common = format!("{MOVE_SYMBOLS}: move   {confirm}: select");
     match menu {
         Menu::Main => common,
         Menu::Pause => format!(
             "{common}   {back} / {}: resume",
             style.name(GamepadButton::Start)
         ),
-        Menu::ResetDialog => format!("{common}   {back}: cancel"),
+        Menu::Dialog => format!("{common}   {back}: cancel"),
     }
 }
 
@@ -84,12 +84,12 @@ fn update(
     app_state: Res<State<AppState>>,
     game_state: Option<Res<State<GameState>>>,
     settings_menu: Res<State<SettingsMenu>>,
-    dialogs: Query<(), With<ResetDialog>>,
+    dialogs: Query<(), With<ConfirmDialog>>,
     mut bar: Single<&mut Visibility, With<Bar>>,
     mut text: Single<&mut GlyphText, With<BarText>>,
 ) {
     let menu = if !dialogs.is_empty() {
-        Some(Menu::ResetDialog)
+        Some(Menu::Dialog)
     } else if *settings_menu.get() == SettingsMenu::Open {
         None
     } else if *app_state.get() == AppState::Menu {
@@ -118,10 +118,10 @@ mod tests {
     fn prompts_name_the_buttons_of_the_pad_in_use() {
         assert_eq!(
             prompts(Menu::Pause, PadStyle::Xbox),
-            "D-pad / left stick: move   A: select   B / Menu: resume"
+            "✚ / ◉: move   A: select   B / ☰: resume"
         );
         // Nintendo's pads validate with their A, on the right.
-        let nintendo = prompts(Menu::ResetDialog, PadStyle::Nintendo);
+        let nintendo = prompts(Menu::Dialog, PadStyle::Nintendo);
         assert!(nintendo.ends_with("A: select   B: cancel"), "{nintendo}");
     }
 }

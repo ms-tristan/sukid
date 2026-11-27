@@ -76,7 +76,7 @@ impl PadStyle {
         }
     }
 
-    /// The name of a button. PlayStation's face buttons are their symbols, drawn by
+    /// The name of a button. Those printed as a symbol are that symbol, drawn by
     /// [`crate::ui::GlyphText`].
     pub fn name(self, button: GamepadButton) -> String {
         use GamepadButton as Pad;
@@ -96,12 +96,12 @@ impl PadStyle {
             Pad::RightTrigger2 => pick("RT", "R2", "ZR"),
             Pad::LeftThumb => pick("LS", "L3", "LS"),
             Pad::RightThumb => pick("RS", "R3", "RS"),
-            Pad::Select => pick("View", "Select", "-"),
-            Pad::Start => pick("Menu", "Start", "+"),
-            Pad::DPadUp => "D-pad up",
-            Pad::DPadDown => "D-pad down",
-            Pad::DPadLeft => "D-pad left",
-            Pad::DPadRight => "D-pad right",
+            Pad::Select => pick("⧉", "▭", "-"),
+            Pad::Start => pick("☰", "☰", "+"),
+            Pad::DPadUp => "✚ up",
+            Pad::DPadDown => "✚ down",
+            Pad::DPadLeft => "✚ left",
+            Pad::DPadRight => "✚ right",
             other => return format!("Pad {other:?}"),
         }
         .to_owned()
@@ -111,6 +111,9 @@ impl PadStyle {
 fn style_of(gamepad: &Gamepad, name: Option<&Name>) -> PadStyle {
     PadStyle::of(gamepad.vendor_id(), name.map_or("", Name::as_str))
 }
+
+/// How the interface shows moving through a menu: with the D-pad or the left stick.
+pub(crate) const MOVE_SYMBOLS: &str = "✚ / ◉";
 
 /// The gamepad the player is using, if the last thing they touched is one: the interface then
 /// names its buttons rather than keys.

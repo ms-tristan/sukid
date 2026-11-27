@@ -346,6 +346,17 @@ impl KeyBindings {
         )
     }
 
+    /// The binding a button triggers, if any.
+    pub fn holder(&self, button: InputButton) -> Option<(Action, Slot)> {
+        Action::ALL.into_iter().find_map(|action| {
+            let binding = self.get(action);
+            Slot::ALL
+                .into_iter()
+                .find(|slot| binding.get(*slot) == Some(button))
+                .map(|slot| (action, slot))
+        })
+    }
+
     /// Binds `button` to a slot of `action` (`None` clears the slot). A button never triggers two:
     /// if another slot had it, the two swap, that one taking what this one had (nothing if it was
     /// unbound). Buttons the slot doesn't accept are ignored.

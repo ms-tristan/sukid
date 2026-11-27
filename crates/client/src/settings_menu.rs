@@ -6,10 +6,10 @@
 
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect};
-use crate::gamepad::{ActiveGamepad, PadStyle};
+use crate::gamepad::{ActiveGamepad, MOVE_SYMBOLS, PadStyle};
 use crate::microphone::{InputDevices, Microphone};
 use crate::settings::{
-    self, Action, ButtonMode, DisplayMode, InputButton, Resolution, SaveSettings, ScreenFilter,
+    self, Action, ButtonMode, DisplayMode, InputButton, KeyBindings, Resolution, SaveSettings, ScreenFilter,
     Settings, Slot,
 };
 use crate::ui::{self, BackButton, CONTROL_WIDTH, GlyphText, StepChoice, ValueText, palette};
@@ -566,11 +566,12 @@ fn spawn_menu(
                      section: Res<CurrentSection>,
                      device: Res<ActiveGamepad>,
                      mut settings: ResMut<Settings>,
+                     reset: Single<Entity, With<ResetButton>>,
                      mut commands: Commands| {
                         let gamepad = device.0.is_some();
                         // Bindings take time to set up: losing them must be a choice.
                         if section.0 == Section::Bindings {
-                            spawn_reset_dialog(&mut commands, gamepad);
+                            spawn_reset_dialog(&mut commands, gamepad, *reset);
                         } else {
                             section.0.reset(&mut settings, gamepad);
                         }
@@ -752,8 +753,7 @@ fn hide_covered_screens(
 fn close_on_escape(
     keys: Res<ButtonInput<KeyCode>>,
     capture: Res<BindingCapture>,
-    dialogs: Query<Entity, With<ResetDialog>>,
-    reset: Query<Entity, With<ResetButton>>,
+    dialogs: Query<(Entity, &ConfirmDialog)>,
     mut focus: ResMut<InputFocus>,
     next_state: ResMut<NextState<SettingsMenu>>,
     mut commands: Commands,
@@ -765,7 +765,7 @@ fn close_on_escape(
         if dialogs.is_empty() {
             close(next_state);
         } else {
-            close_reset_dialog(&dialogs, &reset, &mut focus, &mut commands);
+            close_dialog(&dialogs, &mut focus, &mut commands);
         }
     }
 }
@@ -851,11 +851,14 @@ fn sync_binding_buttons(
     }
 }
 
-/// Asks before resetting the bindings.
+/// Asks before changing bindings other than the one the player is on.
 #[derive(Component, Clone, Copy, Debug)]
-pub(crate) struct ResetDialog;
+pub(crate) struct ConfirmDialog {
+    /// The button that gets the focus back once the dialog closes.
+    return_to: Entity,
+}
 
-/// What the dialog warns of: what will be lost, and what won't.
+/// What the reset dialog warns of: what will be lost, and what won't.
 fn reset_warning(gamepad: bool) -> &'static str {
     if gamepad {
         "Your gamepad buttons will be lost. Keys and mouse buttons are kept."
@@ -864,14 +867,19 @@ fn reset_warning(gamepad: bool) -> &'static str {
     }
 }
 
-/// What it resets is settled when it opens: picking up the mouse to answer doesn't change it.
-fn spawn_reset_dialog(commands: &mut Commands, gamepad: bool) {
-    let question = format!("{}?", reset_label(Section::Bindings, gamepad));
+/// A dialog with only its safe answer, first and focused: pressing twice by mistake changes
+/// nothing. Returns its panel, for the button that goes ahead.
+fn spawn_dialog(
+    commands: &mut Commands,
+    return_to: Entity,
+    question: String,
+    warning: String,
+) -> Entity {
     let screen = commands
         .spawn((
-            Name::new("Reset confirmation"),
+            Name::new("Confirmation"),
             DespawnOnExit(SettingsMenu::Open),
-            ResetDialog,
+            ConfirmDialog { return_to },
             ui::screen(),
             GlobalZIndex(1),
             BackgroundColor(palette::OVERLAY),
@@ -883,10 +891,12 @@ fn spawn_reset_dialog(commands: &mut Commands, gamepad: bool) {
         .spawn((
             ChildOf(screen),
             ui::panel(),
-            children![ui::label(&question), ui::caption(reset_warning(gamepad))],
+            children![
+                (ui::label(""), GlyphText(question)),
+                (ui::caption(""), GlyphText(warning)),
+            ],
         ))
         .id();
-    // The safe answer first, and focused: pressing twice by mistake loses nothing.
     commands.spawn((
         ChildOf(panel),
         ui::button("Cancel"),
@@ -894,43 +904,114 @@ fn spawn_reset_dialog(commands: &mut Commands, gamepad: bool) {
         AutoFocus,
         observe(
             |_: On<Activate>,
-             dialogs: Query<Entity, With<ResetDialog>>,
-             reset: Query<Entity, With<ResetButton>>,
+             dialogs: Query<(Entity, &ConfirmDialog)>,
              mut focus: ResMut<InputFocus>,
              mut commands: Commands| {
-                close_reset_dialog(&dialogs, &reset, &mut focus, &mut commands);
+                close_dialog(&dialogs, &mut focus, &mut commands);
             },
         ),
     ));
+    panel
+}
+
+/// What it resets is settled when it opens: picking up the mouse to answer doesn't change it.
+fn spawn_reset_dialog(commands: &mut Commands, gamepad: bool, return_to: Entity) {
+    let question = format!("{}?", reset_label(Section::Bindings, gamepad));
+    let warning = reset_warning(gamepad).to_owned();
+    let panel = spawn_dialog(commands, return_to, question, warning);
     commands.spawn((
         ChildOf(panel),
         ui::secondary_button("Reset"),
         observe(
             move |_: On<Activate>,
-                  dialogs: Query<Entity, With<ResetDialog>>,
-                  reset: Query<Entity, With<ResetButton>>,
+                  dialogs: Query<(Entity, &ConfirmDialog)>,
                   mut focus: ResMut<InputFocus>,
                   mut settings: ResMut<Settings>,
                   mut commands: Commands| {
                 Section::Bindings.reset(&mut settings, gamepad);
-                close_reset_dialog(&dialogs, &reset, &mut focus, &mut commands);
+                close_dialog(&dialogs, &mut focus, &mut commands);
+            },
+        ),
+    ));
+}
+
+/// A button waiting to be given to a binding.
+#[derive(Clone, Copy, Debug)]
+struct Rebinding {
+    action: Action,
+    slot: Slot,
+    button: InputButton,
+}
+
+/// The question and the consequences of a swap, if the button belongs to another action. The
+/// other action may be far down the list: the dialog is what shows it changes.
+fn swap_warning(
+    bindings: &KeyBindings,
+    wanted: Rebinding,
+    pad: PadStyle,
+) -> Option<(String, String)> {
+    let Rebinding {
+        action,
+        slot,
+        button,
+    } = wanted;
+    let (other, _) = bindings.holder(button)?;
+    if other == action || !slot.accepts(button) {
+        return None;
+    }
+    let name = button.label(pad);
+    let question = format!("{name} is already used by \"{}\"", other.label());
+    let theirs = match bindings.get(action).get(slot) {
+        Some(previous) => format!("\"{}\" takes {}", other.label(), previous.label(pad)),
+        None => format!("\"{}\" loses it and gets nothing", other.label()),
+    };
+    let consequences = format!("\"{}\" takes {name}.\n{theirs}.", action.label());
+    Some((question, consequences))
+}
+
+/// Gives a button to a binding, asking first if another action loses it.
+fn rebind(
+    commands: &mut Commands,
+    settings: &mut ResMut<Settings>,
+    wanted: Rebinding,
+    pad: PadStyle,
+    return_to: Entity,
+) {
+    let Some((question, consequences)) = swap_warning(&settings.bindings, wanted, pad) else {
+        settings
+            .bindings
+            .bind(wanted.action, wanted.slot, Some(wanted.button));
+        commands.trigger(PlaySound::new(SoundEffect::Confirm));
+        return;
+    };
+    let panel = spawn_dialog(commands, return_to, question, consequences);
+    commands.spawn((
+        ChildOf(panel),
+        ui::secondary_button("Swap"),
+        observe(
+            move |_: On<Activate>,
+                  dialogs: Query<(Entity, &ConfirmDialog)>,
+                  mut focus: ResMut<InputFocus>,
+                  mut settings: ResMut<Settings>,
+                  mut commands: Commands| {
+                settings
+                    .bindings
+                    .bind(wanted.action, wanted.slot, Some(wanted.button));
+                close_dialog(&dialogs, &mut focus, &mut commands);
             },
         ),
     ));
 }
 
 /// Closes the dialog, and gives the focus back to the button that opened it.
-fn close_reset_dialog(
-    dialogs: &Query<Entity, With<ResetDialog>>,
-    reset: &Query<Entity, With<ResetButton>>,
+fn close_dialog(
+    dialogs: &Query<(Entity, &ConfirmDialog)>,
     focus: &mut InputFocus,
     commands: &mut Commands,
 ) {
-    for dialog in dialogs {
-        commands.entity(dialog).despawn();
-    }
-    if let Some(button) = reset.iter().next() {
-        focus.set(button, FocusCause::Navigated);
+    for (entity, dialog) in dialogs {
+        commands.entity(entity).despawn();
+        focus.set(dialog.return_to, FocusCause::Navigated);
     }
 }
 
@@ -977,7 +1058,7 @@ fn update_hint(
         None => ("Enter".to_owned(), "Delete".to_owned(), "Escape".to_owned()),
     };
     let move_with = if device.0.is_some() {
-        "D-pad / left stick"
+        MOVE_SYMBOLS
     } else {
         "Tab or arrows"
     };
@@ -1227,6 +1308,7 @@ fn on_binding_key(
     mut capture: ResMut<BindingCapture>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut settings: ResMut<Settings>,
+    device: Res<ActiveGamepad>,
     mut commands: Commands,
 ) {
     let Ok(&BindingButton { action, slot }) = buttons.get(input.focused_entity) else {
@@ -1271,9 +1353,13 @@ fn on_binding_key(
         settings.bindings.bind(action, slot, None);
         commands.trigger(PlaySound::new(SoundEffect::Back));
     } else {
-        let button = InputButton::Key(key_code);
-        settings.bindings.bind(action, slot, Some(button));
-        commands.trigger(PlaySound::new(SoundEffect::Confirm));
+        let wanted = Rebinding {
+            action,
+            slot,
+            button: InputButton::Key(key_code),
+        };
+        let pad = device.0.unwrap_or_default();
+        rebind(&mut commands, &mut settings, wanted, pad, input.focused_entity);
     }
 }
 
@@ -1398,6 +1484,7 @@ fn capture_buttons(
     frame: Res<FrameCount>,
     mut capture: ResMut<BindingCapture>,
     mut settings: ResMut<Settings>,
+    device: Res<ActiveGamepad>,
     mut commands: Commands,
 ) {
     let waiting = capture
@@ -1414,11 +1501,18 @@ fn capture_buttons(
         .get_just_pressed()
         .copied()
         .find(|button| !matches!(button, InputButton::Key(_)) && slot.accepts(*button));
-    if let Some(button) = pressed {
+    if let Some(button) = pressed
+        && let Some(return_to) = capture.button
+    {
         capture.button = None;
         capture.changed_on_frame = frame.0;
-        settings.bindings.bind(action, slot, Some(button));
-        commands.trigger(PlaySound::new(SoundEffect::Confirm));
+        let wanted = Rebinding {
+            action,
+            slot,
+            button,
+        };
+        let pad = device.0.unwrap_or_default();
+        rebind(&mut commands, &mut settings, wanted, pad, return_to);
     }
 }
 
@@ -1463,6 +1557,28 @@ mod tests {
             Binding(Action::ItemWheel, Slot::Gamepad)
         );
         assert_eq!(from(Action::ItemWheel, Slot::Gamepad, left), Nowhere);
+    }
+
+    #[test]
+    fn taking_the_button_of_another_action_is_confirmed() {
+        let bindings = KeyBindings::default();
+        let pad = PadStyle::Xbox;
+        let wanted = |action, button| Rebinding {
+            action,
+            slot: Slot::Gamepad,
+            button: InputButton::Pad(button),
+        };
+        let (question, consequences) =
+            swap_warning(&bindings, wanted(Action::Jump, GamepadButton::East), pad).unwrap();
+        assert_eq!(question, "B is already used by \"Crouch\"");
+        assert_eq!(consequences, "\"Jump\" takes B.\n\"Crouch\" takes A.");
+        let (_, consequences) =
+            swap_warning(&bindings, wanted(Action::Chat, GamepadButton::East), pad).unwrap();
+        assert!(consequences.ends_with("\"Crouch\" loses it and gets nothing."));
+        // A free button, or the one already there, is bound right away.
+        for button in [GamepadButton::DPadLeft, GamepadButton::South] {
+            assert_eq!(swap_warning(&bindings, wanted(Action::Jump, button), pad), None);
+        }
     }
 
     fn all_specs() -> impl Iterator<Item = &'static SettingSpec> {

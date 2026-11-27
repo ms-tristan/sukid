@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Writes the font of the PlayStation face buttons: cross, circle, square and triangle.
+"""Writes the font of the gamepad symbols: PlayStation's face buttons, the D-pad, the left stick,
+Start and Select.
 
 The interface's fonts don't have them all. This one is drawn here, from polygons: deterministic,
 standard library only, and free of third-party licences.
@@ -49,16 +50,44 @@ def cross():
     ]]
 
 
+def rect(left, bottom, right, top):
+    """A rectangle, clockwise."""
+    return [(left, bottom), (left, top), (right, top), (right, bottom)]
+
+
+def plus(arm, half):
+    outline = [
+        (-half, arm), (half, arm), (half, half), (arm, half), (arm, -half), (half, -half),
+        (half, -arm), (-half, -arm), (-half, -half), (-arm, -half), (-arm, half), (-half, half),
+    ]
+    return [(CENTER[0] + x, CENTER[1] + y) for x, y in outline]
+
+
 # In the order of their code points, as the character map needs.
 GLYPHS = {
     # White square.
     0x25A1: ring(4, RADIUS * 1.2, RADIUS * 1.2 - STROKE * math.sqrt(2), 3 * math.pi / 4),
+    # White rectangle: PlayStation's Select.
+    0x25AD: [rect(60, 220, 700, 480), rect(150, 300, 610, 400)[::-1]],
     # White up-pointing triangle: its center is lower than the others', to look centered.
     0x25B3: ring(3, RADIUS * 1.2, RADIUS * 1.2 - STROKE * 2, math.pi / 2, (380, 285)),
+    # Fisheye: the left stick.
+    0x25C9: ring(32, RADIUS, RADIUS - 80, math.pi / 2) + [regular(32, 130, math.pi / 2)],
     # White circle.
     0x25CB: ring(32, RADIUS, RADIUS - STROKE, math.pi / 2),
+    # Three bars: Start, or Menu.
+    0x2630: [rect(90, bottom, 670, bottom + 95) for bottom in (115, 305, 495)],
     # Multiplication X.
     0x2715: cross(),
+    # Heavy cross: the D-pad.
+    0x271A: [plus(RADIUS, 115)],
+    # Two joined squares: Xbox's View.
+    0x29C9: [
+        rect(80, 40, 500, 460),
+        rect(165, 125, 415, 375)[::-1],
+        rect(250, 545, 680, 630),
+        rect(595, 215, 680, 545),
+    ],
 }
 
 
@@ -112,6 +141,7 @@ def checksum(data):
 def font():
     # Glyph 0 stands for missing characters: left blank.
     glyf, locations, most_points = b"", [0, 0], 0
+    most_contours = max(len(contours) for contours in GLYPHS.values())
     for contours in GLYPHS.values():
         data, points = glyph(contours)
         glyf += data
@@ -139,7 +169,9 @@ def font():
         ),
         b"hmtx": struct.pack(">Hh", ADVANCE, 0) * count,
         b"loca": struct.pack(f">{len(locations)}I", *locations),
-        b"maxp": struct.pack(">IH13H", 0x00010000, count, most_points, 2, 0, 0, 2, *[0] * 8),
+        b"maxp": struct.pack(
+            ">IH13H", 0x00010000, count, most_points, most_contours, 0, 0, 2, *[0] * 8
+        ),
         b"name": names(),
         b"post": struct.pack(">2I2h5I", 0x00030000, 0, -100, 50, 0, 0, 0, 0, 0),
     }
