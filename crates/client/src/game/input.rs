@@ -5,6 +5,7 @@ use super::GameState;
 use super::aiming::Aiming;
 use super::camera::OrbitCamera;
 use super::hotbar::WantedSlot;
+use super::players::LocalPlayer;
 use crate::AppState;
 use crate::gamepad;
 use crate::settings::{Action, ButtonMode, InputButton, InputButtonSystems, KeyBindings, Settings};
@@ -12,6 +13,7 @@ use bevy::math::ops;
 use bevy::prelude::*;
 use lightyear::prelude::client::input::InputSystems;
 use lightyear::prelude::input::native::{ActionState, InputMarker};
+use sukid_shared::life::Life;
 use sukid_shared::protocol::{Actions, PlayerInput};
 
 pub(super) fn plugin(app: &mut App) {
@@ -26,7 +28,9 @@ pub(super) fn plugin(app: &mut App) {
     app.add_systems(OnEnter(GameState::Playing), ignore_held_pad_buttons);
     app.add_systems(
         FixedPreUpdate,
-        write_input.in_set(InputSystems::WriteClientInputs),
+        (stand_up_the_dead, write_input)
+            .chain()
+            .in_set(InputSystems::WriteClientInputs),
     );
 }
 
@@ -106,6 +110,22 @@ fn record_presses(
         if bindings.just_pressed(action, &buttons) {
             presses.tapped = presses.tapped | bit;
         }
+    }
+}
+
+impl ActionPresses {
+    /// Forgets that crouching was toggled, on the keyboard or on the gamepad.
+    fn stand_up(&mut self) {
+        self.crouch_toggled = false;
+        self.pad.crouching = false;
+    }
+}
+
+/// Players come back from the dead standing, however they died. A crouch button still held keeps
+/// them down, as it's a new request.
+fn stand_up_the_dead(player: Query<&Life, LocalPlayer>, mut presses: ResMut<ActionPresses>) {
+    if player.single().is_ok_and(|life| !life.is_alive()) {
+        presses.stand_up();
     }
 }
 
@@ -235,6 +255,19 @@ mod tests {
         assert!(stance.crouching && !stance.running);
         stance.press(false, true);
         assert!(!stance.crouching);
+    }
+
+    #[test]
+    fn standing_up_forgets_both_crouch_toggles() {
+        let mut presses = ActionPresses {
+            crouch_toggled: true,
+            run_toggled: true,
+            ..default()
+        };
+        presses.pad.press(false, true);
+        presses.stand_up();
+        assert!(!presses.crouch_toggled && !presses.pad.crouching);
+        assert!(presses.run_toggled);
     }
 
     #[test]

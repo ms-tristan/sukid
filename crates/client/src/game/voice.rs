@@ -18,6 +18,7 @@ use super::camera::OrbitCamera;
 use super::hotbar;
 use super::players::{LocalPlayer, PlayerVisuals};
 use crate::AppState;
+use crate::gamepad::ActiveGamepad;
 use crate::audio::{SPATIAL_SCALE, distance_volume};
 use crate::microphone::{Microphone, loudness};
 use crate::settings::{Action, AudioSettings, InputButton, Settings};
@@ -57,6 +58,7 @@ pub(super) fn plugin(app: &mut App) {
             quiet_down,
             set_voice_volumes,
             show_talk_icon,
+            place_talk_icon,
         )
             .chain()
             .run_if(in_state(AppState::InGame)),
@@ -158,7 +160,7 @@ fn transmit(
     }
 }
 
-/// The microphone next to the hotbar, shown while the player talks.
+/// The microphone next to the hotbar (see [`talk_icon_position`]), shown while the player talks.
 #[derive(Component)]
 struct TalkIcon;
 
@@ -213,9 +215,6 @@ fn spawn_talk_icon(mut commands: Commands) {
         Node {
             position_type: PositionType::Absolute,
             bottom: px(10),
-            // Right of the hotbar, which is centered.
-            left: percent(50),
-            margin: px(hotbar::WIDTH / 2.0 + ICON_GAP).left(),
             width: px(hotbar::SLOT_SIZE),
             height: px(hotbar::SLOT_SIZE),
             border: px(2).all(),
@@ -262,6 +261,25 @@ fn spawn_talk_icon(mut commands: Commands) {
             ),
         ],
     ));
+}
+
+/// Where the microphone goes, from the left or the right of the screen: beside the hotbar, or,
+/// with a gamepad, beside the small wheel that replaces it in the corner.
+fn talk_icon_position(gamepad: bool) -> (Val, Val, Val) {
+    if gamepad {
+        let right = 10.0 + hotbar::MINI_SIZE.x + ICON_GAP;
+        (Val::Auto, px(right), px(0))
+    } else {
+        // Right of the hotbar, which is centered.
+        (percent(50), Val::Auto, px(hotbar::WIDTH / 2.0 + ICON_GAP))
+    }
+}
+
+fn place_talk_icon(device: Res<ActiveGamepad>, mut icon: Single<&mut Node, With<TalkIcon>>) {
+    let (left, right, margin) = talk_icon_position(device.0.is_some());
+    if icon.left != left || icon.right != right || icon.margin.left != margin {
+        (icon.left, icon.right, icon.margin.left) = (left, right, margin);
+    }
 }
 
 /// Shows the microphone while the voice goes out, red if it can't, with the voice's level.

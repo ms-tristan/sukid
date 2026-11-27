@@ -11,3 +11,4 @@
 ## Features
 
 - [health-and-damage](health-and-damage.md) — server-authoritative `Health` + HUD life bar ([ADR-001](../../adrs/001-server-authoritative-health.md)).
+- [gamepad](gamepad.md) — playing with a gamepad: accepted limits and choices.

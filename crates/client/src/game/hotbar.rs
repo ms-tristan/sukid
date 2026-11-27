@@ -24,7 +24,7 @@ const ICON_SIZE: f32 = 32.0;
 const MINI_SLOT_SIZE: f32 = 28.0;
 const MINI_ICON_SIZE: f32 = 24.0;
 const MINI_RADIUS: f32 = 36.0;
-const MINI_SIZE: Vec2 = Vec2::new(104.0, 96.0);
+pub(super) const MINI_SIZE: Vec2 = Vec2::new(104.0, 96.0);
 
 /// The slot the player asks for, sent in its inputs.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
