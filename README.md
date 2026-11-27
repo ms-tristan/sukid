@@ -162,8 +162,8 @@ The default layout follows most third-person and shooting games. Buttons are lis
 In the bindings, the reset button only resets the device in use (*Reset gamepad*, or *Reset
 keyboard and mouse*), after asking to confirm.
 
-With a gamepad, crouching is always a toggle and a run ends when you stop; jumping or running
-stands you up (the *Hold or toggle* settings are for the keyboard). A button still held when a menu
+With a gamepad, crouching is always a toggle and a run ends when you stop; running stands you up,
+jumping doesn't (the *Hold or toggle* settings are for the keyboard). A button still held when a menu
 closes does nothing in game until pressed again. The sticks, Start and Select can't be rebound.
 While a binding waits for a button, Start (or Escape) cancels, keeping the previous one, and Select
 (or Delete) unbinds it. Giving an action a button another one uses asks for confirmation, then

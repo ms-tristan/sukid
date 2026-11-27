@@ -60,8 +60,9 @@ struct PadStance {
 }
 
 impl PadStance {
-    /// Takes the buttons just pressed. Running and jumping stand the player up.
-    fn press(&mut self, run: bool, crouch: bool, jump: bool) {
+    /// Takes the buttons just pressed. Running stands the player up; jumping doesn't, as crouched
+    /// players can jump.
+    fn press(&mut self, run: bool, crouch: bool) {
         if crouch {
             self.crouching = !self.crouching;
             self.running &= !self.crouching;
@@ -69,9 +70,6 @@ impl PadStance {
         if run {
             self.running = !self.running;
             self.crouching &= !self.running;
-        }
-        if jump {
-            self.crouching = false;
         }
     }
 }
@@ -95,9 +93,7 @@ fn record_presses(
     let bindings = &settings.bindings;
     let gameplay = &settings.gameplay;
     let pad = |action| bindings.pad_just_pressed(action, &buttons);
-    presses
-        .pad
-        .press(pad(Action::Run), pad(Action::Crouch), pad(Action::Jump));
+    presses.pad.press(pad(Action::Run), pad(Action::Crouch));
     if gameplay.run_mode == ButtonMode::Toggle && bindings.keys_just_pressed(Action::Run, &buttons) {
         presses.run_toggled = !presses.run_toggled;
     }
@@ -231,13 +227,13 @@ mod tests {
     #[test]
     fn the_gamepad_toggles_running_and_crouching() {
         let mut stance = PadStance::default();
-        stance.press(false, true, false);
+        stance.press(false, true);
         assert!(stance.crouching && !stance.running);
-        stance.press(true, false, false);
+        stance.press(true, false);
         assert!(stance.running && !stance.crouching);
-        stance.press(false, true, false);
+        stance.press(false, true);
         assert!(stance.crouching && !stance.running);
-        stance.press(false, false, true);
+        stance.press(false, true);
         assert!(!stance.crouching);
     }
 
