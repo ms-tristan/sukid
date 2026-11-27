@@ -181,7 +181,9 @@ Start is `☰`, Select is `▭` (PlayStation) or `⧉` (Xbox), Nintendo's are `�
 and the left stick `◉`. Typing (chat, name, server address) needs a keyboard.
 
 *Settings → Gameplay* sets how fast the right stick turns the camera (*Stick sensitivity*) and the
-dead zone of both sticks (*Stick dead zone*, 20 % by default: raise it if a stick drifts).
+dead zone of both sticks (*Stick dead zone*, 20 % by default: raise it if a stick drifts). While it's
+what you use, the gamepad vibrates when you get hurt, die or fire the blaster (*Gamepad vibration*,
+0 % turns it off).
 
 ## Look and sound
 
@@ -370,7 +372,7 @@ crates/
     ├── ui.rs         palette, widgets and keyboard navigation (Bevy's headless widgets)
     ├── screen.rs     the 448-line picture, colour filter, composite-video pass, death and hurt
     ├── game/         city, players, props and held items (posed arms), bodies of the dead,
-    │                 death screen, camera, aiming, input, HUD, item wheel, rendering (render, textures,
+    │                 death screen, camera, aiming, input, HUD, item wheel, vibrations, rendering (render, textures,
     │                 atmosphere, coronas, blob shadows), impact sounds, name tags, chat, emotes
     │                 and gestures, voice (microphone, playback)
     └── assets/

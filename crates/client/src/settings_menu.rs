@@ -219,6 +219,16 @@ const GAMEPLAY: &[SettingSpec] = &[
         },
     },
     SettingSpec {
+        label: "Gamepad vibration",
+        control: Control::Slider {
+            get: |settings| settings.gameplay.vibration,
+            set: |settings, value| settings.gameplay.vibration = value,
+            range: settings::VOLUME_RANGE,
+            step: 0.1,
+            format: percentage,
+        },
+    },
+    SettingSpec {
         label: "Mouse sensitivity",
         control: Control::Slider {
             get: |settings| settings.gameplay.mouse_sensitivity,

@@ -12,8 +12,9 @@
 | Ghost presses seen while a pad changed modes | No filter | They come from one player's pad (Anbernic RG P01, in its first USB mode, 3537:1007), not from the game. A filter could swallow real presses. |
 | Respawning | Players come back standing, even if crouching was toggled | Crouching belongs to the life that ended. |
 | Microphone icon | Beside the small wheel with a gamepad; unchanged with a keyboard | The hotbar it sat next to is hidden with a gamepad. |
+| Rumble | On wounds, death and blaster shots, 0–100 % setting, only while the gamepad is in use. Not in menus nor on the item wheel; dragging props left out | Agreed placements. |
 
 ## Pending
 
-- Rumble: where to use it is to be agreed before any code.
+- Rumble on bat and hammer hits: the server judges hits and doesn't tell the attacker. To be decided.
 - PlayStation and Nintendo pads have only been simulated: to be tried with real ones.

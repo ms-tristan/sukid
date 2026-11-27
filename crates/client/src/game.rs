@@ -26,6 +26,7 @@ mod player_sounds;
 mod players;
 mod props;
 mod render;
+mod rumble;
 mod textures;
 mod voice;
 mod world;
@@ -102,6 +103,7 @@ pub(crate) fn plugin(app: &mut App) {
         impact_sounds::plugin,
         corpses::plugin,
         death::plugin,
+        rumble::plugin,
     ))
     .add_plugins((
         name_tags::plugin,

@@ -49,6 +49,8 @@ pub(crate) struct GameplaySettings {
     pub stick_sensitivity: f32,
     /// How far a stick must be tilted to count, from 0 to 1: pads whose sticks drift need more.
     pub stick_dead_zone: f32,
+    /// How strongly the gamepad vibrates, from 0 (never) to 1.
+    pub vibration: f32,
     pub invert_vertical_look: bool,
     pub run_mode: ButtonMode,
     pub crouch_mode: ButtonMode,
@@ -60,6 +62,7 @@ impl Default for GameplaySettings {
             mouse_sensitivity: 1.0,
             stick_sensitivity: 1.0,
             stick_dead_zone: 0.2,
+            vibration: 1.0,
             invert_vertical_look: false,
             run_mode: ButtonMode::Hold,
             crouch_mode: ButtonMode::Hold,
@@ -225,6 +228,11 @@ impl Settings {
             gameplay.stick_dead_zone,
             STICK_DEAD_ZONE_RANGE,
             defaults.gameplay.stick_dead_zone,
+        );
+        gameplay.vibration = clamp(
+            gameplay.vibration,
+            VOLUME_RANGE,
+            defaults.gameplay.vibration,
         );
         let hud = &mut self.hud;
         hud.interface_scale = clamp(
