@@ -56,6 +56,7 @@ pub(crate) fn plugin(app: &mut App) {
         Update,
         (
             close_on_escape,
+            switch_section,
             (
                 capture_buttons,
                 cancel_capture_on_focus_loss,
@@ -770,6 +771,53 @@ fn close_on_escape(
     }
 }
 
+/// The section `step` tabs after `section`, going round.
+fn neighbor_section(section: Section, step: isize) -> Section {
+    let count = Section::ALL.len() as isize;
+    let current = Section::ALL
+        .iter()
+        .position(|candidate| *candidate == section)
+        .unwrap_or_default() as isize;
+    Section::ALL[(current + step).rem_euclid(count) as usize]
+}
+
+/// Page Up and Page Down (the shoulder buttons of a gamepad) go to the previous and next section,
+/// from anywhere in the menu.
+fn switch_section(
+    keys: Res<ButtonInput<KeyCode>>,
+    section: Res<CurrentSection>,
+    capture: Res<BindingCapture>,
+    frame: Res<FrameCount>,
+    dialogs: Query<(), With<ConfirmDialog>>,
+    tabs: Query<(Entity, &SectionTab, &ChildOf)>,
+    mut focus: ResMut<InputFocus>,
+    mut visible: ResMut<InputFocusVisible>,
+    mut commands: Commands,
+) {
+    let step = isize::from(keys.just_pressed(KeyCode::PageDown))
+        - isize::from(keys.just_pressed(KeyCode::PageUp));
+    // A key being captured, or just captured, is a binding.
+    if step == 0
+        || capture.button.is_some()
+        || capture.changed_on_frame == frame.0
+        || !dialogs.is_empty()
+    {
+        return;
+    }
+    let wanted = neighbor_section(section.0, step);
+    let Some((tab, _, list)) = tabs.iter().find(|(_, tab, _)| tab.0 == wanted) else {
+        return;
+    };
+    // As if the tab had been clicked. The focus follows: what had it may be gone.
+    commands.trigger(ValueChange {
+        source: list.parent(),
+        value: Some(tab),
+        is_final: true,
+    });
+    focus.set(tab, FocusCause::Navigated);
+    visible.0 = true;
+}
+
 /// Shows the current value of every setting control: the settings are the source of truth.
 fn sync_controls(
     settings: Res<Settings>,
@@ -1074,6 +1122,15 @@ fn update_hint(
             settings.bindings.label(Action::PushToTalk, device.0)
         ),
         _ => format!("{move_with}: move · Left/Right: adjust · {confirm}: select · {back}: back"),
+    };
+    // Page Up and Page Down do it too, but only a gamepad's buttons need telling.
+    let text = match device.0 {
+        Some(style) => format!(
+            "{} / {}: section · {text}",
+            style.name(GamepadButton::LeftTrigger),
+            style.name(GamepadButton::RightTrigger)
+        ),
+        None => text,
     };
     if hint.0 != text {
         hint.0 = text;
@@ -1579,6 +1636,13 @@ mod tests {
         for button in [GamepadButton::DPadLeft, GamepadButton::South] {
             assert_eq!(swap_warning(&bindings, wanted(Action::Jump, button), pad), None);
         }
+    }
+
+    #[test]
+    fn sections_follow_each_other_in_a_circle() {
+        assert_eq!(neighbor_section(Section::Gameplay, 1), Section::Bindings);
+        assert_eq!(neighbor_section(Section::Gameplay, -1), Section::Audio);
+        assert_eq!(neighbor_section(Section::Audio, 1), Section::Gameplay);
     }
 
     fn all_specs() -> impl Iterator<Item = &'static SettingSpec> {

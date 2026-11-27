@@ -127,7 +127,7 @@ stone below. From under its 3.6 m ledge, drag the heavy crate down onto yourself
 Menus work with the keyboard alone: <kbd>Tab</kbd>/<kbd>Shift+Tab</kbd> or the up/down arrows move
 the focus, left/right adjust values and switch tabs (the bindings are a grid: up/down stay in a
 column, left/right in a row), <kbd>Enter</kbd>/<kbd>Space</kbd> activate,
-<kbd>Esc</kbd> goes back.
+<kbd>Esc</kbd> goes back. In the settings, <kbd>Page Up</kbd>/<kbd>Page Down</kbd> change section.
 
 ### Gamepad
 
@@ -157,6 +157,7 @@ The default layout follows most third-person and shooting games. Buttons are lis
 | Menus: move the focus, adjust values (hold to repeat) | D-pad or left stick | D-pad or left stick | D-pad or left stick |
 | Menus: activate / go back | A / B | ✕ / ○ | A / B |
 | Bindings: unbind the focused one | Y | △ | X |
+| Settings: previous / next section | LB / RB | L1 / R1 | L / R |
 
 In the bindings, the reset button only resets the device in use (*Reset gamepad*, or *Reset
 keyboard and mouse*), after asking to confirm.
