@@ -363,6 +363,21 @@ impl KeyBindings {
         self.0.insert(action, binding);
     }
 
+    /// Back to the default buttons of the gamepad, or of the keyboard and mouse: the other keeps
+    /// the player's choices.
+    pub fn reset(&mut self, gamepad: bool) {
+        for action in Action::ALL {
+            let default = action.default_binding();
+            let mut binding = self.get(action);
+            if gamepad {
+                binding.gamepad = default.gamepad;
+            } else {
+                (binding.primary, binding.secondary) = (default.primary, default.secondary);
+            }
+            self.0.insert(action, binding);
+        }
+    }
+
     /// Lists every action, drops reserved buttons and those bound twice, as a hand-edited file may
     /// have them. Bindings from the file win over the defaults of actions it doesn't mention
     /// (added in a later version, for instance).
@@ -537,6 +552,30 @@ mod tests {
         assert_eq!(bindings.label(Action::PickUp, None), "Unbound");
         let saved = ron::to_string(&bindings).unwrap();
         assert_eq!(ron::from_str::<KeyBindings>(&saved).unwrap(), bindings);
+    }
+
+    #[test]
+    fn each_device_is_reset_on_its_own() {
+        let mut changed = KeyBindings::default();
+        changed.bind(Action::Jump, Slot::Primary, Some(Key(KeyCode::KeyJ)));
+        // Taken from Crouch.
+        let south = Some(InputButton::Pad(GamepadButton::East));
+        changed.bind(Action::Jump, Slot::Gamepad, south);
+
+        let mut bindings = changed.clone();
+        bindings.reset(true);
+        assert_eq!(bindings.label(Action::Jump, None), "J");
+        for action in Action::ALL {
+            let defaults = KeyBindings::default().get(action);
+            assert_eq!(bindings.get(action).gamepad, defaults.gamepad);
+        }
+
+        let mut bindings = changed.clone();
+        bindings.reset(false);
+        assert_eq!(bindings.label(Action::Jump, None), "Space");
+        assert_eq!(bindings.get(Action::Jump).get(Slot::Gamepad), south);
+        assert_eq!(bindings.get(Action::Crouch).gamepad, PadSlot::Unbound);
+        assert_eq!(bindings.clone().sanitized(), bindings);
     }
 
     #[test]

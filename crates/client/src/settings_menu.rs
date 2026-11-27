@@ -64,6 +64,7 @@ pub(crate) fn plugin(app: &mut App) {
                 .chain(),
             sync_controls,
             sync_binding_buttons,
+            label_reset_button,
             update_hint,
             (list_microphones, sync_microphone_choice, test_microphone),
         )
@@ -127,11 +128,13 @@ impl Section {
         }
     }
 
-    fn reset(self, settings: &mut Settings) {
+    /// The bindings of the gamepad and of the keyboard are reset apart: only those of the device
+    /// in use.
+    fn reset(self, settings: &mut Settings, gamepad: bool) {
         let defaults = Settings::default();
         match self {
             Self::Gameplay => settings.gameplay = defaults.gameplay,
-            Self::Bindings => settings.bindings = defaults.bindings,
+            Self::Bindings => settings.bindings.reset(gamepad),
             Self::Hud => settings.hud = defaults.hud,
             Self::Video => settings.video = defaults.video,
             Self::Audio => settings.audio = defaults.audio,
@@ -561,8 +564,9 @@ fn spawn_menu(
                 observe(
                     |_: On<Activate>,
                      section: Res<CurrentSection>,
+                     device: Res<ActiveGamepad>,
                      mut settings: ResMut<Settings>| {
-                        section.0.reset(&mut settings);
+                        section.0.reset(&mut settings, device.0.is_some());
                     }
                 ),
             ),
@@ -827,6 +831,33 @@ fn sync_binding_buttons(
                     }
                 }
                 text_color.set_if_neq(TextColor(color));
+            }
+        }
+    }
+}
+
+/// What the reset button would reset.
+fn reset_label(section: Section, gamepad: bool) -> &'static str {
+    match section {
+        Section::Bindings if gamepad => "Reset gamepad",
+        Section::Bindings => "Reset keyboard and mouse",
+        _ => "Reset section",
+    }
+}
+
+fn label_reset_button(
+    section: Res<CurrentSection>,
+    device: Res<ActiveGamepad>,
+    buttons: Query<&Children, With<ResetButton>>,
+    mut texts: Query<&mut Text>,
+) {
+    let label = reset_label(section.0, device.0.is_some());
+    for children in &buttons {
+        for child in children.iter() {
+            if let Ok(mut text) = texts.get_mut(child)
+                && text.0 != label
+            {
+                label.clone_into(&mut text.0);
             }
         }
     }
@@ -1405,7 +1436,7 @@ mod tests {
         let mut settings = Settings::default();
         settings.audio.master_volume = 0.1;
         settings.video.vsync = false;
-        Section::Audio.reset(&mut settings);
+        Section::Audio.reset(&mut settings, false);
         assert_eq!(settings.audio, Settings::default().audio);
         assert!(!settings.video.vsync);
     }

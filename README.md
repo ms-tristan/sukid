@@ -157,6 +157,9 @@ The default layout follows most third-person and shooting games. Buttons are lis
 | Menus: activate / go back | A / B | ✕ / ○ | A / B |
 | Bindings: unbind the focused one | Y | △ | X |
 
+In the bindings, the reset button only resets the device in use: *Reset gamepad*, or *Reset
+keyboard and mouse*.
+
 With a gamepad, crouching is always a toggle and a run ends when you stop; jumping or running
 stands you up (the *Hold or toggle* settings are for the keyboard). A button still held when a menu
 closes does nothing in game until pressed again. The sticks and Start can't be rebound (Start
