@@ -214,37 +214,40 @@ fn open_chat(
 struct ChatInput;
 
 fn spawn_input(chat_box: Single<Entity, With<ChatBox>>, mut commands: Commands) {
-    commands.spawn((
-        DespawnOnExit(GameState::Chatting),
-        ChildOf(*chat_box),
-        TabGroup::new(0),
-        Node {
-            align_items: AlignItems::Center,
-            column_gap: px(6),
-            margin: px(3).top(),
-            ..default()
-        },
-        children![
-            (
+    let row = commands
+        .spawn((
+            DespawnOnExit(GameState::Chatting),
+            ChildOf(*chat_box),
+            TabGroup::new(0),
+            Node {
+                align_items: AlignItems::Center,
+                column_gap: px(6),
+                margin: px(3).top(),
+                ..default()
+            },
+            children![(
                 Text::new("Say:"),
                 TextFont::from_font_size(FONT_SIZE),
                 TextColor(palette::TITLE),
-            ),
-            (
-                ui::text_input("", MAX_MESSAGE_CHARS),
-                Node {
-                    flex_grow: 1.0,
-                    padding: UiRect::axes(px(6), px(2)),
-                    border: px(2).all(),
-                    ..default()
-                },
-                EditableTextFilter::new(is_printable),
-                ChatInput,
-                AutoFocus,
-                observe(send_on_enter),
-            ),
-        ],
-    ));
+            )],
+        ))
+        .id();
+    commands
+        .spawn((
+            ChildOf(row),
+            ui::text_input("", MAX_MESSAGE_CHARS),
+            EditableTextFilter::new(is_printable),
+            ChatInput,
+            AutoFocus,
+            observe(send_on_enter),
+        ))
+        // Replaces the field's own node (a bundle can't hold two): it fills the row.
+        .insert(Node {
+            flex_grow: 1.0,
+            padding: UiRect::axes(px(6), px(2)),
+            border: px(2).all(),
+            ..default()
+        });
 }
 
 fn send_on_enter(
@@ -336,6 +339,63 @@ mod tests {
         assert_eq!(parse("/"), Typed::Help);
         assert_eq!(parse("/fly"), Typed::Unknown("fly".into()));
         assert!(help().contains("/shrug"));
+    }
+
+    #[test]
+    fn typing_writes_on_the_line() {
+        use bevy::input::ButtonState;
+        use bevy::input::keyboard::Key;
+        use bevy::state::app::StatesPlugin;
+        use bevy::window::PrimaryWindow;
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            bevy::asset::AssetPlugin::default(),
+            bevy::input::InputPlugin,
+            bevy::input_focus::InputDispatchPlugin,
+            bevy::clipboard::ClipboardPlugin,
+            bevy::text::TextPlugin,
+            bevy::ui_widgets::TextInputPlugin,
+        ));
+        app.init_state::<AppState>().add_sub_state::<GameState>();
+        app.init_resource::<bevy::input_focus::InputFocus>()
+            .init_resource::<bevy::picking::events::PointerState>()
+            .init_resource::<UiScale>()
+            .add_message::<bevy::picking::events::PointerRelease>()
+            .add_message::<bevy::window::Ime>()
+            .init_resource::<ChatLog>();
+        app.add_systems(OnEnter(GameState::Chatting), spawn_input);
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+        app.world_mut().spawn(ChatBox);
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::InGame);
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Chatting);
+        app.update();
+        for c in ["h", "i"] {
+            app.world_mut().write_message(KeyboardInput {
+                key_code: KeyCode::KeyH,
+                logical_key: Key::Character(c.into()),
+                state: ButtonState::Pressed,
+                text: Some(c.into()),
+                repeat: false,
+                window,
+            });
+        }
+        app.update();
+        app.update();
+        let mut fields = app
+            .world_mut()
+            .query_filtered::<&EditableText, With<ChatInput>>();
+        let field = fields.single(app.world()).unwrap();
+        assert_eq!(field.value().to_string(), "hi");
     }
 
     #[test]

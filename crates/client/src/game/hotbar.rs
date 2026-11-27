@@ -8,9 +8,12 @@ use crate::settings::{Action, InputButton, InputButtonSystems, Settings, WheelNo
 use crate::ui::{self, palette};
 use bevy::picking::Pickable;
 use bevy::prelude::*;
-use sukid_shared::inventory::{HotbarSlot, Inventory, SelectedSlot};
+use sukid_shared::inventory::{HotbarSlot, Inventory, SLOT_COUNT, SelectedSlot};
 
-const SLOT_SIZE: f32 = 40.0;
+pub(super) const SLOT_SIZE: f32 = 40.0;
+const SLOT_GAP: f32 = 5.0;
+/// The width of the hotbar, centered at the bottom of the screen.
+pub(super) const WIDTH: f32 = SLOT_COUNT as f32 * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP;
 /// Leaves room for the button selecting the slot, in a corner.
 const ICON_SIZE: f32 = 32.0;
 
@@ -74,7 +77,7 @@ fn spawn(icons: Res<ItemIcons>, mut commands: Commands) {
                 bottom: px(10),
                 width: percent(100),
                 justify_content: JustifyContent::Center,
-                column_gap: px(5),
+                column_gap: px(SLOT_GAP),
                 ..default()
             },
             Pickable::IGNORE,

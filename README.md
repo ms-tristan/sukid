@@ -108,7 +108,8 @@ Names have 1 to 16 letters, digits, spaces and `_-.'`; two players with the same
 apart with a number. In the chat, `/wave`, `/cheer`, `/point`, `/shrug` and `/dance` play an emote,
 `/help` lists them. Moving, jumping, aiming or using something ends an emote. Voice carries 40 m, as
 far as the other sounds; the microphone is only opened the first time push to talk is held, and
-closed when leaving the server. *Settings → Audio* chooses the microphone and its volume, shows its
+closed when leaving the server. While you talk, a microphone lights up next to the hotbar with your
+voice's level (red if the microphone can't be opened). *Settings → Audio* chooses the microphone and its volume, shows its
 level while push to talk is held (to test it, nothing is sent from the menu), and *Voice chat* turns
 the voice chat off altogether.
 
