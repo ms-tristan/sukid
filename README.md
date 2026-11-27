@@ -46,6 +46,8 @@ items, and talk: text chat, emotes and proximity voice.
 - **Names, chat, emotes and voice.** Names float above heads with the player's life bar. A text
   chat, five emotes (wave, cheer, point, shrug, dance) and push-to-talk proximity voice: a voice
   comes from the speaker's mouth, fades with the distance, and moves its head.
+- **LAN discovery.** The main menu lists the servers of the local network, with their name and
+  player count: click one to join it, no address to type. See [Playing](#playing).
 - **PS2-era look and sound.** 448-line picture, per-vertex lighting, small palettized textures,
   low-poly models, ADPCM-crunched sounds and a chunky console-style interface.
   See [Look and sound](#look-and-sound).
@@ -81,7 +83,8 @@ cargo run -p sukid_server     # listens on 0.0.0.0:7777
 cargo run -p sukid_client     # opens the menu: enter your name, the address and port, then Join
 ```
 
-Start several clients to see each other. The first build compiles Bevy and takes a few minutes.
+Start several clients to see each other (on the same network, the server shows up in the menu's
+*Local network* list). The first build compiles Bevy and takes a few minutes.
 
 ## Playing
 
@@ -101,6 +104,12 @@ button.
 | Emotes: open the list, play one | <kbd>G</kbd>, then <kbd>1</kbd> to <kbd>5</kbd> |
 | Talk to the players around | Hold <kbd>V</kbd> |
 | Pause (resume, settings, or leave the server) | <kbd>Esc</kbd> |
+
+The main menu's **Local network** list shows the servers that answer on the local network, with
+their name and players. It refreshes every 2 s while the menu is open, and a server that stops
+answering disappears after 6 s. Clicking one fills the address and port and joins. Servers of
+another version are greyed out and can't be joined. Typing the address and port still works, for
+servers elsewhere than on the LAN.
 
 Keys are physical: they stay at the same place on every keyboard, and are named after a US layout
 (on an AZERTY keyboard, <kbd>WASD</kbd> is ZQSD and <kbd>Z</kbd> is the key labelled W).
@@ -226,9 +235,16 @@ blender -b --factory-startup --python tools/blender/crouch_clips.py -- \
 | --- | --- | --- | --- |
 | `--bind` | `SUKID_BIND` | `0.0.0.0:7777` | Address to listen on (UDP and TCP) |
 | `--max-players` | `SUKID_MAX_PLAYERS` | `32` | Maximum number of connected players |
+| `--name` | `SUKID_NAME` | `Sukid server` | Name shown in clients' LAN server list (32 bytes at most) |
+| `--no-lan` | `SUKID_NO_LAN` | off | Don't answer LAN discovery probes |
 | — | `SUKID_PRIVATE_KEY` | random per process | 64 hex characters, shared with a token backend |
 
 The server needs **UDP and TCP on the same port**: TCP is only used to hand out connect tokens.
+
+LAN discovery also needs **UDP 7778** (the game's port plus one) open in the firewall. It binds the
+`--bind` IP on that port; if the port is busy (a second server on the same machine, say), the server
+logs a warning and runs without discovery, which never stops the game. A server on another port
+than 7777 is still found, since the answer carries the game's port.
 
 ### Client
 
@@ -251,6 +267,9 @@ Each push to `main` publishes a server image, and each release a versioned one:
 ```sh
 docker run -d --name sukid -p 7777:7777/udp -p 7777:7777/tcp ghcr.io/ms-tristan/sukid-server:latest
 ```
+
+Docker's bridge network doesn't forward LAN broadcasts: for the container to show up in clients'
+*Local network* list, run it with `--network host` (and no `-p`) instead.
 
 The image runs as an unprivileged user and stops gracefully on `docker stop` (SIGTERM). Pass
 `-e SUKID_PRIVATE_KEY=...` to share the key with a token backend.
@@ -317,6 +336,7 @@ crates/
 │   ├── chat.rs       chat messages and lines, cleaning them
 │   ├── emotes.rs     kinds of emotes, what interrupts them
 │   ├── voice.rs      voice packets, PS-ADPCM codec
+│   ├── discovery.rs  LAN discovery packets (probe and announce), their wire format
 │   ├── city/         the town square and its streets (and the drop tower): layout, elements,
 │   │                 and their colliders
 │   └── auth.rs       connect-token handshake (wire format)
@@ -335,12 +355,14 @@ crates/
 │   ├── emotes.rs     starts and ends emotes
 │   ├── voice.rs      forwards voices to the players within earshot
 │   ├── allowance.rs  how often each client may chat, emote and send voice
+│   ├── discovery.rs  answers LAN discovery probes (tests in `tests/discovery.rs`)
 │   └── settings.rs   configuration, private key
 └── client/     game client
     ├── connection.rs connection lifecycle (token request, connect, disconnect)
-    ├── menu.rs       main menu
+    ├── menu.rs       main menu, with the list of LAN servers
     ├── menu_prompts.rs   with a gamepad, the bar saying which buttons do what in the menus
     ├── gamepad.rs    gamepad sticks, button names, and menus (typed as keys)
+    ├── discovery.rs  looks for servers on the local network while in the menu
     ├── settings.rs   player settings and key bindings, saved to a RON file
     ├── settings_menu.rs  the settings screen
     ├── audio.rs      sound effects: files, volumes, playback
@@ -400,6 +422,11 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   the owner: it stops its predicted movement and uses, and a rollback replays each tick with the
   life the player had then. Others see deaths and respawns interpolated, in step with the player's
   position. A respawn cuts the owner's view to the spawn point instead of smoothing the jump.
+- **LAN discovery.** Outside the game connection, while in the menu a client sends a probe every
+  2 s, broadcast to `255.255.255.255:7778` (and to `127.0.0.1:7778`, for a server on the same
+  machine). A server answers the sender with its name, players, game port and protocol id; the
+  client takes the server's IP from the packet. The format has its own magic and version, so it
+  isn't part of `PROTOCOL_REVISION`: a change to it bumps its own version.
 - **Bodies.** A ragdoll is eleven props held by joints, simulated on the server and interpolated
   like the others; the client drives the character's bones with them. The joints and the ground
   never quite agree, so the server puts a body to sleep once it stops moving: at rest, bodies cost
@@ -433,6 +460,10 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   for it on the same tick.
 - **Bounded handshake.** The token endpoint caps message sizes, concurrent handshakes and their
   duration. Lightyear bounds how far input ticks may be from the server's.
+- **Discovery can't be used to amplify.** Probes are padded to 64 bytes and an answer is never
+  larger, so a spoofed probe can't make a server send more traffic at a victim than it received.
+  Packets are parsed by hand (no allocation from their content, nothing trusted), and a server
+  handles at most 16 probes per frame, so a flood only delays the next ones. `--no-lan` turns it off.
 - **Versioning.** Clients and servers of different versions refuse each other explicitly.
 
 Before going to production:

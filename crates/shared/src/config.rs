@@ -14,6 +14,12 @@ pub const TICK_DURATION: Duration = Duration::from_nanos(1_000_000_000 / TICK_RA
 /// port number (see [`crate::auth`]), so a server is reachable with a single address.
 pub const DEFAULT_PORT: u16 = 7777;
 
+/// UDP port a server answers LAN discovery probes on (see [`crate::discovery`]).
+///
+/// It is separate from the game port because the game's UDP socket belongs to netcode, which
+/// would treat a probe as a stray connection attempt.
+pub const DISCOVERY_PORT: u16 = DEFAULT_PORT + 1;
+
 /// Revision of the network protocol. Bump it whenever the wire format or the replicated components
 /// change incompatibly (2: run, jump and crouch; 3: health, props, items and inventories; 4: aiming,
 /// damage, deaths and bodies; 5: names, chat, emotes and voice).

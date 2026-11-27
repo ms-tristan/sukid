@@ -10,7 +10,8 @@ use lightyear::prelude::*;
 use std::time::Instant;
 use sukid_client::ClientNetworkPlugin;
 use sukid_client::connection::{ConnectionStatus, JoinServer, LeaveServer, ServerAddress};
-use sukid_server::{ServerListenAddr, ServerPlugin, ServerSettings};
+use sukid_client::discovery::{DiscoveryTargets, LanServers};
+use sukid_server::{DiscoveryAddr, ServerListenAddr, ServerPlugin, ServerSettings};
 use sukid_shared::aim::Aim;
 use sukid_shared::arena;
 use sukid_shared::chat::{ChatChannel, ChatLine, SendChat};
@@ -75,12 +76,18 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
+        Self::with_discovery(None)
+    }
+
+    fn with_discovery(discovery: Option<std::net::SocketAddr>) -> Self {
         let mut server = App::new();
         server.add_plugins((MinimalPlugins, StatesPlugin));
         server.add_plugins(ServerPlugin {
             settings: ServerSettings {
                 bind: "127.0.0.1:0".parse().unwrap(),
                 max_players: 4,
+                name: "Test".into(),
+                discovery,
                 private_key: generate_key(),
             },
         });
@@ -502,6 +509,33 @@ fn players_jump_crouch_and_run() {
         h.client_player(a, peer_a)
             .is_some_and(|(_, predicted, _)| predicted.distance(end) < 0.01)
     });
+}
+
+#[test]
+fn a_menu_client_finds_the_server_on_the_lan() {
+    let mut harness = Harness::with_discovery(Some("127.0.0.1:0".parse().unwrap()));
+    let discovery = harness.server.world().resource::<DiscoveryAddr>().0;
+    // A client that stays in the menu, probing the server's discovery socket directly.
+    let mut client = App::new();
+    client.add_plugins((MinimalPlugins, StatesPlugin));
+    client.add_plugins(ClientNetworkPlugin {
+        server: ServerAddress::default(),
+        link_conditions: None,
+    });
+    client.insert_resource(DiscoveryTargets(vec![discovery]));
+    client.finish();
+    client.cleanup();
+    harness.clients.push(client);
+    harness.run_until("the server to be listed", |h| {
+        !h.clients[0].world().resource::<LanServers>().0.is_empty()
+    });
+    let port = harness.port;
+    let servers = &harness.clients[0].world().resource::<LanServers>().0;
+    assert_eq!(servers.len(), 1);
+    assert_eq!(servers[0].name, "Test");
+    assert_eq!(servers[0].addr.port(), port);
+    assert!(servers[0].compatible);
+    assert_eq!(servers[0].players, 0);
 }
 
 #[test]
