@@ -1,7 +1,9 @@
-//! The hotbar: choosing a slot, and showing what they contain.
+//! The hotbar: choosing a slot, and showing what they contain. With a gamepad, which has no button
+//! per slot, they're laid out as a small wheel in the corner, like the one it picks them with.
 
 use super::GameState;
 use super::item_icons::ItemIcons;
+use super::item_wheel;
 use super::players::LocalPlayer;
 use crate::AppState;
 use crate::gamepad::ActiveGamepad;
@@ -17,6 +19,12 @@ const SLOT_GAP: f32 = 5.0;
 pub(super) const WIDTH: f32 = SLOT_COUNT as f32 * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP;
 /// Leaves room for the button selecting the slot, in a corner.
 const ICON_SIZE: f32 = 32.0;
+/// The small wheel: the size of its slots, their distance from its center, and the box holding it,
+/// whose top corners are left free for the buttons changing slots.
+const MINI_SLOT_SIZE: f32 = 28.0;
+const MINI_ICON_SIZE: f32 = 24.0;
+const MINI_RADIUS: f32 = 36.0;
+const MINI_SIZE: Vec2 = Vec2::new(104.0, 96.0);
 
 /// The slot the player asks for, sent in its inputs.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,7 +39,10 @@ pub(super) fn plugin(app: &mut App) {
             .after(InputButtonSystems)
             .run_if(in_state(GameState::Playing)),
     );
-    app.add_systems(Update, update.run_if(in_state(AppState::InGame)));
+    app.add_systems(
+        Update,
+        (update, show_layout).run_if(in_state(AppState::InGame)),
+    );
 }
 
 /// A new session starts on the first slot.
@@ -68,7 +79,14 @@ struct SlotKey(HotbarSlot);
 #[derive(Component, Clone, Copy)]
 struct SlotItem(HotbarSlot);
 
-/// The gamepad button changing slots, shown above an end of the hotbar while a gamepad is used.
+/// Which of the two layouts something belongs to: only the one of the device in use is shown.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+enum Layout {
+    Bar,
+    Wheel,
+}
+
+/// The gamepad button changing slots, shown in a top corner of the small wheel.
 #[derive(Component, Clone, Copy)]
 struct PadHint(Action);
 
@@ -82,7 +100,7 @@ fn pad_hint(action: Action, left: Val, right: Val) -> impl Bundle {
         TextLayout::no_wrap(),
         Node {
             position_type: PositionType::Absolute,
-            top: px(-18),
+            top: px(4),
             left,
             right,
             ..default()
@@ -91,11 +109,50 @@ fn pad_hint(action: Action, left: Val, right: Val) -> impl Bundle {
     )
 }
 
+/// A slot of either layout, `size` wide, showing what it contains. [`update`] fills it.
+fn slot_view(slot: HotbarSlot, size: f32, node: Node) -> impl Bundle {
+    (
+        SlotView(slot),
+        Node {
+            width: px(size),
+            height: px(size),
+            border: px(2).all(),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..node
+        },
+        ui::raised(palette::SECONDARY),
+        Outline::new(px(1), px(0), Color::BLACK),
+        ui::hard_shadow(2.0),
+        Pickable::IGNORE,
+    )
+}
+
+fn slot_item(slot: HotbarSlot, size: f32, icons: &ItemIcons) -> impl Bundle {
+    (
+        SlotItem(slot),
+        ImageNode::new(icons.image()),
+        Node {
+            width: px(size),
+            height: px(size),
+            ..default()
+        },
+        Visibility::Hidden,
+        Pickable::IGNORE,
+    )
+}
+
 fn spawn(icons: Res<ItemIcons>, mut commands: Commands) {
+    spawn_bar(&icons, &mut commands);
+    spawn_wheel(&icons, &mut commands);
+}
+
+fn spawn_bar(icons: &ItemIcons, commands: &mut Commands) {
     let hotbar = commands
         .spawn((
             Name::new("Hotbar"),
             DespawnOnExit(AppState::InGame),
+            Layout::Bar,
             Node {
                 position_type: PositionType::Absolute,
                 bottom: px(10),
@@ -108,33 +165,11 @@ fn spawn(icons: Res<ItemIcons>, mut commands: Commands) {
         ))
         .id();
     for slot in HotbarSlot::all() {
-        let mut view = commands.spawn((
+        commands.spawn((
             ChildOf(hotbar),
-            SlotView(slot),
-            Node {
-                width: px(SLOT_SIZE),
-                height: px(SLOT_SIZE),
-                border: px(2).all(),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            ui::raised(palette::SECONDARY),
-            Outline::new(px(1), px(0), Color::BLACK),
-            ui::hard_shadow(2.0),
-            Pickable::IGNORE,
+            slot_view(slot, SLOT_SIZE, Node::default()),
             children![
-                (
-                    SlotItem(slot),
-                    ImageNode::new(icons.image()),
-                    Node {
-                        width: px(ICON_SIZE),
-                        height: px(ICON_SIZE),
-                        ..default()
-                    },
-                    Visibility::Hidden,
-                    Pickable::IGNORE,
-                ),
+                slot_item(slot, ICON_SIZE, icons),
                 (
                     SlotKey(slot),
                     Text::default(),
@@ -150,10 +185,62 @@ fn spawn(icons: Res<ItemIcons>, mut commands: Commands) {
                 ),
             ],
         ));
-        if slot.index() == 0 {
-            view.with_child(pad_hint(Action::ItemWheel, px(0), Val::Auto));
-        } else if slot.index() == SLOT_COUNT - 1 {
-            view.with_child(pad_hint(Action::NextSlot, Val::Auto, px(0)));
+    }
+}
+
+fn spawn_wheel(icons: &ItemIcons, commands: &mut Commands) {
+    let wheel = commands
+        .spawn((
+            Name::new("Small item wheel"),
+            DespawnOnExit(AppState::InGame),
+            Layout::Wheel,
+            Node {
+                position_type: PositionType::Absolute,
+                right: px(10),
+                bottom: px(10),
+                width: px(MINI_SIZE.x),
+                height: px(MINI_SIZE.y),
+                display: Display::None,
+                ..default()
+            },
+            Pickable::IGNORE,
+            children![
+                pad_hint(Action::ItemWheel, px(4), Val::Auto),
+                pad_hint(Action::NextSlot, Val::Auto, px(4)),
+            ],
+        ))
+        .id();
+    // The first slot is at the top: the center is that far below the top of the box.
+    let center = Vec2::new(MINI_SIZE.x / 2.0, MINI_RADIUS + MINI_SLOT_SIZE / 2.0);
+    for slot in HotbarSlot::all() {
+        let at = item_wheel::direction(slot) * MINI_RADIUS;
+        let node = Node {
+            position_type: PositionType::Absolute,
+            left: px(center.x + at.x - MINI_SLOT_SIZE / 2.0),
+            top: px(center.y - at.y - MINI_SLOT_SIZE / 2.0),
+            ..default()
+        };
+        commands.spawn((
+            ChildOf(wheel),
+            slot_view(slot, MINI_SLOT_SIZE, node),
+            children![slot_item(slot, MINI_ICON_SIZE, icons)],
+        ));
+    }
+}
+
+fn show_layout(device: Res<ActiveGamepad>, mut layouts: Query<(&Layout, &mut Node)>) {
+    let wanted = match device.0 {
+        Some(_) => Layout::Wheel,
+        None => Layout::Bar,
+    };
+    for (layout, mut node) in &mut layouts {
+        let display = if *layout == wanted {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
         }
     }
 }
@@ -194,11 +281,7 @@ fn update(
         }
     }
     for (key, mut text) in &mut keys {
-        // A gamepad has no button per slot.
-        let label = match device.0 {
-            Some(_) => String::new(),
-            None => settings.bindings.label(Action::select_slot(key.0), None),
-        };
+        let label = settings.bindings.label(Action::select_slot(key.0), None);
         if text.0 != label {
             text.0 = label;
         }

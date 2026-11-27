@@ -132,7 +132,8 @@ the focus, left/right adjust values and switch tabs, <kbd>Enter</kbd>/<kbd>Space
 
 A gamepad works as soon as it's plugged in, next to the keyboard and mouse. While it's the last
 thing you touched, the interface names its buttons instead of keys (PlayStation names for Sony
-pads, Xbox ones for the others) and `L1`/`R1` appear above the hotbar. Defaults, as on a
+pads, Xbox ones for the others) and the hotbar becomes a small wheel in the bottom right corner,
+with `L1`/`R1` above it. Defaults, as on a
 PlayStation pad:
 
 | Action | Button |

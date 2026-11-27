@@ -98,7 +98,7 @@ impl ItemWheel {
 
 /// Where a slot is on the wheel, from its center, with `y` upwards: the first at the top, the
 /// others clockwise.
-fn direction(slot: HotbarSlot) -> Vec2 {
+pub(super) fn direction(slot: HotbarSlot) -> Vec2 {
     let (sin, cos) = ops::sin_cos(slot.index() as f32 / SLOT_COUNT as f32 * TAU);
     Vec2::new(sin, cos)
 }
