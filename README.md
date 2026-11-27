@@ -366,7 +366,8 @@ crates/
     ├── gamepad.rs    gamepad sticks, button names, and menus (typed as keys)
     ├── discovery.rs  looks for servers on the local network while in the menu
     ├── settings.rs   player settings and key bindings, saved to a RON file
-    ├── settings_menu.rs  the settings screen
+    ├── settings_menu.rs  the settings screen and its sections, with settings_menu/: controls,
+    │                     bindings, their navigation, confirmation dialogs, microphone
     ├── audio.rs      sound effects: files, volumes, playback
     ├── microphone.rs records the chosen microphone, lists the devices
     ├── ui.rs         palette, widgets and keyboard navigation (Bevy's headless widgets)
