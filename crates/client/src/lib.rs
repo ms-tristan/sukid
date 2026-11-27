@@ -7,6 +7,7 @@
 pub mod assets;
 mod audio;
 pub mod connection;
+pub mod discovery;
 mod game;
 mod menu;
 mod microphone;
@@ -48,6 +49,7 @@ impl Plugin for ClientNetworkPlugin {
         // The protocol must be registered after Lightyear's plugins.
         app.add_plugins(SharedPlugin);
         app.init_state::<AppState>();
+        app.add_plugins(discovery::plugin);
         app.add_plugins(ConnectionPlugin {
             server: self.server.clone(),
             link_conditions: self.link_conditions.clone(),

@@ -20,6 +20,7 @@ pub mod auth;
 pub mod chat;
 pub mod city;
 pub mod config;
+pub mod discovery;
 pub mod emotes;
 pub mod inventory;
 pub mod items;

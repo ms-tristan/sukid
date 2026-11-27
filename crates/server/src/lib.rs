@@ -11,6 +11,7 @@ mod allowance;
 mod auth;
 mod chat;
 mod combat;
+mod discovery;
 mod emotes;
 mod grabs;
 mod items;
@@ -23,6 +24,7 @@ mod ragdolls;
 mod settings;
 mod voice;
 
+pub use discovery::DiscoveryAddr;
 pub use network::ServerListenAddr;
 pub use settings::{PRIVATE_KEY_ENV, ServerSettings, SettingsError, parse_private_key};
 
@@ -53,6 +55,7 @@ impl Plugin for ServerPlugin {
             grabs::plugin,
             items::plugin,
             combat::plugin,
+            discovery::plugin,
             ragdolls::plugin,
         ))
         .add_plugins((

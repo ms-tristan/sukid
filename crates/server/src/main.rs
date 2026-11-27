@@ -5,7 +5,7 @@ use bevy::state::app::StatesPlugin;
 use clap::Parser;
 use core::net::{Ipv4Addr, SocketAddr};
 use sukid_server::{PRIVATE_KEY_ENV, ServerPlugin, ServerSettings};
-use sukid_shared::config::{DEFAULT_PORT, TICK_DURATION};
+use sukid_shared::config::{DEFAULT_PORT, DISCOVERY_PORT, TICK_DURATION};
 
 /// Authoritative Sukid game server.
 ///
@@ -24,6 +24,14 @@ struct Cli {
     /// Maximum number of players connected at the same time.
     #[arg(long, env = "SUKID_MAX_PLAYERS", default_value_t = 32)]
     max_players: usize,
+
+    /// Name shown in clients' LAN server list.
+    #[arg(long, env = "SUKID_NAME", default_value = "Sukid server")]
+    name: String,
+
+    /// Don't answer LAN discovery probes (UDP 7778, whatever the game port).
+    #[arg(long, env = "SUKID_NO_LAN")]
+    no_lan: bool,
 }
 
 fn main() -> AppExit {
@@ -54,6 +62,8 @@ fn main() -> AppExit {
             settings: ServerSettings {
                 bind: cli.bind,
                 max_players: cli.max_players,
+                name: cli.name,
+                discovery: (!cli.no_lan).then(|| SocketAddr::new(cli.bind.ip(), DISCOVERY_PORT)),
                 private_key,
             },
         })

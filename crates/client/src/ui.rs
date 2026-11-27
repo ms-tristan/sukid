@@ -285,7 +285,7 @@ pub(crate) fn row() -> Node {
 }
 
 /// The ring drawn around the focused widget; invisible until it gets the focus.
-fn focus_ring() -> Outline {
+pub(crate) fn focus_ring() -> Outline {
     Outline::new(px(2), px(1), Color::NONE)
 }
 
