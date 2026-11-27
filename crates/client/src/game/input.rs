@@ -1,5 +1,5 @@
-//! Turns the keyboard, mouse and gamepad state into the [`PlayerInput`] sent to the server, following the
-//! bindings and the run / crouch modes of the settings.
+//! Turns the keyboard, mouse and gamepad state into the [`PlayerInput`] sent to the server,
+//! following the bindings and the run / crouch modes of the settings.
 
 use super::GameState;
 use super::aiming::Aiming;

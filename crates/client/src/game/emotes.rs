@@ -5,7 +5,7 @@
 use super::GameState;
 use crate::AppState;
 use crate::gamepad::{ActiveGamepad, MOVE_SYMBOLS};
-use crate::settings::{Action, InputButton, InputButtonSystems, Settings};
+use crate::settings::{Action, InputButton, InputButtonSystems, KeyBindings, Settings, Slot};
 use crate::ui;
 use bevy::input_focus::AutoFocus;
 use bevy::input_focus::tab_navigation::TabGroup;
@@ -77,9 +77,22 @@ fn pick_with_keys(
     {
         commands.trigger(RequestEmote(kind));
         next_state.set(GameState::Playing);
-    } else if settings.bindings.just_pressed(Action::Emotes, &buttons) {
+    } else if closes_list(&settings.bindings, &buttons) {
         next_state.set(GameState::Playing);
     }
+}
+
+/// Whether the emote button was pressed to close the list. Bound to up or down on the D-pad, that
+/// button moves through the list instead: closing it would make it unusable.
+fn closes_list(bindings: &KeyBindings, buttons: &ButtonInput<InputButton>) -> bool {
+    let moves = matches!(
+        bindings.get(Action::Emotes).get(Slot::Gamepad),
+        Some(InputButton::Pad(
+            GamepadButton::DPadUp | GamepadButton::DPadDown
+        ))
+    );
+    bindings.keys_just_pressed(Action::Emotes, buttons)
+        || !moves && bindings.pad_just_pressed(Action::Emotes, buttons)
 }
 
 fn spawn_list(device: Res<ActiveGamepad>, mut commands: Commands) {
@@ -123,4 +136,26 @@ fn spawn_list(device: Res<ActiveGamepad>, mut commands: Commands) {
         None => "Or type /wave, /cheer... in the chat".to_owned(),
     };
     commands.spawn((ChildOf(panel), ui::caption(""), ui::GlyphText(help)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_direction_moves_through_the_list_without_closing_it() {
+        let mut bindings = KeyBindings::default();
+        let mut buttons = ButtonInput::default();
+        buttons.press(InputButton::Pad(GamepadButton::DPadRight));
+        assert!(closes_list(&bindings, &buttons));
+
+        let down = InputButton::Pad(GamepadButton::DPadDown);
+        bindings.bind(Action::Emotes, Slot::Gamepad, Some(down));
+        let mut buttons = ButtonInput::default();
+        buttons.press(down);
+        assert!(!closes_list(&bindings, &buttons));
+        // The key still does.
+        buttons.press(InputButton::Key(KeyCode::KeyG));
+        assert!(closes_list(&bindings, &buttons));
+    }
 }

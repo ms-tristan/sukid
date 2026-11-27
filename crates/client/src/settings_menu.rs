@@ -2,7 +2,8 @@
 //!
 //! It edits the [`Settings`] resource directly, so that every change applies right away, and saves
 //! them when it closes. Each section is a list of [`SettingSpec`]s: adding a setting to the menu is
-//! adding a spec. Bindings have their own layout (two keys and a gamepad button per action) and a capture mode.
+//! adding a spec. Bindings have their own layout (two keys and a gamepad button per action) and a
+//! capture mode.
 
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect};
@@ -1389,7 +1390,8 @@ fn on_binding_activated(
 }
 
 /// While a binding button waits for a key, the next key press becomes its binding (Escape
-/// cancels, Delete or Backspace unbind). Otherwise, Delete or Backspace unbind the focused button's key.
+/// cancels, Delete or Backspace unbind). Otherwise, Delete or Backspace unbind the focused
+/// button's key.
 fn on_binding_key(
     mut input: On<FocusedInput<KeyboardInput>>,
     buttons: Query<&BindingButton>,

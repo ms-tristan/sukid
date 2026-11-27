@@ -17,8 +17,8 @@ use bevy::prelude::*;
 use bevy::text::EditableText;
 use bevy::window::PrimaryWindow;
 
-/// What is printed on the buttons. Buttons are told apart by where they are: [`GamepadButton::South`]
-/// is the bottom one, whatever its name.
+/// What is printed on the buttons. Buttons are told apart by where they are:
+/// [`GamepadButton::South`] is the bottom one, whatever its name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum PadStyle {
     /// Also those that couldn't be told apart: most pads for computers copy it.
