@@ -455,9 +455,15 @@ struct CaptureOverlay;
 /// key ends it), and both run within the same frame as the press. Remembering the frame of the
 /// last change keeps one press from doing both, whichever observer runs first.
 #[derive(Resource, Default)]
-struct BindingCapture {
+pub(crate) struct BindingCapture {
     button: Option<Entity>,
     changed_on_frame: u32,
+}
+
+impl BindingCapture {
+    pub fn is_capturing(&self) -> bool {
+        self.button.is_some()
+    }
 }
 
 /// The widget that had the focus when the menu opened, to give it back on close.

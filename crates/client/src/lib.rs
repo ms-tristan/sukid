@@ -8,6 +8,7 @@ pub mod assets;
 mod audio;
 pub mod connection;
 mod game;
+mod gamepad;
 mod menu;
 mod microphone;
 mod screen;
@@ -77,6 +78,7 @@ impl Plugin for ClientPlugin {
             screen::plugin,
             ui::plugin,
             settings_menu::plugin,
+            gamepad::plugin,
             menu::plugin,
             game::plugin,
         ));

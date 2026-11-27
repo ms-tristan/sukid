@@ -127,6 +127,27 @@ Menus work with the keyboard alone: <kbd>Tab</kbd>/<kbd>Shift+Tab</kbd> or the u
 the focus, left/right adjust values and switch tabs, <kbd>Enter</kbd>/<kbd>Space</kbd> activate,
 <kbd>Esc</kbd> goes back.
 
+### Gamepad
+
+A gamepad works as soon as it's plugged in, next to the keyboard and mouse. Its layout is fixed
+(named here as on a PlayStation pad):
+
+| Action | Button |
+| --- | --- |
+| Move (tilt further to go faster) / look | Left stick / right stick |
+| Run / jump | Cross / Square (A / X on Xbox) |
+| Crouch | Press the left stick |
+| Aim / use the held item or drag a prop | L2 / R2 |
+| Pick up the item aimed at / throw the held one | Triangle (Y) / D-pad down |
+| Previous / next hotbar slot | L1 / R1 |
+| Emotes: open the list (also closes it) | D-pad right |
+| Talk to the players around | Hold the right stick pressed |
+| Pause or resume | Start |
+| Menus: move the focus, adjust values | D-pad |
+| Menus: activate / go back | Cross / Circle (A / B) |
+
+Typing (chat, name, server address) needs a keyboard, and the on-screen prompts name keys.
+
 ## Look and sound
 
 The game imitates a PS2-era open-world game, with the techniques of the time:
@@ -292,6 +313,7 @@ crates/
 └── client/     game client
     ├── connection.rs connection lifecycle (token request, connect, disconnect)
     ├── menu.rs       main menu
+    ├── gamepad.rs    gamepad layout, sticks, and menus (typed as keys)
     ├── settings.rs   player settings and key bindings, saved to a RON file
     ├── settings_menu.rs  the settings screen
     ├── audio.rs      sound effects: files, volumes, playback

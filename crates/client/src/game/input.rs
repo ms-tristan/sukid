@@ -1,4 +1,4 @@
-//! Turns the keyboard and mouse state into the [`PlayerInput`] sent to the server, following the
+//! Turns the keyboard, mouse and gamepad state into the [`PlayerInput`] sent to the server, following the
 //! bindings and the run / crouch modes of the settings.
 
 use super::GameState;
@@ -6,6 +6,7 @@ use super::aiming::Aiming;
 use super::camera::OrbitCamera;
 use super::hotbar::WantedSlot;
 use crate::AppState;
+use crate::gamepad;
 use crate::settings::{Action, ButtonMode, InputButton, InputButtonSystems, KeyBindings, Settings};
 use bevy::math::ops;
 use bevy::prelude::*;
@@ -82,6 +83,7 @@ fn write_input(
     camera: Option<Single<&OrbitCamera>>,
     wanted_slot: Res<WantedSlot>,
     aiming: Aiming,
+    gamepads: Query<&Gamepad>,
     mut presses: ResMut<ActionPresses>,
     mut inputs: Query<&mut ActionState<PlayerInput>, With<InputMarker<PlayerInput>>>,
 ) {
@@ -108,7 +110,9 @@ fn write_input(
             for (action, bit) in TAPPED_ACTIONS {
                 actions = actions.with(bit, bindings.pressed(action, &buttons));
             }
-            PlayerInput::new(movement_direction(bindings, &buttons, camera.yaw), actions)
+            let stick = gamepad::stick(&gamepads, Gamepad::left_stick);
+            let direction = movement_direction(bindings, &buttons, stick, camera.yaw);
+            PlayerInput::new(direction, actions)
         }
         // Stop moving while paused.
         _ => PlayerInput::default(),
@@ -123,10 +127,12 @@ fn write_input(
     }
 }
 
-/// The ground-plane direction (`x`, `z`) requested with the movement keys, relative to the camera.
+/// The ground-plane direction (`x`, `z`) requested with the movement keys and the left stick,
+/// relative to the camera. A stick tilted halfway moves at half speed.
 fn movement_direction(
     bindings: &KeyBindings,
     buttons: &ButtonInput<InputButton>,
+    stick: Vec2,
     camera_yaw: f32,
 ) -> Vec2 {
     let axis = |positive, negative| {
@@ -138,7 +144,9 @@ fn movement_direction(
     let (sin, cos) = ops::sin_cos(camera_yaw);
     let camera_forward = Vec2::new(-sin, -cos);
     let camera_right = Vec2::new(cos, -sin);
-    (camera_forward * forward + camera_right * right).normalize_or_zero()
+    let keys = Vec2::new(right, forward).normalize_or_zero();
+    let wanted = (keys + stick).clamp_length_max(1.0);
+    camera_forward * wanted.y + camera_right * wanted.x
 }
 
 #[cfg(test)]
@@ -157,14 +165,19 @@ mod tests {
     fn movement_follows_bindings_and_camera() {
         let bindings = KeyBindings::default();
         // The camera looks towards -Z by default: forward is -Z.
-        let forward = movement_direction(&bindings, &keys(&[KeyCode::KeyW]), 0.0);
+        let forward = movement_direction(&bindings, &keys(&[KeyCode::KeyW]), Vec2::ZERO, 0.0);
         assert!(forward.distance(Vec2::NEG_Y) < 1e-6, "{forward}");
         // Secondary bindings work too, and opposite keys cancel out.
-        let right = movement_direction(&bindings, &keys(&[KeyCode::ArrowRight]), 0.0);
+        let right = movement_direction(&bindings, &keys(&[KeyCode::ArrowRight]), Vec2::ZERO, 0.0);
         assert!(right.distance(Vec2::X) < 1e-6, "{right}");
-        let none = movement_direction(&bindings, &keys(&[KeyCode::KeyA, KeyCode::KeyD]), 0.0);
+        let none = movement_direction(&bindings, &keys(&[KeyCode::KeyA, KeyCode::KeyD]), Vec2::ZERO, 0.0);
         assert_eq!(none, Vec2::ZERO);
-        let diagonal = movement_direction(&bindings, &keys(&[KeyCode::KeyW, KeyCode::KeyD]), 0.0);
+        let diagonal = movement_direction(&bindings, &keys(&[KeyCode::KeyW, KeyCode::KeyD]), Vec2::ZERO, 0.0);
         assert!((diagonal.length() - 1.0).abs() < 1e-6);
+        // The stick is analog, and adds to the keys without going faster.
+        let half = movement_direction(&bindings, &keys(&[]), Vec2::Y * 0.5, 0.0);
+        assert!(half.distance(Vec2::NEG_Y * 0.5) < 1e-6, "{half}");
+        let both = movement_direction(&bindings, &keys(&[KeyCode::KeyW]), Vec2::Y, 0.0);
+        assert!((both.length() - 1.0).abs() < 1e-6);
     }
 }

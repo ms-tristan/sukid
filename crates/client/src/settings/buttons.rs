@@ -1,4 +1,4 @@
-//! What an action can be bound to: keys, mouse buttons and the mouse wheel.
+//! What triggers an action: keys, mouse buttons, the mouse wheel and gamepad buttons.
 
 use bevy::input::InputSystems;
 use bevy::input::keyboard::NativeKeyCode;
@@ -15,6 +15,9 @@ pub(crate) enum InputButton {
     Mouse(MouseButton),
     /// A notch of the mouse wheel. It's pressed and released at once: it can't be held.
     Wheel(WheelDirection),
+    /// A button of the gamepad. Their layout is fixed (see [`crate::gamepad`]): they can't be
+    /// bound, and aren't saved.
+    Pad(GamepadButton),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -88,6 +91,7 @@ fn gather_buttons(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     notches: Res<WheelNotches>,
+    gamepads: Query<&Gamepad>,
     mut buttons: ResMut<ButtonInput<InputButton>>,
 ) {
     buttons.bypass_change_detection().clear();
@@ -98,6 +102,21 @@ fn gather_buttons(
     }
     let released = (keys.get_just_released().copied().map(InputButton::Key))
         .chain(mouse.get_just_released().copied().map(InputButton::Mouse));
+    for button in released {
+        buttons.release(button);
+    }
+    for gamepad in &gamepads {
+        for button in gamepad.get_just_pressed() {
+            buttons.press(InputButton::Pad(*button));
+        }
+    }
+    // Checked against what is held, so that unplugging a gamepad releases its buttons.
+    let released: Vec<_> = (buttons.get_pressed().copied())
+        .filter(|button| match button {
+            InputButton::Pad(pad) => !gamepads.iter().any(|gamepad| gamepad.pressed(*pad)),
+            _ => false,
+        })
+        .collect();
     for button in released {
         buttons.release(button);
     }
@@ -157,6 +176,7 @@ impl InputButton {
             Self::Mouse(MouseButton::Other(number)) => format!("Mouse {number}"),
             Self::Wheel(WheelDirection::Up) => "Wheel up".to_owned(),
             Self::Wheel(WheelDirection::Down) => "Wheel down".to_owned(),
+            Self::Pad(button) => format!("Pad {button:?}"),
         }
     }
 }

@@ -42,7 +42,7 @@ use lightyear::prelude::RollbackSystems;
 /// still): the pause menu, typing in the chat, or choosing an emote.
 #[derive(SubStates, Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[source(AppState = AppState::InGame)]
-enum GameState {
+pub(crate) enum GameState {
     #[default]
     Playing,
     Paused,

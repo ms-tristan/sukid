@@ -4,6 +4,7 @@
 //! defaults keep the same layout on every keyboard: WASD is ZQSD on an AZERTY keyboard.
 
 use super::buttons::{self, InputButton, WheelDirection, WheelNotches};
+use crate::gamepad;
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -172,7 +173,7 @@ impl Binding {
         }
     }
 
-    fn buttons(&self) -> impl Iterator<Item = InputButton> {
+    fn buttons(&self) -> impl Iterator<Item = InputButton> + use<> {
         [self.primary, self.secondary].into_iter().flatten()
     }
 }
@@ -206,11 +207,11 @@ impl KeyBindings {
     }
 
     pub fn pressed(&self, action: Action, buttons: &ButtonInput<InputButton>) -> bool {
-        buttons.any_pressed(self.get(action).buttons())
+        buttons.any_pressed(self.triggers(action))
     }
 
     pub fn just_pressed(&self, action: Action, buttons: &ButtonInput<InputButton>) -> bool {
-        buttons.any_just_pressed(self.get(action).buttons())
+        buttons.any_just_pressed(self.triggers(action))
     }
 
     /// How many times an action was triggered on this frame: the mouse wheel can turn several
@@ -221,10 +222,15 @@ impl KeyBindings {
         buttons: &ButtonInput<InputButton>,
         notches: &WheelNotches,
     ) -> u32 {
-        self.get(action)
-            .buttons()
+        self.triggers(action)
             .map(|button| buttons::presses(button, buttons, notches))
             .sum()
+    }
+
+    /// Everything that triggers an action: its bindings, and its gamepad button.
+    fn triggers(&self, action: Action) -> impl Iterator<Item = InputButton> {
+        let pad = gamepad::button(action).map(InputButton::Pad);
+        self.get(action).buttons().chain(pad)
     }
 
     /// The name of the button to press for an action, to tell the player.
