@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Writes the font of the gamepad symbols: PlayStation's face buttons, the D-pad, the left stick,
-Start and Select.
+Start and Select (Nintendo's plus and minus too).
 
 The interface's fonts don't have them all. This one is drawn here, from polygons: deterministic,
 standard library only, and free of third-party licences.
@@ -63,8 +63,16 @@ def plus(arm, half):
     return [(CENTER[0] + x, CENTER[1] + y) for x, y in outline]
 
 
+def round_button(*mark):
+    """A round button with a mark in it: Nintendo's plus and minus."""
+    return ring(32, RADIUS * 1.15, RADIUS * 1.15 - 75, math.pi / 2) + list(mark)
+
+
 # In the order of their code points, as the character map needs.
 GLYPHS = {
+    # Circled plus and circled minus.
+    0x2295: round_button(plus(190, 48)),
+    0x2296: round_button(rect(CENTER[0] - 190, CENTER[1] - 48, CENTER[0] + 190, CENTER[1] + 48)),
     # White square.
     0x25A1: ring(4, RADIUS * 1.2, RADIUS * 1.2 - STROKE * math.sqrt(2), 3 * math.pi / 4),
     # White rectangle: PlayStation's Select.

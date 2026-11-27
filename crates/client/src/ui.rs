@@ -135,6 +135,10 @@ const BUTTON_FONT_DATA: &[u8] = include_bytes!("../assets/fonts/SukidButtons.ttf
 #[derive(Component, Default, Debug)]
 pub(crate) struct GlyphText(pub String);
 
+/// Symbols are drawn this much bigger than the text around them: their details must read at the
+/// size of a caption.
+const SYMBOL_SCALE: f32 = 1.35;
+
 /// A character of the button font.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Symbol {
@@ -151,8 +155,8 @@ fn symbol(character: char) -> Option<Symbol> {
         '○' => Colored(Color::srgb(1.0, 0.45, 0.42)),
         '□' => Colored(Color::srgb(0.95, 0.60, 0.88)),
         '△' => Colored(Color::srgb(0.40, 0.90, 0.68)),
-        // D-pad, left stick, Start, Select (PlayStation's, then Xbox's View).
-        '✚' | '◉' | '☰' | '▭' | '⧉' => Plain,
+        // D-pad, left stick, Start, Select (PlayStation's, then Xbox's View), Nintendo's + and −.
+        '✚' | '◉' | '☰' | '▭' | '⧉' | '⊕' | '⊖' => Plain,
         _ => return None,
     })
 }
@@ -185,6 +189,9 @@ fn draw_glyph_texts(
             let mut font = font.clone();
             if symbol.is_some() {
                 font.font = BUTTON_FONT.into();
+                if let FontSize::Px(size) = font.font_size {
+                    font.font_size = FontSize::Px(size * SYMBOL_SCALE);
+                }
             }
             let color = match symbol {
                 Some(Symbol::Colored(own)) => own,

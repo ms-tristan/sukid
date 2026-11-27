@@ -167,7 +167,8 @@ closes does nothing in game until pressed again. The sticks, Start and Select ca
 While a binding waits for a button, Start (or Escape) cancels, keeping the previous one, and Select
 (or Delete) unbinds it. Giving an action a button another one uses asks for confirmation, then
 swaps the two: the other action gets the previous one (none if the slot was unbound). On screen,
-Start is `☰`, Select is `▭` (PlayStation) or `⧉` (Xbox), the D-pad `✚` and the left stick `◉`. Typing (chat, name, server address) needs a keyboard.
+Start is `☰`, Select is `▭` (PlayStation) or `⧉` (Xbox), Nintendo's are `⊕` and `⊖`, the D-pad `✚`
+and the left stick `◉`. Typing (chat, name, server address) needs a keyboard.
 
 ## Look and sound
 
