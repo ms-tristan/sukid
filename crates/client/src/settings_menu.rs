@@ -853,7 +853,7 @@ fn sync_binding_buttons(
 
 /// Asks before resetting the bindings.
 #[derive(Component, Clone, Copy, Debug)]
-struct ResetDialog;
+pub(crate) struct ResetDialog;
 
 /// What the dialog warns of: what will be lost, and what won't.
 fn reset_warning(gamepad: bool) -> &'static str {
@@ -977,13 +977,13 @@ fn update_hint(
         None => ("Enter".to_owned(), "Delete".to_owned(), "Escape".to_owned()),
     };
     let move_with = if device.0.is_some() {
-        "D-pad"
+        "D-pad / left stick"
     } else {
         "Tab or arrows"
     };
     let text = match section.0 {
         Section::Bindings => {
-            format!("{confirm}: change a binding · {unbind}: unbind it · {back}: back")
+            format!("{move_with}: move · {confirm}: change a binding · {unbind}: unbind it · {back}: back")
         }
         Section::Audio if microphone.failed() => {
             format!("The microphone could not be opened · {back}: back")
@@ -992,7 +992,7 @@ fn update_hint(
             "Hold {} to test the microphone · Left/Right: adjust · {back}: back",
             settings.bindings.label(Action::PushToTalk, device.0)
         ),
-        _ => format!("{move_with}: move · Left/Right: adjust · {back}: back"),
+        _ => format!("{move_with}: move · Left/Right: adjust · {confirm}: select · {back}: back"),
     };
     if hint.0 != text {
         hint.0 = text;
@@ -1102,17 +1102,20 @@ fn test_microphone(
     }
 }
 
+/// What to press while a binding waits: the popup is the only place saying how to get out of it.
 fn capture_prompt(slot: Slot, device: Option<PadStyle>) -> String {
-    let cancel = match device {
-        Some(style) => style.name(GamepadButton::Start),
-        None => "Escape".to_owned(),
+    let wanted = match slot {
+        Slot::Gamepad => "Press a button of the gamepad.",
+        Slot::Primary | Slot::Secondary => "Press a key or a mouse button, or scroll.",
     };
-    match slot {
-        Slot::Gamepad => format!("Press a button of the gamepad. {cancel} cancels."),
-        Slot::Primary | Slot::Secondary => {
-            format!("Press a key or a mouse button, or scroll. {cancel} cancels.")
-        }
-    }
+    let (cancel, unbind) = match device {
+        Some(style) => (
+            style.name(GamepadButton::Start),
+            style.name(GamepadButton::Select),
+        ),
+        None => ("Escape".to_owned(), "Delete".to_owned()),
+    };
+    format!("{wanted}\n{cancel}: cancel · {unbind}: unbind")
 }
 
 fn sync_capture_overlay(
@@ -1132,6 +1135,7 @@ fn sync_capture_overlay(
     if !overlays.is_empty() {
         return;
     }
+    let prompt = capture_prompt(button.slot, device.0);
     commands.spawn((
         Name::new("Binding capture"),
         DespawnOnExit(SettingsMenu::Open),
@@ -1145,8 +1149,7 @@ fn sync_capture_overlay(
             ui::panel(),
             children![
                 ui::label(button.action.label()),
-                ui::caption(""),
-                GlyphText(capture_prompt(button.slot, device.0)),
+                (ui::caption(""), GlyphText(prompt)),
             ],
         )],
     ));
@@ -1216,7 +1219,7 @@ fn on_binding_activated(
 }
 
 /// While a binding button waits for a key, the next key press becomes its binding (Escape
-/// cancels). Otherwise, Delete or Backspace unbind the focused button's key.
+/// cancels, Delete or Backspace unbind). Otherwise, Delete or Backspace unbind the focused button's key.
 fn on_binding_key(
     mut input: On<FocusedInput<KeyboardInput>>,
     buttons: Query<&BindingButton>,
@@ -1253,8 +1256,9 @@ fn on_binding_key(
     if capture.changed_on_frame == frame.0 {
         return; // The press that started the capture.
     }
-    // A gamepad button is awaited (see `capture_buttons`): keys only cancel.
-    if slot == Slot::Gamepad && key_code != KeyCode::Escape {
+    let unbinds = matches!(key_code, KeyCode::Delete | KeyCode::Backspace);
+    // A gamepad button is awaited (see `capture_buttons`): keys only cancel or unbind.
+    if slot == Slot::Gamepad && key_code != KeyCode::Escape && !unbinds {
         return;
     }
     capture.button = None;
@@ -1262,6 +1266,9 @@ fn on_binding_key(
     if key_code == KeyCode::Escape {
         // Escape must not also close the menu, which reads it later in the frame.
         keys.clear_just_pressed(KeyCode::Escape);
+        commands.trigger(PlaySound::new(SoundEffect::Back));
+    } else if unbinds {
+        settings.bindings.bind(action, slot, None);
         commands.trigger(PlaySound::new(SoundEffect::Back));
     } else {
         let button = InputButton::Key(key_code);

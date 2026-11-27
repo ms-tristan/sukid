@@ -135,7 +135,8 @@ A gamepad works as soon as it's plugged in, next to the keyboard and mouse. Whil
 thing you touched, the hotbar becomes a small wheel in the bottom right corner and the interface
 names its buttons instead of keys. The game tells PlayStation, Xbox and Nintendo pads apart by
 their maker, or their name for pads made by others, and shows their symbols or letters; unknown
-ones are named like Xbox pads (so are pads emulating one).
+ones are named like Xbox pads (so are pads emulating one). In the menus, a bar or a line says what
+each button does.
 
 The default layout follows most third-person and shooting games. Buttons are listed by position:
 
@@ -162,8 +163,9 @@ keyboard and mouse*), after asking to confirm.
 
 With a gamepad, crouching is always a toggle and a run ends when you stop; jumping or running
 stands you up (the *Hold or toggle* settings are for the keyboard). A button still held when a menu
-closes does nothing in game until pressed again. The sticks and Start can't be rebound (Start
-cancels rebinding). Typing (chat, name, server address) needs a keyboard.
+closes does nothing in game until pressed again. The sticks, Start and Select can't be rebound.
+While a binding waits for a button, Start (or Escape) cancels, keeping the previous one, and Select
+(or Delete) unbinds it. A button given to an action is taken from the one that had it. Typing (chat, name, server address) needs a keyboard.
 
 ## Look and sound
 
@@ -330,6 +332,7 @@ crates/
 └── client/     game client
     ├── connection.rs connection lifecycle (token request, connect, disconnect)
     ├── menu.rs       main menu
+    ├── menu_prompts.rs   with a gamepad, the bar saying which buttons do what in the menus
     ├── gamepad.rs    gamepad sticks, button names, and menus (typed as keys)
     ├── settings.rs   player settings and key bindings, saved to a RON file
     ├── settings_menu.rs  the settings screen

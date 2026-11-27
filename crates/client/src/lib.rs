@@ -10,6 +10,7 @@ pub mod connection;
 mod game;
 mod gamepad;
 mod menu;
+mod menu_prompts;
 mod microphone;
 mod screen;
 mod settings;
@@ -79,6 +80,7 @@ impl Plugin for ClientPlugin {
             ui::plugin,
             settings_menu::plugin,
             gamepad::plugin,
+            menu_prompts::plugin,
             menu::plugin,
             game::plugin,
         ));

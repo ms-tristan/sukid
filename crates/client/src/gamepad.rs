@@ -181,6 +181,10 @@ const MENU_KEYS: [(GamepadButton, Keys); 7] = [
     (GamepadButton::North, &[(KeyCode::Delete, Key::Delete)]),
 ];
 
+/// While a binding waits for a button, this one unbinds it (and Start cancels).
+const UNBIND_KEY: (GamepadButton, Keys) =
+    (GamepadButton::Select, &[(KeyCode::Delete, Key::Delete)]);
+
 /// Text fields keep the up and down arrows for themselves: (Shift+)Tab leaves them.
 const LEAVE_UPWARDS: Keys = &[(KeyCode::ShiftLeft, Key::Shift), (KeyCode::Tab, Key::Tab)];
 const LEAVE_DOWNWARDS: Keys = &[(KeyCode::Tab, Key::Tab)];
@@ -263,7 +267,7 @@ fn type_keys(
     focus: Option<Res<InputFocus>>,
     text_fields: Query<(), With<EditableText>>,
     focus_ring: Option<ResMut<InputFocusVisible>>,
-    mut buttons: Local<[MenuButton; MENU_KEYS.len() + 1]>,
+    mut buttons: Local<[MenuButton; MENU_KEYS.len() + 2]>,
     mut keyboard: MessageWriter<KeyboardInput>,
 ) {
     let Ok(window) = window.single() else {
@@ -271,7 +275,7 @@ fn type_keys(
     };
     // Outside of a game, there is no state: that is the main menu.
     let playing = state.is_some_and(|state| *state.get() == GameState::Playing);
-    // While a button is being rebound, every one of them can be chosen: only Start cancels.
+    // While a button is being rebound, any can be chosen: only Start and Select do something else.
     let capturing = capture.is_some_and(|capture| capture.is_capturing());
     let in_text_field = focus
         .and_then(|focus| focus.get())
@@ -289,9 +293,13 @@ fn type_keys(
         }
     };
     let mut navigated = false;
-    let mappings = MENU_KEYS.into_iter().chain([PAUSE_KEY]);
+    let mappings = MENU_KEYS.into_iter().chain([PAUSE_KEY, UNBIND_KEY]);
     for ((button, keys), held) in mappings.zip(buttons.iter_mut()) {
-        let allowed = button == PAUSE_KEY.0 || (!playing && !capturing);
+        let allowed = match button {
+            button if button == PAUSE_KEY.0 => true,
+            button if button == UNBIND_KEY.0 => capturing,
+            _ => !playing && !capturing,
+        };
         let down = gamepads.iter().any(|(pad, name)| {
             let physical = in_menus(button, style_of(pad, name));
             pad.pressed(physical)

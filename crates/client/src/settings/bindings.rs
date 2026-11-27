@@ -205,15 +205,19 @@ impl Slot {
     pub const ALL: [Self; 3] = [Self::Primary, Self::Secondary, Self::Gamepad];
 
     /// Whether a button can be bound to this slot. Reserved ones never can: Escape and Start open
-    /// and close the menus, and cancel rebinding.
+    /// and close the menus, and cancel rebinding; Delete, Backspace and Select unbind.
     pub fn accepts(self, button: InputButton) -> bool {
         match (self, button) {
             (Self::Gamepad, InputButton::Pad(pad)) => !matches!(
                 pad,
-                GamepadButton::Start | GamepadButton::Mode | GamepadButton::Other(_)
+                GamepadButton::Start
+                    | GamepadButton::Select
+                    | GamepadButton::Mode
+                    | GamepadButton::Other(_)
             ),
             (Self::Gamepad, _) | (_, InputButton::Pad(_)) => false,
-            (_, button) => button != InputButton::Key(KeyCode::Escape) && button.is_bindable(),
+            (_, InputButton::Key(KeyCode::Escape | KeyCode::Delete | KeyCode::Backspace)) => false,
+            (_, button) => button.is_bindable(),
         }
     }
 }
