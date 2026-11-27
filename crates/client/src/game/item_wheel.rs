@@ -125,7 +125,11 @@ fn choose(
     let choice = wheel.update(
         bindings.just_pressed(Action::ItemWheel, &buttons),
         bindings.pressed(Action::ItemWheel, &buttons),
-        gamepad::stick(&gamepads, Gamepad::right_stick),
+        gamepad::stick(
+            &gamepads,
+            Gamepad::right_stick,
+            settings.gameplay.stick_dead_zone,
+        ),
         time.delta_secs(),
     );
     if wheel.is_open && wheel.pointed != before {

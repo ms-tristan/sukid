@@ -139,7 +139,7 @@ fn write_input(
                 ButtonMode::Hold => bindings.keys_pressed(action, &buttons),
                 ButtonMode::Toggle => toggled,
             };
-            let stick = gamepad::stick(&gamepads, Gamepad::left_stick);
+            let stick = gamepad::stick(&gamepads, Gamepad::left_stick, gameplay.stick_dead_zone);
             let direction = movement_direction(bindings, &buttons, stick, camera.yaw);
             // Stopping ends the run started with the gamepad.
             presses.pad.running &= direction != Vec2::ZERO;

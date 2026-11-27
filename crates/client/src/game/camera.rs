@@ -159,10 +159,11 @@ pub(super) fn orbit(
     let stick = if wheel.owns_stick() {
         Vec2::ZERO
     } else {
-        gamepad::stick(&gamepads, Gamepad::right_stick)
+        gamepad::stick(&gamepads, Gamepad::right_stick, gameplay.stick_dead_zone)
     };
     let stick = stick * stick.length() * Vec2::new(1.0, -1.0);
-    let mut rotation = (mouse + stick * STICK_LOOK_SPEED * time.delta_secs()) * aim_slowdown;
+    let stick_speed = STICK_LOOK_SPEED * gameplay.stick_sensitivity;
+    let mut rotation = (mouse + stick * stick_speed * time.delta_secs()) * aim_slowdown;
     if gameplay.invert_vertical_look {
         rotation.y = -rotation.y;
     }

@@ -171,6 +171,9 @@ swaps the two: the other action gets the previous one (none if the slot was unbo
 Start is `☰`, Select is `▭` (PlayStation) or `⧉` (Xbox), Nintendo's are `⊕` and `⊖`, the D-pad `✚`
 and the left stick `◉`. Typing (chat, name, server address) needs a keyboard.
 
+*Settings → Gameplay* sets how fast the right stick turns the camera (*Stick sensitivity*) and the
+dead zone of both sticks (*Stick dead zone*, 20 % by default: raise it if a stick drifts).
+
 ## Look and sound
 
 The game imitates a PS2-era open-world game, with the techniques of the time:

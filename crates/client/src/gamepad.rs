@@ -5,6 +5,7 @@
 //! gamepads, the pad types the keys they listen to.
 
 use crate::game::GameState;
+use crate::settings::Settings;
 use crate::settings_menu::BindingCapture;
 use bevy::input::ButtonState;
 use bevy::input::InputSystems;
@@ -15,9 +16,6 @@ use bevy::input_focus::{InputFocus, InputFocusVisible};
 use bevy::prelude::*;
 use bevy::text::EditableText;
 use bevy::window::PrimaryWindow;
-
-/// Sticks don't rest exactly at their center: below this tilt, they're not touched.
-const DEADZONE: f32 = 0.2;
 
 /// What is printed on the buttons. Buttons are told apart by where they are: [`GamepadButton::South`]
 /// is the bottom one, whatever its name.
@@ -126,14 +124,16 @@ fn follow_device(
     mouse: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
+    settings: Res<Settings>,
     mut active: ResMut<ActiveGamepad>,
 ) {
+    let dead_zone = settings.gameplay.stick_dead_zone;
     let used = gamepads.iter().find(|(pad, _)| {
         pad.get_just_pressed().next().is_some()
             // Held too: a direction held in the menus types its keys again and again.
             || pad.digital().get_pressed().next().is_some()
-            || tilt(pad.left_stick()) != Vec2::ZERO
-            || tilt(pad.right_stick()) != Vec2::ZERO
+            || tilt(pad.left_stick(), dead_zone) != Vec2::ZERO
+            || tilt(pad.right_stick(), dead_zone) != Vec2::ZERO
     });
     // The gamepad first: in menus, it types keys on the same frame (see `type_keys`).
     if let Some((pad, name)) = used {
@@ -148,23 +148,25 @@ fn follow_device(
     }
 }
 
-/// How far a stick is tilted (a length of at most 1), ignoring the dead zone around its center.
-fn tilt(raw: Vec2) -> Vec2 {
+/// How far a stick is tilted (a length of at most 1), ignoring the dead zone around its center:
+/// below that tilt, it isn't touched.
+fn tilt(raw: Vec2, dead_zone: f32) -> Vec2 {
     let length = raw.length();
-    if length <= DEADZONE {
+    if length <= dead_zone {
         return Vec2::ZERO;
     }
-    raw / length * ((length - DEADZONE) / (1.0 - DEADZONE)).min(1.0)
+    raw / length * ((length - dead_zone) / (1.0 - dead_zone)).min(1.0)
 }
 
 /// The tilt of a stick on whichever gamepad pushes it the furthest.
 pub(crate) fn stick<'a>(
     gamepads: impl IntoIterator<Item = &'a Gamepad>,
     read: fn(&Gamepad) -> Vec2,
+    dead_zone: f32,
 ) -> Vec2 {
     gamepads
         .into_iter()
-        .map(|gamepad| tilt(read(gamepad)))
+        .map(|gamepad| tilt(read(gamepad), dead_zone))
         .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
         .unwrap_or_default()
 }
@@ -354,11 +356,14 @@ mod tests {
 
     #[test]
     fn sticks_have_a_dead_zone_and_reach_full_tilt() {
-        assert_eq!(tilt(Vec2::splat(0.1)), Vec2::ZERO);
-        assert!(tilt(Vec2::X * 0.21).x < 0.02);
-        assert_eq!(tilt(Vec2::X), Vec2::X);
+        assert_eq!(tilt(Vec2::splat(0.1), 0.2), Vec2::ZERO);
+        assert!(tilt(Vec2::X * 0.21, 0.2).x < 0.02);
+        assert_eq!(tilt(Vec2::X, 0.2), Vec2::X);
         // Square gates report more than 1 in diagonals.
-        assert!((tilt(Vec2::ONE).length() - 1.0).abs() < 1e-6);
+        assert!((tilt(Vec2::ONE, 0.2).length() - 1.0).abs() < 1e-6);
+        // A drifting stick is silenced by a wider dead zone, which still reaches full tilt.
+        assert_eq!(tilt(Vec2::X * 0.3, 0.35), Vec2::ZERO);
+        assert_eq!(tilt(Vec2::X, 0.35), Vec2::X);
     }
 
     #[test]
@@ -401,6 +406,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(bevy::input::InputPlugin);
         app.init_resource::<Time>();
+        app.init_resource::<Settings>();
         app.init_resource::<AccumulatedMouseMotion>();
         app.init_resource::<AccumulatedMouseScroll>();
         plugin(&mut app);

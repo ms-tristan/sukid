@@ -20,6 +20,9 @@ use serde::{Deserialize, Serialize};
 use sukid_shared::names::PlayerName;
 
 pub(crate) const MOUSE_SENSITIVITY_RANGE: RangeInclusive<f32> = 0.1..=3.0;
+pub(crate) const STICK_SENSITIVITY_RANGE: RangeInclusive<f32> = 0.2..=3.0;
+/// Never zero: sticks don't rest exactly at their center.
+pub(crate) const STICK_DEAD_ZONE_RANGE: RangeInclusive<f32> = 0.05..=0.5;
 pub(crate) const INTERFACE_SCALE_RANGE: RangeInclusive<f32> = 0.75..=2.0;
 /// Vertical field of view, in degrees.
 pub(crate) const FIELD_OF_VIEW_RANGE: RangeInclusive<f32> = 35.0..=90.0;
@@ -42,6 +45,10 @@ pub(crate) struct Settings {
 pub(crate) struct GameplaySettings {
     /// Multiplies the camera's base rotation speed.
     pub mouse_sensitivity: f32,
+    /// Multiplies how fast the right stick of a gamepad turns the camera.
+    pub stick_sensitivity: f32,
+    /// How far a stick must be tilted to count, from 0 to 1: pads whose sticks drift need more.
+    pub stick_dead_zone: f32,
     pub invert_vertical_look: bool,
     pub run_mode: ButtonMode,
     pub crouch_mode: ButtonMode,
@@ -51,6 +58,8 @@ impl Default for GameplaySettings {
     fn default() -> Self {
         Self {
             mouse_sensitivity: 1.0,
+            stick_sensitivity: 1.0,
+            stick_dead_zone: 0.2,
             invert_vertical_look: false,
             run_mode: ButtonMode::Hold,
             crouch_mode: ButtonMode::Hold,
@@ -206,6 +215,16 @@ impl Settings {
             gameplay.mouse_sensitivity,
             MOUSE_SENSITIVITY_RANGE,
             defaults.gameplay.mouse_sensitivity,
+        );
+        gameplay.stick_sensitivity = clamp(
+            gameplay.stick_sensitivity,
+            STICK_SENSITIVITY_RANGE,
+            defaults.gameplay.stick_sensitivity,
+        );
+        gameplay.stick_dead_zone = clamp(
+            gameplay.stick_dead_zone,
+            STICK_DEAD_ZONE_RANGE,
+            defaults.gameplay.stick_dead_zone,
         );
         let hud = &mut self.hud;
         hud.interface_scale = clamp(

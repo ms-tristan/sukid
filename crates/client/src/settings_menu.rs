@@ -199,6 +199,26 @@ fn percentage(value: f32) -> String {
 
 const GAMEPLAY: &[SettingSpec] = &[
     SettingSpec {
+        label: "Stick sensitivity",
+        control: Control::Slider {
+            get: |settings| settings.gameplay.stick_sensitivity,
+            set: |settings, value| settings.gameplay.stick_sensitivity = value,
+            range: settings::STICK_SENSITIVITY_RANGE,
+            step: 0.1,
+            format: |value| format!("{value:.1}x"),
+        },
+    },
+    SettingSpec {
+        label: "Stick dead zone",
+        control: Control::Slider {
+            get: |settings| settings.gameplay.stick_dead_zone,
+            set: |settings, value| settings.gameplay.stick_dead_zone = value,
+            range: settings::STICK_DEAD_ZONE_RANGE,
+            step: 0.05,
+            format: percentage,
+        },
+    },
+    SettingSpec {
         label: "Mouse sensitivity",
         control: Control::Slider {
             get: |settings| settings.gameplay.mouse_sensitivity,
