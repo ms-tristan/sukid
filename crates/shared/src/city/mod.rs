@@ -21,7 +21,10 @@ use bevy::transform::components::Transform;
 
 use builder::CityBuilder;
 pub use builder::Solid;
-pub use elements::{DROP_LEDGE_TOP, DROP_TOWER_TOP};
+pub use elements::{
+    DROP_LEDGE_TOP, DROP_TOWER_TOP, GENTLE_RAMP_DEGREES, STEEP_RAMP_DEGREES, TRAINING_WALL_HEIGHTS,
+    gentle_ramp, steep_ramp, training_wall_foot,
+};
 use layout::CityPlan;
 
 pub const SQUARE: Vec2 = Vec2::new(120.0, 86.0);
@@ -87,6 +90,14 @@ pub enum Shape {
     Torus {
         minor: f32,
         major: f32,
+    },
+    /// A ramp: a box `length` long (along x) and `width` wide (along z), standing on y = 0, whose
+    /// top rises from `low` at -x to `high` at +x.
+    Ramp {
+        length: f32,
+        width: f32,
+        low: f32,
+        high: f32,
     },
 }
 

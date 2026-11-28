@@ -25,7 +25,8 @@ use sukid_shared::obstacles::{self, Obstacle};
 use sukid_shared::player::{self, GRAVITY, STRENGTH};
 use sukid_shared::props::{Grabbed, PropCaster, PropKind};
 use sukid_shared::protocol::{
-    Heading, Health, Orientation, PlayerId, Position, Stance, VerticalVelocity,
+    Heading, Health, HorizontalVelocity, JumpTiming, Orientation, PlayerId, Position, Stance,
+    Traversal, VerticalVelocity,
 };
 use sukid_shared::ragdoll::Corpse;
 
@@ -329,7 +330,13 @@ fn respawn(
         &mut Life,
         &mut Health,
         &mut Position,
-        &mut VerticalVelocity,
+        (
+            &mut VerticalVelocity,
+            &mut HorizontalVelocity,
+            &mut Stance,
+            &mut Traversal,
+            &mut JumpTiming,
+        ),
         &mut Motion,
         &mut Vitals,
         &mut PoseHistory,
@@ -340,7 +347,7 @@ fn respawn(
         mut life,
         mut health,
         mut position,
-        mut velocity,
+        (mut vertical_velocity, mut horizontal_velocity, mut stance, mut traversal, mut jump),
         mut motion,
         mut vitals,
         mut history,
@@ -357,7 +364,12 @@ fn respawn(
         *life = Life::Alive;
         *health = Health::full();
         position.0 = spawn;
-        velocity.0 = 0.0;
+        // Standing still: neither a fall, a slide nor a climb goes on from where it died.
+        vertical_velocity.0 = 0.0;
+        horizontal_velocity.0 = Vec2::ZERO;
+        *stance = Stance::Standing;
+        *traversal = Traversal::Free;
+        *jump = JumpTiming::default();
         motion.reset(spawn);
         *vitals = Vitals::default();
         history.0.clear();

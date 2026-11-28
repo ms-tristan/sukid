@@ -15,16 +15,18 @@ use sukid_server::{DiscoveryAddr, ServerListenAddr, ServerPlugin, ServerSettings
 use sukid_shared::aim::Aim;
 use sukid_shared::arena;
 use sukid_shared::chat::{ChatChannel, ChatLine, SendChat};
-use sukid_shared::city::DROP_TOWER_TOP;
+use sukid_shared::city::{DROP_TOWER_TOP, TRAINING_WALL_HEIGHTS, training_wall_foot};
 use sukid_shared::emotes::{Emote, EmoteKind, PlayEmote};
 use sukid_shared::inventory::{HotbarSlot, Inventory, SLOT_COUNT, SelectedSlot};
 use sukid_shared::items::{ItemKind, LastUse};
 use sukid_shared::life::{DeathCause, Life};
 use sukid_shared::names::PlayerName;
-use sukid_shared::player::{MAX_HEALTH, RADIUS, RUN_SPEED, WALK_SPEED, eye_position};
+use sukid_shared::player::{
+    GRAVITY, JUMP_SPEED, MAX_HEALTH, RADIUS, RUN_SPEED, WALK_SPEED, eye_position,
+};
 use sukid_shared::props::{Grabbed, PropKind};
 use sukid_shared::protocol::{
-    Actions, Health, Orientation, PlayerId, PlayerInput, Position, Stance,
+    Actions, Health, Orientation, PlayerId, PlayerInput, Position, Stance, Traversal,
 };
 use sukid_shared::ragdoll::{BodyPart, Corpse};
 use sukid_shared::voice::{
@@ -480,6 +482,25 @@ fn players_jump_crouch_and_run() {
             .is_some_and(|(_, position)| position.y == 0.0)
     });
 
+    // Letting the button go right after taking off hops: the server cuts the jump short.
+    harness.set_input_with_actions(a, Vec2::ZERO, Actions::JUMP);
+    harness.run_until("A to take off", |h| {
+        h.client_player(a, peer_a)
+            .is_some_and(|(_, predicted, _)| predicted.y > 0.05)
+    });
+    harness.set_input(a, Vec2::ZERO);
+    let mut apex = 0.0_f32;
+    harness.run_until("A's hop to land on the server", |h| {
+        let (_, position) = h.server_player(peer_a).unwrap();
+        apex = apex.max(position.y);
+        apex > 0.0 && position.y == 0.0
+    });
+    let full = JUMP_SPEED * JUMP_SPEED / (2.0 * GRAVITY);
+    assert!(
+        apex < 0.75 * full,
+        "hopped {apex} m, a full jump rises {full} m"
+    );
+
     // Crouching is replicated, to the other clients too.
     harness.set_input_with_actions(a, Vec2::ZERO, Actions::CROUCH);
     harness.run_until("B to see A crouch", |h| {
@@ -508,6 +529,59 @@ fn players_jump_crouch_and_run() {
     harness.run_until("A's prediction to match the server", |h| {
         h.client_player(a, peer_a)
             .is_some_and(|(_, predicted, _)| predicted.distance(end) < 0.01)
+    });
+}
+
+#[test]
+fn players_slide_and_climb() {
+    let mut harness = Harness::new();
+    let (a, peer_a) = harness.join();
+    let (b, _) = harness.join();
+    harness.run_until("B to see A", |h| h.client_player(b, peer_a).is_some());
+
+    // Running then crouching slides on: the server slides, and B sees the low body.
+    harness.teleport(a, peer_a, Vec3::new(2.0, 0.0, 160.0));
+    harness.set_input_with_actions(a, Vec2::NEG_Y, Actions::RUN);
+    harness.run_for(Duration::from_millis(500));
+    // As a gamepad does it: crouching ends the run.
+    harness.set_input_with_actions(a, Vec2::NEG_Y, Actions::CROUCH);
+    harness.run_until("B to see A slide", |h| {
+        h.stance(Some(b), peer_a) == Some(Stance::Sliding)
+    });
+    harness.run_until("A's slide to end", |h| {
+        h.stance(None, peer_a) == Some(Stance::Crouching)
+    });
+    harness.set_input_with_actions(a, Vec2::ZERO, Actions::CROUCH);
+    harness.run_for(Duration::from_millis(300));
+    let (_, stopped) = harness.server_player(peer_a).unwrap();
+    harness.run_until("A's prediction to match the server", |h| {
+        h.client_player(a, peer_a)
+            .is_some_and(|(_, predicted, _)| predicted.distance(stopped) < 0.02)
+    });
+
+    // Jumping towards a wall within reach climbs onto it, for everyone to see.
+    let index = 1;
+    let foot = training_wall_foot(index);
+    let top = foot.y + TRAINING_WALL_HEIGHTS[index];
+    harness.teleport(a, peer_a, foot - Vec3::X * (RADIUS + 0.1));
+    harness.set_input_with_actions(a, Vec2::X, Actions::JUMP);
+    harness.run_until("A to climb on the server", |h| {
+        matches!(h.player(None, peer_a), Some(Traversal::Climb(_)))
+    });
+    harness.set_input(a, Vec2::ZERO);
+    harness.run_until("B to see A climb", |h| {
+        matches!(h.player(Some(b), peer_a), Some(Traversal::Climb(_)))
+    });
+    harness.run_until("A to stand on the wall", |h| {
+        h.player(None, peer_a) == Some(Traversal::Free)
+            && h.server_player(peer_a)
+                .is_some_and(|(_, position)| (position.y - top).abs() < 1e-3)
+    });
+    let (_, on_top) = harness.server_player(peer_a).unwrap();
+    assert!(on_top.x > foot.x, "{on_top}");
+    harness.run_until("A's prediction to be on the wall too", |h| {
+        h.client_player(a, peer_a)
+            .is_some_and(|(_, predicted, _)| predicted.distance(on_top) < 0.02)
     });
 }
 

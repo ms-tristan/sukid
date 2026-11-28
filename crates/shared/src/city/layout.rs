@@ -95,6 +95,8 @@ impl CityPlan {
 
         // West of the square, where falls are tried out
         steps.push(Box::new(DropTower));
+        // East of the square, where slides and climbs are tried out
+        steps.push(Box::new(TrainingYard));
 
         // Benches along the square, facing inwards
         for x in [-45.0, -15.0, 15.0, 45.0] {

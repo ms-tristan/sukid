@@ -4,13 +4,14 @@
 //! inputs, so this module must stay deterministic: fixed timestep, no randomness, no local state.
 
 use crate::aim::Aiming;
-use crate::arena;
 use crate::life::Life;
 use crate::obstacles::{self, CONTACT_MARGIN, Obstacle};
 use crate::props::{Grabbed, PlayerContact, PropKind};
 use crate::protocol::{
-    Actions, Heading, Orientation, PlayerId, PlayerInput, Position, Stance, VerticalVelocity,
+    Actions, Climb, Heading, HorizontalVelocity, JumpTiming, Orientation, PlayerId, PlayerInput,
+    Position, Stance, Traversal, VerticalVelocity,
 };
+use crate::{arena, climb, slide};
 use avian3d::prelude::Collider;
 use bevy::prelude::*;
 use lightyear::prelude::input::native::ActionState;
@@ -34,10 +35,17 @@ pub const RADIUS: f32 = 0.4;
 pub const HEIGHT: f32 = 1.8;
 /// Height of a crouching player's body, in meters.
 pub const CROUCH_HEIGHT: f32 = 1.1;
+/// Height of a sliding player's body, in meters: lying back, feet first.
+pub const SLIDE_HEIGHT: f32 = 0.9;
 /// Health points a player spawns with and can never exceed.
 pub const MAX_HEALTH: f32 = 100.0;
 /// Height of a player's eyes below the top of its body, in meters.
 const EYES_BELOW_TOP: f32 = 0.2;
+/// How far below its feet the ground may drop for a player walking on it to stay on it, in meters:
+/// it walks down a ramp or a step instead of falling off it.
+const STEP_DOWN: f32 = 0.3;
+/// A player moved less than this far from where it was going was blocked on the way, in meters.
+const BLOCKED: f32 = 1e-4;
 /// How far from its eyes a player can grab props and pick up items, in meters.
 pub const REACH: f32 = 3.5;
 /// The force a player can pull props with, in newtons. As a prop weighs `mass × GRAVITY`, players
@@ -66,7 +74,10 @@ pub struct PlayerState {
     pub position: Position,
     pub heading: Heading,
     pub vertical_velocity: VerticalVelocity,
+    pub horizontal_velocity: HorizontalVelocity,
     pub stance: Stance,
+    pub traversal: Traversal,
+    pub jump: JumpTiming,
 }
 
 impl PlayerState {
@@ -81,6 +92,7 @@ pub const fn body_height(stance: Stance) -> f32 {
     match stance {
         Stance::Standing => HEIGHT,
         Stance::Crouching => CROUCH_HEIGHT,
+        Stance::Sliding => SLIDE_HEIGHT,
     }
 }
 
@@ -105,7 +117,10 @@ fn move_players(
             &mut Position,
             &mut Heading,
             &mut VerticalVelocity,
+            &mut HorizontalVelocity,
             &mut Stance,
+            &mut Traversal,
+            &mut JumpTiming,
             Option<&Life>,
         ),
         Without<PropKind>,
@@ -118,8 +133,18 @@ fn move_players(
         Option<&Grabbed>,
     )>,
 ) {
-    for (id, input, mut position, mut heading, mut vertical_velocity, mut stance, life) in
-        &mut players
+    for (
+        id,
+        input,
+        mut position,
+        mut heading,
+        mut vertical_velocity,
+        mut horizontal_velocity,
+        mut stance,
+        mut traversal,
+        mut jump,
+        life,
+    ) in &mut players
     {
         if life.is_some_and(|life| !life.is_alive()) {
             continue;
@@ -128,7 +153,10 @@ fn move_players(
             position: *position,
             heading: *heading,
             vertical_velocity: *vertical_velocity,
+            horizontal_velocity: *horizontal_velocity,
             stance: *stance,
+            traversal: *traversal,
+            jump: *jump,
         };
         let obstacles = props
             .iter()
@@ -149,7 +177,10 @@ fn move_players(
         position.set_if_neq(next.position);
         heading.set_if_neq(next.heading);
         vertical_velocity.set_if_neq(next.vertical_velocity);
+        horizontal_velocity.set_if_neq(next.horizontal_velocity);
         stance.set_if_neq(next.stance);
+        traversal.set_if_neq(next.traversal);
+        jump.set_if_neq(next.jump);
     }
 }
 
@@ -166,45 +197,83 @@ fn update_aiming(mut players: Query<(&ActionState<PlayerInput>, &mut Aiming, Opt
 /// Advances a player by `dt` seconds.
 ///
 /// - Crouching lasts while the button is held. It slows the player down, and wins over running.
-/// - A jump can only start from the ground or a prop. Holding the button jumps again on landing.
+/// - Crouching while running slides on (see [`slide`]), until friction stops the slide, the player
+///   jumps or lets crouch go; on steep ground, crouching slides even from standing still.
+/// - A jump can only start from the ground or a prop, or a moment after walking off one (see
+///   [`jump`](crate::jump)). A press shortly before landing jumps on landing, and so does holding
+///   the button. Letting it go while going up cuts the jump short.
+/// - Jumping towards a wall within reach climbs onto it, also during a jump (see [`climb`]).
 /// - Players keep control of their horizontal movement in the air.
 /// - Players turn to face where they move. While they aim or use something, they face where they
-///   aim at once: they never shoot or swing behind their back.
-/// - The city (see [`arena`]) and heavy props (`obstacles`) stop players, who can stand on them.
+///   aim at once: they never shoot or swing behind their back. Sliding, they face the slide, unless
+///   they aim behind it.
+/// - The city (see [`arena`]) and heavy props (`obstacles`) stop players, who can stand on them,
+///   and walk up and down ramps and steps.
 pub fn step<'a>(
     input: PlayerInput,
     state: PlayerState,
     obstacles: impl Iterator<Item = Obstacle<'a>> + Clone,
     dt: f32,
 ) -> PlayerState {
+    if let Traversal::Climb(climb) = state.traversal {
+        return climbing(input, state, climb, dt);
+    }
     let actions = input.actions();
-    let stance = if actions.contains(Actions::CROUCH) {
+    let direction = input.direction();
+    let on_ground = |feet: Vec3, stance| {
+        feet.y <= arena::ground(feet) || obstacles::supports(obstacles.clone(), feet, stance)
+    };
+    let grounded = state.vertical_velocity.0 <= 0.0 && on_ground(state.position.0, state.stance);
+    let held = actions.contains(Actions::JUMP);
+    let jumps = state.jump.jumps(held, grounded);
+    if held
+        && climb::can_grab(grounded, state.vertical_velocity.0)
+        && let Some(climb) = climb::find(state.position.0, direction, obstacles.clone())
+    {
+        return climbing(input, state, climb, dt);
+    }
+
+    let slide = (grounded && !jumps)
+        .then(|| {
+            let normal = ground_normal(state.position.0, state.stance, obstacles.clone());
+            let velocity = state.horizontal_velocity.0;
+            // A slide lasts while crouch is held: letting it go stands up, running if run is held.
+            let started = match state.stance {
+                _ if !actions.contains(Actions::CROUCH) => None,
+                Stance::Sliding => Some(velocity),
+                _ => slide::start(velocity, normal, state.stance == Stance::Standing),
+            };
+            started.and_then(|velocity| slide::glide(velocity, direction, normal, dt))
+        })
+        .flatten();
+    let stance = if slide.is_some() {
+        Stance::Sliding
+    } else if actions.contains(Actions::CROUCH) {
         Stance::Crouching
     } else {
         Stance::Standing
     };
-    let speed = match stance {
-        Stance::Crouching => CROUCH_SPEED,
-        Stance::Standing if actions.contains(Actions::RUN) => RUN_SPEED,
-        Stance::Standing => WALK_SPEED,
-    };
-    let stands = |feet: Vec3| {
-        feet.y <= arena::ground(feet) || obstacles::supports(obstacles.clone(), feet, stance)
-    };
+    let velocity = slide.unwrap_or_else(|| {
+        direction
+            * match stance {
+                Stance::Crouching | Stance::Sliding => CROUCH_SPEED,
+                Stance::Standing if actions.contains(Actions::RUN) => RUN_SPEED,
+                Stance::Standing => WALK_SPEED,
+            }
+    });
+    let stands = |feet: Vec3| on_ground(feet, stance);
 
-    let grounded = state.vertical_velocity.0 <= 0.0 && stands(state.position.0);
     // Semi-implicit Euler: update the velocity, then move with the new one.
-    let mut vertical_velocity = if grounded && actions.contains(Actions::JUMP) {
+    let vertical_velocity = if jumps {
         JUMP_SPEED - GRAVITY * dt
     } else if grounded {
         0.0
     } else {
         state.vertical_velocity.0 - GRAVITY * dt
     };
-    let direction = input.direction();
-    let horizontal = direction * speed * dt;
-    let displacement = Vec3::new(horizontal.x, vertical_velocity * dt, horizontal.y);
-    let moved = arena::clamp(state.position.0 + displacement);
+    let mut vertical_velocity = state.jump.cut(held, jumps, vertical_velocity);
+    let target = state.position.0 + Vec3::new(velocity.x, vertical_velocity, velocity.y) * dt;
+    let moved = arena::clamp(target);
     let pushed = obstacles::push_out(obstacles.clone(), moved, stance);
     // Obstacles may have pushed the player into a wall or the ground.
     let mut position = if pushed == moved {
@@ -219,10 +288,15 @@ pub fn step<'a>(
             vertical_velocity = -GRAVITY * dt;
         }
     } else {
+        let ground = arena::ground(position);
         // The walls of an obstacle aren't exactly vertical to floating-point numbers: sliding along
         // one must not lift the player off the ground.
-        let ground = arena::ground(position);
-        if position.y < ground + CONTACT_MARGIN {
+        let touches = position.y < ground + CONTACT_MARGIN;
+        // Walking down a ramp or a step keeps the player on the ground, unless a prop holds it.
+        let walks_down = grounded
+            && position.y - ground <= STEP_DOWN
+            && !obstacles::supports(obstacles.clone(), position, stance);
+        if touches || walks_down {
             position.y = ground;
         }
         // The ground, or the top of an obstacle, stops the fall.
@@ -231,28 +305,98 @@ pub fn step<'a>(
         }
     }
 
-    let heading = if actions.contains(Actions::USE) || actions.contains(Actions::AIM) {
-        input.aim().heading()
-    } else if direction == Vec2::ZERO {
-        state.heading
+    // A wall stops what goes into it: a slide carries on along it, or not at all.
+    let horizontal_velocity = if (position - target).xz().length() > BLOCKED {
+        ((position - state.position.0).xz() / dt).clamp_length_max(velocity.length())
     } else {
-        state
-            .heading
-            .rotated_towards(Heading::facing(direction), TURN_SPEED * dt)
+        velocity
+    };
+    // A slide goes feet first: the body faces it, and the arms aim anywhere in front of it. Only
+    // an aim behind it turns the body round.
+    let aims_ahead = input.aim().direction().xz().dot(velocity) >= 0.0;
+    let heading = if stance == Stance::Sliding && aims_ahead {
+        turn(
+            PlayerInput::new(direction, Actions::NONE),
+            state.heading,
+            velocity,
+            dt,
+        )
+    } else {
+        turn(input, state.heading, direction, dt)
     };
     PlayerState {
         position: Position(position),
         heading,
         vertical_velocity: VerticalVelocity(vertical_velocity),
+        horizontal_velocity: HorizontalVelocity(horizontal_velocity),
         stance,
+        traversal: Traversal::Free,
+        jump: state.jump.next(held, grounded, jumps),
     }
+}
+
+/// A tick of a climb: the player follows its path, and stands on the ledge once it's over.
+fn climbing(input: PlayerInput, state: PlayerState, climb: Climb, dt: f32) -> PlayerState {
+    let climb = climb.advanced();
+    let (stance, traversal) = if !climb.is_over() {
+        (Stance::Standing, Traversal::Climb(climb))
+    } else if input.actions().contains(Actions::CROUCH) {
+        (Stance::Crouching, Traversal::Free)
+    } else {
+        (Stance::Standing, Traversal::Free)
+    };
+    PlayerState {
+        position: Position(climb.position()),
+        heading: turn(input, state.heading, climb.direction(), dt),
+        vertical_velocity: VerticalVelocity(0.0),
+        horizontal_velocity: HorizontalVelocity(Vec2::ZERO),
+        stance,
+        traversal,
+        // Nothing to jump from up a wall: once on top, the player is on the ground again.
+        jump: JumpTiming {
+            held: input.actions().contains(Actions::JUMP),
+            ..JumpTiming::default()
+        },
+    }
+}
+
+/// Where a player faces after `dt` seconds going `towards` (on the ground plane): its aim at once
+/// while it aims or uses something, otherwise turning towards where it goes.
+fn turn(input: PlayerInput, heading: Heading, towards: Vec2, dt: f32) -> Heading {
+    let actions = input.actions();
+    if actions.contains(Actions::USE) || actions.contains(Actions::AIM) {
+        input.aim().heading()
+    } else if towards == Vec2::ZERO {
+        heading
+    } else {
+        heading.rotated_towards(Heading::facing(towards), TURN_SPEED * dt)
+    }
+}
+
+/// Which way the ground under a player at `feet` faces: a ramp of the city, a heavy prop, or the
+/// floor.
+fn ground_normal<'a>(
+    feet: Vec3,
+    stance: Stance,
+    obstacles: impl Iterator<Item = Obstacle<'a>>,
+) -> Vec3 {
+    let city = arena::ground(feet);
+    // On a prop above the city's ground, the prop is what the player stands on.
+    if feet.y > city + CONTACT_MARGIN
+        && let Some(normal) = obstacles::ground_normal(obstacles, feet, stance)
+    {
+        return normal;
+    }
+    arena::ground_normal(feet)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::aim::Aim;
+    use crate::city::{self, TRAINING_WALL_HEIGHTS};
     use crate::config::TICK_DURATION;
+    use crate::jump;
 
     const DT: f32 = 1.0 / 64.0;
 
@@ -328,7 +472,10 @@ mod tests {
             heading: Heading::new(0.5),
             ..default()
         };
-        assert_eq!(tick(PlayerInput::default(), state), state);
+        // Once on the ground for a tick (it may jump a moment after leaving it), nothing changes.
+        let settled = tick(PlayerInput::default(), state);
+        assert_eq!(settled.position, state.position);
+        assert_eq!(tick(PlayerInput::default(), settled), settled);
     }
 
     #[test]
@@ -390,19 +537,32 @@ mod tests {
         assert!(state.is_grounded());
     }
 
-    #[test]
-    fn jumps_rise_and_land() {
+    /// Jumps from the avenue, holding the button for `held` ticks. Returns the highest the feet
+    /// went, and how many ticks the jump lasted.
+    fn jump_for(held: usize) -> (f32, usize, PlayerState) {
         let jump = PlayerInput::new(Vec2::ZERO, Actions::JUMP);
         let mut state = tick(jump, on_avenue());
         assert!(!state.is_grounded());
         let mut apex = 0.0_f32;
         let mut ticks = 1;
         while !state.is_grounded() {
-            state = tick(PlayerInput::default(), state);
+            let input = if ticks < held {
+                jump
+            } else {
+                PlayerInput::default()
+            };
+            state = tick(input, state);
             apex = apex.max(state.position.y);
             ticks += 1;
             assert!(ticks < 200, "never landed");
         }
+        (apex, ticks, state)
+    }
+
+    #[test]
+    fn jumps_rise_and_land() {
+        // Held all the way up.
+        let (apex, ticks, state) = jump_for((JUMP_SPEED / GRAVITY / DT) as usize + 1);
         let expected_apex = JUMP_SPEED * JUMP_SPEED / (2.0 * GRAVITY);
         assert!((apex - expected_apex).abs() < 0.1, "apex {apex}");
         let expected_ticks = 2.0 * JUMP_SPEED / GRAVITY / DT;
@@ -412,6 +572,77 @@ mod tests {
         );
         assert_eq!(state.vertical_velocity.0, 0.0);
         assert_eq!(state.position.y, 0.0);
+    }
+
+    #[test]
+    fn a_tap_hops_and_holding_longer_jumps_higher() {
+        let full = (JUMP_SPEED / GRAVITY / DT) as usize + 1;
+        let apexes: Vec<f32> = [1, 6, 12, full].map(|held| jump_for(held).0).into();
+        assert!(apexes.is_sorted(), "{apexes:?}");
+        // A tap rises about a quarter as high as a full jump.
+        let (tap, full) = (apexes[0], apexes[3]);
+        assert!(tap < 0.35 * full && tap > 0.15 * full, "{tap} / {full}");
+    }
+
+    #[test]
+    fn players_can_still_jump_just_after_walking_off_an_edge() {
+        let crates = [TestCrate::new(0.0, 0.0)];
+        let walk = PlayerInput::from_direction(Vec2::X);
+        let jump = PlayerInput::new(Vec2::X, Actions::JUMP);
+        let on_top = PlayerState {
+            position: Position(START + Vec3::Y),
+            ..default()
+        };
+        let mut state = run_among(&crates, walk, on_top, 1);
+        while state.is_grounded() {
+            state = run_among(&crates, walk, state, 1);
+            assert!(state.position.x < START.x + 2.0, "never left the crate");
+        }
+        // Falling, a moment later: the jump still goes.
+        let falling = run_among(&crates, walk, state, usize::from(jump::COYOTE_TICKS) - 2);
+        assert!(falling.vertical_velocity.0 < 0.0);
+        let jumped = run_among(&crates, jump, falling, 1);
+        assert!(jumped.vertical_velocity.0 > 0.0, "{jumped:?}");
+        // Pressing again in the air doesn't jump twice.
+        let released = run_among(&crates, walk, jumped, 1);
+        let again = run_among(&crates, jump, released, 1);
+        assert!(again.vertical_velocity.0 < released.vertical_velocity.0);
+        // Too late.
+        let late = run_among(&crates, walk, state, usize::from(jump::COYOTE_TICKS) + 1);
+        assert!(late.position.y > 0.5, "{late:?}");
+        let fell = run_among(&crates, jump, late, 1);
+        assert!(fell.vertical_velocity.0 < 0.0, "{fell:?}");
+    }
+
+    /// Jumps high, then waits until the feet are below `height`, falling.
+    fn falling_to(height: f32) -> PlayerState {
+        let jump = PlayerInput::new(Vec2::ZERO, Actions::JUMP);
+        let mut state = run(jump, on_avenue(), 30);
+        while state.position.y > height || state.vertical_velocity.0 > 0.0 {
+            state = tick(PlayerInput::default(), state);
+        }
+        state
+    }
+
+    #[test]
+    fn a_press_just_before_landing_jumps_on_landing() {
+        let jump = PlayerInput::new(Vec2::ZERO, Actions::JUMP);
+        // A tap a few ticks before landing: the player hops as soon as it lands.
+        let tapped = tick(jump, falling_to(0.3));
+        let mut state = tapped;
+        let mut hopped = false;
+        for _ in 0..20 {
+            state = tick(PlayerInput::default(), state);
+            hopped |= state.vertical_velocity.0 > 0.0;
+        }
+        assert!(hopped, "{state:?}");
+        // A tap long before landing is forgotten.
+        let mut state = tick(jump, falling_to(1.2));
+        for _ in 0..40 {
+            state = tick(PlayerInput::default(), state);
+            assert!(state.vertical_velocity.0 <= 0.0, "{state:?}");
+        }
+        assert!(state.is_grounded());
     }
 
     #[test]
@@ -554,9 +785,193 @@ mod tests {
         assert_eq!(state.position.y, 0.0);
     }
 
+    /// Runs `input` until the player stops sliding, at most `max_ticks`. Returns the state then.
+    fn slide_out(input: PlayerInput, mut state: PlayerState, max_ticks: usize) -> PlayerState {
+        for _ in 0..max_ticks {
+            if state.stance != Stance::Sliding {
+                return state;
+            }
+            state = tick(input, state);
+        }
+        panic!("still sliding after {max_ticks} ticks: {state:?}");
+    }
+
+    /// Along the avenue, which is long: a slide across it would end in a house.
+    const NORTH: Vec2 = Vec2::NEG_Y;
+
+    #[test]
+    fn running_players_who_crouch_slide_on() {
+        let running = run(PlayerInput::new(NORTH, Actions::RUN), on_avenue(), 32);
+        // With a gamepad, crouching ends the run at once: the slide goes on with the speed.
+        let crouch = PlayerInput::new(NORTH, Actions::CROUCH);
+        let sliding = tick(crouch, running);
+        assert_eq!(sliding.stance, Stance::Sliding);
+        assert!(sliding.horizontal_velocity.length() > RUN_SPEED);
+        let stopped = slide_out(crouch, sliding, 64 * 3);
+        // Further than crouching for as long, slowing down all the way.
+        let distance = running.position.z - stopped.position.z;
+        assert!(distance > 7.0, "slid {distance} m");
+        assert_eq!(stopped.stance, Stance::Crouching);
+        assert!(stopped.is_grounded());
+        // Crouching on: no second slide.
+        assert_eq!(tick(crouch, stopped).stance, Stance::Crouching);
+        // Letting the button go ends the slide at once: the player runs on.
+        let run_on = PlayerInput::new(NORTH, Actions::RUN);
+        let released = tick(run_on, run(crouch, sliding, 8));
+        assert_eq!(released.stance, Stance::Standing);
+        assert!((released.horizontal_velocity.length() - RUN_SPEED).abs() < 1e-3);
+    }
+
+    #[test]
+    fn walking_or_standing_players_who_crouch_only_crouch() {
+        let crouch = PlayerInput::new(NORTH, Actions::CROUCH);
+        let walking = run(PlayerInput::from_direction(NORTH), on_avenue(), 32);
+        assert_eq!(tick(crouch, walking).stance, Stance::Crouching);
+        assert_eq!(tick(crouch, on_avenue()).stance, Stance::Crouching);
+    }
+
+    #[test]
+    fn jumping_ends_a_slide_and_walls_stop_it() {
+        let running = run(PlayerInput::new(NORTH, Actions::RUN), on_avenue(), 32);
+        let sliding = tick(PlayerInput::new(NORTH, Actions::CROUCH), running);
+        let jumped = tick(PlayerInput::new(NORTH, Actions::JUMP), sliding);
+        assert!(!jumped.is_grounded());
+        assert_eq!(jumped.stance, Stance::Standing);
+
+        // A crate a meter in front of the slide.
+        let ahead = START.z - running.position.z + 1.0 + RADIUS + 0.5;
+        let crates = [TestCrate::new(0.0, -ahead)];
+        let crouch = PlayerInput::new(NORTH, Actions::CROUCH);
+        let stopped = run_among(&crates, crouch, sliding, 32);
+        assert_eq!(stopped.stance, Stance::Crouching);
+        let face = crates[0].position.z + 0.5;
+        assert!(stopped.position.z > face + RADIUS - 0.02, "{stopped:?}");
+    }
+
+    #[test]
+    fn sliding_players_face_the_slide_unless_they_aim_behind_it() {
+        let running = run(PlayerInput::new(NORTH, Actions::RUN), on_avenue(), 64);
+        let facing = |state: PlayerState| state.heading.to_quat() * Vec3::NEG_Z;
+        let slide = |aim: Vec3| {
+            let input = PlayerInput::new(NORTH, Actions::CROUCH | Actions::AIM)
+                .with_aim(Aim::from_direction(aim));
+            run(input, running, 8)
+        };
+        // Aiming to the side: the arm aims, the body slides on, feet first.
+        let sideways = slide(Vec3::new(1.0, 0.0, -0.2));
+        assert_eq!(sideways.stance, Stance::Sliding);
+        assert!(
+            facing(sideways).distance(Vec3::NEG_Z) < 0.02,
+            "{sideways:?}"
+        );
+        // Aiming back: the body turns round.
+        let back = slide(Vec3::new(0.2, 0.0, 1.0));
+        assert!(facing(back).z > 0.9, "{back:?}");
+    }
+
+    #[test]
+    fn sliding_players_are_lowest() {
+        assert!(body_height(Stance::Sliding) < body_height(Stance::Crouching));
+        assert!(body_height(Stance::Sliding) > 2.0 * RADIUS);
+    }
+
+    /// Ticks along a ramp from `start` (on it, or at its top), towards `direction`.
+    fn on_ramp(at: Vec3) -> PlayerState {
+        PlayerState {
+            position: Position(at.with_y(arena::ground(at))),
+            ..default()
+        }
+    }
+
+    #[test]
+    fn players_walk_down_ramps_and_steps_without_falling() {
+        let (foot, top) = city::steep_ramp();
+        let mut state = on_ramp(top - Vec3::X * 0.5);
+        let walk = PlayerInput::from_direction(Vec2::NEG_X);
+        while state.position.x > foot.x {
+            state = tick(walk, state);
+            assert!(state.is_grounded(), "{state:?}");
+            assert_eq!(state.position.y, arena::ground(state.position.0));
+        }
+    }
+
+    #[test]
+    fn crouching_slides_down_the_steep_ramp_but_not_the_gentle_one() {
+        let crouch = PlayerInput::new(Vec2::ZERO, Actions::CROUCH);
+        let (foot, top) = city::steep_ramp();
+        let start = on_ramp(top - Vec3::X * 0.5);
+        let sliding = run(crouch, start, 16);
+        assert_eq!(sliding.stance, Stance::Sliding);
+        assert!(sliding.position.x < start.position.x - 0.1, "{sliding:?}");
+        // Down to the bottom, faster and faster, and on over the floor.
+        let stopped = slide_out(crouch, sliding, 64 * 10);
+        assert!(stopped.position.x < foot.x - 1.0, "{stopped:?}");
+
+        let (_, top) = city::gentle_ramp();
+        let start = on_ramp(top - Vec3::X * 0.5);
+        assert_eq!(tick(crouch, start).stance, Stance::Crouching);
+    }
+
+    #[test]
+    fn players_climb_onto_what_they_jump_towards() {
+        let crates = [TestCrate::new(1.4, 0.0)];
+        let climb = PlayerInput::new(Vec2::X, Actions::JUMP);
+        let first = run_among(&crates, climb, on_avenue(), 1);
+        assert!(matches!(first.traversal, Traversal::Climb(_)), "{first:?}");
+        // The climb goes on whatever the input, then the player stands on the crate.
+        let mut state = first;
+        for _ in 0..64 {
+            state = run_among(&crates, PlayerInput::default(), state, 1);
+            assert!(state.position.y <= 1.0 + 1e-6, "{state:?}");
+        }
+        assert_eq!(state.traversal, Traversal::Free);
+        assert!((state.position.y - 1.0).abs() < 1e-3, "{state:?}");
+        assert!(state.is_grounded());
+        assert!(state.position.x > START.x + 1.0);
+    }
+
+    #[test]
+    fn jumping_in_place_or_away_from_a_wall_only_jumps() {
+        let crates = [TestCrate::new(1.4, 0.0)];
+        for direction in [Vec2::ZERO, Vec2::NEG_X] {
+            let jump = PlayerInput::new(direction, Actions::JUMP);
+            let state = run_among(&crates, jump, on_avenue(), 1);
+            assert_eq!(state.traversal, Traversal::Free);
+            assert!(!state.is_grounded());
+        }
+    }
+
+    #[test]
+    fn players_catch_high_ledges_during_a_jump() {
+        let walls = TRAINING_WALL_HEIGHTS;
+        let index = walls.iter().position(|&h| h > climb::REACH).unwrap();
+        let foot = city::training_wall_foot(index);
+        let start = on_ramp(foot - Vec3::X * (RADIUS + 0.05));
+        let towards = PlayerInput::new(Vec2::X, Actions::JUMP);
+        let mut state = start;
+        let mut ticks = 0;
+        while !matches!(state.traversal, Traversal::Climb(_)) {
+            state = tick(towards, state);
+            ticks += 1;
+            assert!(ticks < 64, "never caught the ledge: {state:?}");
+        }
+        state = run(PlayerInput::default(), state, 64);
+        assert!(
+            (state.position.y - foot.y - walls[index]).abs() < 1e-3,
+            "{state:?}"
+        );
+        // The highest wall stays out of reach.
+        let foot = city::training_wall_foot(walls.len() - 1);
+        let mut state = on_ramp(foot - Vec3::X * (RADIUS + 0.05));
+        for _ in 0..128 {
+            state = tick(towards, state);
+            assert_eq!(state.traversal, Traversal::Free);
+        }
+    }
+
     #[test]
     fn eyes_are_inside_the_body() {
-        for stance in [Stance::Standing, Stance::Crouching] {
+        for stance in [Stance::Standing, Stance::Crouching, Stance::Sliding] {
             let eye = eye_position(Vec3::ZERO, stance);
             assert!(eye.y > 0.0 && eye.y < body_height(stance));
         }

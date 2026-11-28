@@ -22,8 +22,9 @@ use core::f32::consts::PI;
 use core::time::Duration;
 use lightyear::prelude::{Controlled, FrameInterpolate, PeerId, Predicted};
 use std::collections::VecDeque;
+use sukid_shared::config::TICK_DURATION;
 use sukid_shared::life::Life;
-use sukid_shared::protocol::{Heading, PlayerId, Position, Stance, VerticalVelocity};
+use sukid_shared::protocol::{Heading, PlayerId, Position, Stance, Traversal, VerticalVelocity};
 use sukid_shared::ragdoll::Corpse;
 use sukid_shared::{arena, player};
 
@@ -45,7 +46,16 @@ const LEFT_ARM_BONES: [&str; 4] = [
 /// The bones gestures turn the upper body and the head with.
 const SPINE_BONES: [&str; 3] = ["mixamorig:Spine", "mixamorig:Neck", "mixamorig:Head"];
 /// The glTF animation names of the character's clips, in the order of [`Clip`].
-const CLIPS: [&str; 6] = ["idle", "walk", "run", "jump", "crouch_idle", "crouch_walk"];
+const CLIPS: [&str; 8] = [
+    "idle",
+    "walk",
+    "run",
+    "jump",
+    "crouch_idle",
+    "crouch_walk",
+    "slide",
+    "climb",
+];
 /// A player moving away from where it faces (aiming while walking backwards) plays its walk
 /// backwards: this is how far from facing its movement must be, as the cosine of the angle.
 const BACKWARDS: f32 = -0.3;
@@ -79,6 +89,8 @@ const GROUND_MARGIN: f32 = 0.01;
 const RISE_THRESHOLD: f32 = 0.001;
 /// How long one clip takes to give way to the next.
 const CLIP_BLEND: Duration = Duration::from_millis(200);
+/// Slides and climbs are quick: their clips take over faster.
+const QUICK_BLEND: Duration = Duration::from_millis(80);
 
 /// Marks the player entities whose visuals were spawned.
 #[derive(Component)]
@@ -111,6 +123,8 @@ struct Motion {
     heading_towards: Vec2,
     /// How long the player has been on the ground, in seconds.
     grounded_for: f32,
+    /// Where the climb the clip plays started, to restart it for the next one.
+    climb_from: Option<Vec3>,
 }
 
 impl Motion {
@@ -161,6 +175,10 @@ struct Footing {
 /// The clip for a player moving at `speed`; `previous` is the clip it was playing. Changing clip
 /// restarts the animation, so the thresholds are different to enter and to leave a clip.
 fn choose_clip(previous: Clip, speed: f32, grounded: bool, stance: Stance) -> Clip {
+    // Sliding is on the ground, whatever the bumps.
+    if stance == Stance::Sliding {
+        return Clip::Slide;
+    }
     if !grounded {
         return Clip::Jump;
     }
@@ -207,6 +225,23 @@ enum Clip {
     Jump,
     CrouchIdle,
     CrouchWalk,
+    Slide,
+    Climb,
+}
+
+impl Clip {
+    /// Whether it's a walk the legs can play backwards.
+    fn is_gait(self) -> bool {
+        matches!(self, Clip::Walk | Clip::Run | Clip::CrouchWalk)
+    }
+
+    /// How long it takes to replace the previous one.
+    fn blend(self) -> Duration {
+        match self {
+            Clip::Slide | Clip::Climb => QUICK_BLEND,
+            _ => CLIP_BLEND,
+        }
+    }
 }
 
 /// The right hand of a player, where what it holds is shown: a child of the player entity,
@@ -276,6 +311,8 @@ pub(super) struct CharacterAssets {
     gltf: Handle<Gltf>,
     graph: Handle<AnimationGraph>,
     nodes: Vec<AnimationNodeIndex>,
+    /// The climb's clip, which plays over the duration of each climb.
+    climb: Handle<AnimationClip>,
 }
 
 fn load_character(mut commands: Commands, assets: Res<AssetServer>) {
@@ -284,6 +321,7 @@ fn load_character(mut commands: Commands, assets: Res<AssetServer>) {
         gltf: assets.load(CHARACTER_MODEL),
         graph: default(),
         nodes: Vec::new(),
+        climb: default(),
     });
 }
 
@@ -349,6 +387,7 @@ fn setup_character(
             .all(|name| gltf.named_animations.contains_key(*name))
     {
         let clips = CLIPS.map(|name| gltf.named_animations[name].clone());
+        character.climb = clips[Clip::Climb as usize].clone();
         let (graph, nodes) = AnimationGraph::from_clips(clips);
         character.graph = graphs.add(graph);
         character.nodes = nodes;
@@ -477,18 +516,26 @@ fn zone_color(zone: &str) -> Color {
     }
 }
 
-/// Idle, walk, run or jump, standing or crouching, from how the player moves.
+/// Idle, walk, run or jump, standing or crouching, slide or climb, from how the player moves.
 fn animate(
     time: Res<Time>,
     character: Res<CharacterAssets>,
-    mut players: Query<(&Transform, &VerticalVelocity, &Stance, &mut Motion, &Rig)>,
+    clips: Res<Assets<AnimationClip>>,
+    mut players: Query<(
+        &Transform,
+        &VerticalVelocity,
+        &Stance,
+        &Traversal,
+        &mut Motion,
+        &Rig,
+    )>,
     mut animation_players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 || character.nodes.is_empty() {
         return;
     }
-    for (transform, vertical_velocity, stance, mut motion, &Rig(rig)) in &mut players {
+    for (transform, vertical_velocity, stance, traversal, mut motion, &Rig(rig)) in &mut players {
         let position = transform.translation;
         let step = motion
             .last
@@ -510,25 +557,49 @@ fn animate(
             grounded,
             jump_started,
         } = motion.footing(dt, on_ground, lifted);
-        let clip = choose_clip(motion.clip, speed, grounded, *stance);
+        let climb = match traversal {
+            Traversal::Climb(climb) => Some(*climb),
+            Traversal::Free => None,
+        };
+        let clip = if climb.is_some() {
+            Clip::Climb
+        } else {
+            choose_clip(motion.clip, speed, grounded, *stance)
+        };
         let node = character.nodes[clip as usize];
         // Walking away from where it faces: the legs walk backwards.
         let facing = (transform.rotation * Vec3::NEG_Z).xz();
-        let backwards = facing.dot(motion.heading_towards) < BACKWARDS;
+        let backwards = clip.is_gait() && facing.dot(motion.heading_towards) < BACKWARDS;
         let Ok((mut animation_player, mut transitions)) = animation_players.get_mut(rig) else {
             continue;
         };
         // Only recorded once it can be played: the next choice depends on the clip playing.
         motion.clip = clip;
-        if !animation_player.is_playing_animation(node) {
-            let active = transitions.play(&mut animation_player, node, CLIP_BLEND);
+        let new_climb = climb.is_some_and(|climb| motion.climb_from != Some(climb.from));
+        motion.climb_from = climb.map(|climb| climb.from);
+        if let Some(climb) = climb {
+            if new_climb || !animation_player.is_playing_animation(node) {
+                // The clip lasts as long as the climb, from where the climb is (others see it
+                // arrive a little late, and a climb may follow another one at once).
+                let length = clips
+                    .get(&character.climb)
+                    .map_or(1.0, |clip| clip.duration());
+                let seconds = f32::from(climb.duration()) * TICK_DURATION.as_secs_f32();
+                let active = transitions.play(&mut animation_player, node, clip.blend());
+                active.replay();
+                active
+                    .set_speed(length / seconds)
+                    .seek_to(climb.progress() * length);
+            }
+        } else if !animation_player.is_playing_animation(node) {
+            let active = transitions.play(&mut animation_player, node, clip.blend());
             if clip == Clip::Jump {
                 active.seek_to(JUMP_CLIP_TAKEOFF);
             } else {
-                active.repeat();
+                active.set_speed(1.0).repeat();
             }
         } else if let Some(active) = animation_player.animation_mut(node)
-            && clip != Clip::Jump
+            && clip.is_gait()
         {
             let speed = if backwards { -1.0 } else { 1.0 };
             if active.speed() != speed {
@@ -720,6 +791,15 @@ mod tests {
         // Jumping out of a crouch jumps.
         let airborne = choose_clip(Clip::CrouchIdle, 0.0, false, Stance::Crouching);
         assert_eq!(airborne, Clip::Jump);
+    }
+
+    #[test]
+    fn sliding_players_slide_whatever_their_speed_and_footing() {
+        for (speed, grounded) in [(player::RUN_SPEED, true), (0.0, true), (2.0, false)] {
+            let clip = choose_clip(Clip::Run, speed, grounded, Stance::Sliding);
+            assert_eq!(clip, Clip::Slide);
+            assert!(!clip.is_gait(), "a slide never plays backwards");
+        }
     }
 
     #[test]

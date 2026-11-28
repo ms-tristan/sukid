@@ -41,8 +41,11 @@ items, and talk: text chat, emotes and proximity voice.
 - **Damage and death.** Items hurt players (shots are lag-compensated), so do long falls and heavy
   props falling on them. The dead leave a ragdoll that stays in the world as a prop, see their
   death on a fading screen, and come back at a spawn point after five seconds.
-- **Animated character.** Idle, walk, run, jump and crouch clips; items sit in the hand, and the
-  arm aims, raises, swings and reaches over the clips.
+- **Slides and climbs.** Crouching while running slides on, feet first, with a low hitbox; steep
+  ramps slide players down on their own. Jumping towards a wall within reach climbs onto it, also
+  by catching its ledge during a jump. Both are predicted like the rest of the movement.
+- **Animated character.** Idle, walk, run, jump, crouch, slide and climb clips; items sit in the
+  hand, and the arm aims, raises, swings and reaches over the clips.
 - **Names, chat, emotes and voice.** Names float above heads with the player's life bar. A text
   chat, five emotes (wave, cheer, point, shrug, dance) and push-to-talk proximity voice: a voice
   comes from the speaker's mouth, fades with the distance, and moves its head.
@@ -97,6 +100,9 @@ button.
 | Action | Default |
 | --- | --- |
 | Move, run, jump, crouch | <kbd>WASD</kbd>/arrows, <kbd>Left Shift</kbd>, <kbd>Space</kbd>, <kbd>Left Ctrl</kbd>/<kbd>C</kbd> |
+| Jump higher / hop | Hold <kbd>Space</kbd> longer / tap it |
+| Slide | Crouch while running (or on a steep ramp) |
+| Climb onto a wall | Move towards it and jump |
 | Look | Mouse |
 | Aim: face the crosshair, raise what you hold, zoom in | Hold right click |
 | Use the held item | Left click |
@@ -131,10 +137,25 @@ only drag heavy crates, and can't move the steel block. Heavy props block player
 climbed on.
 
 The bat, the hammer and the blaster hurt players (25, 45 and 20 health points). Falls of more than
-about 3.5 m hurt, from about 10 m they kill; a heavy crate or a steel block falling on a player
+about 4.7 m hurt, from about 10 m they kill; a heavy crate or a steel block falling on a player
 kills it too. To try them, climb the **drop tower** on the west of the square: a red step marks
 every 3 m, the 12 m platform is deadly, and its props can be pushed onto whoever stands on the dark
 stone below. From under its 3.6 m ledge, drag the heavy crate down onto yourself.
+
+Jumps are forgiving: you can still jump for about 0.1 s after walking off an edge, and a press up
+to about 0.1 s before landing jumps as soon as you land (holding the button jumps again on landing,
+too). The longer the button is held, the higher the jump: letting it go while going up halves the
+upward speed, so a tap hops about a quarter as high.
+
+Slides and climbs are tried out in the **training yard**, on the east of the square. A slide from a
+run covers up to about 9 m on flat ground, longer down a slope, shorter up one; it lasts while
+crouch is held, until it slows down: letting go stands up at once, running on if run is held.
+Jumping ends it too. Aiming and using items work during it. On a slope steep enough for gravity to beat friction (the yard's 35° ramp, not its 12°
+one), crouching slides even from standing still. Walls with a red top can be climbed from the
+ground (up to 2.3 m above the feet: the 1, 1.6 and 2.2 m ones); the 3 m wall only by catching its
+ledge during a jump; the 4 m one is out of reach. A climb needs room for a standing body on top,
+and can't catch a ledge while falling fast. During a climb, the hands hold the edge of the wall,
+whatever its height.
 
 Menus work with the keyboard alone: <kbd>Tab</kbd>/<kbd>Shift+Tab</kbd> or the up/down arrows move
 the focus, left/right adjust values and switch tabs (the bindings are a grid: up/down stay in a
@@ -176,7 +197,7 @@ In the bindings, the reset button only resets the device in use (*Reset gamepad*
 keyboard and mouse*), after asking to confirm.
 
 With a gamepad, crouching is always a toggle (players always respawn standing) and a run ends when
-you stop; running stands you up, jumping doesn't (the *Hold or toggle* settings are for the
+you stop; running stands you up, jumping doesn't, and standing up from a slide runs on (the *Hold or toggle* settings are for the
 keyboard). A button still held when a menu closes does nothing in game until pressed again. The
 sticks, Start and Select can't be rebound. While a binding waits for a button, Start (or Escape)
 cancels, keeping the previous one, and Select (or Delete) unbinds it. Giving an action a button
@@ -231,6 +252,9 @@ blender -b --factory-startup --python tools/blender/lowpoly_character.py -- sour
     crates/client/assets/models/characters/character.glb
 # Then its crouching clips, made from its standing ones (feet planted by inverse kinematics):
 blender -b --factory-startup --python tools/blender/crouch_clips.py -- \
+    crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
+# Then its slide and climb clips, key poses made from its idle one:
+blender -b --factory-startup --python tools/blender/traversal_clips.py -- \
     crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
 ```
 
@@ -331,6 +355,9 @@ crates/
 │   ├── config.rs     tick rate, default port, protocol version
 │   ├── protocol.rs   replicated components, input type, their registration
 │   ├── player.rs     movement rules, run by the server and by client-side prediction
+│   ├── jump.rs       jumps: coyote time, buffered presses, variable height
+│   ├── slide.rs      slides: starting one, friction and slopes, part of the movement rules
+│   ├── climb.rs      climbs: finding a ledge within reach, the path onto it
 │   ├── obstacles.rs  collisions of players with heavy props, part of the movement rules
 │   ├── aim.rs        where players aim, as sent in inputs
 │   ├── props.rs      kinds of props (shape, weight...), and finding the one aimed at
@@ -344,8 +371,8 @@ crates/
 │   ├── emotes.rs     kinds of emotes, what interrupts them
 │   ├── voice.rs      voice packets, PS-ADPCM codec
 │   ├── discovery.rs  LAN discovery packets (probe and announce), their wire format
-│   ├── city/         the town square and its streets (and the drop tower): layout, elements,
-│   │                 and their colliders
+│   ├── city/         the town square and its streets (the drop tower, the training yard):
+│   │                 layout, elements, and their colliders (boxes, cylinders, blocks, ramps)
 │   └── auth.rs       connect-token handshake (wire format)
 ├── server/     headless, authoritative server
 │   ├── network.rs    netcode server, token endpoint, links, graceful shutdown
@@ -379,14 +406,16 @@ crates/
     ├── ui.rs         palette, widgets and keyboard navigation (Bevy's headless widgets)
     ├── screen.rs     the 448-line picture, colour filter, composite-video pass, death and hurt
     ├── game/         city, players, props and held items (posed arms), bodies of the dead,
-    │                 death screen, camera, aiming, input, HUD, item wheel, vibrations, rendering (render, textures,
-    │                 atmosphere, coronas, blob shadows), impact sounds, name tags, chat, emotes
-    │                 and gestures, voice (microphone, playback)
+    │                 death screen, camera, aiming, input, HUD, item wheel, vibrations, hands
+    │                 holding ledges (grips), rendering (render, textures, atmosphere, coronas,
+    │                 blob shadows), impact sounds, name tags, chat, emotes and gestures, voice
+    │                 (microphone, playback)
     └── assets/
         ├── textures/   world textures, generated by tools/generate_textures.py
         ├── sounds/     WAV sounds and ambience, generated by tools/generate_sounds.py
         ├── models/     glTF models (the character is lightened by tools/blender/lowpoly_character.py,
-        │               its crouching clips made by tools/blender/crouch_clips.py)
+        │               its crouching clips made by tools/blender/crouch_clips.py, its slide and
+        │               climb clips by tools/blender/traversal_clips.py)
         ├── shaders/    the world's material (retro.wesl) and the screen pass (screen.wesl)
         └── fonts/      the interface's fonts (SIL Open Font License, see the OFL files), and the
                         gamepad symbols, made by tools/generate_button_font.py
@@ -398,7 +427,7 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
 ### Netcode
 
 - **Fixed timestep.** Both sides simulate at 64 Hz in `FixedUpdate`. Movement (walking, running,
-  jumping, crouching) is a pure function of the input and the player's state
+  jumping, crouching, sliding, climbing) is a pure function of the input and the player's state
   ([`player::step`](crates/shared/src/player.rs)), shared by both sides.
 - **Inputs only.** Each tick, a client records a [`PlayerInput`](crates/shared/src/protocol.rs)
   (8 bytes: direction, held buttons, hotbar slot and aim) that Lightyear sends with redundancy
@@ -408,7 +437,17 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   emotes (`Emote`) like any state, and forwards each voice packet to the players within 40 m. A
   name travels in the connect token and is replicated once (`PlayerName`).
 - **Authoritative server.** The server applies inputs and replicates `Position`, `Heading`,
-  `VerticalVelocity` and `Stance` at 32 Hz, as well as health, inventories and props.
+  `VerticalVelocity`, `HorizontalVelocity`, `Stance`, `Traversal` and `JumpTiming` at 32 Hz, as
+  well as health, inventories and props.
+- **Jump timing.** Coyote time, the jump buffer and variable height are counted in ticks by
+  `player::step` (`JumpTiming`: ticks left for each, and whether the button was held the tick
+  before, to tell a press and a release). The owner predicts them, and a rollback replays them.
+- **Slides and climbs.** They are part of the movement, so prediction and rollbacks cover them. A
+  slide keeps the speed it started with in `HorizontalVelocity` (a run that just ended still
+  slides, as when a gamepad's crouch ends the run), and its low body is `Stance::Sliding`, which
+  hits and aims use like the other stances. A climb is a path decided when it starts
+  (`Traversal::Climb`: from, to, ticks so far): the server finds the ledge itself, from the
+  position and the inputs, and others see the climb switch in step with the interpolated position.
 - **Prediction.** A client simulates its own player immediately; when the server's state for a
   past tick disagrees, Lightyear rolls back and replays the newer inputs, and the visual error is
   smoothed out over a few frames (correction). Frame interpolation smooths rendering between ticks.
@@ -453,8 +492,9 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   dropped (covered by the end-to-end test).
 - **Inputs can't cheat.** Inputs are quantized integers (no NaN/infinity), decoded to at most unit
   length; inputs with unknown button bits or hotbar slots are rejected; jumps only start from the
-  floor or a prop; and the server clamps positions to the arena: no speed hack, no flying, no
-  teleport.
+  floor or a prop; climbs only onto a ledge the server finds within reach, and slides only from
+  the speed the server simulated; and the server clamps positions to the arena: no speed hack, no
+  flying, no teleport.
 - **Names are sealed in the session.** The token issuer checks the name and writes it in the
   token's encrypted user data, which netcode hands back on connection: a client can't change its
   name nor take another's. Names and chat lines only keep characters the font draws safely (no

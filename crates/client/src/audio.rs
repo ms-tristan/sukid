@@ -55,6 +55,10 @@ pub(crate) enum SoundEffect {
     Footstep,
     Jump,
     Land,
+    /// A slide started.
+    Slide,
+    /// A climb started.
+    Climb,
     /// An item was put in the inventory.
     PickUp,
     /// An item was thrown.
@@ -72,7 +76,7 @@ pub(crate) enum SoundEffect {
 }
 
 impl SoundEffect {
-    const ALL: [Self; 15] = [
+    const ALL: [Self; 17] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -80,6 +84,8 @@ impl SoundEffect {
         Self::Footstep,
         Self::Jump,
         Self::Land,
+        Self::Slide,
+        Self::Climb,
         Self::PickUp,
         Self::Throw,
         Self::Select,
@@ -100,6 +106,8 @@ impl SoundEffect {
             Self::Footstep => "sounds/footstep.wav",
             Self::Jump => "sounds/jump.wav",
             Self::Land => "sounds/land.wav",
+            Self::Slide => "sounds/slide.wav",
+            Self::Climb => "sounds/climb.wav",
             Self::PickUp => "sounds/item_pick_up.wav",
             Self::Throw => "sounds/item_throw.wav",
             Self::Select => "sounds/item_select.wav",
@@ -117,6 +125,8 @@ impl SoundEffect {
             Self::Footstep
             | Self::Jump
             | Self::Land
+            | Self::Slide
+            | Self::Climb
             | Self::PickUp
             | Self::Throw
             | Self::Select

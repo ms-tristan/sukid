@@ -73,10 +73,25 @@ impl Plugin for ProtocolPlugin {
             .replicate()
             .predict()
             .with_rollback_condition(VerticalVelocity::should_rollback);
+        // Like the vertical velocity: what carries a slide on, which nobody else needs to see.
+        app.component::<HorizontalVelocity>()
+            .replicate()
+            .predict()
+            .with_rollback_condition(HorizontalVelocity::should_rollback);
         app.component::<Stance>()
             .replicate()
             .predict()
             .add_interpolation_with(Stance::interpolate);
+        // How the jump button was used, for coyote time, buffered jumps and variable heights: only
+        // the owner needs it, to replay its jumps.
+        app.component::<JumpTiming>().replicate().predict();
+        // Others see a climb too, to play it: it switches like the stance, in step with the
+        // interpolated position.
+        app.component::<Traversal>()
+            .replicate()
+            .predict()
+            .with_rollback_condition(Traversal::should_rollback)
+            .add_interpolation_with(Traversal::interpolate);
         // Carried items change on the server alone, but what the owner does with them is predicted.
         app.component::<Inventory>().replicate().predict();
         app.component::<SelectedSlot>().replicate().predict();
@@ -381,7 +396,34 @@ impl VerticalVelocity {
     }
 }
 
-/// The posture of a player's body.
+/// How fast a player moves on the ground plane (`x`, `z`), in meters per second.
+///
+/// Walking and running follow the input at once; a slide carries on with this velocity, slowed by
+/// friction and pushed by slopes (see [`crate::slide`]).
+#[derive(
+    Component,
+    Serialize,
+    Deserialize,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Reflect,
+    Deref,
+    DerefMut,
+)]
+pub struct HorizontalVelocity(pub Vec2);
+
+impl HorizontalVelocity {
+    const TOLERANCE: f32 = 1e-3;
+
+    fn should_rollback(confirmed: &Self, predicted: &Self) -> bool {
+        confirmed.distance_squared(predicted.0) > Self::TOLERANCE * Self::TOLERANCE
+    }
+}
+
+/// The posture of a player's body: its hitbox, where its eyes are, and its clips.
 #[derive(
     Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Reflect,
 )]
@@ -389,11 +431,68 @@ pub enum Stance {
     #[default]
     Standing,
     Crouching,
+    /// Sliding on the ground, feet first, leaning back.
+    Sliding,
 }
 
 impl Stance {
     /// A stance can't be blended: it switches when the interpolation timeline reaches the tick of
     /// the change, in step with the interpolated position.
+    fn interpolate(start: Self, end: Self, t: f32) -> Self {
+        if t < 1.0 { start } else { end }
+    }
+}
+
+/// When a player may jump, from what it did with the jump button (see [`crate::jump`]).
+#[derive(
+    Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Reflect,
+)]
+pub struct JumpTiming {
+    /// Ticks left to jump after walking off an edge (coyote time).
+    pub coyote: u8,
+    /// Ticks left for a press in the air to jump on landing (jump buffering).
+    pub buffer: u8,
+    /// Whether the button was held during the last tick: a press is a new hold, a release cuts a
+    /// jump short.
+    pub held: bool,
+}
+
+/// A move that takes over the player's body for a while, along a path decided when it starts.
+#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Reflect)]
+pub enum Traversal {
+    /// Moving on its own: walking, running, sliding, jumping or falling.
+    #[default]
+    Free,
+    /// Climbing onto a ledge (see [`crate::climb`]).
+    Climb(Climb),
+}
+
+/// A climb onto a ledge: from where, to where, and how far along it the player is.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Reflect)]
+pub struct Climb {
+    /// Where the feet were when the climb started.
+    pub from: Vec3,
+    /// Where they end up, on the ledge.
+    pub to: Vec3,
+    /// The ticks spent climbing so far.
+    pub ticks: u8,
+}
+
+impl Traversal {
+    /// Paths computed from positions that agree within their tolerance agree as well.
+    fn should_rollback(confirmed: &Self, predicted: &Self) -> bool {
+        match (confirmed, predicted) {
+            (Self::Free, Self::Free) => false,
+            (Self::Climb(a), Self::Climb(b)) => {
+                a.ticks != b.ticks
+                    || a.from.distance_squared(b.from) > Position::TOLERANCE * Position::TOLERANCE
+                    || a.to.distance_squared(b.to) > Position::TOLERANCE * Position::TOLERANCE
+            }
+            _ => true,
+        }
+    }
+
+    /// Like [`Stance`], a traversal switches when the interpolation timeline reaches its tick.
     fn interpolate(start: Self, end: Self, t: f32) -> Self {
         if t < 1.0 { start } else { end }
     }
@@ -743,5 +842,26 @@ mod tests {
             &VerticalVelocity(2.0),
             &VerticalVelocity(2.1)
         ));
+        let climb = Climb {
+            from: Vec3::ZERO,
+            to: Vec3::new(0.6, 1.2, 0.0),
+            ticks: 3,
+        };
+        let noisy = Climb {
+            to: climb.to + Vec3::splat(1e-5),
+            ..climb
+        };
+        let later = Climb { ticks: 4, ..climb };
+        let (climbing, free) = (Traversal::Climb(climb), Traversal::Free);
+        assert!(!Traversal::should_rollback(
+            &climbing,
+            &Traversal::Climb(noisy)
+        ));
+        assert!(Traversal::should_rollback(
+            &climbing,
+            &Traversal::Climb(later)
+        ));
+        assert!(Traversal::should_rollback(&climbing, &free));
+        assert!(!Traversal::should_rollback(&free, &free));
     }
 }

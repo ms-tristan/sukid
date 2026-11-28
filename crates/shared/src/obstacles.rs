@@ -13,7 +13,7 @@ use std::sync::LazyLock;
 /// A body this close to a surface touches it, in meters.
 pub const CONTACT_MARGIN: f32 = 0.01;
 /// Players can stand on surfaces whose normal goes up at least this much (45°).
-const MIN_STANDABLE_NORMAL: f32 = 0.7;
+pub const MIN_STANDABLE_NORMAL: f32 = 0.7;
 /// How far a player can be pushed out of obstacles in a tick, in meters. It's more than players
 /// move, so they never enter obstacles, but an obstacle landing on one doesn't teleport it.
 const MAX_PUSH: f32 = 0.2;
@@ -23,6 +23,7 @@ const MAX_PUSHES: usize = 4;
 /// The body of a player, a capsule centered on the origin.
 static STANDING_BODY: LazyLock<Collider> = LazyLock::new(|| body(Stance::Standing));
 static CROUCHING_BODY: LazyLock<Collider> = LazyLock::new(|| body(Stance::Crouching));
+static SLIDING_BODY: LazyLock<Collider> = LazyLock::new(|| body(Stance::Sliding));
 
 fn body(stance: Stance) -> Collider {
     Collider::capsule(
@@ -36,6 +37,7 @@ pub fn player_body(feet: Vec3, stance: Stance) -> (&'static Collider, Vec3) {
     let body: &'static Collider = match stance {
         Stance::Standing => &STANDING_BODY,
         Stance::Crouching => &CROUCHING_BODY,
+        Stance::Sliding => &SLIDING_BODY,
     };
     (body, feet + Vec3::Y * player::body_height(stance) / 2.0)
 }
@@ -126,6 +128,75 @@ pub fn supports<'a>(
     obstacles
         .filter_map(|obstacle| obstacle.contact(feet, stance, CONTACT_MARGIN))
         .any(|contact| contact.normal.y >= MIN_STANDABLE_NORMAL)
+}
+
+/// Which way the steepest obstacle a player at `feet` stands on faces, if it stands on one.
+///
+/// The steepest, whatever the order of the obstacles: a slope wins over a flat top it touches at
+/// the same time.
+pub fn ground_normal<'a>(
+    obstacles: impl Iterator<Item = Obstacle<'a>>,
+    feet: Vec3,
+    stance: Stance,
+) -> Option<Vec3> {
+    obstacles
+        .filter_map(|obstacle| obstacle.contact(feet, stance, CONTACT_MARGIN))
+        .map(|contact| contact.normal)
+        .filter(|normal| normal.y >= MIN_STANDABLE_NORMAL)
+        // Equally steep, the order of the components decides.
+        .min_by(|a, b| {
+            (a.y.total_cmp(&b.y))
+                .then(a.x.total_cmp(&b.x))
+                .then(a.z.total_cmp(&b.z))
+        })
+}
+
+/// The height of the first standable top of an obstacle met going straight down from `point`,
+/// at most `depth` meters below it. `Err` if `point` is inside an obstacle: there is no surface to
+/// reach there.
+pub fn surface_below<'a>(
+    obstacles: impl Iterator<Item = Obstacle<'a>>,
+    point: Vec3,
+    depth: f32,
+) -> Result<Option<f32>, Inside> {
+    let mut surface = None::<f32>;
+    for obstacle in obstacles {
+        // Solid: a line starting inside the obstacle stops at once.
+        let hit = obstacle.collider.cast_ray(
+            obstacle.position,
+            obstacle.orientation,
+            point,
+            Vec3::NEG_Y,
+            depth,
+            true,
+        );
+        match hit {
+            Some((0.0, _)) => return Err(Inside),
+            Some((distance, normal)) if normal.y >= MIN_STANDABLE_NORMAL => {
+                let top = point.y - distance;
+                surface = Some(surface.map_or(top, |highest| highest.max(top)));
+            }
+            _ => {}
+        }
+    }
+    Ok(surface)
+}
+
+/// A point is inside an obstacle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Inside;
+
+/// Whether a player at `feet` would be inside an obstacle, deeper than touching it.
+pub fn overlaps<'a>(
+    mut obstacles: impl Iterator<Item = Obstacle<'a>>,
+    feet: Vec3,
+    stance: Stance,
+) -> bool {
+    obstacles.any(|obstacle| {
+        obstacle
+            .contact(feet, stance, 0.0)
+            .is_some_and(|contact| contact.penetration > CONTACT_MARGIN)
+    })
 }
 
 /// Moves a player out of the obstacles it's in. Returns where its feet end up.

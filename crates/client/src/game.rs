@@ -13,6 +13,7 @@ mod crosshair;
 mod death;
 mod emotes;
 mod gestures;
+mod grips;
 mod held_items;
 mod hotbar;
 mod hud;
@@ -110,6 +111,7 @@ pub(crate) fn plugin(app: &mut App) {
         chat::plugin,
         emotes::plugin,
         gestures::plugin,
+        grips::plugin,
         voice::plugin,
     ));
     app.add_systems(

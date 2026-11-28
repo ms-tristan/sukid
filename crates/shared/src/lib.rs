@@ -2,8 +2,8 @@
 //!
 //! - [`config`]: tick rate, default port and protocol version.
 //! - [`protocol`]: the replicated components and the input type.
-//! - [`player`], [`obstacles`], [`items`], [`inventory`] and [`arena`]: the deterministic gameplay
-//!   rules. The server runs them to simulate the authoritative world, and each client runs the exact
+//! - [`player`], [`jump`], [`slide`], [`climb`], [`obstacles`], [`items`], [`inventory`] and [`arena`]: the
+//!   deterministic gameplay rules. The server runs them to simulate the authoritative world, and each client runs the exact
 //!   same code to predict its own player.
 //! - [`props`]: the physical objects of the world. Only the server simulates them.
 //! - [`life`] and [`ragdoll`]: damage, deaths, and the bodies dead players leave.
@@ -19,11 +19,13 @@ pub mod arena;
 pub mod auth;
 pub mod chat;
 pub mod city;
+pub mod climb;
 pub mod config;
 pub mod discovery;
 pub mod emotes;
 pub mod inventory;
 pub mod items;
+pub mod jump;
 pub mod life;
 pub mod names;
 pub mod obstacles;
@@ -31,6 +33,7 @@ pub mod player;
 pub mod props;
 pub mod protocol;
 pub mod ragdoll;
+pub mod slide;
 pub mod voice;
 
 use bevy::prelude::*;

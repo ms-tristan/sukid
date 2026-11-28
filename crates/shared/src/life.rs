@@ -15,9 +15,9 @@ use serde::{Deserialize, Serialize};
 /// How long a dead player waits before coming back, in ticks (5 seconds).
 pub const RESPAWN_DELAY: u32 = 5 * TICK_RATE_HZ as u32;
 
-/// Landing slower than this doesn't hurt, in meters per second: a fall of about 3.5 m. Jumping
-/// down from two stacked crates is safe.
-pub const SAFE_FALL_SPEED: f32 = 13.0;
+/// Landing slower than this doesn't hurt, in meters per second: a fall of about 4.7 m. Jumping
+/// down from two stacked crates, or from the top of a 3 m wall, is safe.
+pub const SAFE_FALL_SPEED: f32 = 15.0;
 /// Landing this fast kills, in meters per second: a fall of about 10 m.
 pub const LETHAL_FALL_SPEED: f32 = 22.0;
 
@@ -121,6 +121,7 @@ mod tests {
         // Jumping on the spot, or down from two crates (1.6 m, plus the jump's 1.3 m).
         assert_eq!(fall_damage(JUMP_SPEED), 0.0);
         assert_eq!(fall_damage(speed_after_falling(1.6 + 1.3)), 0.0);
+        assert_eq!(fall_damage(speed_after_falling(3.15 + 1.3)), 0.0);
         let six_meters = fall_damage(speed_after_falling(6.0));
         assert!(six_meters > 10.0 && six_meters < 60.0, "{six_meters}");
         assert_eq!(fall_damage(speed_after_falling(12.5)), MAX_HEALTH);
