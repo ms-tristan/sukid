@@ -6,7 +6,8 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
 ## Crates
 
 - `crates/shared` (`sukid_shared`): everything both sides must agree on: protocol, movement
-  rules (`player::step`), props, items, inventory, arena, auth wire format, constants.
+  rules (`player::step`, with `jump`, `slide` and `climb`), props, items, inventory, arena, auth
+  wire format, constants.
 - `crates/server` (`sukid_server`): headless authoritative server. Library + small `main.rs`.
 - `crates/client` (`sukid_client`): game client (menus, rendering, audio, HUD). Library + small
   `main.rs`. `ClientNetworkPlugin` runs headless, which the end-to-end test uses.
@@ -146,4 +147,6 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
 - `tools/blender/lowpoly_character.py`: lightens the character (`blender -b --python ...`).
 - `tools/blender/crouch_clips.py`: adds the crouching clips to the character (run it after the
   low-poly script).
+- `tools/blender/traversal_clips.py`: adds the slide and climb clips to the character (run it after
+  the crouch script).
 - `crates/server/Dockerfile`: packages a prebuilt `server` binary (CI passes it as the context).

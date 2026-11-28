@@ -61,6 +61,8 @@ struct ActionPresses {
 struct PadStance {
     running: bool,
     crouching: bool,
+    /// Crouching ended a run (to slide): standing up again runs on, until the player stops.
+    run_after_crouch: bool,
 }
 
 impl PadStance {
@@ -69,6 +71,12 @@ impl PadStance {
     fn press(&mut self, run: bool, crouch: bool) {
         if crouch {
             self.crouching = !self.crouching;
+            if self.crouching {
+                self.run_after_crouch = self.running;
+            } else {
+                self.running |= self.run_after_crouch;
+                self.run_after_crouch = false;
+            }
             self.running &= !self.crouching;
         }
         if run {
@@ -164,6 +172,7 @@ fn write_input(
             let direction = movement_direction(bindings, &buttons, stick, camera.yaw);
             // Stopping ends the run started with the gamepad.
             presses.pad.running &= direction != Vec2::ZERO;
+            presses.pad.run_after_crouch &= direction != Vec2::ZERO;
             let mut actions = presses
                 .tapped
                 .with(
@@ -268,8 +277,14 @@ mod tests {
         assert!(stance.running && !stance.crouching);
         stance.press(false, true);
         assert!(stance.crouching && !stance.running);
+        // Standing up from the crouch that ended a run (a slide) runs on.
         stance.press(false, true);
-        assert!(!stance.crouching);
+        assert!(!stance.crouching && stance.running);
+        // Not when the crouch didn't end a run.
+        stance.press(true, false);
+        stance.press(false, true);
+        stance.press(false, true);
+        assert!(!stance.crouching && !stance.running);
     }
 
     #[test]

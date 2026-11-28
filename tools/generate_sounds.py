@@ -188,6 +188,33 @@ def main():
         reverb(mix(sweep(90, 40, 0.18, decay=0.05), noise(0.14, 0.03, 0.9, 0.9, seed=3)), 0.18),
         peak=0.6,
     )
+    # Sliding: clothes and soles scraping the ground, fading as the slide slows down.
+    write(
+        "slide.wav",
+        reverb(
+            mix(
+                noise(0.9, None, 1.0, 0.72, seed=12),
+                noise(0.9, None, 0.6, 0.95, seed=13),
+                sweep(70, 50, 0.5, decay=0.2, amplitude=0.35),
+            ),
+            0.12,
+        ),
+        peak=0.4,
+    )
+    # Climbing: the hands slapping the ledge, then the body scuffing over it.
+    write(
+        "climb.wav",
+        reverb(
+            mix(
+                noise(0.05, 0.01, 1.0, 0.6, seed=14),
+                sweep(140, 90, 0.08, decay=0.02, amplitude=0.6),
+                noise(0.3, None, 0.7, 0.85, seed=15),
+                offsets=[0.0, 0.0, 0.14],
+            ),
+            0.12,
+        ),
+        peak=0.45,
+    )
     # Items. Picking up and selecting are the player's own business: no echo.
     write(
         "item_pick_up.wav",

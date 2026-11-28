@@ -25,6 +25,24 @@ pub enum Solid {
         center: Vec3,
         size: Vec3,
     },
+    /// A ramp standing on the ground: a box whose top slopes from `low` to `high` meters up,
+    /// rising towards `rises`, a unit vector along `x` or `z`.
+    Ramp {
+        center: Vec2,
+        half: Vec2,
+        low: f32,
+        high: f32,
+        rises: Vec2,
+    },
+}
+
+/// The dimensions of a ramp, in meters (see [`CityBuilder::ramp`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RampSize {
+    pub length: f32,
+    pub width: f32,
+    pub low: f32,
+    pub high: f32,
 }
 
 /// An index into the builder's groups: a shared transform for several shapes.
@@ -147,6 +165,38 @@ impl<'a> CityBuilder<'a> {
         self.solids.push(Solid::Block {
             center: world,
             size,
+        });
+    }
+
+    /// A ramp in the world (see [`Solid::Ramp`]): it rises from `low` to `high` meters over
+    /// `length`, towards `rises` (along `x` or `z`), and is `width` wide. `center` is its middle,
+    /// on the ground.
+    pub fn ramp(&mut self, paint: Paint, center: Vec2, rises: Vec2, size: RampSize) {
+        let RampSize {
+            length,
+            width,
+            low,
+            high,
+        } = size;
+        debug_assert!(rises.x == 0.0 || rises.y == 0.0, "ramps rise along an axis");
+        let shape = Shape::Ramp {
+            length,
+            width,
+            low,
+            high,
+        };
+        // The shape rises towards +x.
+        let turn = Quat::from_rotation_y(f32::atan2(-rises.y, rises.x));
+        let t = Transform::from_translation(Vec3::new(center.x, 0.0, center.y)).with_rotation(turn);
+        self.shape(Group::WORLD, paint, shape, t);
+        let along = rises.abs();
+        let half = (along * length + along.perp().abs() * width) / 2.0;
+        self.solids.push(Solid::Ramp {
+            center,
+            half,
+            low,
+            high,
+            rises,
         });
     }
 

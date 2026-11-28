@@ -17,7 +17,8 @@ use sukid_shared::life::Life;
 use sukid_shared::names::PlayerName;
 use sukid_shared::player::PlayerMovementSystems;
 use sukid_shared::protocol::{
-    Actions, Heading, Health, PlayerId, PlayerInput, Position, Stance, VerticalVelocity,
+    Actions, Heading, Health, HorizontalVelocity, JumpTiming, PlayerId, PlayerInput, Position,
+    Stance, Traversal, VerticalVelocity,
 };
 
 /// The system set where players act on the world, once they moved.
@@ -112,7 +113,10 @@ fn spawn_player(
                 Position(position),
                 Heading::default(),
                 VerticalVelocity::default(),
+                HorizontalVelocity::default(),
                 Stance::default(),
+                Traversal::default(),
+                JumpTiming::default(),
             ),
             (
                 Health::full(),

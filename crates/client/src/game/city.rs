@@ -638,6 +638,21 @@ fn mesh(shape: Shape) -> Mesh {
             .resolution(64)
             .into(),
         Shape::Torus { minor, major } => Torus::new(minor, major).into(),
+        Shape::Ramp {
+            length,
+            width,
+            low,
+            high,
+        } => {
+            let l = length / 2.0;
+            let profile = [
+                Vec2::new(-l, 0.0),
+                Vec2::new(l, 0.0),
+                Vec2::new(l, high),
+                Vec2::new(-l, low),
+            ];
+            extrusion(&profile, width)
+        }
     }
 }
 
