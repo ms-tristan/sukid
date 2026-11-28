@@ -7,12 +7,11 @@ use async_io::Timer;
 use async_net::{TcpListener, TcpStream};
 use bevy::prelude::*;
 use bevy::tasks::IoTaskPool;
-use core::net::SocketAddr;
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::net::{IpAddr, Ipv6Addr, SocketAddr};
 use core::time::Duration;
 use lightyear::netcode::{ConnectToken, Key, USER_DATA_BYTES};
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use sukid_shared::auth::{self, DenyReason, HANDSHAKE_TIMEOUT, TokenRequest, TokenResponse};
 use sukid_shared::config::PROTOCOL_ID;
 use sukid_shared::names::PlayerName;
@@ -23,6 +22,9 @@ pub(crate) const CONNECTION_TIMEOUT_SECS: i32 = 5;
 const TOKEN_EXPIRY_SECS: i32 = 30;
 /// Bounds the resources an attacker can tie up by opening connections without completing them.
 const MAX_CONCURRENT_HANDSHAKES: usize = 64;
+/// How many of those one source may hold, so that it can't keep everyone else out. Enough for
+/// players behind the same router, as a handshake only takes a moment.
+const MAX_HANDSHAKES_PER_SOURCE: usize = 8;
 
 /// Generates connect tokens for this server.
 pub(crate) struct TokenIssuer {
@@ -80,7 +82,7 @@ impl TokenIssuer {
 /// Serves token requests until the returned future is dropped.
 pub(crate) async fn serve(listener: TcpListener, issuer: TokenIssuer) {
     let issuer = Arc::new(issuer);
-    let handshakes = Arc::new(AtomicUsize::new(0));
+    let handshakes = Arc::new(Mutex::new(Vec::new()));
     loop {
         let (stream, peer) = match listener.accept().await {
             Ok(connection) => connection,
@@ -91,7 +93,7 @@ pub(crate) async fn serve(listener: TcpListener, issuer: TokenIssuer) {
                 continue;
             }
         };
-        let Some(slot) = HandshakeSlot::acquire(&handshakes) else {
+        let Some(slot) = HandshakeSlot::acquire(&handshakes, peer.ip()) else {
             debug!("Too many concurrent token requests, dropping {peer}");
             continue;
         };
@@ -114,24 +116,52 @@ async fn handshake(mut stream: TcpStream, issuer: &TokenIssuer) -> io::Result<()
     auth::send(&mut stream, &response).await
 }
 
+/// Who a connection comes from, for the per-source limit. An IPv6 host usually has a whole /64 to
+/// itself, so counting its addresses one by one would not limit it.
+fn source_of(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => Ipv6Addr::from_bits(v6.to_bits() & (!0 << 64)).into(),
+        v4 => v4,
+    }
+}
+
+/// The sources of the in-flight handshakes, one entry each: at most [`MAX_CONCURRENT_HANDSHAKES`].
+type Handshakes = Mutex<Vec<IpAddr>>;
+
 /// Counts an in-flight handshake for as long as it is alive.
-struct HandshakeSlot(Arc<AtomicUsize>);
+struct HandshakeSlot {
+    handshakes: Arc<Handshakes>,
+    source: IpAddr,
+}
 
 impl HandshakeSlot {
-    fn acquire(counter: &Arc<AtomicUsize>) -> Option<Self> {
-        if counter.fetch_add(1, Ordering::AcqRel) < MAX_CONCURRENT_HANDSHAKES {
-            Some(Self(counter.clone()))
-        } else {
-            counter.fetch_sub(1, Ordering::AcqRel);
-            None
+    fn acquire(handshakes: &Arc<Handshakes>, peer: IpAddr) -> Option<Self> {
+        let source = source_of(peer);
+        let mut held = lock(handshakes);
+        let from_source = held.iter().filter(|&&other| other == source).count();
+        if held.len() >= MAX_CONCURRENT_HANDSHAKES || from_source >= MAX_HANDSHAKES_PER_SOURCE {
+            return None;
         }
+        held.push(source);
+        Some(Self {
+            handshakes: handshakes.clone(),
+            source,
+        })
     }
 }
 
 impl Drop for HandshakeSlot {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
+        let mut held = lock(&self.handshakes);
+        if let Some(index) = held.iter().position(|&other| other == self.source) {
+            held.swap_remove(index);
+        }
     }
+}
+
+/// The list stays consistent even if a thread panicked while holding it: each change is one call.
+fn lock(handshakes: &Handshakes) -> MutexGuard<'_, Vec<IpAddr>> {
+    handshakes.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]
@@ -180,13 +210,31 @@ mod tests {
 
     #[test]
     fn limits_concurrent_handshakes() {
-        let counter = Arc::new(AtomicUsize::new(0));
-        let slots: Vec<_> = (0..MAX_CONCURRENT_HANDSHAKES)
-            .map(|_| HandshakeSlot::acquire(&counter).unwrap())
+        let handshakes = Arc::default();
+        let ip = |host: u8| IpAddr::from([203, 0, 113, host]);
+        // One source can only take its share...
+        let mut slots: Vec<_> = (0..MAX_HANDSHAKES_PER_SOURCE)
+            .map(|_| HandshakeSlot::acquire(&handshakes, ip(1)).unwrap())
             .collect();
-        assert!(HandshakeSlot::acquire(&counter).is_none());
+        assert!(HandshakeSlot::acquire(&handshakes, ip(1)).is_none());
+        // ... which leaves room for others, up to the total.
+        slots.extend(
+            (MAX_HANDSHAKES_PER_SOURCE..MAX_CONCURRENT_HANDSHAKES)
+                .map(|i| HandshakeSlot::acquire(&handshakes, ip(2 + i as u8)).unwrap()),
+        );
+        assert!(HandshakeSlot::acquire(&handshakes, ip(200)).is_none());
         drop(slots);
-        assert_eq!(counter.load(Ordering::Acquire), 0);
-        assert!(HandshakeSlot::acquire(&counter).is_some());
+        assert!(lock(&handshakes).is_empty());
+        assert!(HandshakeSlot::acquire(&handshakes, ip(1)).is_some());
+    }
+
+    #[test]
+    fn ipv6_sources_are_counted_by_network() {
+        let source = |ip: &str| source_of(ip.parse().unwrap());
+        assert_eq!(source("2001:db8:1:2::1"), source("2001:db8:1:2:ffff::9"));
+        assert_ne!(source("2001:db8:1:2::1"), source("2001:db8:1:3::1"));
+        // An IPv4 client of a dual-stack socket keeps its own address.
+        assert_eq!(source("::ffff:203.0.113.7"), source("203.0.113.7"));
+        assert_ne!(source("::ffff:203.0.113.7"), source("::ffff:203.0.113.8"));
     }
 }

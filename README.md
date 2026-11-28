@@ -301,6 +301,21 @@ LAN discovery also needs **UDP 7778** (the game's port plus one) open in the fir
 logs a warning and runs without discovery, which never stops the game. A server on another port
 than 7777 is still found, since the answer carries the game's port.
 
+In the game, the **?** of the menu's LAN panel explains how to host on Windows, Linux (firewalld,
+or ufw and iptables) and macOS, with commands to copy: they open the ports for the time of a game
+where the system allows it. The game itself never changes a firewall.
+
+A client needs no open port to *join*, but to *find* servers it must accept their answers: they
+come from the server's own address, not the broadcast address the probe went to, so a stateful
+firewall (NixOS's, for one) sees new traffic and drops it. Accept UDP from source port 7778 on the
+local network, for instance on NixOS:
+
+```nix
+networking.firewall.extraInputRules = ''
+  ip saddr 192.168.0.0/16 udp sport 7778 accept
+'';
+```
+
 ### Client
 
 ```sh
@@ -402,6 +417,7 @@ crates/
 │   └── auth.rs       connect-token handshake (wire format)
 ├── server/     headless, authoritative server
 │   ├── network.rs    netcode server, token endpoint, links, graceful shutdown
+│   ├── netcode_log.rs  why connections fail, reported at a bounded rate
 │   ├── auth.rs       connect-token issuer
 │   ├── players.rs    spawns players, authorizes inputs
 │   ├── physics.rs    physics simulation of the props
@@ -422,6 +438,7 @@ crates/
 └── client/     game client
     ├── connection.rs connection lifecycle (token request, connect, disconnect)
     ├── menu.rs       main menu, with the list of LAN servers
+    ├── host_help.rs  the LAN panel's "?": how to host a game, per system
     ├── menu_prompts.rs   with a gamepad, the bar saying which buttons do what in the menus
     ├── gamepad.rs    gamepads, with gamepad/: pad styles and button names, which device is in
     │                 use, sticks, menus (typed as keys), ignored without focus
@@ -453,6 +470,7 @@ crates/
 
 The client and server crates are libraries with a small `main.rs`: `ServerPlugin` and
 `ClientNetworkPlugin` run headless, which is what the end-to-end test uses (and what bots would).
+[`vendor/`](vendor/README.md) holds patched copies of dependencies.
 
 ### Netcode
 
@@ -501,9 +519,11 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   life the player had then. Others see deaths and respawns interpolated, in step with the player's
   position. A respawn cuts the owner's view to the spawn point instead of smoothing the jump.
 - **LAN discovery.** Outside the game connection, while in the menu a client sends a probe every
-  2 s, broadcast to `255.255.255.255:7778` (and to `127.0.0.1:7778`, for a server on the same
-  machine). A server answers the sender with its name, players, game port and protocol id; the
-  client takes the server's IP from the packet. The format has its own magic and version, so it
+  2 s, broadcast to `255.255.255.255:7778`, to the broadcast address of each local network (like
+  `192.168.1.255:7778`: a VPN routes `255.255.255.255` into its tunnel, not this one) and to
+  `127.0.0.1:7778`, for a server on the same machine. A server answers the sender with its name,
+  players, game port and protocol id; the client takes the server's IP from the packet, and lists a
+  server on its own machine once, as `127.0.0.1`. The format has its own magic and version, so it
   isn't part of `PROTOCOL_REVISION`: a change to it bumps its own version.
 - **Creatures.** Only the server simulates them, every tick: they sense who is around, decide what
   to do, and move under the same rules as players' bodies (zombies with `player::step` itself).
@@ -544,8 +564,15 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   strength, cooldowns, inventory sizes and damage. The interpolation delay a client reports for lag
   compensation is capped at 250 ms. An item is only picked up once, even when two players go
   for it on the same tick.
-- **Bounded handshake.** The token endpoint caps message sizes, concurrent handshakes and their
-  duration. Lightyear bounds how far input ticks may be from the server's.
+- **Bounded handshake.** The token endpoint caps message sizes, concurrent handshakes (64, of
+  which one IPv4 address or IPv6 /64 may hold 8) and their duration. Lightyear bounds how far
+  input ticks may be from the server's.
+- **Strangers don't pile up.** Any datagram from a new address makes Lightyear create a link: the
+  server drops those not authenticated within 5 s, and silences the lines they would log (new
+  addresses, malformed packets). What an operator needs to know (a full server, a token already in
+  use, rejected packets) is reported at most once every 10 s per kind. A patched `lightyear_udp`
+  ([`vendor/`](vendor/README.md)) then forgets the address. A heavy flood still costs while it
+  lasts: nothing limits the rate of datagrams.
 - **Discovery can't be used to amplify.** Probes are padded to 64 bytes and an answer is never
   larger, so a spoofed probe can't make a server send more traffic at a victim than it received.
   Packets are parsed by hand (no allocation from their content, nothing trusted), and a server
@@ -559,7 +586,8 @@ Before going to production:
   matchmaking) sharing `SUKID_PRIVATE_KEY` with the game servers. `TokenResponse::Denied` is the
   place to refuse banned or unauthenticated players; a backend writes the account's name in the
   token's user data (`PlayerName::to_user_data`).
-- Add per-IP rate limiting in front of the token endpoint if it is exposed to the internet.
+- Add per-IP rate limiting in front of the token endpoint if it is exposed to the internet: the
+  built-in limits don't stop an attack from many addresses, and the UDP port has no rate limit.
 - Inventories are replicated to every client, to show what players hold: a modified client can read
   what is in the other slots. Hide them with a visibility filter if that matters.
 

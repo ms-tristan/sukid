@@ -10,6 +10,7 @@ pub mod connection;
 pub mod discovery;
 mod game;
 mod gamepad;
+mod host_help;
 mod menu;
 mod menu_prompts;
 mod microphone;
@@ -84,6 +85,7 @@ impl Plugin for ClientPlugin {
             gamepad::plugin,
             menu_prompts::plugin,
             menu::plugin,
+            host_help::plugin,
             game::plugin,
         ));
         if self.auto_connect {

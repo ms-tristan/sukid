@@ -16,6 +16,7 @@ mod emotes;
 mod grabs;
 mod items;
 mod level;
+mod netcode_log;
 mod network;
 mod npcs;
 mod physics;
@@ -60,6 +61,7 @@ impl Plugin for ServerPlugin {
             discovery::plugin,
             ragdolls::plugin,
             npcs::plugin,
+            netcode_log::plugin,
         ))
         .add_plugins((
             allowance::plugin,

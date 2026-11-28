@@ -57,7 +57,12 @@ fn main() -> AppExit {
             MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(TICK_DURATION)),
             LogPlugin {
                 // `lightyear_debug` traces are very verbose, and include events clients can trigger.
-                filter: "info,lightyear_debug=off".into(),
+                // Anyone could flood the log through the other two: the UDP endpoint logs every new
+                // address (its errors still show), and netcode warns about every malformed packet
+                // (`netcode_log` reports those, at a bounded rate).
+                filter: "info,lightyear_debug=off,lightyear_udp::endpoint=error,\
+                         lightyear_netcode::error=error"
+                    .into(),
                 ..default()
             },
             StatesPlugin,
