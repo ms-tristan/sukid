@@ -52,7 +52,9 @@ fn main() -> AppExit {
             MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(TICK_DURATION)),
             LogPlugin {
                 // `lightyear_debug` traces are very verbose, and include events clients can trigger.
-                filter: "info,lightyear_debug=off".into(),
+                // The UDP endpoint logs a line for any datagram from a new address: anyone could
+                // flood the log. A failure to bind is reported by our own `network` module.
+                filter: "info,lightyear_debug=off,lightyear_udp::endpoint=off".into(),
                 ..default()
             },
             StatesPlugin,

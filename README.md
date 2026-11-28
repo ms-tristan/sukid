@@ -467,8 +467,12 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   strength, cooldowns, inventory sizes and damage. The interpolation delay a client reports for lag
   compensation is capped at 250 ms. An item is only picked up once, even when two players go
   for it on the same tick.
-- **Bounded handshake.** The token endpoint caps message sizes, concurrent handshakes and their
-  duration. Lightyear bounds how far input ticks may be from the server's.
+- **Bounded handshake.** The token endpoint caps message sizes, concurrent handshakes (64, of
+  which one IPv4 address or IPv6 /64 may hold 8) and their duration. Lightyear bounds how far
+  input ticks may be from the server's.
+- **Strangers don't pile up.** Any datagram from a new address makes Lightyear create a link: the
+  server drops those not authenticated within 5 s, and silences the line each one would log.
+  Lightyear's UDP endpoint still remembers the address (a few dozen bytes, until shutdown).
 - **Discovery can't be used to amplify.** Probes are padded to 64 bytes and an answer is never
   larger, so a spoofed probe can't make a server send more traffic at a victim than it received.
   Packets are parsed by hand (no allocation from their content, nothing trusted), and a server
@@ -482,7 +486,8 @@ Before going to production:
   matchmaking) sharing `SUKID_PRIVATE_KEY` with the game servers. `TokenResponse::Denied` is the
   place to refuse banned or unauthenticated players; a backend writes the account's name in the
   token's user data (`PlayerName::to_user_data`).
-- Add per-IP rate limiting in front of the token endpoint if it is exposed to the internet.
+- Add per-IP rate limiting in front of the token endpoint if it is exposed to the internet: the
+  built-in limits don't stop an attack from many addresses, and the UDP port has no rate limit.
 - Inventories are replicated to every client, to show what players hold: a modified client can read
   what is in the other slots. Hide them with a visibility filter if that matters.
 

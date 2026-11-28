@@ -16,6 +16,14 @@ use sukid_shared::config::{PROTOCOL_ID, TICK_DURATION};
 /// A shorter interval reduces the interpolation delay of remote players at the cost of bandwidth.
 const REPLICATION_INTERVAL: Duration = Duration::from_nanos(2 * TICK_DURATION.as_nanos() as u64);
 
+/// How long a link may stay unauthenticated. A netcode handshake takes a few round trips, and
+/// Lightyear creates a link for any datagram from a new address, junk included.
+const AUTHENTICATION_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// When a link appeared, in real time since startup.
+#[derive(Component)]
+struct LinkedAt(Duration);
+
 /// The address the server actually listens on (the OS picks the port if the settings ask for `0`).
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ServerListenAddr(pub SocketAddr);
@@ -27,6 +35,7 @@ struct TokenEndpoint(#[expect(dead_code, reason = "only held for its drop")] Tas
 pub(crate) fn plugin(app: &mut App) {
     app.insert_resource(ReplicationMetadata::new(REPLICATION_INTERVAL));
     app.add_systems(Startup, (start, check_started).chain());
+    app.add_systems(Update, drop_unauthenticated_links);
     app.add_observer(enable_replication);
     // Disconnect clients cleanly (instead of letting them time out) when the app exits.
     app.add_systems(PostUpdate, stop_on_exit.before(ConnectionSystems::Send));
@@ -98,8 +107,26 @@ fn check_started(
 ///
 /// A link is created as soon as a datagram arrives from a new address, but nothing is replicated
 /// to it until netcode has authenticated it (`Connected`).
-fn enable_replication(trigger: On<Add<LinkOf>>, mut commands: Commands) {
-    commands.entity(trigger.entity).insert(ReplicationSender);
+fn enable_replication(trigger: On<Add<LinkOf>>, time: Res<Time<Real>>, mut commands: Commands) {
+    commands
+        .entity(trigger.entity)
+        .insert((ReplicationSender, LinkedAt(time.elapsed())));
+}
+
+/// Without this, every address that ever sent a datagram would cost an entity until shutdown.
+///
+/// shortcut: Lightyear's UDP endpoint still remembers the address (a few dozen bytes), and offers
+/// no way to forget it; revisit when upgrading Lightyear. Its next datagram gets a new link.
+fn drop_unauthenticated_links(
+    time: Res<Time<Real>>,
+    links: Query<(Entity, &LinkedAt), (With<LinkOf>, Without<Connected>)>,
+    mut commands: Commands,
+) {
+    for (link, &LinkedAt(since)) in &links {
+        if time.elapsed().saturating_sub(since) >= AUTHENTICATION_TIMEOUT {
+            commands.entity(link).try_despawn();
+        }
+    }
 }
 
 fn stop_on_exit(
