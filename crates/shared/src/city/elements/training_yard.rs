@@ -77,9 +77,16 @@ impl Element for TrainingYard {
             b.block(g, Paint::Stone, center, size);
             b.solid_block(g, center, size);
             // A red cap on the walls within reach from the ground.
-            if height <= crate::climb::REACH {
+            let capped = height <= crate::climb::REACH;
+            if capped {
                 let cap = Vec3::new(WALL_DEPTH, 0.04, WALL_WIDTH);
                 b.block(g, Paint::Tile, center.with_y(top + 0.02), cap);
+            }
+            // Along the front edge of the top.
+            let surface = if capped { top + 0.04 } else { top };
+            for side in [-1.0, 1.0] {
+                let at = Vec3::new(foot.x + 0.15, surface, foot.z + side * WALL_WIDTH / 3.0);
+                b.perch(g, at);
             }
         }
         for ((start, end), z, depth) in [

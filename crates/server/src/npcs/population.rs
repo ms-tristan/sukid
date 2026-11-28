@@ -1,0 +1,235 @@
+//! How many creatures live in the city: those missing appear where they live, out of players'
+//! sight, and the dead go once their body has taken their place.
+
+use super::locomotion::free_ground;
+use super::{Brains, NpcSpawn};
+use crate::settings::ServerSettings;
+use bevy::prelude::*;
+use core::f32::consts::PI;
+use core::str::FromStr;
+use lightyear::prelude::{LocalTimeline, Tick};
+use sukid_shared::city::rng::Rng;
+use sukid_shared::config::TICK_RATE_HZ;
+use sukid_shared::life::Life;
+use sukid_shared::npc::{Npc, NpcKind};
+use sukid_shared::protocol::{Heading, PlayerId, Position};
+
+/// How often the census is taken, in ticks (half a second).
+const CENSUS_EVERY: u32 = TICK_RATE_HZ as u32 / 2;
+/// A creature that died is replaced after this long, in seconds.
+const REPLACEMENT_DELAY: f32 = 30.0;
+/// New creatures appear this far from every player, at least, if a place can be found, in meters.
+const OUT_OF_SIGHT: f32 = 30.0;
+/// How many places are tried for each new creature.
+const TRIES: usize = 24;
+/// A dead creature stays this long, in ticks: until clients show its body instead (they show it a
+/// little in the past).
+const HANDOVER_TICKS: i32 = TICK_RATE_HZ as i32;
+
+pub(super) fn plugin(app: &mut App) {
+    app.add_systems(FixedUpdate, (take_census, despawn_the_dead));
+}
+
+/// How many creatures of each kind live in the city.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Population([usize; NpcKind::ALL.len()]);
+
+impl Default for Population {
+    /// As many as each kind's definition says.
+    fn default() -> Self {
+        Self(NpcKind::ALL.map(|kind| kind.definition().population))
+    }
+}
+
+impl Population {
+    /// No creature at all.
+    pub const fn none() -> Self {
+        Self([0; NpcKind::ALL.len()])
+    }
+
+    /// The same, with `count` of `kind`.
+    pub fn with(mut self, kind: NpcKind, count: usize) -> Self {
+        self.0[kind as usize] = count;
+        self
+    }
+
+    pub fn of(&self, kind: NpcKind) -> usize {
+        self.0[kind as usize]
+    }
+}
+
+/// Changes to the default population, as `kind=count` pairs separated by commas, such as
+/// `zombie=0,cat=10`.
+impl FromStr for Population {
+    type Err = PopulationError;
+
+    fn from_str(changes: &str) -> Result<Self, Self::Err> {
+        let mut population = Self::default();
+        for change in changes.split(',').map(str::trim).filter(|c| !c.is_empty()) {
+            let (name, count) = change
+                .split_once('=')
+                .ok_or_else(|| PopulationError::Syntax(change.to_owned()))?;
+            let kind = NpcKind::ALL
+                .into_iter()
+                .find(|kind| kind.name() == name.trim())
+                .ok_or_else(|| PopulationError::UnknownKind(name.trim().to_owned()))?;
+            let count = count
+                .trim()
+                .parse()
+                .map_err(|_| PopulationError::Syntax(change.to_owned()))?;
+            population = population.with(kind, count);
+        }
+        Ok(population)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PopulationError {
+    #[error("expected `kind=count`, got `{0}`")]
+    Syntax(String),
+    #[error("no creature is called `{0}` (pigeon, cat, zombie)")]
+    UnknownKind(String),
+}
+
+/// When each kind may get a new creature, in seconds of the server's clock.
+#[derive(Default)]
+struct Census {
+    taken: bool,
+    next: [f32; NpcKind::ALL.len()],
+    spawned: u64,
+}
+
+fn take_census(
+    time: Res<Time<Fixed>>,
+    timeline: Res<LocalTimeline>,
+    settings: Res<ServerSettings>,
+    brains: Res<Brains>,
+    creatures: Query<(&Npc, &Life)>,
+    players: Query<&Position, With<PlayerId>>,
+    mut census: Local<Census>,
+    mut commands: Commands,
+) {
+    if census.taken && !timeline.tick().0.is_multiple_of(CENSUS_EVERY) {
+        return;
+    }
+    let now = time.elapsed_secs();
+    let mut rng = Rng::new(census.spawned ^ u64::from(timeline.tick().0));
+    for kind in NpcKind::ALL {
+        let living = creatures
+            .iter()
+            .filter(|(npc, life)| npc.kind == kind && life.is_alive())
+            .count();
+        let wanted = settings.npcs.of(kind);
+        // At first, all at once; then one at a time, a while after the last time there were
+        // enough of them.
+        let taken = census.taken;
+        let next = &mut census.next[kind as usize];
+        let missing = if !taken {
+            wanted.saturating_sub(living)
+        } else if living >= wanted {
+            *next = now + REPLACEMENT_DELAY;
+            0
+        } else if now >= *next {
+            *next = now + REPLACEMENT_DELAY;
+            1
+        } else {
+            0
+        };
+        let Some(brain) = brains.0.get(&kind) else {
+            continue;
+        };
+        for _ in 0..missing {
+            let Some(feet) = place(brain.habitat, &players, &mut rng) else {
+                continue;
+            };
+            let variants = kind.definition().variants.max(1);
+            census.spawned += 1;
+            let spawn = NpcSpawn {
+                npc: Npc {
+                    kind,
+                    variant: rng.pick(usize::from(variants)) as u8,
+                },
+                feet,
+                heading: Heading::new(rng.range(-PI, PI)),
+                seed: census.spawned.wrapping_mul(0x9e37_79b9_7f4a_7c15),
+            };
+            spawn.spawn(&brains, &mut commands);
+        }
+    }
+    census.taken = true;
+}
+
+/// A free place in the creature's habitat, as far from players as possible.
+fn place(
+    habitat: fn(&mut Rng) -> Vec3,
+    players: &Query<&Position, With<PlayerId>>,
+    rng: &mut Rng,
+) -> Option<Vec3> {
+    let nearest_player = |feet: Vec3| {
+        players
+            .iter()
+            .map(|player| player.distance(feet))
+            .fold(f32::MAX, f32::min)
+    };
+    let mut best: Option<(Vec3, f32)> = None;
+    for _ in 0..TRIES {
+        let Some(feet) = free_ground(habitat(rng).xz()) else {
+            continue;
+        };
+        let distance = nearest_player(feet);
+        if distance >= OUT_OF_SIGHT {
+            return Some(feet);
+        }
+        if best.is_none_or(|(_, best)| distance > best) {
+            best = Some((feet, distance));
+        }
+    }
+    best.map(|(feet, _)| feet)
+}
+
+/// Once a creature's body is there for everyone to see, the creature goes.
+fn despawn_the_dead(
+    timeline: Res<LocalTimeline>,
+    creatures: Query<(Entity, &Life), With<Npc>>,
+    mut commands: Commands,
+) {
+    let now: Tick = timeline.tick();
+    for (entity, life) in &creatures {
+        if let Some(death) = life.death()
+            && now - death.tick > HANDOVER_TICKS
+        {
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn populations_are_read_from_kind_count_pairs() {
+        let default = Population::default();
+        assert_eq!(
+            default.of(NpcKind::Cat),
+            NpcKind::Cat.definition().population
+        );
+        let changed: Population = " zombie=0, cat=10 ".parse().unwrap();
+        assert_eq!(changed.of(NpcKind::Zombie), 0);
+        assert_eq!(changed.of(NpcKind::Cat), 10);
+        assert_eq!(changed.of(NpcKind::Pigeon), default.of(NpcKind::Pigeon));
+        assert_eq!("".parse::<Population>(), Ok(default));
+        assert!(matches!(
+            "dog=3".parse::<Population>(),
+            Err(PopulationError::UnknownKind(_))
+        ));
+        assert!(matches!(
+            "cat=many".parse::<Population>(),
+            Err(PopulationError::Syntax(_))
+        ));
+        assert!(matches!(
+            "cat".parse::<Population>(),
+            Err(PopulationError::Syntax(_))
+        ));
+    }
+}

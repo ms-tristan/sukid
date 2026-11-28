@@ -12,6 +12,7 @@ use bevy::math::ops;
 use bevy::prelude::*;
 use sukid_shared::aim::Aim;
 use sukid_shared::life::Life;
+use sukid_shared::npc::{NpcCaster, NpcHit, petted};
 use sukid_shared::obstacles;
 use sukid_shared::player;
 use sukid_shared::props::{Grabbed, PropCaster, PropHit};
@@ -27,6 +28,8 @@ pub(super) enum Target {
     Nothing,
     /// Within reach.
     Prop(PropHit),
+    /// A creature to pet, within reach.
+    Creature(NpcHit),
     /// The player already holds a prop.
     Grabbing,
 }
@@ -90,6 +93,7 @@ pub(super) struct Aiming<'w, 's> {
     grabbed: Query<'w, 's, &'static Grabbed>,
     props: PropCaster<'w, 's>,
     bodies: Bodies<'w, 's>,
+    creatures: NpcCaster<'w, 's>,
 }
 
 impl Aiming<'_, '_> {
@@ -101,7 +105,7 @@ impl Aiming<'_, '_> {
         let point = match self.held_distance() {
             // The held prop follows the crosshair: it must not be what the player aims at.
             Some(distance) => crosshair.point_at_distance(distance),
-            None => crosshair.point_on_surface(&self.props, &self.bodies, me),
+            None => crosshair.point_on_surface(&self.props, &self.bodies, &self.creatures, me),
         };
         Some(Aim::from_direction(point - eye))
     }
@@ -111,10 +115,14 @@ impl Aiming<'_, '_> {
             return Target::Grabbing;
         }
         // Through the encoded aim: that's the only one the server knows.
-        self.viewpoints()
-            .zip(self.aim())
-            .and_then(|((_, eye), aim)| self.props.target(eye, aim))
-            .map_or(Target::Nothing, Target::Prop)
+        let Some(((_, eye), aim)) = self.viewpoints().zip(self.aim()) else {
+            return Target::Nothing;
+        };
+        let prop = self.props.target(eye, aim);
+        match petted(self.creatures.target(eye, aim), prop) {
+            Some(creature) => Target::Creature(creature),
+            None => prop.map_or(Target::Nothing, Target::Prop),
+        }
     }
 
     /// The camera, as it was when the player last saw the crosshair, and the player's eyes.
@@ -153,10 +161,19 @@ impl Crosshair {
         }
     }
 
-    /// The first point of the line on a prop, a player (but `me`) or the city.
-    fn point_on_surface(&self, props: &PropCaster, bodies: &Bodies, me: Entity) -> Vec3 {
+    /// The first point of the line on a prop, a player (but `me`), a creature or the city.
+    fn point_on_surface(
+        &self,
+        props: &PropCaster,
+        bodies: &Bodies,
+        creatures: &NpcCaster,
+        me: Entity,
+    ) -> Vec3 {
         let length = props.line_length(self.start, self.direction, MAX_AIM_DISTANCE);
         let length = first_body(bodies, me, self.start, self.direction, length).unwrap_or(length);
+        let length = creatures
+            .cast(self.start, self.direction, length, 0.0)
+            .map_or(length, |hit| hit.distance);
         self.start + self.direction * length
     }
 
@@ -216,9 +233,12 @@ mod tests {
         let me = app.world_mut().spawn_empty().id();
         let mut point = |camera: Transform| {
             app.world_mut()
-                .run_system_once(move |props: PropCaster, bodies: Bodies| {
-                    Crosshair::new(&camera, Vec3::Y * 1.6).point_on_surface(&props, &bodies, me)
-                })
+                .run_system_once(
+                    move |props: PropCaster, bodies: Bodies, creatures: NpcCaster| {
+                        Crosshair::new(&camera, Vec3::Y * 1.6)
+                            .point_on_surface(&props, &bodies, &creatures, me)
+                    },
+                )
                 .unwrap()
         };
         let on_crate = point(Transform::from_xyz(0.6, 1.5, 4.0));

@@ -10,6 +10,7 @@ use lightyear::prelude::PeerId;
 use lightyear::prelude::input::native::ActionState;
 use sukid_shared::inventory::{Inventory, SelectedSlot};
 use sukid_shared::life::Life;
+use sukid_shared::npc::{NpcCaster, petted};
 use sukid_shared::obstacles::{self, Obstacle};
 use sukid_shared::player::{self, GRAVITY, REACH, STRENGTH};
 use sukid_shared::props::{Grabbed, PropCaster, PropKind};
@@ -48,6 +49,7 @@ fn start_grabs(
         &Life,
     )>,
     caster: PropCaster,
+    creatures: NpcCaster,
     props: Query<(&Position, &Orientation, &Collider, Has<Grabbed>), With<PropKind>>,
     mut commands: Commands,
 ) {
@@ -61,6 +63,10 @@ fn start_grabs(
         let Some(hit) = caster.target(eye, input.0.aim()) else {
             continue;
         };
+        // A click on a cat pets it (see `crate::npcs`).
+        if petted(creatures.target(eye, input.0.aim()), Some(hit)).is_some() {
+            continue;
+        }
         let Ok((position, orientation, collider, already_grabbed)) = props.get(hit.entity) else {
             continue;
         };

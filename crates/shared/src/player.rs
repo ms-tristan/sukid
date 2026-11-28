@@ -14,6 +14,7 @@ use crate::protocol::{
 use crate::{arena, climb, slide};
 use avian3d::prelude::Collider;
 use bevy::prelude::*;
+use lightyear::prelude::PeerId;
 use lightyear::prelude::input::native::ActionState;
 
 /// Ground speed of a walking player, in meters per second.
@@ -158,20 +159,7 @@ fn move_players(
             traversal: *traversal,
             jump: *jump,
         };
-        let obstacles = props
-            .iter()
-            .filter_map(|(kind, prop, orientation, collider, grabbed)| {
-                // Grabbed props go through their holder: players could ride them otherwise.
-                let held_by_player = grabbed.is_some_and(|grabbed| grabbed.by == id.0);
-                let blocks = kind.player_contact() == PlayerContact::Blocked && !held_by_player;
-                let reach = kind.definition().shape.bounding_radius() + HEIGHT;
-                let is_near = prop.distance_squared(state.position.0) < reach * reach;
-                (blocks && is_near).then_some(Obstacle {
-                    collider,
-                    position: prop.0,
-                    orientation: orientation.0,
-                })
-            });
+        let obstacles = blocking_props(props.iter(), state.position.0, Some(id.0));
         let next = step(input.0, state, obstacles, time.delta_secs());
         // Only write actual changes: unchanged components are not re-sent over the network.
         position.set_if_neq(next.position);
@@ -182,6 +170,34 @@ fn move_players(
         traversal.set_if_neq(next.traversal);
         jump.set_if_neq(next.jump);
     }
+}
+
+/// The props near `feet` that stop a body: those players can't walk through, but those `holder`
+/// holds (players could ride them otherwise).
+pub fn blocking_props<'a>(
+    props: impl Iterator<
+        Item = (
+            &'a PropKind,
+            &'a Position,
+            &'a Orientation,
+            &'a Collider,
+            Option<&'a Grabbed>,
+        ),
+    > + Clone,
+    feet: Vec3,
+    holder: Option<PeerId>,
+) -> impl Iterator<Item = Obstacle<'a>> + Clone {
+    props.filter_map(move |(kind, prop, orientation, collider, grabbed)| {
+        let held = grabbed.is_some_and(|grabbed| Some(grabbed.by) == holder);
+        let blocks = kind.player_contact() == PlayerContact::Blocked && !held;
+        let reach = kind.definition().shape.bounding_radius() + HEIGHT;
+        let is_near = prop.distance_squared(feet) < reach * reach;
+        (blocks && is_near).then_some(Obstacle {
+            collider,
+            position: prop.0,
+            orientation: orientation.0,
+        })
+    })
 }
 
 /// Shows where players aim while they aim or use something (see [`Aiming`]).

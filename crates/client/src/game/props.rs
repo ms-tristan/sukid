@@ -6,12 +6,13 @@
 use super::PresentationSystems;
 use super::blob_shadows::BlobShadow;
 use super::models::{ModelStyle, Models};
+use super::npcs::CreatureModels;
 use super::players::{Hand, PlayerVisuals};
 use crate::AppState;
 use bevy::prelude::*;
 use sukid_shared::props::{Grabbed, PropKind, PropShape};
 use sukid_shared::protocol::{Orientation, PlayerId, Position};
-use sukid_shared::ragdoll::BodyPart;
+use sukid_shared::ragdoll::{BodyPart, Corpse, HumanPart, Remains};
 
 /// The line between a player and the prop it holds.
 const GRAB_COLOR: Color = Color::srgba(0.55, 0.85, 1.0, 0.45);
@@ -33,24 +34,42 @@ pub(super) fn plugin(app: &mut App) {
 /// Gives props a model once their state is known (interpolated entities get their first state a
 /// little after being spawned, when the interpolation timeline reaches it).
 fn spawn_visuals(
-    props: Query<(Entity, &PropKind, &Position, &Orientation), Without<PropVisuals>>,
+    props: Query<
+        (Entity, &PropKind, &Position, &Orientation, Option<&Corpse>),
+        Without<PropVisuals>,
+    >,
     models: Res<Models>,
+    creatures: Res<CreatureModels>,
     mut commands: Commands,
 ) {
-    for (entity, kind, position, orientation) in &props {
+    for (entity, kind, position, orientation, corpse) in &props {
         commands.entity(entity).insert((
             PropVisuals,
             Transform::from_translation(position.0).with_rotation(orientation.0),
             Visibility::default(),
         ));
         // A body gets one shadow, under its trunk, not one per limb.
-        let shadowless = matches!(kind, PropKind::Body(part) if !matches!(part, BodyPart::Pelvis | BodyPart::Torso));
+        let shadowless = matches!(kind, PropKind::Body(part)
+            if *part != part.skeleton().root() && *part != BodyPart::Human(HumanPart::Torso));
         if !shadowless {
             commands.entity(entity).insert(BlobShadow {
                 radius: shadow_radius(*kind),
             });
         }
-        models.attach(&mut commands, entity, *kind, &ModelStyle::default());
+        // An animal's body is drawn part by part; a human one with the character's model (see
+        // `super::corpses`).
+        if let (
+            PropKind::Body(part),
+            Some(Corpse {
+                of: Remains::Npc(npc),
+                ..
+            }),
+        ) = (kind, corpse)
+        {
+            creatures.attach(&mut commands, entity, *part, *npc);
+        } else {
+            models.attach(&mut commands, entity, *kind, &ModelStyle::default());
+        }
     }
 }
 

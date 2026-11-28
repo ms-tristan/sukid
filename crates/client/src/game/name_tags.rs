@@ -1,19 +1,19 @@
-//! Names above the other players' heads, in their color, with their life bar under it, as the
-//! multiplayer games of the time drew them. A tag only shows within [`SHOWN_WITHIN`], and not
-//! through the city's walls.
+//! Names above the other players' heads, in their color, as the multiplayer games of the time drew
+//! them. Nobody's health shows above its head: only the HUD tells a player its own. A tag only
+//! shows within [`SHOWN_WITHIN`], and not through the city's walls.
 
 use super::PresentationSystems;
 use super::camera::OrbitCamera;
 use super::players::{BodyHeight, PlayerVisuals, name_color};
 use crate::AppState;
-use crate::ui::{self, palette};
+use crate::ui;
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
 use lightyear::prelude::Controlled;
 use sukid_shared::arena;
 use sukid_shared::life::Life;
 use sukid_shared::names::PlayerName;
-use sukid_shared::protocol::{Health, PlayerId};
+use sukid_shared::protocol::PlayerId;
 
 /// How far names can be read from, in meters.
 const SHOWN_WITHIN: f32 = 30.0;
@@ -21,7 +21,6 @@ const SHOWN_WITHIN: f32 = 30.0;
 const ABOVE_HEAD: f32 = 0.45;
 /// The width of a tag, in pixels: names are centered in it.
 const TAG_WIDTH: f32 = 140.0;
-const BAR_WIDTH: f32 = 36.0;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
@@ -41,7 +40,6 @@ pub(super) fn plugin(app: &mut App) {
 #[derive(Component)]
 struct NameTag {
     player: Entity,
-    bar: Entity,
 }
 
 /// Marks the players that have a tag.
@@ -56,52 +54,26 @@ fn spawn_tags(
     mut commands: Commands,
 ) {
     for (player, id, name) in &players {
-        let bar = commands
-            .spawn((
-                Node {
-                    width: percent(100),
-                    height: percent(100),
-                    ..default()
-                },
-                ui::raised(palette::HEALTH).0,
-            ))
-            .id();
-        let frame = commands
-            .spawn((
-                Node {
-                    width: px(BAR_WIDTH),
-                    height: px(5),
-                    padding: px(1).all(),
-                    ..default()
-                },
-                BackgroundColor(Color::BLACK),
-                ui::hard_shadow(1.0),
-            ))
-            .add_child(bar)
-            .id();
-        commands
-            .spawn((
-                Name::new(format!("Name tag of {name}")),
-                NameTag { player, bar },
-                DespawnOnExit(AppState::InGame),
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: px(TAG_WIDTH),
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    row_gap: px(1),
-                    ..default()
-                },
-                // Until placed.
-                Visibility::Hidden,
-                children![(
-                    Text::new(name.as_str()),
-                    TextFont::from_font_size(13.0),
-                    TextColor(name_color(id.0)),
-                    TextLayout::justify(Justify::Center),
-                )],
-            ))
-            .add_child(frame);
+        commands.spawn((
+            Name::new(format!("Name tag of {name}")),
+            NameTag { player },
+            DespawnOnExit(AppState::InGame),
+            Node {
+                position_type: PositionType::Absolute,
+                width: px(TAG_WIDTH),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            // Until placed.
+            Visibility::Hidden,
+            children![(
+                Text::new(name.as_str()),
+                TextFont::from_font_size(13.0),
+                TextColor(name_color(id.0)),
+                TextLayout::justify(Justify::Center),
+                ui::text_shadow(1.0),
+            )],
+        ));
         commands.entity(player).insert(Tagged);
     }
 }
@@ -112,7 +84,7 @@ fn despawn_orphans(
     players: Query<(), With<Tagged>>,
     mut commands: Commands,
 ) {
-    for (tag, NameTag { player, .. }) in &tags {
+    for (tag, NameTag { player }) in &tags {
         if !players.contains(*player) {
             commands.entity(tag).despawn();
         }
@@ -123,16 +95,15 @@ fn despawn_orphans(
 fn place_tags(
     camera: Single<(&Camera, &Transform), With<OrbitCamera>>,
     ui_scale: Res<UiScale>,
-    players: Query<(&Transform, &BodyHeight, &Life, &Health)>,
+    players: Query<(&Transform, &BodyHeight, &Life)>,
     mut tags: Query<(&NameTag, &mut Node, &mut Visibility)>,
-    mut bars: Query<&mut Node, Without<NameTag>>,
 ) {
     let (camera, camera_transform) = *camera;
     // The camera has no parent: its transform is where it is, before propagation.
     let view = GlobalTransform::from(*camera_transform);
     let eye = camera_transform.translation;
     for (tag, mut node, mut visibility) in &mut tags {
-        let Ok((transform, height, life, health)) = players.get(tag.player) else {
+        let Ok((transform, height, life)) = players.get(tag.player) else {
             continue;
         };
         let head = transform.translation + Vec3::Y * (height.0 + ABOVE_HEAD);
@@ -153,10 +124,7 @@ fn place_tags(
         // The interface is scaled; the viewport is in lines of the picture.
         let point = point / ui_scale.0;
         node.left = px(point.x - TAG_WIDTH / 2.0);
-        // The tag's bottom (its life bar) at the point.
-        node.top = px(point.y - 20.0);
-        if let Ok(mut bar) = bars.get_mut(tag.bar) {
-            bar.width = percent(health.fraction().clamp(0.0, 1.0) * 100.0);
-        }
+        // The bottom of the name at the point.
+        node.top = px(point.y - 16.0);
     }
 }

@@ -59,6 +59,36 @@ def noise(duration, decay, amplitude, smoothing, seed):
     return samples
 
 
+def voice(start_hz, end_hz, duration, partials, attack=0.02, decay=None, vibrato=(0.0, 0.0),
+          tremolo=(0.0, 0.0), shape=1.0):
+    """A voiced sound: a pitch gliding from `start_hz` to `end_hz` with its overtones (`partials`
+    are the levels of the harmonics, from the fundamental up), wavering (`vibrato`: rate in hertz,
+    depth as a share of the pitch) and throbbing (`tremolo`: rate, depth)."""
+    samples, phase = [], 0.0
+    count = int(duration * SAMPLE_RATE)
+    for i in range(count):
+        t = i / SAMPLE_RATE
+        progress = (i / count) ** shape
+        frequency = start_hz + (end_hz - start_hz) * progress
+        frequency *= 1.0 + vibrato[1] * math.sin(2.0 * math.pi * vibrato[0] * t)
+        phase += 2.0 * math.pi * frequency / SAMPLE_RATE
+        value = sum(level * math.sin(k * phase) for k, level in enumerate(partials, start=1))
+        throb = 1.0 - tremolo[1] * (0.5 + 0.5 * math.sin(2.0 * math.pi * tremolo[0] * t))
+        samples.append(value * throb * envelope(t, duration, attack=attack, decay=decay))
+    return samples
+
+
+def bursts(duration, rate, length, smoothing, seed):
+    """Noise in short bursts, `rate` per second, each `length` seconds long, fading out together."""
+    tracks, offsets = [], []
+    count = int(duration * rate)
+    for k in range(count):
+        level = 1.0 - k / count
+        tracks.append(noise(length, length / 3, level, smoothing, seed=seed + k))
+        offsets.append(k / rate)
+    return mix(*tracks, offsets=offsets)
+
+
 def mix(*tracks, offsets=None):
     offsets = offsets or [0.0] * len(tracks)
     length = max(int(offset * SAMPLE_RATE) + len(track) for track, offset in zip(tracks, offsets))
@@ -268,6 +298,92 @@ def main():
     write(
         "impact_soft.wav",
         reverb(mix(sweep(150, 70, 0.12, decay=0.035), noise(0.05, 0.012, 0.6, 0.9, seed=11)), 0.1),
+        peak=0.55,
+    )
+    # Creatures. A pigeon's coo: a soft, throaty three-note call.
+    write(
+        "pigeon_coo.wav",
+        reverb(
+            mix(
+                voice(360, 430, 0.16, [1.0, 0.25, 0.1], tremolo=(28, 0.5)),
+                voice(440, 470, 0.3, [1.0, 0.3, 0.1], tremolo=(28, 0.5), vibrato=(6, 0.02)),
+                voice(400, 320, 0.22, [1.0, 0.25, 0.1], tremolo=(28, 0.5)),
+                offsets=[0.0, 0.16, 0.48],
+            ),
+            0.15,
+        ),
+        peak=0.35,
+    )
+    # A pigeon taking off: the clatter of its wings, quick at first, slowing down.
+    write("pigeon_wings.wav", reverb(bursts(0.55, 16, 0.045, 0.55, seed=20), 0.15), peak=0.45)
+    # A cat: a meow rising and falling, a hiss, a purr breathing in and out.
+    write(
+        "cat_meow.wav",
+        reverb(
+            mix(
+                voice(500, 720, 0.3, [1.0, 0.6, 0.35, 0.2, 0.1], attack=0.05, decay=None, shape=0.6),
+                voice(720, 470, 0.42, [1.0, 0.6, 0.35, 0.2, 0.1], attack=0.03, vibrato=(5, 0.015)),
+                offsets=[0.0, 0.26],
+            ),
+            0.15,
+        ),
+        peak=0.35,
+    )
+    write("cat_hiss.wav", reverb(noise(0.7, 0.35, 1.0, 0.05, seed=21), 0.12), peak=0.3)
+    write(
+        "cat_purr.wav",
+        mix(
+            voice(26, 26, 0.75, [1.0, 0.7, 0.5, 0.3], attack=0.15, tremolo=(26, 0.8)),
+            voice(24, 24, 0.75, [1.0, 0.7, 0.5, 0.3], attack=0.15, tremolo=(24, 0.8)),
+            noise(0.75, None, 0.25, 0.9, seed=22),
+            noise(0.75, None, 0.25, 0.9, seed=23),
+            offsets=[0.0, 0.8, 0.0, 0.8],
+        ),
+        peak=0.4,
+    )
+    # A pat on the head: a soft, quick thump of a palm on fur.
+    write(
+        "pat.wav",
+        reverb(mix(sweep(190, 95, 0.07, decay=0.018), noise(0.05, 0.01, 0.7, 0.75, seed=24)), 0.06),
+        peak=0.5,
+    )
+    # A zombie: a low, rough groan, and the snarl of its blow with the swish of its arm.
+    write(
+        "zombie_groan.wav",
+        reverb(
+            mix(
+                voice(118, 92, 1.3, [1.0, 0.8, 0.6, 0.45, 0.3, 0.2], attack=0.2, vibrato=(3.5, 0.04),
+                      tremolo=(31, 0.35)),
+                noise(1.3, None, 0.35, 0.8, seed=25),
+            ),
+            0.2,
+        ),
+        peak=0.4,
+    )
+    write(
+        "zombie_strike.wav",
+        reverb(
+            mix(
+                voice(210, 120, 0.4, [1.0, 0.7, 0.5, 0.4], attack=0.01, tremolo=(37, 0.5)),
+                noise(0.25, 0.08, 0.8, 0.85, seed=26),
+                offsets=[0.0, 0.15],
+            ),
+            0.15,
+        ),
+        peak=0.45,
+    )
+    # A blow landing on a body: a dull, wet thud, with a short squelch.
+    write(
+        "hit_flesh.wav",
+        reverb(
+            mix(
+                sweep(140, 60, 0.12, decay=0.03),
+                noise(0.09, 0.025, 0.9, 0.7, seed=27),
+                noise(0.16, 0.05, 0.5, 0.93, seed=28),
+                offsets=[0.0, 0.0, 0.03],
+            ),
+            0.1,
+        ),
         peak=0.55,
     )
     write("ambience_city.wav", ambience(20.0), peak=0.5)

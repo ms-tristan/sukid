@@ -1,5 +1,6 @@
 //! A tiny deterministic random generator, so the city is the same on every run.
 
+#[derive(Clone, Debug)]
 pub struct Rng(u64);
 
 impl Rng {

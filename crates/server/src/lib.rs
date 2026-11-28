@@ -1,7 +1,7 @@
 //! The authoritative Sukid game server.
 //!
-//! The server owns the game state: it simulates every player from the inputs the clients send, and
-//! the physics of every prop, and replicates the result to them. Add [`ServerPlugin`] to a headless app (see `main.rs`).
+//! The server owns the game state: it simulates every player from the inputs the clients send, the
+//! creatures of the city, and the physics of every prop, and replicates the result to them. Add [`ServerPlugin`] to a headless app (see `main.rs`).
 
 // A panic stops the game for every player: handle the error instead (tests may unwrap, see
 // `clippy.toml`).
@@ -18,6 +18,7 @@ mod items;
 mod level;
 mod netcode_log;
 mod network;
+mod npcs;
 mod physics;
 mod players;
 mod props;
@@ -27,6 +28,7 @@ mod voice;
 
 pub use discovery::DiscoveryAddr;
 pub use network::ServerListenAddr;
+pub use npcs::{Population, PopulationError};
 pub use settings::{PRIVATE_KEY_ENV, ServerSettings, SettingsError, parse_private_key};
 
 use bevy::prelude::*;
@@ -58,6 +60,7 @@ impl Plugin for ServerPlugin {
             combat::plugin,
             discovery::plugin,
             ragdolls::plugin,
+            npcs::plugin,
             netcode_log::plugin,
         ))
         .add_plugins((

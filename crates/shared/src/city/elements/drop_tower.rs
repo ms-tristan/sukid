@@ -65,6 +65,25 @@ impl Element for DropTower {
         b.block(g, Paint::DarkStone, ledge.with_y(ledge.y / 2.0), LEDGE_SIZE);
         b.solid_block(g, ledge.with_y(ledge.y / 2.0), LEDGE_SIZE);
 
+        // The corners of the platform and of the ledge.
+        for (middle, half) in [
+            (top, PLATFORM / 2.0 - Vec2::splat(0.15)),
+            (
+                ledge,
+                Vec2::new(LEDGE_SIZE.x, LEDGE_SIZE.z) / 2.0 - Vec2::splat(0.15),
+            ),
+        ] {
+            for corner in [
+                Vec2::ONE,
+                Vec2::NEG_ONE,
+                Vec2::X - Vec2::Y,
+                Vec2::Y - Vec2::X,
+            ] {
+                let at = middle + Vec3::new(corner.x * half.x, 0.0, corner.y * half.y);
+                b.perch(g, at);
+            }
+        }
+
         // Where to stand to be hit: below the east edges of the platform and of the ledge.
         for edge in [
             top.with_x(top.x + PLATFORM.x / 2.0),

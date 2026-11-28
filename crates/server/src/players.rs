@@ -2,6 +2,7 @@
 
 use crate::combat::{PoseHistory, Vitals};
 use crate::emotes::Gesturing;
+use crate::npcs::NpcSystems;
 use bevy::prelude::*;
 use lightyear::netcode::TokenUserData;
 use lightyear::prelude::input::native::{ActionState, NativeStateSequence};
@@ -39,6 +40,7 @@ pub(crate) fn plugin(app: &mut App) {
         FixedUpdate,
         (detect_presses, measure_motion)
             .after(PlayerMovementSystems)
+            .after(NpcSystems)
             .before(PlayerActionSystems),
     );
 }
@@ -65,7 +67,7 @@ fn detect_presses(mut players: Query<(&ActionState<PlayerInput>, &mut JustPresse
     }
 }
 
-/// How a player moves, as measured from one tick to the next.
+/// How a player or a creature moves, as measured from one tick to the next.
 #[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct Motion {
     /// In meters per second.
@@ -74,6 +76,14 @@ pub(crate) struct Motion {
 }
 
 impl Motion {
+    /// Standing still at `position`.
+    pub fn at(position: Vec3) -> Self {
+        Self {
+            velocity: Vec3::ZERO,
+            last_position: position,
+        }
+    }
+
     /// The player was moved there, rather than moving: it has no speed.
     pub fn reset(&mut self, position: Vec3) {
         self.velocity = Vec3::ZERO;
@@ -129,10 +139,7 @@ fn spawn_player(
             ),
             (
                 JustPressed::default(),
-                Motion {
-                    velocity: Vec3::ZERO,
-                    last_position: position,
-                },
+                Motion::at(position),
                 Vitals::default(),
                 PoseHistory::default(),
                 Gesturing::default(),

@@ -55,7 +55,7 @@ pub enum PropKind {
     SteelBlock,
     /// An item lying in the world.
     Item(ItemKind),
-    /// A part of a dead player's body (see [`crate::ragdoll`]).
+    /// A part of a body (see [`crate::ragdoll`]).
     Body(BodyPart),
 }
 
@@ -384,8 +384,7 @@ mod tests {
 
     #[test]
     fn definitions_are_physically_plausible() {
-        let bodies = BodyPart::ALL.map(PropKind::Body);
-        for kind in PropKind::all().chain(bodies) {
+        for kind in PropKind::all().chain(BodyPart::all().map(PropKind::Body)) {
             let definition = kind.definition();
             let shape = definition.shape;
             assert!(definition.mass > 0.0, "{}", definition.label);

@@ -18,6 +18,7 @@ use lightyear::prelude::LocalTimeline;
 use sukid_shared::config::TICK_RATE_HZ;
 use sukid_shared::items::ItemKind;
 use sukid_shared::life::{DeathCause, Life};
+use sukid_shared::npc::NpcKind;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Heading, Health, Position};
 
@@ -114,6 +115,10 @@ fn describe(cause: DeathCause) -> String {
             ItemKind::Hammer => "Hammered flat".into(),
             ItemKind::Blaster => "Shot down".into(),
         },
+        DeathCause::Attacked(NpcKind::Zombie) => "Mauled by a zombie".into(),
+        DeathCause::Attacked(kind) => {
+            format!("Attacked by a {}", kind.definition().label.to_lowercase())
+        }
     }
 }
 
@@ -228,6 +233,10 @@ mod tests {
         let peer = lightyear::prelude::PeerId::Local(1);
         for item in ItemKind::ALL {
             let text = describe(DeathCause::Killed { by: peer, item });
+            assert!(!text.is_empty() && text.len() < 40, "{text}");
+        }
+        for kind in NpcKind::ALL {
+            let text = describe(DeathCause::Attacked(kind));
             assert!(!text.is_empty() && text.len() < 40, "{text}");
         }
     }

@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use clap::Parser;
 use core::net::{Ipv4Addr, SocketAddr};
-use sukid_server::{PRIVATE_KEY_ENV, ServerPlugin, ServerSettings};
+use sukid_server::{PRIVATE_KEY_ENV, Population, ServerPlugin, ServerSettings};
 use sukid_shared::config::{DEFAULT_PORT, DISCOVERY_PORT, TICK_DURATION};
 
 /// Authoritative Sukid game server.
@@ -32,6 +32,11 @@ struct Cli {
     /// Don't answer LAN discovery probes (UDP 7778, whatever the game port).
     #[arg(long, env = "SUKID_NO_LAN")]
     no_lan: bool,
+
+    /// How many creatures live in the city, changing the default: `kind=count` pairs separated by
+    /// commas, among pigeon, cat and zombie (`zombie=0` lets players be).
+    #[arg(long, env = "SUKID_NPCS", default_value = "")]
+    npcs: Population,
 }
 
 fn main() -> AppExit {
@@ -70,6 +75,7 @@ fn main() -> AppExit {
                 name: cli.name,
                 discovery: (!cli.no_lan).then(|| SocketAddr::new(cli.bind.ip(), DISCOVERY_PORT)),
                 private_key,
+                npcs: cli.npcs,
             },
         })
         .run()

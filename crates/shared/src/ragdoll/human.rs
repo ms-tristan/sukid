@@ -1,37 +1,19 @@
-//! The body a player leaves when it dies: a ragdoll of props held together by joints.
-//!
-//! Each part is a prop ([`PropKind::Body`](crate::props::PropKind::Body)): the server simulates it
-//! like any other, players push it, grab it and hit it, and clients see it interpolated. A
-//! [`Corpse`] says which body a part belongs to, so that the client can drive one character
-//! model with all of them.
-//!
-//! The parts are laid out on the character's skeleton, in the space of a player: feet at the
-//! origin, facing `-Z`, its left towards `-X`. Clients map the skeleton's bones onto them.
+//! The human body, a player's or a zombie's: eleven parts laid out on the character's skeleton.
 
+use super::BodyJoint;
 use crate::props::{PropDefinition, PropShape};
 use bevy::math::Isometry3d;
 use bevy::prelude::*;
 use core::f32::consts::FRAC_PI_2;
-use lightyear::prelude::PeerId;
 use serde::{Deserialize, Serialize};
 
 /// How far the arms hang down from the character's T-pose when a body is left, in radians: not
 /// quite along the sides, so that the hands don't start inside the hips.
 const ARMS_DOWN: f32 = 1.2;
 
-/// Marks the parts of a dead player's body.
-#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Reflect)]
-#[component(immutable)]
-pub struct Corpse {
-    /// Tells the bodies apart: every part of a body has the same id, unique in the game.
-    pub id: u32,
-    /// The player it was: its color is on the cape.
-    pub player: PeerId,
-}
-
-/// A part of a body.
+/// A part of a human body: a player's, or a zombie's.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Reflect)]
-pub enum BodyPart {
+pub enum HumanPart {
     Pelvis,
     Torso,
     Head,
@@ -43,16 +25,6 @@ pub enum BodyPart {
     LeftShin,
     RightThigh,
     RightShin,
-}
-
-/// How a part hangs from its parent.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum BodyJoint {
-    /// A ball joint (hips, shoulders, neck, waist): the part swings up to `swing` radians away
-    /// from its rest direction along `axis`, and twists around it by up to `twist`.
-    Ball { axis: Vec3, swing: f32, twist: f32 },
-    /// A hinge (knees, elbows): the part turns around `axis` between `min` and `max` radians.
-    Hinge { axis: Vec3, min: f32, max: f32 },
 }
 
 /// Where the shoulders, elbows, hips and knees are, in the space of a player. Taken from the
@@ -67,7 +39,7 @@ const KNEE: Vec3 = Vec3::new(0.110, 0.595, 0.030);
 /// How high the bottom of the feet is.
 const SOLE: f32 = 0.04;
 
-impl BodyPart {
+impl HumanPart {
     pub const ALL: [Self; 11] = [
         Self::Pelvis,
         Self::Torso,
@@ -256,7 +228,7 @@ mod tests {
 
     #[test]
     fn a_body_weighs_about_as_much_as_a_person() {
-        let mass: f32 = BodyPart::ALL
+        let mass: f32 = HumanPart::ALL
             .iter()
             .map(|part| part.definition().mass)
             .sum();
@@ -264,42 +236,11 @@ mod tests {
     }
 
     #[test]
-    fn every_part_hangs_from_the_pelvis() {
-        for part in BodyPart::ALL {
-            let mut current = part;
-            for _ in 0..BodyPart::ALL.len() {
-                match current.parent() {
-                    Some((parent, ..)) => current = parent,
-                    None => break,
-                }
-            }
-            assert_eq!(current, BodyPart::Pelvis, "{part:?}");
-        }
-    }
-
-    #[test]
-    fn joints_are_where_the_parts_meet() {
-        for part in BodyPart::ALL {
-            let Some((parent, anchor, _)) = part.parent() else {
-                continue;
-            };
-            // Each part reaches its joint, give or take the gap left between the shapes.
-            for side in [part, parent] {
-                let rest = side.rest();
-                let local = rest.rotation.inverse() * (anchor - Vec3::from(rest.translation));
-                let collider = side.definition().shape.collider();
-                let distance = collider.distance_to_point(Vec3::ZERO, Quat::IDENTITY, local, true);
-                assert!(distance < 0.08, "{part:?} / {side:?}: {distance} m");
-            }
-        }
-    }
-
-    #[test]
     fn hanging_arms_stay_clear_of_the_torso_and_the_hips() {
-        for arm in [BodyPart::LeftForearm, BodyPart::RightForearm] {
+        for arm in [HumanPart::LeftForearm, HumanPart::RightForearm] {
             let pose = arm.fallen();
             let collider = arm.definition().shape.collider();
-            for other in [BodyPart::Torso, BodyPart::Pelvis, BodyPart::LeftThigh] {
+            for other in [HumanPart::Torso, HumanPart::Pelvis, HumanPart::LeftThigh] {
                 let rest = other.rest();
                 let contact = avian3d::collision::collider::contact_query::contact(
                     &collider,

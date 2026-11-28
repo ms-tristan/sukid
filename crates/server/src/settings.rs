@@ -1,3 +1,4 @@
+use crate::npcs::Population;
 use bevy::prelude::*;
 use core::net::SocketAddr;
 use lightyear::netcode::{Key, PRIVATE_KEY_BYTES, generate_key};
@@ -20,6 +21,8 @@ pub struct ServerSettings {
     pub discovery: Option<SocketAddr>,
     /// Key signing and encrypting connect tokens. Whoever knows it can let anyone in: keep it secret.
     pub private_key: Key,
+    /// How many creatures of each kind live in the city.
+    pub npcs: Population,
 }
 
 impl ServerSettings {
@@ -43,6 +46,7 @@ impl core::fmt::Debug for ServerSettings {
         f.debug_struct("ServerSettings")
             .field("bind", &self.bind)
             .field("max_players", &self.max_players)
+            .field("npcs", &self.npcs)
             .finish_non_exhaustive()
     }
 }
@@ -94,6 +98,7 @@ mod tests {
             name: "Test".into(),
             discovery: None,
             private_key: [0xab; PRIVATE_KEY_BYTES],
+            npcs: Population::none(),
         };
         assert!(!format!("{settings:?}").contains("171"));
     }

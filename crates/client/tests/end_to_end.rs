@@ -14,7 +14,7 @@ use std::time::Instant;
 use sukid_client::ClientNetworkPlugin;
 use sukid_client::connection::{ConnectionStatus, JoinServer, LeaveServer, ServerAddress};
 use sukid_client::discovery::{DiscoveryTargets, LanServers};
-use sukid_server::{DiscoveryAddr, ServerListenAddr, ServerPlugin, ServerSettings};
+use sukid_server::{DiscoveryAddr, Population, ServerListenAddr, ServerPlugin, ServerSettings};
 use sukid_shared::aim::Aim;
 use sukid_shared::arena;
 use sukid_shared::chat::{ChatChannel, ChatLine, SendChat};
@@ -24,6 +24,7 @@ use sukid_shared::inventory::{HotbarSlot, Inventory, SLOT_COUNT, SelectedSlot};
 use sukid_shared::items::{ItemKind, LastUse};
 use sukid_shared::life::{DeathCause, Life};
 use sukid_shared::names::PlayerName;
+use sukid_shared::npc::{Activity, Npc, NpcKind, Pats};
 use sukid_shared::player::{
     GRAVITY, JUMP_SPEED, MAX_HEALTH, RADIUS, RUN_SPEED, WALK_SPEED, eye_position,
 };
@@ -31,7 +32,7 @@ use sukid_shared::props::{Grabbed, PropKind};
 use sukid_shared::protocol::{
     Actions, Health, Orientation, PlayerId, PlayerInput, Position, Stance, Traversal,
 };
-use sukid_shared::ragdoll::{BodyPart, Corpse};
+use sukid_shared::ragdoll::{Corpse, Remains, Skeleton};
 use sukid_shared::voice::{
     BLOCK_BYTES, MAX_PACKET_BYTES, VOICE_RANGE, VoiceChannel, VoiceFrame, VoicePacket,
 };
@@ -85,6 +86,15 @@ impl Harness {
     }
 
     fn with_discovery(discovery: Option<std::net::SocketAddr>) -> Self {
+        Self::with(discovery, Population::none())
+    }
+
+    /// A server where `npcs` live, nothing else.
+    fn with_npcs(npcs: Population) -> Self {
+        Self::with(None, npcs)
+    }
+
+    fn with(discovery: Option<std::net::SocketAddr>, npcs: Population) -> Self {
         let mut server = App::new();
         server.add_plugins((MinimalPlugins, StatesPlugin));
         server.add_plugins(ServerPlugin {
@@ -94,6 +104,7 @@ impl Harness {
                 name: "Test".into(),
                 discovery,
                 private_key: generate_key(),
+                npcs,
             },
         });
         server.finish();
@@ -359,6 +370,49 @@ impl Harness {
             .world()
             .resource::<Inbox<VoiceFrame>>()
             .0
+    }
+
+    /// Every creature of a kind, as seen by the server, or by a client: its entity and position.
+    fn creatures(&mut self, client: Option<usize>, kind: NpcKind) -> Vec<(Entity, Vec3)> {
+        let world = self.world_mut(client);
+        let mut query = world.query::<(Entity, &Npc, &Position)>();
+        query
+            .iter(world)
+            .filter(|(_, npc, _)| npc.kind == kind)
+            .map(|(entity, _, position)| (entity, position.0))
+            .collect()
+    }
+
+    /// A component of the only creature of a kind, as seen by the server, or by a client.
+    fn creature<C: Component + Clone>(
+        &mut self,
+        client: Option<usize>,
+        kind: NpcKind,
+    ) -> Option<C> {
+        let world = self.world_mut(client);
+        let mut query = world.query::<(&Npc, &C)>();
+        query
+            .iter(world)
+            .find(|(npc, _)| npc.kind == kind)
+            .map(|(_, component)| component.clone())
+    }
+
+    /// Moves a creature on the server, onto the ground.
+    fn place(&mut self, creature: Entity, position: Vec3) -> Vec3 {
+        let position = position.with_y(arena::ground(position));
+        let world = self.server.world_mut();
+        world.entity_mut(creature).get_mut::<Position>().unwrap().0 = position;
+        position
+    }
+
+    /// The parts of the bodies a kind of creature left, as seen by the server, or by a client.
+    fn creature_remains(&mut self, client: Option<usize>, kind: NpcKind) -> usize {
+        let world = self.world_mut(client);
+        let mut query = world.query::<(&Corpse, &PropKind)>();
+        query
+            .iter(world)
+            .filter(|(corpse, _)| matches!(corpse.of, Remains::Npc(npc) if npc.kind == kind))
+            .count()
     }
 
     /// A player as seen by a client: its entity, position, and whether it's predicted.
@@ -1023,12 +1077,12 @@ fn players_are_hurt_die_and_come_back() {
         let mut query = world.query::<(&Corpse, &PropKind)>();
         query
             .iter(world)
-            .filter(|(corpse, _)| corpse.id == death.corpse && corpse.player == peer_a)
+            .filter(|(corpse, _)| corpse.id == death.corpse && corpse.of == Remains::Player(peer_a))
             .count()
     };
-    assert_eq!(parts(&mut harness, None), BodyPart::ALL.len());
+    assert_eq!(parts(&mut harness, None), Skeleton::Human.parts().len());
     harness.run_until("B to see A's body", |h| {
-        parts(h, Some(b)) == BodyPart::ALL.len()
+        parts(h, Some(b)) == Skeleton::Human.parts().len()
     });
     assert_eq!(harness.held_item(None, peer_a), None);
     assert_eq!(
@@ -1050,7 +1104,7 @@ fn players_are_hurt_die_and_come_back() {
         h.client_player(a, peer_a)
             .is_some_and(|(_, predicted, _)| predicted.distance(spawn) < 0.02)
     });
-    assert_eq!(parts(&mut harness, Some(b)), BodyPart::ALL.len());
+    assert_eq!(parts(&mut harness, Some(b)), Skeleton::Human.parts().len());
 }
 
 #[test]
@@ -1160,6 +1214,105 @@ fn players_have_names_and_talk_emote_and_speak() {
             .iter()
             .any(|line| matches!(line, ChatLine::Left { player, .. } if *player == peer_b))
     });
+}
+
+#[test]
+fn creatures_are_petted_strike_die_and_leave_bodies() {
+    let npcs = NpcKind::ALL
+        .into_iter()
+        .fold(Population::none(), |population, kind| {
+            population.with(kind, 1)
+        });
+    let mut harness = Harness::with_npcs(npcs);
+    let (a, peer_a) = harness.join();
+    let (b, peer_b) = harness.join();
+
+    // The server spawns them, and everyone sees them, doing something.
+    harness.run_until("everyone to see the creatures", |h| {
+        NpcKind::ALL.into_iter().all(|kind| {
+            [None, Some(a), Some(b)].into_iter().all(|world| {
+                h.creatures(world, kind).len() == 1 && h.creature::<Activity>(world, kind).is_some()
+            })
+        })
+    });
+
+    // A, with empty hands, clicks a cat: one pat, which everyone sees.
+    let spot = Vec3::new(20.0, 0.0, -20.0);
+    harness.teleport(a, peer_a, spot);
+    harness.run_for(Duration::from_millis(300));
+    let (cat, _) = harness.creatures(None, NpcKind::Cat)[0];
+    let cat_at = harness.place(cat, spot + Vec3::NEG_Z * 1.5);
+    harness.run_for(Duration::from_millis(200));
+    let input = harness.aiming_at(a, peer_a, cat_at + Vec3::Y * 0.2);
+    harness.press(a, input, Actions::USE);
+    harness.run_until("everyone to see A pet the cat", |h| {
+        [None, Some(a), Some(b)]
+            .into_iter()
+            .all(|world| h.creature::<Pats>(world, NpcKind::Cat) == Some(Pats(1)))
+    });
+
+    // A zombie reaches B: it strikes, and B sees itself hurt.
+    let (zombie, _) = harness.creatures(None, NpcKind::Zombie)[0];
+    let (_, at_b) = harness.server_player(peer_b).unwrap();
+    harness.place(zombie, at_b + Vec3::X * 0.8);
+    harness.run_until("B to be struck, and to see it", |h| {
+        h.server_health(peer_b)
+            .is_some_and(|health| health < MAX_HEALTH)
+            && h.client_health(b, peer_b)
+                .is_some_and(|health| health < MAX_HEALTH)
+    });
+
+    // A shoots the zombie: everyone sees it hurt (and bleed).
+    let (entity, _) = harness.server_player(peer_a).unwrap();
+    let mut inventory = Inventory::default();
+    inventory.insert(ItemKind::Blaster, slot(0));
+    harness
+        .server
+        .world_mut()
+        .entity_mut(entity)
+        .insert(inventory);
+    harness.run_until("A to hold the blaster", |h| {
+        h.held_item(Some(a), peer_a) == Some(ItemKind::Blaster)
+    });
+    let zombie_at = harness.place(zombie, spot + Vec3::new(-6.0, 0.0, 3.0));
+    harness.run_for(Duration::from_millis(150));
+    let aim = harness.aiming_at(a, peer_a, zombie_at + Vec3::Y * 1.0);
+    harness.press(a, aim, Actions::USE);
+    let wounded = NpcKind::Zombie.definition().health - ItemKind::Blaster.definition().usage.damage;
+    harness.run_until("everyone to see the zombie hurt", |h| {
+        [None, Some(a), Some(b)].into_iter().all(|world| {
+            h.creature::<Health>(world, NpcKind::Zombie)
+                .is_some_and(|health| health.current() == wounded)
+        })
+    });
+    harness.place(zombie, Vec3::new(0.0, 0.0, 200.0));
+
+    // A shoots a pigeon: it dies, leaves its body for everyone to see, and goes.
+    let (pigeon, _) = harness.creatures(None, NpcKind::Pigeon)[0];
+    // Far enough from A and the cat not to fly off.
+    harness.place(pigeon, spot + Vec3::X * 6.0);
+    harness.run_for(Duration::from_millis(500));
+    let pigeon_at = harness.server.world().get::<Position>(pigeon).unwrap().0;
+    let aim = harness.aiming_at(a, peer_a, pigeon_at + Vec3::Y * 0.12);
+    harness.press(a, aim, Actions::USE);
+    harness.run_until("the pigeon to die", |h| {
+        h.creature::<Life>(None, NpcKind::Pigeon)
+            .is_none_or(|life| !life.is_alive())
+    });
+    let parts = Skeleton::Pigeon.parts().len();
+    assert_eq!(harness.creature_remains(None, NpcKind::Pigeon), parts);
+    harness.run_until("everyone to see the pigeon's body", |h| {
+        [Some(a), Some(b)]
+            .into_iter()
+            .all(|world| h.creature_remains(world, NpcKind::Pigeon) == parts)
+    });
+    harness.run_until("the pigeon to be gone, its body staying", |h| {
+        [None, Some(a), Some(b)]
+            .into_iter()
+            .all(|world| h.creatures(world, NpcKind::Pigeon).is_empty())
+    });
+    assert_eq!(harness.creature_remains(Some(b), NpcKind::Pigeon), parts);
+    assert!(harness.server.world().get_entity(pigeon).is_err());
 }
 
 #[test]

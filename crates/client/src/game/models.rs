@@ -6,6 +6,7 @@
 use super::render::{Lighting, RetroMaterial, RetroWorld};
 use super::textures::{Texture, TextureLibrary};
 use bevy::camera::visibility::RenderLayers;
+use bevy::math::Isometry3d;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use sukid_shared::items::ItemKind;
@@ -13,20 +14,20 @@ use sukid_shared::props::{PropKind, PropShape};
 
 /// What a part is made of: a texture (if any) tinted by a color.
 #[derive(Clone, Copy, Debug)]
-struct Look {
+pub(super) struct Look {
     color: Color,
     texture: Option<Texture>,
 }
 
 impl Look {
-    const fn flat(color: Color) -> Self {
+    pub const fn flat(color: Color) -> Self {
         Self {
             color,
             texture: None,
         }
     }
 
-    const fn textured(color: Color, texture: Texture) -> Self {
+    pub const fn textured(color: Color, texture: Texture) -> Self {
         Self {
             color,
             texture: Some(texture),
@@ -44,15 +45,17 @@ const GREEN: Look = Look::textured(Color::srgb(0.55, 0.75, 0.55), Texture::Plank
 const YELLOW: Look = Look::flat(Color::srgb(0.9, 0.72, 0.15));
 const CYAN: Look = Look::flat(Color::srgb(0.35, 0.9, 1.0));
 
-/// A shape of a model, centered on `center`, in the local space of the prop.
-struct Part {
+/// A shape of a model, centered on `center` and turned by `rotation`, in the local space of the
+/// prop.
+pub(super) struct Part {
     shape: PartShape,
     center: Vec3,
+    rotation: Quat,
     look: Look,
     finish: Finish,
 }
 
-enum PartShape {
+pub(super) enum PartShape {
     Cuboid(Vec3),
     Sphere {
         radius: f32,
@@ -67,9 +70,16 @@ enum PartShape {
         top: f32,
         height: f32,
     },
+    /// A sphere stretched to these radii.
+    Ellipsoid(Vec3),
+    /// Pointing up.
+    Cone {
+        radius: f32,
+        height: f32,
+    },
 }
 
-enum Finish {
+pub(super) enum Finish {
     /// Lit like the rest of the world.
     Matte,
     /// A light source.
@@ -77,17 +87,66 @@ enum Finish {
 }
 
 impl Part {
-    fn new(shape: PartShape, center: Vec3, look: Look) -> Self {
+    pub fn new(shape: PartShape, center: Vec3, look: Look) -> Self {
         Self {
             shape,
             center,
+            rotation: Quat::IDENTITY,
             look,
             finish: Finish::Matte,
         }
     }
 
-    fn finish(self, finish: Finish) -> Self {
+    pub fn finish(self, finish: Finish) -> Self {
         Self { finish, ..self }
+    }
+
+    pub fn rotated(self, rotation: Quat) -> Self {
+        Self { rotation, ..self }
+    }
+
+    /// The same part, `factor` times bigger, as far from the origin.
+    pub fn scaled(self, factor: f32) -> Self {
+        let shape = match self.shape {
+            PartShape::Cuboid(size) => PartShape::Cuboid(size * factor),
+            PartShape::Sphere { radius } => PartShape::Sphere {
+                radius: radius * factor,
+            },
+            PartShape::Cylinder { radius, height } => PartShape::Cylinder {
+                radius: radius * factor,
+                height: height * factor,
+            },
+            PartShape::Frustum {
+                bottom,
+                top,
+                height,
+            } => PartShape::Frustum {
+                bottom: bottom * factor,
+                top: top * factor,
+                height: height * factor,
+            },
+            PartShape::Ellipsoid(radii) => PartShape::Ellipsoid(radii * factor),
+            PartShape::Cone { radius, height } => PartShape::Cone {
+                radius: radius * factor,
+                height: height * factor,
+            },
+        };
+        Self {
+            shape,
+            center: self.center * factor,
+            ..self
+        }
+    }
+
+    /// The same part, in the space of a body part posed at `frame`: models of creatures are
+    /// drawn in the creature's space, then cut into the parts of its body.
+    pub fn relative_to(self, frame: Isometry3d) -> Self {
+        let local = frame.inverse() * Isometry3d::new(self.center, self.rotation);
+        Self {
+            center: local.translation.into(),
+            rotation: local.rotation,
+            ..self
+        }
     }
 
     /// The shape of the prop itself.
@@ -104,11 +163,11 @@ impl Part {
         Self::new(shape, Vec3::ZERO, look)
     }
 
-    fn cuboid(size: Vec3, center: Vec3, look: Look) -> Self {
+    pub fn cuboid(size: Vec3, center: Vec3, look: Look) -> Self {
         Self::new(PartShape::Cuboid(size), center, look)
     }
 
-    fn cylinder(radius: f32, height: f32, center: Vec3, look: Look) -> Self {
+    pub fn cylinder(radius: f32, height: f32, center: Vec3, look: Look) -> Self {
         Self::new(PartShape::Cylinder { radius, height }, center, look)
     }
 
@@ -127,6 +186,10 @@ impl Part {
                 height,
             }
             .into(),
+            PartShape::Ellipsoid(radii) => Sphere::new(1.0).mesh().uv(10, 7).scaled_by(radii),
+            PartShape::Cone { radius, height } => {
+                Cone { radius, height }.mesh().resolution(8).into()
+            }
         }
     }
 
@@ -148,7 +211,8 @@ fn band(width: f32, height: f32, y: f32, look: Look) -> Part {
 
 fn parts(kind: PropKind) -> Vec<Part> {
     match kind {
-        // A dead player's body is drawn with the character's model (see `super::corpses`).
+        // Bodies are drawn with the model of who they were (see `super::corpses` and
+        // `super::npcs::looks`).
         PropKind::Body(_) => Vec::new(),
         PropKind::Crate => vec![
             Part::whole(kind, WOOD),
@@ -219,10 +283,49 @@ fn parts(kind: PropKind) -> Vec<Part> {
     }
 }
 
-struct PartAssets {
+/// A part of a model, ready to be drawn.
+pub(super) struct PartAssets {
     mesh: Handle<Mesh>,
     material: Handle<RetroMaterial>,
     center: Vec3,
+    rotation: Quat,
+}
+
+/// Makes the meshes and materials of a model's parts.
+pub(super) fn prepare(parts: Vec<Part>, world: &mut World) -> Vec<PartAssets> {
+    parts
+        .into_iter()
+        .map(|part| {
+            let material = part.material(
+                world.resource::<RetroWorld>(),
+                world.resource::<TextureLibrary>(),
+            );
+            PartAssets {
+                mesh: world.resource_mut::<Assets<Mesh>>().add(part.mesh()),
+                material: world.resource_mut::<Assets<RetroMaterial>>().add(material),
+                center: part.center,
+                rotation: part.rotation,
+            }
+        })
+        .collect()
+}
+
+/// Adds the parts of a model to `parent`, which must have a `Transform` and a `Visibility`.
+pub(super) fn attach(
+    commands: &mut Commands,
+    parent: Entity,
+    parts: &[PartAssets],
+    style: &ModelStyle,
+) {
+    for part in parts {
+        commands.spawn((
+            ChildOf(parent),
+            Mesh3d(part.mesh.clone()),
+            MeshMaterial3d(part.material.clone()),
+            Transform::from_translation(part.center).with_rotation(part.rotation),
+            style.layers.clone(),
+        ));
+    }
 }
 
 /// The models of every kind of prop: the ones of a kind share their meshes and materials.
@@ -233,21 +336,7 @@ impl FromWorld for Models {
     fn from_world(world: &mut World) -> Self {
         let mut models = HashMap::default();
         for kind in PropKind::all() {
-            let assets = parts(kind)
-                .into_iter()
-                .map(|part| {
-                    let material = part.material(
-                        world.resource::<RetroWorld>(),
-                        world.resource::<TextureLibrary>(),
-                    );
-                    PartAssets {
-                        mesh: world.resource_mut::<Assets<Mesh>>().add(part.mesh()),
-                        material: world.resource_mut::<Assets<RetroMaterial>>().add(material),
-                        center: part.center,
-                    }
-                })
-                .collect();
-            models.insert(kind, assets);
+            models.insert(kind, prepare(parts(kind), world));
         }
         Self(models)
     }
@@ -268,14 +357,8 @@ impl Models {
         kind: PropKind,
         style: &ModelStyle,
     ) {
-        for part in self.0.get(&kind).into_iter().flatten() {
-            commands.spawn((
-                ChildOf(parent),
-                Mesh3d(part.mesh.clone()),
-                MeshMaterial3d(part.material.clone()),
-                Transform::from_translation(part.center),
-                style.layers.clone(),
-            ));
+        if let Some(parts) = self.0.get(&kind) {
+            attach(commands, parent, parts, style);
         }
     }
 }

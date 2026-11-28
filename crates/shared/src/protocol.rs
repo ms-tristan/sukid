@@ -12,6 +12,7 @@ use crate::inventory::{HotbarSlot, Inventory, SelectedSlot};
 use crate::items::LastUse;
 use crate::life::Life;
 use crate::names::PlayerName;
+use crate::npc::{Activity, Npc, Pats};
 use crate::player;
 use crate::props::{Grabbed, PropKind};
 use crate::ragdoll::Corpse;
@@ -113,6 +114,15 @@ impl Plugin for ProtocolPlugin {
         app.component::<Grabbed>().replicate();
         app.component::<Corpse>().replicate_once();
 
+        // Creatures are simulated by the server alone, like props: every client interpolates them.
+        // What they are never changes; what they do switches in step with where they are shown.
+        app.component::<Npc>().replicate_once();
+        app.component::<Activity>()
+            .replicate()
+            .add_interpolation_with(Activity::interpolate);
+        // Shown as they come, like emotes: each one plays a pat.
+        app.component::<Pats>().replicate();
+
         // Gestures are decided by the server, and shown as they come: nobody predicts them.
         app.component::<Emote>().replicate();
 
@@ -147,11 +157,10 @@ impl Plugin for ProtocolPlugin {
 #[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Reflect)]
 pub struct PlayerId(pub PeerId);
 
-/// A player's remaining health, in health points.
+/// A player's or a creature's remaining health, in health points.
 ///
-/// The server is the only writer: the value is replicated but not predicted, and future damage
-/// systems must mutate it on the server. The field is private so that health stays within
-/// `0..=MAX_HEALTH`.
+/// The server is the only writer: the value is replicated but not predicted, and only its combat
+/// systems mutate it. The field is private so that health stays within `0..=MAX_HEALTH`.
 #[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Reflect)]
 pub struct Health(f32);
 
@@ -159,6 +168,11 @@ impl Health {
     /// A freshly spawned player's health.
     pub fn full() -> Self {
         Self(player::MAX_HEALTH)
+    }
+
+    /// `points` of health, at most [`player::MAX_HEALTH`]: a creature's.
+    pub fn new(points: f32) -> Self {
+        Self(points.clamp(0.0, player::MAX_HEALTH))
     }
 
     /// The current health points, in `0..=MAX_HEALTH`.

@@ -73,10 +73,24 @@ pub(crate) enum SoundEffect {
     ImpactMetal,
     /// A ball hit something.
     ImpactSoft,
+    PigeonCoo,
+    /// A pigeon took off.
+    PigeonWings,
+    CatMeow,
+    CatPurr,
+    /// A cat ran away, or died.
+    CatHiss,
+    /// A player petted a creature.
+    Pat,
+    ZombieGroan,
+    /// A zombie struck.
+    ZombieStrike,
+    /// A player or a creature was hurt.
+    Hit,
 }
 
 impl SoundEffect {
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 26] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -94,6 +108,15 @@ impl SoundEffect {
         Self::ImpactWood,
         Self::ImpactMetal,
         Self::ImpactSoft,
+        Self::PigeonCoo,
+        Self::PigeonWings,
+        Self::CatMeow,
+        Self::CatPurr,
+        Self::CatHiss,
+        Self::Pat,
+        Self::ZombieGroan,
+        Self::ZombieStrike,
+        Self::Hit,
     ];
 
     /// The sound file, relative to the `assets` folder.
@@ -116,6 +139,15 @@ impl SoundEffect {
             Self::ImpactWood => "sounds/impact_wood.wav",
             Self::ImpactMetal => "sounds/impact_metal.wav",
             Self::ImpactSoft => "sounds/impact_soft.wav",
+            Self::PigeonCoo => "sounds/pigeon_coo.wav",
+            Self::PigeonWings => "sounds/pigeon_wings.wav",
+            Self::CatMeow => "sounds/cat_meow.wav",
+            Self::CatPurr => "sounds/cat_purr.wav",
+            Self::CatHiss => "sounds/cat_hiss.wav",
+            Self::Pat => "sounds/pat.wav",
+            Self::ZombieGroan => "sounds/zombie_groan.wav",
+            Self::ZombieStrike => "sounds/zombie_strike.wav",
+            Self::Hit => "sounds/hit_flesh.wav",
         }
     }
 
@@ -134,7 +166,16 @@ impl SoundEffect {
             | Self::Shot
             | Self::ImpactWood
             | Self::ImpactMetal
-            | Self::ImpactSoft => SoundCategory::Effects,
+            | Self::ImpactSoft
+            | Self::PigeonCoo
+            | Self::PigeonWings
+            | Self::CatMeow
+            | Self::CatPurr
+            | Self::CatHiss
+            | Self::Pat
+            | Self::ZombieGroan
+            | Self::ZombieStrike
+            | Self::Hit => SoundCategory::Effects,
         }
     }
 }

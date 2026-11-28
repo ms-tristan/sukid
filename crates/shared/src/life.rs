@@ -1,11 +1,12 @@
-//! Whether players are alive, how they die, and how much what happens to them hurts.
+//! Whether players and creatures are alive, how they die, and how much what happens to them hurts.
 //!
 //! Only the server applies damage and decides deaths: [`Health`](crate::protocol::Health) and
-//! [`Life`] are replicated, never predicted. The client predicts its own movement and uses, and
-//! must stop both while its player is dead, so [`Life`] reaches it like any other state.
+//! [`Life`] are replicated, never written by a client. The client predicts its own movement and
+//! uses, and must stop both while its player is dead, so [`Life`] reaches it like any other state.
 
 use crate::config::TICK_RATE_HZ;
 use crate::items::ItemKind;
+use crate::npc::NpcKind;
 use crate::player::MAX_HEALTH;
 use crate::props::PropKind;
 use bevy::prelude::*;
@@ -28,7 +29,7 @@ pub const SAFE_IMPACT_ENERGY: f32 = 400.0;
 /// block falling about 1 m.
 pub const LETHAL_IMPACT_ENERGY: f32 = 4_400.0;
 
-/// Whether a player is alive.
+/// Whether a player or a creature is alive.
 #[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Reflect)]
 pub enum Life {
     #[default]
@@ -36,7 +37,7 @@ pub enum Life {
     Dead(Death),
 }
 
-/// How and when a player died.
+/// How and when a player or a creature died.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Reflect)]
 pub struct Death {
     pub cause: DeathCause,
@@ -46,7 +47,7 @@ pub struct Death {
     pub corpse: u32,
 }
 
-/// What killed a player.
+/// What killed a player or a creature.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Reflect)]
 pub enum DeathCause {
     /// It hit the ground too hard.
@@ -55,6 +56,8 @@ pub enum DeathCause {
     Crushed(PropKind),
     /// Another player hit it with an item.
     Killed { by: PeerId, item: ItemKind },
+    /// A creature attacked it.
+    Attacked(NpcKind),
 }
 
 impl Life {
