@@ -253,6 +253,10 @@ LAN discovery also needs **UDP 7778** (the game's port plus one) open in the fir
 logs a warning and runs without discovery, which never stops the game. A server on another port
 than 7777 is still found, since the answer carries the game's port.
 
+In the game, the **?** of the menu's LAN panel explains how to host on Windows, Linux (firewalld,
+or ufw and iptables) and macOS, with commands to copy: they open the ports for the time of a game
+where the system allows it. The game itself never changes a firewall.
+
 A client needs no open port to *join*, but to *find* servers it must accept their answers: they
 come from the server's own address, not the broadcast address the probe went to, so a stateful
 firewall (NixOS's, for one) sees new traffic and drops it. Accept UDP from source port 7778 on the
@@ -378,6 +382,7 @@ crates/
 └── client/     game client
     ├── connection.rs connection lifecycle (token request, connect, disconnect)
     ├── menu.rs       main menu, with the list of LAN servers
+    ├── host_help.rs  the LAN panel's "?": how to host a game, per system
     ├── menu_prompts.rs   with a gamepad, the bar saying which buttons do what in the menus
     ├── gamepad.rs    gamepads, with gamepad/: pad styles and button names, which device is in
     │                 use, sticks, menus (typed as keys), ignored without focus

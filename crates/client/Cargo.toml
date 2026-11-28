@@ -14,7 +14,16 @@ path = "src/main.rs"
 [dependencies]
 sukid_shared.workspace = true
 # `wav`: the sound effects are WAV files. `serialize`: key codes are saved in the settings file.
-bevy = { workspace = true, features = ["2d", "3d", "ui", "bevy_audio", "wav", "serialize"] }
+# `system_clipboard`: the hosting help copies its commands to the system's clipboard.
+bevy = { workspace = true, features = [
+  "2d",
+  "3d",
+  "ui",
+  "bevy_audio",
+  "wav",
+  "serialize",
+  "system_clipboard",
+] }
 lightyear = { workspace = true, features = [
   "client",
   "netcode",
