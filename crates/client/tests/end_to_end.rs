@@ -1106,6 +1106,15 @@ fn strangers_cannot_pile_up_links_nor_hold_every_handshake() {
     harness.run_until("the junk to get links", |h| links(h) == 21);
     harness.run_until("those links to be dropped", |h| links(h) == 1);
     assert_eq!(harness.status(a), ConnectionStatus::Connected);
+    // Their addresses are forgotten too: a single datagram is enough to be new again. (Upstream
+    // Lightyear would still remember them, and swallow that datagram.)
+    for sender in &senders {
+        sender
+            .send_to(&[0x55; 64], ("127.0.0.1", harness.port))
+            .unwrap();
+    }
+    harness.run_until("the same addresses to get links again", |h| links(h) == 21);
+    harness.run_until("those links to be dropped too", |h| links(h) == 1);
 
     // Silent connections to the token endpoint: one source only keeps its share of them.
     let silent: Vec<_> = (0..20)

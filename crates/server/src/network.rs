@@ -114,9 +114,8 @@ fn enable_replication(trigger: On<Add<LinkOf>>, time: Res<Time<Real>>, mut comma
 }
 
 /// Without this, every address that ever sent a datagram would cost an entity until shutdown.
-///
-/// shortcut: Lightyear's UDP endpoint still remembers the address (a few dozen bytes), and offers
-/// no way to forget it; revisit when upgrading Lightyear. Its next datagram gets a new link.
+/// Dropping the link also makes our patched `lightyear_udp` forget the address (see
+/// `vendor/README.md`).
 fn drop_unauthenticated_links(
     time: Res<Time<Real>>,
     links: Query<(Entity, &LinkedAt), (With<LinkOf>, Without<Connected>)>,

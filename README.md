@@ -394,6 +394,7 @@ crates/
 
 The client and server crates are libraries with a small `main.rs`: `ServerPlugin` and
 `ClientNetworkPlugin` run headless, which is what the end-to-end test uses (and what bots would).
+[`vendor/`](vendor/README.md) holds patched copies of dependencies.
 
 ### Netcode
 
@@ -471,8 +472,9 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   which one IPv4 address or IPv6 /64 may hold 8) and their duration. Lightyear bounds how far
   input ticks may be from the server's.
 - **Strangers don't pile up.** Any datagram from a new address makes Lightyear create a link: the
-  server drops those not authenticated within 5 s, and silences the line each one would log.
-  Lightyear's UDP endpoint still remembers the address (a few dozen bytes, until shutdown).
+  server drops those not authenticated within 5 s, and silences the line each one would log. A
+  patched `lightyear_udp` ([`vendor/`](vendor/README.md)) then forgets the address. A heavy flood
+  still costs while it lasts: nothing limits the rate of datagrams.
 - **Discovery can't be used to amplify.** Probes are padded to 64 bytes and an answer is never
   larger, so a spoofed probe can't make a server send more traffic at a victim than it received.
   Packets are parsed by hand (no allocation from their content, nothing trusted), and a server

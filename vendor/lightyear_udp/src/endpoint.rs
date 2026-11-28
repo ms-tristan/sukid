@@ -51,6 +51,8 @@ pub struct UdpEndpoint {
     socket: Option<std::net::UdpSocket>,
     recv_buffers: BufferPool,
     connected_addresses: HashMap<SocketAddr, LinkOfStatus>,
+    /// Sukid patch: the most addresses held since the table was last shrunk.
+    most_addresses: usize,
 }
 
 /// Marker for child link entities owned by a [`UdpEndpoint`].
@@ -78,6 +80,7 @@ impl Default for UdpEndpoint {
             socket: None,
             recv_buffers: crate::recv_buffer_pool(),
             connected_addresses: HashMap::with_capacity(1),
+            most_addresses: 0,
         }
     }
 }
@@ -131,6 +134,37 @@ impl UdpEndpointPlugin {
             commands.entity(trigger.entity).insert(Linked);
         }
         Ok(())
+    }
+
+    /// Sukid patch: forgets the address of a link that goes away. Upstream keeps it until another
+    /// datagram comes from it, and the receive system walks the whole table on every frame, so each
+    /// address ever seen would slow the server down until it restarts.
+    fn forget_address(
+        trigger: On<Remove<UdpLinkOfIO>>,
+        links: Query<(&PeerAddr, &LinkOf)>,
+        mut endpoints: Query<&mut UdpEndpoint>,
+    ) {
+        let Ok((address, link_of)) = links.get(trigger.entity) else {
+            return;
+        };
+        let Ok(mut endpoint) = endpoints.get_mut(link_of.endpoint) else {
+            return;
+        };
+        let held = endpoint.connected_addresses.len();
+        // The address may belong to a newer link already.
+        if let Entry::Occupied(entry) = endpoint.connected_addresses.entry(address.0)
+            && let LinkOfStatus::Spawning(entity) | LinkOfStatus::Spawned(entity) = *entry.get()
+            && entity == trigger.entity
+        {
+            entry.remove();
+        }
+        endpoint.most_addresses = endpoint.most_addresses.max(held);
+        // Walking a table costs as much as its size, however few entries are left in it.
+        let left = endpoint.connected_addresses.len();
+        if endpoint.most_addresses > 64 && left < endpoint.most_addresses / 4 {
+            endpoint.connected_addresses.shrink_to_fit();
+            endpoint.most_addresses = left;
+        }
     }
 
     fn unlink(trigger: On<Unlink>, mut query: Query<&mut UdpEndpoint, Without<Unlinked>>) {
@@ -315,6 +349,7 @@ impl Plugin for UdpEndpointPlugin {
         }
         app.add_observer(Self::link);
         app.add_observer(Self::unlink);
+        app.add_observer(Self::forget_address);
         app.add_systems(PreUpdate, Self::receive.in_set(LinkSystems::Receive));
         app.add_systems(PostUpdate, Self::send.in_set(LinkSystems::Send));
     }

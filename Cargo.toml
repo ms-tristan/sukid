@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# Patched copies of dependencies, see `vendor/README.md`: not ours to lint or test.
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -55,3 +57,7 @@ debug = "line-tables-only"
 opt-level = 3
 # Dependency debug info made the client binary ~2 GB and the link step take minutes.
 debug = false
+
+# A fix Lightyear lacks, see `vendor/README.md`.
+[patch.crates-io]
+lightyear_udp = { path = "vendor/lightyear_udp" }

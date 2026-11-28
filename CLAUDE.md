@@ -10,6 +10,8 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
 - `crates/server` (`sukid_server`): headless authoritative server. Library + small `main.rs`.
 - `crates/client` (`sukid_client`): game client (menus, rendering, audio, HUD). Library + small
   `main.rs`. `ClientNetworkPlugin` runs headless, which the end-to-end test uses.
+- `vendor/lightyear_udp`: patched copy of the dependency, outside the workspace (see
+  `vendor/README.md`: reapply or drop the patch when upgrading Lightyear).
 
 ## Commands
 
