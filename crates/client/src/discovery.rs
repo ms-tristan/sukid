@@ -56,17 +56,27 @@ pub struct LanServer {
 #[derive(Resource, Default, Debug)]
 pub struct LanServers(pub Vec<LanServer>);
 
-/// Where probes are sent: the broadcast address, and the local machine (a broadcast doesn't always
-/// loop back to a server on the same host). Tests point it at a server's `DiscoveryAddr`.
+/// Where probes are sent. Tests point it at a server's `DiscoveryAddr` alone.
 #[derive(Resource, Clone, Debug)]
-pub struct DiscoveryTargets(pub Vec<SocketAddr>);
+pub struct DiscoveryTargets {
+    /// Fixed addresses: the broadcast address, and the local machine (a broadcast doesn't always
+    /// loop back to a server on the same host).
+    pub addrs: Vec<SocketAddr>,
+    /// Also probe the broadcast address of each local network, like `192.168.1.255`. A VPN
+    /// usually routes `255.255.255.255` into its tunnel, where no server answers, but leaves each
+    /// local network's own broadcast address on that network.
+    pub interface_broadcasts: bool,
+}
 
 impl Default for DiscoveryTargets {
     fn default() -> Self {
-        Self(vec![
-            SocketAddr::new(IpAddr::V4(Ipv4Addr::BROADCAST), DISCOVERY_PORT),
-            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), DISCOVERY_PORT),
-        ])
+        Self {
+            addrs: vec![
+                SocketAddr::new(IpAddr::V4(Ipv4Addr::BROADCAST), DISCOVERY_PORT),
+                SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), DISCOVERY_PORT),
+            ],
+            interface_broadcasts: true,
+        }
     }
 }
 
@@ -76,6 +86,9 @@ struct DiscoverySocket {
     socket: Option<UdpSocket>,
     failed: bool,
     last_probe: Option<Duration>,
+    /// This machine's addresses, to list a server on it once, as `127.0.0.1`, rather than once
+    /// per address it answered from.
+    own_ips: Vec<IpAddr>,
 }
 
 fn open_socket() -> std::io::Result<UdpSocket> {
@@ -113,11 +126,20 @@ fn send_probes(
             }
         }
     }
+    let mut addrs = targets.addrs.clone();
+    if targets.interface_broadcasts {
+        let interfaces = if_addrs::get_if_addrs().unwrap_or_else(|error| {
+            debug!("Cannot list the network interfaces: {error}");
+            Vec::new()
+        });
+        state.own_ips = interfaces.iter().map(|interface| interface.ip()).collect();
+        addrs.extend(broadcast_addrs(&interfaces));
+    }
     let Some(socket) = &state.socket else {
         return;
     };
     let probe = Probe.encode();
-    for target in &targets.0 {
+    for target in &addrs {
         // Often fails harmlessly (no route for a broadcast on a machine without a network).
         if let Err(error) = socket.send_to(&probe, target) {
             debug!("LAN discovery probe to {target} failed: {error}");
@@ -143,6 +165,7 @@ fn receive_announces(
                 break;
             };
             if let Some(announce) = Announce::decode(&buffer[..len]) {
+                let source = local_as_loopback(source, &state.own_ips);
                 changed |= record(&mut list.0, server_from(&announce, source, now));
             }
         }
@@ -150,6 +173,27 @@ fn receive_announces(
     changed |= expire(&mut list.0, now, SERVER_TTL);
     if changed {
         servers.set_changed();
+    }
+}
+
+/// The broadcast address of each local IPv4 network, on the discovery port.
+fn broadcast_addrs(interfaces: &[if_addrs::Interface]) -> impl Iterator<Item = SocketAddr> {
+    interfaces
+        .iter()
+        .filter(|interface| !interface.is_loopback())
+        .filter_map(|interface| match &interface.addr {
+            if_addrs::IfAddr::V4(addr) => addr.broadcast,
+            if_addrs::IfAddr::V6(_) => None,
+        })
+        .map(|broadcast| SocketAddr::new(IpAddr::V4(broadcast), DISCOVERY_PORT))
+}
+
+/// A server on this machine answers from each address the probes reached: list it once.
+fn local_as_loopback(source: SocketAddr, own_ips: &[IpAddr]) -> SocketAddr {
+    if own_ips.contains(&source.ip()) {
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), source.port())
+    } else {
+        source
     }
 }
 
