@@ -277,6 +277,21 @@ LAN discovery also needs **UDP 7778** (the game's port plus one) open in the fir
 logs a warning and runs without discovery, which never stops the game. A server on another port
 than 7777 is still found, since the answer carries the game's port.
 
+In the game, the **?** of the menu's LAN panel explains how to host on Windows, Linux (firewalld,
+or ufw and iptables) and macOS, with commands to copy: they open the ports for the time of a game
+where the system allows it. The game itself never changes a firewall.
+
+A client needs no open port to *join*, but to *find* servers it must accept their answers: they
+come from the server's own address, not the broadcast address the probe went to, so a stateful
+firewall (NixOS's, for one) sees new traffic and drops it. Accept UDP from source port 7778 on the
+local network, for instance on NixOS:
+
+```nix
+networking.firewall.extraInputRules = ''
+  ip saddr 192.168.0.0/16 udp sport 7778 accept
+'';
+```
+
 ### Client
 
 ```sh
@@ -394,6 +409,7 @@ crates/
 └── client/     game client
     ├── connection.rs connection lifecycle (token request, connect, disconnect)
     ├── menu.rs       main menu, with the list of LAN servers
+    ├── host_help.rs  the LAN panel's "?": how to host a game, per system
     ├── menu_prompts.rs   with a gamepad, the bar saying which buttons do what in the menus
     ├── gamepad.rs    gamepads, with gamepad/: pad styles and button names, which device is in
     │                 use, sticks, menus (typed as keys), ignored without focus
@@ -471,9 +487,11 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   life the player had then. Others see deaths and respawns interpolated, in step with the player's
   position. A respawn cuts the owner's view to the spawn point instead of smoothing the jump.
 - **LAN discovery.** Outside the game connection, while in the menu a client sends a probe every
-  2 s, broadcast to `255.255.255.255:7778` (and to `127.0.0.1:7778`, for a server on the same
-  machine). A server answers the sender with its name, players, game port and protocol id; the
-  client takes the server's IP from the packet. The format has its own magic and version, so it
+  2 s, broadcast to `255.255.255.255:7778`, to the broadcast address of each local network (like
+  `192.168.1.255:7778`: a VPN routes `255.255.255.255` into its tunnel, not this one) and to
+  `127.0.0.1:7778`, for a server on the same machine. A server answers the sender with its name,
+  players, game port and protocol id; the client takes the server's IP from the packet, and lists a
+  server on its own machine once, as `127.0.0.1`. The format has its own magic and version, so it
   isn't part of `PROTOCOL_REVISION`: a change to it bumps its own version.
 - **Bodies.** A ragdoll is eleven props held by joints, simulated on the server and interpolated
   like the others; the client drives the character's bones with them. The joints and the ground

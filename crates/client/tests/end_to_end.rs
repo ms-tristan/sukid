@@ -596,7 +596,10 @@ fn a_menu_client_finds_the_server_on_the_lan() {
         server: ServerAddress::default(),
         link_conditions: None,
     });
-    client.insert_resource(DiscoveryTargets(vec![discovery]));
+    client.insert_resource(DiscoveryTargets {
+        addrs: vec![discovery],
+        interface_broadcasts: false,
+    });
     client.finish();
     client.cleanup();
     harness.clients.push(client);

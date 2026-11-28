@@ -3,6 +3,7 @@
 use crate::AppState;
 use crate::connection::{ConnectionStatus, JoinServer, LeaveServer, ServerAddress};
 use crate::discovery::{LanServer, LanServers};
+use crate::host_help;
 use crate::settings::{SaveSettings, Settings};
 use crate::settings_menu::{self, CoveredBySettings, SettingsMenu};
 use crate::ui::{self, palette};
@@ -130,6 +131,8 @@ fn spawn_menu(
                             ..default()
                         },
                     ),
+                    // Last, so that it's drawn over the title.
+                    host_help::help_button(),
                 ],
             )
         ],

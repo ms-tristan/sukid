@@ -14,7 +14,16 @@ path = "src/main.rs"
 [dependencies]
 sukid_shared.workspace = true
 # `wav`: the sound effects are WAV files. `serialize`: key codes are saved in the settings file.
-bevy = { workspace = true, features = ["2d", "3d", "ui", "bevy_audio", "wav", "serialize"] }
+# `system_clipboard`: the hosting help copies its commands to the system's clipboard.
+bevy = { workspace = true, features = [
+  "2d",
+  "3d",
+  "ui",
+  "bevy_audio",
+  "wav",
+  "serialize",
+  "system_clipboard",
+] }
 lightyear = { workspace = true, features = [
   "client",
   "netcode",
@@ -22,6 +31,8 @@ lightyear = { workspace = true, features = [
   "frame_interpolation",
 ] }
 async-net.workspace = true
+# Lists the network interfaces, to probe each local network's broadcast address for LAN servers.
+if-addrs = "0.15"
 # Records the microphone for the voice chat. Bevy's audio already builds it (through rodio) for
 # playback: same version, nothing more to compile.
 cpal = "0.17"

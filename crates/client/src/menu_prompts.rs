@@ -4,6 +4,7 @@
 use crate::AppState;
 use crate::game::GameState;
 use crate::gamepad::{ActiveGamepad, MOVE_SYMBOLS, PadStyle};
+use crate::host_help::HostHelp;
 use crate::settings_menu::{ConfirmDialog, SettingsMenu};
 use crate::ui::{self, GlyphText, palette};
 use bevy::picking::Pickable;
@@ -20,6 +21,7 @@ enum Menu {
     Main,
     Pause,
     Dialog,
+    Help,
 }
 
 fn prompts(menu: Menu, style: PadStyle) -> String {
@@ -33,6 +35,7 @@ fn prompts(menu: Menu, style: PadStyle) -> String {
             style.name(GamepadButton::Start)
         ),
         Menu::Dialog => format!("{common}   {back}: cancel"),
+        Menu::Help => format!("{common}   {back}: close"),
     }
 }
 
@@ -85,11 +88,14 @@ fn update(
     game_state: Option<Res<State<GameState>>>,
     settings_menu: Res<State<SettingsMenu>>,
     dialogs: Query<(), With<ConfirmDialog>>,
+    help: Query<(), With<HostHelp>>,
     mut bar: Single<&mut Visibility, With<Bar>>,
     mut text: Single<&mut GlyphText, With<BarText>>,
 ) {
     let menu = if !dialogs.is_empty() {
         Some(Menu::Dialog)
+    } else if !help.is_empty() {
+        Some(Menu::Help)
     } else if *settings_menu.get() == SettingsMenu::Open {
         None
     } else if *app_state.get() == AppState::Menu {
