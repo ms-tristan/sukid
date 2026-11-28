@@ -6,7 +6,10 @@ use core::time::Duration;
 use lightyear::netcode::generate_key;
 use lightyear::prelude::client::input::InputSystems;
 use lightyear::prelude::input::native::{ActionState, InputMarker};
+use lightyear::prelude::server::LinkOf;
 use lightyear::prelude::*;
+use std::io::ErrorKind;
+use std::net::{TcpStream, UdpSocket};
 use std::time::Instant;
 use sukid_client::ClientNetworkPlugin;
 use sukid_client::connection::{ConnectionStatus, JoinServer, LeaveServer, ServerAddress};
@@ -1157,4 +1160,57 @@ fn players_have_names_and_talk_emote_and_speak() {
             .iter()
             .any(|line| matches!(line, ChatLine::Left { player, .. } if *player == peer_b))
     });
+}
+
+#[test]
+fn strangers_cannot_pile_up_links_nor_hold_every_handshake() {
+    let mut harness = Harness::new();
+    let (a, _) = harness.join();
+    let links = |h: &mut Harness| {
+        let world = h.server.world_mut();
+        let mut query = world.query_filtered::<(), With<LinkOf>>();
+        query.iter(world).count()
+    };
+    // Junk from new addresses gets links, which don't last since they never authenticate.
+    let senders: Vec<_> = (0..20)
+        .map(|_| UdpSocket::bind("127.0.0.1:0").unwrap())
+        .collect();
+    for sender in &senders {
+        sender
+            .send_to(&[0x55; 64], ("127.0.0.1", harness.port))
+            .unwrap();
+    }
+    harness.run_until("the junk to get links", |h| links(h) == 21);
+    harness.run_until("those links to be dropped", |h| links(h) == 1);
+    assert_eq!(harness.status(a), ConnectionStatus::Connected);
+    // Their addresses are forgotten too: a single datagram is enough to be new again. (Upstream
+    // Lightyear would still remember them, and swallow that datagram.)
+    for sender in &senders {
+        sender
+            .send_to(&[0x55; 64], ("127.0.0.1", harness.port))
+            .unwrap();
+    }
+    harness.run_until("the same addresses to get links again", |h| links(h) == 21);
+    harness.run_until("those links to be dropped too", |h| links(h) == 1);
+
+    // Silent connections to the token endpoint: one source only keeps its share of them.
+    let silent: Vec<_> = (0..20)
+        .map(|_| {
+            let stream = TcpStream::connect(("127.0.0.1", harness.port)).unwrap();
+            stream.set_nonblocking(true).unwrap();
+            stream
+        })
+        .collect();
+    harness.run_for(Duration::from_millis(500));
+    let held = silent
+        .iter()
+        .filter(|stream| {
+            matches!(stream.peek(&mut [0]), Err(error) if error.kind() == ErrorKind::WouldBlock)
+        })
+        .count();
+    assert_eq!(held, 8, "silent connections kept open");
+    // Once they are gone, the same source can join again.
+    drop(silent);
+    harness.run_for(Duration::from_millis(200));
+    harness.join();
 }
