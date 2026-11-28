@@ -87,7 +87,7 @@ fn update(
     let hands = player.single().map(Hands::of).unwrap_or_default();
     let color = match *target {
         Target::Nothing => palette::TEXT,
-        Target::Prop(_) => palette::FOCUS_RING,
+        Target::Prop(_) | Target::Creature(_) => palette::FOCUS_RING,
         Target::Grabbing => palette::ACCENT_HOVERED,
     };
     crosshair.set_if_neq(BackgroundColor(color));
@@ -119,8 +119,18 @@ impl Hands {
 }
 
 fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<PadStyle>) -> String {
-    let Target::Prop(hit) = target else {
-        return String::new();
+    let hit = match target {
+        Target::Prop(hit) => hit,
+        Target::Creature(creature) => {
+            let label = creature.npc.kind.definition().label;
+            return if hands.are_empty {
+                let pet = settings.bindings.label(Action::Use, device);
+                format!("{label}\n[{pet}] Pet")
+            } else {
+                label.to_owned()
+            };
+        }
+        Target::Nothing | Target::Grabbing => return String::new(),
     };
     let definition = hit.kind.definition();
     let mut lines = vec![format!("{} ({} kg)", definition.label, definition.mass)];
@@ -175,6 +185,26 @@ mod tests {
             "Bat (1.5 kg)\n[E] Pick up\n[Left click] Hold to drag"
         );
         assert_eq!(prompt(bat, false, true), "Bat (1.5 kg)\nInventory full");
+        let cat = Target::Creature(sukid_shared::npc::NpcHit {
+            entity: Entity::PLACEHOLDER,
+            npc: sukid_shared::npc::Npc {
+                kind: sukid_shared::npc::NpcKind::Cat,
+                variant: 0,
+            },
+            distance: 1.0,
+        });
+        let empty = Hands {
+            are_empty: true,
+            inventory_is_full: false,
+        };
+        assert_eq!(
+            describe(cat, empty, &Settings::default(), None),
+            "Cat\n[Left click] Pet"
+        );
+        assert_eq!(
+            describe(cat, Hands::default(), &Settings::default(), None),
+            "Cat"
+        );
         let nothing = describe(
             Target::Nothing,
             Hands::default(),

@@ -7,6 +7,11 @@ use bevy::prelude::*;
 use super::Element;
 use crate::city::builder::CityBuilder;
 
+/// How high the cap of a street lamp is (lantern.glb).
+const LANTERN_CAP: f32 = 5.18;
+/// The rims of a fountain (fountain.glb): their radius and height, and how many birds they hold.
+const FOUNTAIN_RIMS: [(f32, f32, usize); 2] = [(2.4, 4.72, 6), (7.1, 1.04, 10)];
+
 /// A town tree (one of the Blender variants), turned and sized at random.
 #[derive(Clone, Copy)]
 pub struct Tree {
@@ -35,6 +40,8 @@ impl Element for Lantern {
     fn build(&self, b: &mut CityBuilder) {
         let g = b.prop("lantern", Transform::from_xyz(self.at.x, 0.0, self.at.y));
         b.round_solid(self.at, 0.35);
+        // On the lamp's cap, beside its finial.
+        b.perch(g, Vec3::new(0.3, LANTERN_CAP, 0.0));
         if self.lit {
             b.light(g, 350_000.0, 14.0, Transform::from_xyz(0.0, 4.8, 0.0));
         }
@@ -49,11 +56,19 @@ pub struct Fountain {
 
 impl Element for Fountain {
     fn build(&self, b: &mut CityBuilder) {
-        b.prop(
+        let g = b.prop(
             "fountain",
             Transform::from_xyz(self.center.x, 0.0, self.center.y),
         );
         b.round_solid(self.center, 7.15);
+        // Around the rims of the upper bowl and of the basin.
+        for (radius, height, count) in FOUNTAIN_RIMS {
+            for i in 0..count {
+                let angle = TAU * (i as f32 + 0.5) / count as f32;
+                let at = Vec3::new(radius * angle.cos(), height, radius * angle.sin());
+                b.perch(g, at);
+            }
+        }
     }
 }
 

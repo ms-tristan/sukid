@@ -1,4 +1,5 @@
-//! The bodies of dead players: the character's model, its bones following the parts of a ragdoll.
+//! The bodies of dead players and zombies: the character's model, its bones following the parts of
+//! a ragdoll. The bodies of animals are drawn part by part (see [`super::npcs`]).
 //!
 //! The server simulates each body as props held together by joints (see
 //! [`sukid_shared::ragdoll`]), interpolated here like any prop. The model isn't animated: each
@@ -6,7 +7,7 @@
 //! hands, the feet, the upper back) keep their place relative to their parent.
 
 use super::PresentationSystems;
-use super::players::{CharacterAssets, Wardrobe, player_color};
+use super::players::{CharacterAssets, Outfit, Wardrobe};
 use crate::AppState;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::math::{Affine3A, Isometry3d};
@@ -16,22 +17,22 @@ use core::f32::consts::PI;
 use std::collections::HashMap;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Orientation, Position};
-use sukid_shared::ragdoll::{BodyPart, Corpse};
+use sukid_shared::ragdoll::{BodyPart, Corpse, HumanPart, Skeleton};
 
 /// The bone each part of a body moves.
-fn bone(part: BodyPart) -> &'static str {
+fn bone(part: HumanPart) -> &'static str {
     match part {
-        BodyPart::Pelvis => "mixamorig:Hips",
-        BodyPart::Torso => "mixamorig:Spine",
-        BodyPart::Head => "mixamorig:Neck",
-        BodyPart::LeftUpperArm => "mixamorig:LeftArm",
-        BodyPart::LeftForearm => "mixamorig:LeftForeArm",
-        BodyPart::RightUpperArm => "mixamorig:RightArm",
-        BodyPart::RightForearm => "mixamorig:RightForeArm",
-        BodyPart::LeftThigh => "mixamorig:LeftUpLeg",
-        BodyPart::LeftShin => "mixamorig:LeftLeg",
-        BodyPart::RightThigh => "mixamorig:RightUpLeg",
-        BodyPart::RightShin => "mixamorig:RightLeg",
+        HumanPart::Pelvis => "mixamorig:Hips",
+        HumanPart::Torso => "mixamorig:Spine",
+        HumanPart::Head => "mixamorig:Neck",
+        HumanPart::LeftUpperArm => "mixamorig:LeftArm",
+        HumanPart::LeftForearm => "mixamorig:LeftForeArm",
+        HumanPart::RightUpperArm => "mixamorig:RightArm",
+        HumanPart::RightForearm => "mixamorig:RightForeArm",
+        HumanPart::LeftThigh => "mixamorig:LeftUpLeg",
+        HumanPart::LeftShin => "mixamorig:LeftLeg",
+        HumanPart::RightThigh => "mixamorig:RightUpLeg",
+        HumanPart::RightShin => "mixamorig:RightLeg",
     }
 }
 
@@ -70,17 +71,18 @@ struct RigBone {
     /// Where it is relative to its parent in the model's T-pose.
     rest: Affine3A,
     /// The part it follows, and where it is relative to it.
-    part: Option<(BodyPart, Affine3A)>,
+    part: Option<(HumanPart, Affine3A)>,
 }
 
-/// Gives a body a model once its pelvis is shown.
+/// Gives a human body a model once its pelvis is shown.
 fn spawn_models(
     pelvises: Query<(Entity, &Corpse, &PropKind), (With<Transform>, Without<Modelled>)>,
     character: Res<CharacterAssets>,
     mut commands: Commands,
 ) {
     for (pelvis, corpse, kind) in &pelvises {
-        if *kind != PropKind::Body(BodyPart::Pelvis) {
+        let skeleton = corpse.of.skeleton();
+        if skeleton != Skeleton::Human || *kind != PropKind::Body(skeleton.root()) {
             continue;
         }
         commands.entity(pelvis).insert(Modelled);
@@ -125,7 +127,7 @@ fn rig_model(
         return;
     };
     // The model's bounds are those of a standing player at the origin: never culled by them.
-    for mesh in wardrobe.dress(ready.entity, player_color(corpse.player), &mut commands) {
+    for mesh in wardrobe.dress(ready.entity, Outfit::of(corpse.of), &mut commands) {
         commands.entity(mesh).insert(NoFrustumCulling);
     }
     let named = |name: &str| {
@@ -133,7 +135,7 @@ fn rig_model(
             .iter_descendants(ready.entity)
             .find(|entity| names.get(*entity).is_ok_and(|n| n.as_str() == name))
     };
-    let Some(hips) = named(bone(BodyPart::Pelvis)) else {
+    let Some(hips) = named(bone(HumanPart::Pelvis)) else {
         return;
     };
     // Where the hips' parent is: the model's own transform, and those down to it.
@@ -178,7 +180,7 @@ fn rig_model(
 
     // The model's T-pose stands lower than the parts are laid out (its clips lift it): align the
     // waist, where the pelvis and the torso meet.
-    let Some((_, waist, _)) = BodyPart::Torso.parent() else {
+    let Some((_, waist, _)) = HumanPart::Torso.parent() else {
         return;
     };
     let Some(spine) = bones.iter().position(|bone| {
@@ -189,7 +191,7 @@ fn rig_model(
         return;
     };
     let lift = Affine3A::from_translation(waist - Vec3::from(rest_globals[spine].translation));
-    for part in BodyPart::ALL {
+    for part in HumanPart::ALL {
         let Some(index) = bones.iter().position(|bone| {
             names
                 .get(bone.entity)
@@ -215,9 +217,9 @@ fn pose_bodies(
     parts: Query<(&Corpse, &PropKind, &Position, &Orientation)>,
     mut transforms: Query<&mut Transform>,
 ) {
-    let mut poses: HashMap<u32, HashMap<BodyPart, Affine3A>> = HashMap::new();
+    let mut poses: HashMap<u32, HashMap<HumanPart, Affine3A>> = HashMap::new();
     for (corpse, kind, position, orientation) in &parts {
-        if let PropKind::Body(part) = kind {
+        if let PropKind::Body(BodyPart::Human(part)) = kind {
             let pose = Affine3A::from_rotation_translation(orientation.0, position.0);
             poses.entry(corpse.id).or_default().insert(*part, pose);
         }

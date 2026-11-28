@@ -5,10 +5,12 @@
 //!   others in the past, by an interpolation delay it reports with its inputs.
 //! - Falls: landing too fast.
 //! - Props: one coming at a player too fast, as a heavy crate falling on its head.
+//! - Creatures: a zombie's blow ([`Strike`]).
 //!
-//! A player whose health runs out leaves a body (see [`crate::ragdolls`]) and its items where it
-//! died, and comes back at a spawn point a few seconds later. Everything here is decided by the
-//! server alone: clients only see the replicated [`Health`] and [`Life`].
+//! Creatures are hurt by items and props too, and judged the same way: clients show them in the
+//! past as well. Whoever's health runs out leaves a body (see [`crate::ragdolls`]); a player also
+//! leaves its items where it died, and comes back at a spawn point a few seconds later. Everything
+//! here is decided by the server alone: clients only see the replicated [`Health`] and [`Life`].
 
 use crate::items::{hit_impulse, scatter_items};
 use crate::players::{Motion, PlayerActionSystems, spawn_point};
@@ -21,14 +23,15 @@ use sukid_shared::arena;
 use sukid_shared::inventory::Inventory;
 use sukid_shared::items::LastUse;
 use sukid_shared::life::{Death, DeathCause, Life, fall_damage, impact_damage};
-use sukid_shared::obstacles::{self, Obstacle};
+use sukid_shared::npc::{Npc, NpcKind};
+use sukid_shared::obstacles::{self, BodyContact, Obstacle};
 use sukid_shared::player::{self, GRAVITY, STRENGTH};
 use sukid_shared::props::{Grabbed, PropCaster, PropKind};
 use sukid_shared::protocol::{
     Heading, Health, HorizontalVelocity, JumpTiming, Orientation, PlayerId, Position, Stance,
     Traversal, VerticalVelocity,
 };
-use sukid_shared::ragdoll::Corpse;
+use sukid_shared::ragdoll::{Corpse, Remains};
 
 /// How far back the server looks for where a shooter saw its target, in ticks (250 ms). A client
 /// reports its own delay: this bounds what a modified one can claim.
@@ -40,11 +43,13 @@ const IMPACT_MARGIN: f32 = 0.08;
 const IMPACT_COOLDOWN: u32 = 32;
 
 pub(crate) fn plugin(app: &mut App) {
+    app.add_message::<Strike>();
     app.add_systems(
         FixedUpdate,
         (
             record_poses,
             hit_with_items,
+            hit_by_creatures,
             hurt_by_falls,
             hurt_by_props,
             kill,
@@ -55,7 +60,20 @@ pub(crate) fn plugin(app: &mut App) {
     );
 }
 
-/// The server-side state of a player's wounds.
+/// A creature's blow at someone, from the creature's behavior (see [`crate::npcs`]). It lands if
+/// the target is still within reach and alive.
+#[derive(Message, Clone, Copy, Debug)]
+pub(crate) struct Strike {
+    pub attacker: Entity,
+    pub target: Entity,
+    /// How far the blow reaches from the attacker's feet to the target's, in meters.
+    pub reach: f32,
+    pub damage: f32,
+    /// How hard it pushes, in newton-seconds.
+    pub impulse: f32,
+}
+
+/// The server-side state of a player's or a creature's wounds.
 #[derive(Component, Default, Debug)]
 pub(crate) struct Vitals {
     /// The vertical velocity at the last tick, in meters per second: what a landing hits at.
@@ -73,35 +91,90 @@ struct Hit {
     push: Option<(Vec3, Vec3)>,
 }
 
-/// Where a player was on the last ticks, to judge shots against where others saw it.
+/// The shape of a player's or a creature's body, which hits and props meet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hitbox {
+    Player(Stance),
+    Npc(NpcKind),
+}
+
+impl Hitbox {
+    fn of(stance: Option<&Stance>, npc: Option<&Npc>) -> Option<Self> {
+        match (stance, npc) {
+            (Some(stance), _) => Some(Self::Player(*stance)),
+            (None, Some(npc)) => Some(Self::Npc(npc.kind)),
+            (None, None) => None,
+        }
+    }
+
+    /// See [`obstacles::cast_body`].
+    fn cast(
+        self,
+        feet: Vec3,
+        origin: Vec3,
+        direction: Vec3,
+        range: f32,
+        radius: f32,
+    ) -> Option<f32> {
+        match self {
+            Self::Player(stance) => {
+                obstacles::cast_body(feet, stance, origin, direction, range, radius)
+            }
+            Self::Npc(kind) => kind.cast_body(feet, origin, direction, range, radius),
+        }
+    }
+
+    /// How the body touches `obstacle`, if they're within `margin` meters.
+    fn touch(self, obstacle: &Obstacle, feet: Vec3, margin: f32) -> Option<BodyContact> {
+        match self {
+            Self::Player(stance) => obstacle.contact(feet, stance, margin),
+            Self::Npc(kind) => {
+                obstacle.touch(kind.collider(), kind.definition().body.center(feet), margin)
+            }
+        }
+    }
+
+    /// The height of the body, in meters.
+    fn height(self) -> f32 {
+        match self {
+            Self::Player(stance) => player::body_height(stance),
+            Self::Npc(kind) => kind.definition().body.height,
+        }
+    }
+}
+
+/// Where a player or a creature was on the last ticks, to judge shots against where others saw it.
 #[derive(Component, Default, Debug)]
-pub(crate) struct PoseHistory(VecDeque<(Tick, Vec3, Stance)>);
+pub(crate) struct PoseHistory(VecDeque<(Tick, Vec3, Hitbox)>);
 
 impl PoseHistory {
-    /// Where the player was at `tick`, `overstep` of the way to the next one. Before the history,
+    /// Where the body was at `tick`, `overstep` of the way to the next one. Before the history,
     /// where it was first; after, where it is.
-    fn at(&self, tick: Tick, overstep: f32) -> Option<(Vec3, Stance)> {
+    fn at(&self, tick: Tick, overstep: f32) -> Option<(Vec3, Hitbox)> {
         let sample = |tick: Tick| {
             self.0
                 .iter()
                 .rev()
                 .find(|(recorded, ..)| *recorded - tick <= 0)
                 .or(self.0.front())
-                .map(|&(_, feet, stance)| (feet, stance))
+                .map(|&(_, feet, hitbox)| (feet, hitbox))
         };
-        let (from, stance) = sample(tick)?;
+        let (from, hitbox) = sample(tick)?;
         let (to, _) = sample(tick + 1)?;
-        Some((from.lerp(to, overstep), stance))
+        Some((from.lerp(to, overstep), hitbox))
     }
 }
 
 fn record_poses(
     timeline: Res<LocalTimeline>,
-    mut players: Query<(&Position, &Stance, &mut PoseHistory)>,
+    mut bodies: Query<(&Position, Option<&Stance>, Option<&Npc>, &mut PoseHistory)>,
 ) {
     let tick = timeline.tick();
-    for (feet, stance, mut history) in &mut players {
-        history.0.push_back((tick, feet.0, *stance));
+    for (feet, stance, npc, mut history) in &mut bodies {
+        let Some(hitbox) = Hitbox::of(stance, npc) else {
+            continue;
+        };
+        history.0.push_back((tick, feet.0, hitbox));
         while history.0.len() > MAX_REWIND as usize + 2 {
             history.0.pop_front();
         }
@@ -152,9 +225,8 @@ fn hit_with_items(
             .iter()
             .filter(|(target, _, life)| *target != shooter && life.is_alive())
             .filter_map(|(target, history, _)| {
-                let (feet, stance) = history.at(seen, overstep)?;
-                let distance =
-                    obstacles::cast_body(feet, stance, eye, direction, range, usage.radius)?;
+                let (feet, hitbox) = history.at(seen, overstep)?;
+                let distance = hitbox.cast(feet, eye, direction, range, usage.radius)?;
                 Some((target, distance))
             })
             .min_by(|(_, a), (_, b)| a.total_cmp(b));
@@ -186,6 +258,34 @@ fn hit_with_items(
     }
 }
 
+/// Creatures' blows hurt whoever they reach.
+fn hit_by_creatures(
+    mut strikes: MessageReader<Strike>,
+    attackers: Query<(&Npc, &Position, &Life)>,
+    mut victims: Query<(&Position, Option<&Stance>, &Life, &mut Health, &mut Vitals)>,
+) {
+    for strike in strikes.read() {
+        let Ok((npc, from, attacker_life)) = attackers.get(strike.attacker) else {
+            continue;
+        };
+        let Ok((feet, stance, life, mut health, mut vitals)) = victims.get_mut(strike.target)
+        else {
+            continue;
+        };
+        if !attacker_life.is_alive() || !life.is_alive() || from.distance(feet.0) > strike.reach {
+            continue;
+        }
+        health.damage(strike.damage);
+        let height = stance.map_or(player::HEIGHT, |stance| player::body_height(*stance));
+        let chest = feet.0 + Vec3::Y * height * 0.7;
+        let direction = (feet.0 - from.0).with_y(0.0).normalize_or_zero();
+        vitals.last_hit = Some(Hit {
+            cause: DeathCause::Attacked(npc.kind),
+            push: Some((chest, (direction + Vec3::Y * 0.2) * strike.impulse)),
+        });
+    }
+}
+
 /// Landing too fast hurts.
 fn hurt_by_falls(mut players: Query<(&VerticalVelocity, &Life, &mut Health, &mut Vitals)>) {
     for (velocity, life, mut health, mut vitals) in &mut players {
@@ -205,16 +305,17 @@ fn hurt_by_falls(mut players: Query<(&VerticalVelocity, &Life, &mut Health, &mut
     }
 }
 
-/// Props coming at players too fast hurt them.
+/// Props coming at players and creatures too fast hurt them.
 ///
-/// Players aren't rigid bodies: the physics doesn't stop a prop at them. This looks at the props
-/// touching each player and how fast they come towards it.
+/// Neither are rigid bodies: the physics doesn't stop a prop at them. This looks at the props
+/// touching each body and how fast they come towards it.
 fn hurt_by_props(
     timeline: Res<LocalTimeline>,
-    mut players: Query<(
-        &PlayerId,
+    mut bodies: Query<(
+        Option<&PlayerId>,
         &Position,
-        &Stance,
+        Option<&Stance>,
+        Option<&Npc>,
         &Life,
         &mut Health,
         &mut Vitals,
@@ -230,7 +331,10 @@ fn hurt_by_props(
     )>,
 ) {
     let now = timeline.tick();
-    for (id, feet, stance, life, mut health, mut vitals) in &mut players {
+    for (id, feet, stance, npc, life, mut health, mut vitals) in &mut bodies {
+        let Some(hitbox) = Hitbox::of(stance, npc) else {
+            continue;
+        };
         if !life.is_alive() {
             continue;
         }
@@ -239,13 +343,13 @@ fn hurt_by_props(
             .retain(|(_, tick)| now - *tick < IMPACT_COOLDOWN as i32);
         for (entity, kind, position, orientation, collider, velocity, grabbed) in &props {
             let definition = kind.definition();
-            let reach = definition.shape.bounding_radius() + player::HEIGHT;
+            let reach = definition.shape.bounding_radius() + hitbox.height();
             if feet.distance_squared(position.0) > reach * reach {
                 continue;
             }
             // What a player holds up is under its control; what it only drags can fall on it.
             let liftable = definition.mass * GRAVITY < STRENGTH;
-            let held = grabbed.is_some_and(|grabbed| grabbed.by == id.0);
+            let held = grabbed.is_some_and(|grabbed| id.is_some_and(|id| grabbed.by == id.0));
             if (held && liftable) || vitals.impacts.iter().any(|(hit, _)| *hit == entity) {
                 continue;
             }
@@ -254,10 +358,10 @@ fn hurt_by_props(
                 position: position.0,
                 orientation: orientation.0,
             };
-            let Some(contact) = obstacle.contact(feet.0, *stance, IMPACT_MARGIN) else {
+            let Some(contact) = hitbox.touch(&obstacle, feet.0, IMPACT_MARGIN) else {
                 continue;
             };
-            // The normal goes from the prop towards the player.
+            // The normal goes from the prop towards the body.
             let speed = velocity.0.dot(contact.normal);
             let damage = impact_damage(definition.mass, speed);
             if damage > 0.0 {
@@ -272,34 +376,37 @@ fn hurt_by_props(
     }
 }
 
-/// Players without health left die: they leave a body and their items.
+/// Players and creatures without health left die: they leave a body, and players their items.
 fn kill(
     timeline: Res<LocalTimeline>,
     mut corpses: Local<u32>,
-    mut players: Query<(
-        &PlayerId,
+    mut dying: Query<(
+        Option<&PlayerId>,
+        Option<&Npc>,
         &Health,
         &mut Life,
         &Position,
         &Heading,
         &Motion,
-        &mut Inventory,
+        Option<&mut Inventory>,
         &Vitals,
     )>,
     mut commands: Commands,
 ) {
-    for (id, health, mut life, feet, heading, motion, mut inventory, vitals) in &mut players {
+    for (id, npc, health, mut life, feet, heading, motion, inventory, vitals) in &mut dying {
         if !life.is_alive() || !health.is_dead() {
             continue;
         }
+        let of = match (id, npc) {
+            (Some(id), _) => Remains::Player(id.0),
+            (None, Some(npc)) => Remains::Npc(*npc),
+            (None, None) => continue,
+        };
         let hit = vitals.last_hit.unwrap_or(Hit {
             cause: DeathCause::Fall,
             push: None,
         });
-        let corpse = Corpse {
-            id: *corpses,
-            player: id.0,
-        };
+        let corpse = Corpse { id: *corpses, of };
         *corpses = corpses.wrapping_add(1);
         Fallen {
             corpse,
@@ -309,7 +416,9 @@ fn kill(
             push: hit.push,
         }
         .spawn(&mut commands);
-        if inventory.items().next().is_some() {
+        if let Some(mut inventory) = inventory
+            && inventory.items().next().is_some()
+        {
             scatter_items(&mut commands, &inventory, feet.0);
             *inventory = Inventory::default();
         }
@@ -318,7 +427,10 @@ fn kill(
             tick: timeline.tick(),
             corpse: corpse.id,
         });
-        info!("{} died: {:?}", id.0, hit.cause);
+        match of {
+            Remains::Player(peer) => info!("{peer} died: {:?}", hit.cause),
+            Remains::Npc(npc) => debug!("A {:?} died: {:?}", npc.kind, hit.cause),
+        }
     }
 }
 
@@ -384,9 +496,11 @@ mod tests {
     fn shots_are_judged_where_the_shooter_saw_the_target() {
         let mut history = PoseHistory::default();
         for tick in 10..20 {
-            history
-                .0
-                .push_back((Tick(tick), Vec3::X * tick as f32, Stance::Standing));
+            history.0.push_back((
+                Tick(tick),
+                Vec3::X * tick as f32,
+                Hitbox::Player(Stance::Standing),
+            ));
         }
         let at = |tick, overstep| history.at(Tick(tick), overstep).unwrap().0.x;
         assert_eq!(at(12, 0.0), 12.0);

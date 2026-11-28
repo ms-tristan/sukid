@@ -6,7 +6,8 @@
 //!   deterministic gameplay rules. The server runs them to simulate the authoritative world, and each client runs the exact
 //!   same code to predict its own player.
 //! - [`props`]: the physical objects of the world. Only the server simulates them.
-//! - [`life`] and [`ragdoll`]: damage, deaths, and the bodies dead players leave.
+//! - [`npc`]: the creatures of the city (pigeons, cats, zombies). Only the server simulates them.
+//! - [`life`] and [`ragdoll`]: damage, deaths, and the bodies the dead leave.
 //! - [`names`], [`chat`], [`emotes`] and [`voice`]: how players call themselves and talk to each
 //!   other.
 //! - [`auth`]: the connect-token handshake that precedes the game connection.
@@ -28,6 +29,7 @@ pub mod items;
 pub mod jump;
 pub mod life;
 pub mod names;
+pub mod npc;
 pub mod obstacles;
 pub mod player;
 pub mod props;

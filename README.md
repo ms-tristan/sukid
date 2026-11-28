@@ -14,7 +14,7 @@
 Sukid is built with [Bevy](https://bevyengine.org) 0.20, [Lightyear](https://github.com/cBournhonesque/lightyear)
 0.31 and [Avian](https://github.com/avianphysics/avian) 0.8. Players choose a name and join a server
 from the main menu, then share an arena where they move around, drag physical props, pick up and use
-items, and talk: text chat, emotes and proximity voice.
+items, and talk: text chat, emotes and proximity voice. Pigeons, cats and zombies live in the city.
 
 ## Contents
 
@@ -39,14 +39,17 @@ items, and talk: text chat, emotes and proximity voice.
 - **Items and inventory.** A five-slot hotbar, items to pick up, throw and use, with predicted
   cooldowns and animations.
 - **Damage and death.** Items hurt players (shots are lag-compensated), so do long falls and heavy
-  props falling on them. The dead leave a ragdoll that stays in the world as a prop, see their
+  props falling on them. Whoever is hurt bleeds, with a wet thud: a hit never goes unnoticed. The dead leave a ragdoll that stays in the world as a prop, see their
   death on a fading screen, and come back at a spawn point after five seconds.
 - **Slides and climbs.** Crouching while running slides on, feet first, with a low hitbox; steep
   ramps slide players down on their own. Jumping towards a wall within reach climbs onto it, also
   by catching its ledge during a jump. Both are predicted like the rest of the movement.
+- **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
+  close; cats stroll, sit and nap, run from running players, and can be petted; zombies shamble
+  after the closest player and hit it. They're hurt like players, and leave a ragdoll too.
 - **Animated character.** Idle, walk, run, jump, crouch, slide and climb clips; items sit in the
   hand, and the arm aims, raises, swings and reaches over the clips.
-- **Names, chat, emotes and voice.** Names float above heads with the player's life bar. A text
+- **Names, chat, emotes and voice.** Names float above heads (nobody's health does). A text
   chat, five emotes (wave, cheer, point, shrug, dance) and push-to-talk proximity voice: a voice
   comes from the speaker's mouth, fades with the distance, and moves its head.
 - **LAN discovery.** The main menu lists the servers of the local network, with their name and
@@ -107,6 +110,7 @@ button.
 | Aim: face the crosshair, raise what you hold, zoom in | Hold right click |
 | Use the held item | Left click |
 | Drag a prop, with empty hands | Hold left click |
+| Pet a cat, with empty hands | Left click it |
 | Pick up the item aimed at / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
 | Select a hotbar slot | <kbd>1</kbd> to <kbd>5</kbd>, or the wheel |
 | Chat: open the line, send it / close it | <kbd>T</kbd>, then <kbd>Enter</kbd> / <kbd>Esc</kbd> |
@@ -146,6 +150,16 @@ Jumps are forgiving: you can still jump for about 0.1 s after walking off an edg
 to about 0.1 s before landing jumps as soon as you land (holding the button jumps again on landing,
 too). The longer the button is held, the higher the jump: letting it go while going up halves the
 upward speed, so a tap hops about a quarter as high.
+
+Creatures live in the streets. **Pigeons** (5 health points) forage on the square and take off as
+soon as anyone or anything comes within 5 m (3 m when perched): they land on the lamps, the
+fountains' rims, the drop tower and the training walls. **Cats** (20) stroll near where they live, sit
+and nap; a running player within 7 m, or a zombie, sends them running. Walk up to one with empty
+hands and click it to pet it: each click is a pat, which everyone sees. **Zombies** (80) come from the
+ends of the avenues and walk after the closest player, wherever it is; within reach, they
+strike (15 health points). They walk at 3 m/s: a walking player outpaces them, a player who stops
+doesn't. Items, falls of props and falls hurt creatures like players; the dead
+leave a ragdoll, and a creature appears again, out of sight, half a minute later.
 
 Slides and climbs are tried out in the **training yard**, on the east of the square. A slide from a
 run covers up to about 9 m on flat ground, longer down a slope, shorter up one; it lasts while
@@ -233,11 +247,20 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   (`game/atmosphere.rs`).
 - **Textures** are small, tiling and limited to 256 colors, filtered bilinearly with the nearest mip
   level. The city's are projected on its surfaces by position, so its models need no UVs.
-- **Models** are low-poly: about 2,500 triangles for the character.
+- **Models** are low-poly: about 2,500 triangles for the character, which zombies wear in rags.
+  Cats and pigeons are a few hundred triangles of simple shapes, cut along their skeleton: code
+  poses the parts (walk, trot, sit, nap, peck, flap), and their ragdoll is made of the same parts.
+- **Petting** is the "pet the cat" meme: at each pat, a cartoon hand (a sprite) comes down on the
+  cat's head, which squashes and widens under it over the GIF's ten 20 ms frames.
 - **Sound** is 22 kHz, passed through the console's 4-bit ADPCM compression, with a touch of street
   reverb on the world's sounds; other players' sounds are panned from where they are, and the
   city's ambience loops in the background. Props knock, clank or thud when they hit something:
   the client hears it from how they move (`game/impact_sounds.rs`), the server sends nothing more.
+  Creatures are heard the same way, from what they do: pigeons coo and clatter off, cats meow,
+  hiss and purr under pats, zombies groan, drag their feet and snarl as they strike.
+- **Wounds.** A player or a creature whose health drops bleeds: drops of blood (feathers from a
+  pigeon) spurt away from the camera, stain the ground for half a minute, and a wet thud is heard.
+  The client sees it from the replicated `Health` (`game/wounds.rs`).
 - **Voice** is what a PS2 headset gave: 8 kHz, compressed with the console's 4-bit PS-ADPCM. It's
   played from the speaker's mouth with the street's reverb, like the world's sounds, and the
   speaker's head bobs with it: players see who talks, without an icon.
@@ -268,6 +291,7 @@ blender -b --factory-startup --python tools/blender/traversal_clips.py -- \
 | `--max-players` | `SUKID_MAX_PLAYERS` | `32` | Maximum number of connected players |
 | `--name` | `SUKID_NAME` | `Sukid server` | Name shown in clients' LAN server list (32 bytes at most) |
 | `--no-lan` | `SUKID_NO_LAN` | off | Don't answer LAN discovery probes |
+| `--npcs` | `SUKID_NPCS` | 18 pigeons, 6 cats, 4 zombies | Creatures of the city, changing the default: `kind=count` pairs, such as `zombie=0,cat=10` |
 | — | `SUKID_PRIVATE_KEY` | random per process | 64 hex characters, shared with a token backend |
 
 The server needs **UDP and TCP on the same port**: TCP is only used to hand out connect tokens.
@@ -363,8 +387,9 @@ crates/
 │   ├── props.rs      kinds of props (shape, weight...), and finding the one aimed at
 │   ├── items.rs      kinds of items, using them
 │   ├── inventory.rs  hotbar slots and what they contain
+│   ├── npc.rs        kinds of creatures (body, health, looks), what they do, finding them on a line
 │   ├── life.rs       alive or dead, causes of death, how much falls and impacts hurt
-│   ├── ragdoll.rs    the parts and joints of the bodies the dead leave
+│   ├── ragdoll/      the parts and joints of the bodies the dead leave: human, cat, pigeon
 │   ├── arena.rs      size and boundaries of the play area
 │   ├── names.rs      player names, and the characters the interface can show
 │   ├── chat.rs       chat messages and lines, cleaning them
@@ -372,7 +397,8 @@ crates/
 │   ├── voice.rs      voice packets, PS-ADPCM codec
 │   ├── discovery.rs  LAN discovery packets (probe and announce), their wire format
 │   ├── city/         the town square and its streets (the drop tower, the training yard):
-│   │                 layout, elements, and their colliders (boxes, cylinders, blocks, ramps)
+│   │                 layout, elements, their colliders (boxes, cylinders, blocks, ramps) and
+│   │                 the perches of birds
 │   └── auth.rs       connect-token handshake (wire format)
 ├── server/     headless, authoritative server
 │   ├── network.rs    netcode server, token endpoint, links, graceful shutdown
@@ -382,7 +408,9 @@ crates/
 │   ├── props.rs      spawns props, players pushing them
 │   ├── grabs.rs      players dragging props
 │   ├── items.rs      picking up and throwing items
-│   ├── combat.rs     hits (lag-compensated), falls, impacts, deaths and respawns
+│   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, deaths and respawns
+│   ├── npcs/         creatures: senses, behaviors (pigeon, cat, zombie), locomotion, population,
+│   │                 petting
 │   ├── ragdolls.rs   the bodies of the dead: jointed props, put to sleep once still
 │   ├── level.rs      which props the city contains
 │   ├── chat.rs       relays chat lines, announces arrivals and departures
@@ -405,13 +433,15 @@ crates/
     ├── microphone.rs records the chosen microphone, lists the devices
     ├── ui.rs         palette, widgets and keyboard navigation (Bevy's headless widgets)
     ├── screen.rs     the 448-line picture, colour filter, composite-video pass, death and hurt
-    ├── game/         city, players, props and held items (posed arms), bodies of the dead,
+    ├── game/         city, players, creatures (npcs/: looks, posed parts, zombies, sounds,
+    │                 petting), props and held items (posed arms), bodies of the dead, wounds,
     │                 death screen, camera, aiming, input, HUD, item wheel, vibrations, hands
     │                 holding ledges (grips), rendering (render, textures, atmosphere, coronas,
     │                 blob shadows), impact sounds, name tags, chat, emotes and gestures, voice
     │                 (microphone, playback)
     └── assets/
-        ├── textures/   world textures, generated by tools/generate_textures.py
+        ├── textures/   world textures, fur and feathers, the petting hand, blood, generated by
+        │               tools/generate_textures.py
         ├── sounds/     WAV sounds and ambience, generated by tools/generate_sounds.py
         ├── models/     glTF models (the character is lightened by tools/blender/lowpoly_character.py,
         │               its crouching clips made by tools/blender/crouch_clips.py, its slide and
@@ -475,8 +505,15 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   machine). A server answers the sender with its name, players, game port and protocol id; the
   client takes the server's IP from the packet. The format has its own magic and version, so it
   isn't part of `PROTOCOL_REVISION`: a change to it bumps its own version.
-- **Bodies.** A ragdoll is eleven props held by joints, simulated on the server and interpolated
-  like the others; the client drives the character's bones with them. The joints and the ground
+- **Creatures.** Only the server simulates them, every tick: they sense who is around, decide what
+  to do, and move under the same rules as players' bodies (zombies with `player::step` itself).
+  Clients interpolate `Position`, `Heading` and `Activity` (what they do, which switches like a
+  stance), and animate and voice them from it. Their health and life are the players' components,
+  written by combat alone. A pat is a player's input: the server finds the cat aimed at, and
+  replicates a count of pats (`Pats`) that every client plays.
+- **Bodies.** A ragdoll is props held by joints (eleven for a human, seven for a cat, four for a
+  pigeon), simulated on the server and interpolated like the others; the client drives the
+  character's bones with a human one, and draws an animal's parts where they are. The joints and the ground
   never quite agree, so the server puts a body to sleep once it stops moving: at rest, bodies cost
   neither simulation nor bandwidth. They stay for good, which adds up in a long session.
 
@@ -503,7 +540,7 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   starts an emote only for a living player standing still, and forwards voice packets only of whole
   blocks, from the living, to those within earshot. Each client's chat lines, emotes and voice
   packets are rate-limited (`allowance.rs`).
-- **Actions are checked by the server.** It finds what players aim at itself, and enforces reach,
+- **Actions are checked by the server.** It finds what players aim at (and pet) itself, and enforces reach,
   strength, cooldowns, inventory sizes and damage. The interpolation delay a client reports for lag
   compensation is capped at 250 ms. An item is only picked up once, even when two players go
   for it on the same tick.
@@ -534,6 +571,10 @@ Before going to production:
 - **New actions:** add fields to `PlayerInput`. Keep them compact and validate them on the server.
 - **New props:** add a `PropKind` and its `PropDefinition` in `props.rs`, its model in
   `game/models.rs`, and place it in the server's `level.rs`.
+- **New creatures:** add an `NpcKind` and its `NpcDefinition` in `npc.rs` (and a skeleton in
+  `ragdoll/` if none fits), implement `Behavior` for its state of mind in the server's `npcs/` and
+  register it with `add_behavior`, then give it a look on the client: shapes in
+  `game/npcs/looks.rs` and a posture in `game/npcs/motion.rs`, or an `Outfit` of the character.
 - **New items:** likewise, with an `ItemKind` and its `ItemDefinition` in `items.rs`. Its icon is
   rendered from its model: only choose how it's turned, in `game/item_icons.rs`.
 - **Predicted physics:** [`lightyear_avian3d`](https://github.com/cBournhonesque/lightyear/tree/main/examples/avian_3d)

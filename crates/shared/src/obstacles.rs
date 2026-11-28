@@ -56,6 +56,20 @@ pub fn cast_body(
     radius: f32,
 ) -> Option<f32> {
     let (body, center) = player_body(feet, stance);
+    cast_capsule(body, center, origin, direction, range, radius)
+}
+
+/// How far along the line from `origin` along `direction` (a unit vector) an upright `body`
+/// centered on `center` is, up to `range`; with `radius`, how far a ball of that radius thrown
+/// along the line goes before it touches the body.
+pub fn cast_capsule(
+    body: &Collider,
+    center: Vec3,
+    origin: Vec3,
+    direction: Vec3,
+    range: f32,
+    radius: f32,
+) -> Option<f32> {
     if radius > 0.0 {
         // Only fails for unsupported shapes, and balls support capsules.
         contact_query::time_of_impact(
@@ -99,6 +113,12 @@ impl Obstacle<'_> {
     /// How a player at `feet` touches the obstacle, if they're within `margin` meters.
     pub fn contact(&self, feet: Vec3, stance: Stance, margin: f32) -> Option<BodyContact> {
         let (body, center) = player_body(feet, stance);
+        self.touch(body, center, margin)
+    }
+
+    /// How an upright `body` centered on `center` touches the obstacle, if they're within
+    /// `margin` meters.
+    pub fn touch(&self, body: &Collider, center: Vec3, margin: f32) -> Option<BodyContact> {
         let contact = contact_query::contact(
             body,
             center,
@@ -205,12 +225,23 @@ pub fn push_out<'a>(
     feet: Vec3,
     stance: Stance,
 ) -> Vec3 {
+    push_body_out(obstacles, feet, |feet| player_body(feet, stance))
+}
+
+/// Moves any upright body out of the obstacles it's in: `body` gives its shape and its center for
+/// feet somewhere. Returns where its feet end up.
+pub fn push_body_out<'a, 'b>(
+    obstacles: impl Iterator<Item = Obstacle<'a>> + Clone,
+    feet: Vec3,
+    body: impl Fn(Vec3) -> (&'b Collider, Vec3),
+) -> Vec3 {
     let mut pushed = feet;
     for _ in 0..MAX_PUSHES {
+        let (shape, center) = body(pushed);
         // The deepest contact first, whatever the order of the obstacles.
         let deepest = obstacles
             .clone()
-            .filter_map(|obstacle| obstacle.contact(pushed, stance, 0.0))
+            .filter_map(|obstacle| obstacle.touch(shape, center, 0.0))
             .filter(|contact| contact.penetration > 0.0)
             .max_by(|a, b| a.penetration.total_cmp(&b.penetration));
         let Some(contact) = deepest else {

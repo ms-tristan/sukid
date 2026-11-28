@@ -35,10 +35,18 @@ pub(super) enum Texture {
     Glow,
     /// A blob shadow.
     Blob,
+    /// A cat's coat.
+    Fur,
+    /// A pigeon's plumage.
+    Feathers,
+    /// The hand that pets creatures (see `npcs::petting`).
+    Hand,
+    /// A splash of blood on the ground (see `wounds`).
+    Blood,
 }
 
 impl Texture {
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 21] = [
         Self::Stone,
         Self::Plaster,
         Self::Wood,
@@ -56,6 +64,10 @@ impl Texture {
         Self::Clouds,
         Self::Glow,
         Self::Blob,
+        Self::Fur,
+        Self::Feathers,
+        Self::Hand,
+        Self::Blood,
     ];
 
     /// The file, relative to the `assets` folder.
@@ -78,6 +90,10 @@ impl Texture {
             Self::Clouds => "textures/clouds.png",
             Self::Glow => "textures/glow.png",
             Self::Blob => "textures/blob.png",
+            Self::Fur => "textures/fur.png",
+            Self::Feathers => "textures/feathers.png",
+            Self::Hand => "textures/hand.png",
+            Self::Blood => "textures/blood.png",
         }
     }
 
@@ -95,16 +111,18 @@ impl Texture {
             Self::Canvas => 2.0,
             Self::Window => 1.0,
             Self::Water => 3.0,
-            Self::Clouds | Self::Glow | Self::Blob => 1.0,
+            Self::Clouds | Self::Glow | Self::Blob | Self::Hand | Self::Blood => 1.0,
+            Self::Fur | Self::Feathers => 0.25,
         }
     }
 }
 
 impl Texture {
     /// Whether the texture gets mip levels. Coronas and blob shadows are soft gradients that don't
-    /// shimmer; they were drawn blank with generated mip levels.
+    /// shimmer; they were drawn blank with generated mip levels. The hand and the blood are cut out
+    /// along their transparency, which averaged mip levels would blur.
     fn mipmapped(self) -> bool {
-        !matches!(self, Self::Glow | Self::Blob)
+        !matches!(self, Self::Glow | Self::Blob | Self::Hand | Self::Blood)
     }
 }
 

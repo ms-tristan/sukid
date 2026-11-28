@@ -6,8 +6,8 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
 ## Crates
 
 - `crates/shared` (`sukid_shared`): everything both sides must agree on: protocol, movement
-  rules (`player::step`, with `jump`, `slide` and `climb`), props, items, inventory, arena, auth
-  wire format, constants.
+  rules (`player::step`, with `jump`, `slide` and `climb`), props, items, inventory, creatures
+  (`npc`), ragdoll skeletons, arena, auth wire format, constants.
 - `crates/server` (`sukid_server`): headless authoritative server. Library + small `main.rs`.
 - `crates/client` (`sukid_client`): game client (menus, rendering, audio, HUD). Library + small
   `main.rs`. `ClientNetworkPlugin` runs headless, which the end-to-end test uses.
@@ -44,7 +44,8 @@ README).
   `shared/src/protocol.rs` or `auth.rs` without it, unless labelled `protocol-compatible`.
 - **The server never panics outside tests**: `unwrap`/`expect` are denied in `sukid_server`
   (a panic stops the game for every player). Return or log the error instead.
-- **Only the server hurts and kills.** `Health` and `Life` are written by `server/combat.rs` alone.
+- **Only the server hurts and kills.** `Health` and `Life` (players' and creatures') are written by
+  `server/combat.rs` alone: a creature's blow is a `Strike` message for it to apply.
   Hits against players are lag-compensated there (bounded rewind): keep new hits going through it.
   Anything that stops a dead player belongs in shared code that checks `Life`, which the owner
   predicts for that reason.
@@ -53,7 +54,10 @@ README).
 - **No `unsafe`** (`unsafe_code = "forbid"` in the workspace lints).
 - **MSRV is `rust-version` in `Cargo.toml` (1.97.1)**: CI checks it, don't use newer std APIs.
 - New replicated state: component in `shared/src/protocol.rs`, registered with `replicate` (and
-  `predict` if the client simulates it). New props/items: see "Extending" in the README.
+  `predict` if the client simulates it). New props/items/creatures: see "Extending" in the README.
+- **Creatures are server-side behaviors** (`server/npcs/`): a `Behavior` per kind, registered with
+  `add_behavior`, sharing senses, locomotion and population. Clients only show them. The end-to-end
+  harness starts with `Population::none()`: tests that need creatures ask for them.
 
 ## Look and feel: a PS2-era game
 

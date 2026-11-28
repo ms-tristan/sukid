@@ -12,7 +12,7 @@
 mod builder;
 mod elements;
 mod layout;
-mod rng;
+pub mod rng;
 
 use std::sync::OnceLock;
 
@@ -137,15 +137,41 @@ impl Canvas for NoCanvas {}
 
 /// Builds the city onto `canvas`, and returns its colliders.
 pub fn build(canvas: &mut dyn Canvas) -> Vec<Solid> {
-    let mut builder = CityBuilder::new(canvas);
-    CityPlan::town_square().run(&mut builder);
-    builder.solids
+    builder(canvas).solids
 }
 
-/// The city's colliders, computed once.
+fn builder(canvas: &mut dyn Canvas) -> CityBuilder<'_> {
+    let mut builder = CityBuilder::new(canvas);
+    CityPlan::town_square().run(&mut builder);
+    builder
+}
+
+/// What the city is made of, besides its looks: computed once.
+struct Frame {
+    solids: Vec<Solid>,
+    perches: Vec<Vec3>,
+}
+
+fn frame() -> &'static Frame {
+    static FRAME: OnceLock<Frame> = OnceLock::new();
+    FRAME.get_or_init(|| {
+        let mut canvas = NoCanvas;
+        let builder = builder(&mut canvas);
+        Frame {
+            solids: builder.solids,
+            perches: builder.perches,
+        }
+    })
+}
+
+/// The city's colliders.
 pub fn solids() -> &'static [Solid] {
-    static SOLIDS: OnceLock<Vec<Solid>> = OnceLock::new();
-    SOLIDS.get_or_init(|| build(&mut NoCanvas))
+    &frame().solids
+}
+
+/// Where birds can land: high edges and rims of the city.
+pub fn perches() -> &'static [Vec3] {
+    &frame().perches
 }
 
 #[cfg(test)]
@@ -173,5 +199,21 @@ mod tests {
         let mut canvas = WithHouses(houses, 0);
         assert_eq!(build(&mut canvas), solids());
         assert!(canvas.1 > 200, "only {} models", canvas.1);
+    }
+
+    #[test]
+    fn there_are_perches_all_over_the_city() {
+        let perches = perches();
+        assert!(perches.len() > 50, "{} perches", perches.len());
+        assert!(
+            perches
+                .iter()
+                .all(|perch| perch.is_finite() && perch.y > 0.5)
+        );
+        let spread = perches
+            .iter()
+            .map(|perch| Vec2::new(perch.x, perch.z).length())
+            .fold(0.0_f32, f32::max);
+        assert!(spread > 60.0, "all within {spread} m");
     }
 }

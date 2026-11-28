@@ -17,7 +17,7 @@ use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use sukid_shared::arena;
 use sukid_shared::life::Life;
 use sukid_shared::props::PropKind;
-use sukid_shared::ragdoll::{BodyPart, Corpse};
+use sukid_shared::ragdoll::Corpse;
 
 /// Radians per pixel of mouse motion, at a sensitivity setting of 1.
 const BASE_MOUSE_SENSITIVITY: f32 = 0.003;
@@ -188,7 +188,7 @@ fn follow_local_player(
     let (feet, height) = match player.single() {
         Ok((_, _, Life::Dead(death)))
             if let Some((.., pelvis)) = bodies.iter().find(|(corpse, kind, _)| {
-                corpse.id == death.corpse && **kind == PropKind::Body(BodyPart::Pelvis)
+                corpse.id == death.corpse && **kind == PropKind::Body(corpse.of.skeleton().root())
             }) =>
         {
             let at = pelvis.translation;

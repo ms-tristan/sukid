@@ -1,5 +1,5 @@
-//! The 3D game: arena, players, props, items, third-person camera, controls and HUD, and how
-//! players talk: names above heads, chat, emotes and voice.
+//! The 3D game: arena, players, creatures, props, items, third-person camera, controls and HUD,
+//! and how players talk: names above heads, chat, emotes and voice.
 
 mod aiming;
 pub(crate) mod atmosphere;
@@ -23,6 +23,7 @@ mod item_icons;
 mod item_wheel;
 mod models;
 mod name_tags;
+mod npcs;
 mod player_sounds;
 mod players;
 mod props;
@@ -31,6 +32,7 @@ mod rumble;
 mod textures;
 mod voice;
 mod world;
+mod wounds;
 
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect};
@@ -105,6 +107,8 @@ pub(crate) fn plugin(app: &mut App) {
         corpses::plugin,
         death::plugin,
         rumble::plugin,
+        npcs::plugin,
+        wounds::plugin,
     ))
     .add_plugins((
         name_tags::plugin,

@@ -1,0 +1,133 @@
+//! How the creatures of the city look, move and sound. The server decides what they do; they're
+//! interpolated like the other players, so [`Position`], [`Heading`] and [`Activity`] hold what
+//! to show, a little in the past.
+//!
+//! - Animals (pigeons, cats) are low-poly models cut along their skeleton ([`looks`]), posed by
+//!   code from what they do ([`motion`]): their body, once dead, is made of the same parts.
+//! - Zombies are the players' character, in rags, shambling with its clips ([`zombies`]).
+//! - They call, take off, hiss and groan ([`sounds`]), and cats squish when petted ([`petting`]).
+//!
+//! Adding a kind is giving it a look here: shapes in [`looks`] and a posture in [`motion`] for
+//! an animal, or an outfit for a character.
+
+mod looks;
+mod motion;
+mod petting;
+mod sounds;
+mod zombies;
+
+pub(super) use looks::CreatureModels;
+
+use super::PresentationSystems;
+use super::blob_shadows::BlobShadow;
+use super::players::{Body, CharacterAssets, LeavesABody, Outfit};
+use bevy::prelude::*;
+use bevy::world_serialization::WorldAssetRoot;
+use core::f32::consts::PI;
+use looks::is_modelled;
+use sukid_shared::npc::Npc;
+use sukid_shared::protocol::{Heading, Position};
+use sukid_shared::ragdoll::BodyPart;
+
+pub(super) fn plugin(app: &mut App) {
+    app.init_resource::<CreatureModels>();
+    app.add_systems(Update, spawn_visuals);
+    app.add_systems(
+        PostUpdate,
+        sync_transforms.in_set(PresentationSystems::SyncTransforms),
+    );
+    app.add_plugins((
+        motion::plugin,
+        zombies::plugin,
+        sounds::plugin,
+        petting::plugin,
+    ));
+}
+
+/// Marks the creatures whose visuals were spawned.
+#[derive(Component)]
+pub(super) struct NpcVisuals;
+
+/// The model of an animal, a child of the creature: what the parts of its body hang from. Petting
+/// squishes it.
+#[derive(Component, Clone, Copy, Debug)]
+struct Figure(Entity);
+
+/// The parts of an animal's model, children of its [`Figure`], each where its animation puts it.
+#[derive(Component, Clone, Debug)]
+struct Segments(Vec<(BodyPart, Entity)>);
+
+/// Gives creatures a body once their state is known (they get their first state a little after
+/// being spawned, when the interpolation timeline reaches it).
+fn spawn_visuals(
+    creatures: Query<(Entity, &Npc, &Position, &Heading), Without<NpcVisuals>>,
+    models: Res<CreatureModels>,
+    character: Res<CharacterAssets>,
+    mut commands: Commands,
+) {
+    for (entity, npc, position, heading) in &creatures {
+        let definition = npc.kind.definition();
+        commands.entity(entity).insert((
+            NpcVisuals,
+            LeavesABody,
+            BlobShadow {
+                radius: definition.body.radius * 1.2,
+            },
+            Transform::from_translation(position.0).with_rotation(heading.to_quat()),
+            Visibility::default(),
+        ));
+        if !is_modelled(npc.kind) {
+            commands.spawn((
+                ChildOf(entity),
+                Body {
+                    outfit: Outfit::Zombie(npc.variant),
+                },
+                WorldAssetRoot(character.scene.clone()),
+                // The model faces +Z, characters face -Z.
+                Transform::from_rotation(Quat::from_rotation_y(PI)),
+            ));
+            continue;
+        }
+        let figure = commands
+            .spawn((
+                Name::new("Figure"),
+                ChildOf(entity),
+                Transform::default(),
+                Visibility::default(),
+            ))
+            .id();
+        let segments = definition
+            .skeleton
+            .parts()
+            .iter()
+            .map(|&part| {
+                let rest = part.rest();
+                let segment = commands
+                    .spawn((
+                        ChildOf(figure),
+                        Transform::from_translation(rest.translation.into())
+                            .with_rotation(rest.rotation),
+                        Visibility::default(),
+                    ))
+                    .id();
+                models.attach(&mut commands, segment, part, *npc);
+                (part, segment)
+            })
+            .collect();
+        commands
+            .entity(entity)
+            .insert((Figure(figure), Segments(segments)));
+    }
+}
+
+fn sync_transforms(
+    mut creatures: Query<
+        (&Position, &Heading, &mut Transform),
+        (With<NpcVisuals>, Or<(Changed<Position>, Changed<Heading>)>),
+    >,
+) {
+    for (position, heading, mut transform) in &mut creatures {
+        transform.translation = position.0;
+        transform.rotation = heading.to_quat();
+    }
+}

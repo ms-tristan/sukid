@@ -275,6 +275,80 @@ def blob(u, v):
     return (value, value, value, 1.0)
 
 
+def fur(u, v):
+    # A coat seen up close: fine streaks along the body, with faint tabby stripes across them. Light,
+    # so that the creature's color tints it.
+    grain = fbm(171, u, v, 4, octaves=3, aspect=4)
+    stripes = 0.5 + 0.5 * math.sin(2 * math.pi * (4 * u + 0.8 * fbm(173, u, v, 3)))
+    light = 0.78 + 0.22 * grain - 0.16 * stripes * stripes
+    return (light, light, light)
+
+
+def feathers(u, v):
+    # Overlapping rows of small feathers, each a little darker towards its edge.
+    distance, block = courses(181, u, v, 8, 0.1, 0.16)
+    edge = min(1.0, distance * 40)
+    light = (0.78 + 0.14 * shade(183, block)) * (0.82 + 0.18 * edge)
+    return (light, light, light)
+
+
+def capsule(px, py, ax, ay, bx, by, radius):
+    """Signed distance from a point to a capsule from a to b (negative inside)."""
+    dx, dy = bx - ax, by - ay
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+    return math.hypot(px - ax - dx * t, py - ay - dy * t) - radius
+
+
+def hand(u, v):
+    # The hand of the "pet the cat" meme: a white cartoon hand inked in black, coming from the top
+    # left, fingers flat and pointing down to the right, to pat what is under it. Transparent around.
+    angle = math.radians(28)
+    x = 0.5 + (u - 0.5) * math.cos(angle) + (v - 0.5) * math.sin(angle)
+    y = 0.5 - (u - 0.5) * math.sin(angle) + (v - 0.5) * math.cos(angle)
+    fingers = [
+        capsule(x, y, 0.5, 0.33, 0.8, 0.33, 0.045),
+        capsule(x, y, 0.5, 0.42, 0.84, 0.42, 0.045),
+        capsule(x, y, 0.5, 0.51, 0.81, 0.51, 0.045),
+        capsule(x, y, 0.5, 0.6, 0.75, 0.6, 0.042),
+    ]
+    thumb = capsule(x, y, 0.42, 0.33, 0.6, 0.2, 0.05)
+    palm = math.hypot((x - 0.4) / 0.2, (y - 0.46) / 0.16) - 1.0
+    palm *= 0.16
+    wrist = capsule(x, y, -0.1, 0.46, 0.3, 0.46, 0.12)
+    shapes = fingers + [thumb, palm, wrist]
+    inside = min(shapes)
+    ink = 0.022
+    if inside > ink:
+        return (0.0, 0.0, 0.0, 0.0)
+    if inside > 0.0:
+        return (0.05, 0.05, 0.06, 1.0)
+    # The lines between the fingers, and around the thumb, inside the hand.
+    if min(abs(d) for d in fingers + [thumb]) < ink * 0.45:
+        return (0.12, 0.12, 0.14, 1.0)
+    # A little shade towards the bottom of the fingers, as in the drawing.
+    light = 1.0 - 0.12 * max(0.0, min(1.0, (y - 0.35) * 2.0))
+    return (light, light, light * 0.98, 1.0)
+
+
+def blood(u, v):
+    # A splash of blood on the ground: a ragged pool with drops thrown around it, dark red and
+    # glossy in the middle. Transparent around: it's cut out along its edge.
+    x, y = u - 0.5, v - 0.5
+    angle = math.atan2(y, x)
+    ragged = 0.22 + 0.07 * math.sin(5 * angle + 1.3) + 0.04 * math.sin(11 * angle) + 0.05 * (
+        fbm(191, u, v, 4) - 0.5
+    )
+    distance = math.hypot(x, y)
+    drops = [(0.18, 0.21, 0.045), (0.8, 0.3, 0.035), (0.75, 0.82, 0.05), (0.27, 0.78, 0.03),
+             (0.9, 0.62, 0.025), (0.5, 0.1, 0.03)]
+    in_drop = any(math.hypot(u - dx, v - dy) < r for dx, dy, r in drops)
+    if distance > ragged and not in_drop:
+        return (0.0, 0.0, 0.0, 0.0)
+    gloss = max(0.0, 1.0 - distance / 0.2) * 0.25
+    red = 0.5 + 0.2 * fbm(193, u, v, 6) + gloss
+    return (red, 0.05 + gloss * 0.3, 0.05 + gloss * 0.3, 1.0)
+
+
 TEXTURES = [
     ("stone", stone, 128, 128),
     ("plaster", plaster, 128, 128),
@@ -293,6 +367,10 @@ TEXTURES = [
     ("clouds", clouds, 256, 128),
     ("glow", glow, 64, 64),
     ("blob", blob, 32, 32),
+    ("fur", fur, 64, 64),
+    ("feathers", feathers, 64, 64),
+    ("hand", hand, 128, 128),
+    ("blood", blood, 64, 64),
 ]
 
 

@@ -5,7 +5,7 @@ use bevy::state::app::StatesPlugin;
 use lightyear::netcode::generate_key;
 use std::net::UdpSocket;
 use std::time::Duration;
-use sukid_server::{DiscoveryAddr, ServerListenAddr, ServerPlugin, ServerSettings};
+use sukid_server::{DiscoveryAddr, Population, ServerListenAddr, ServerPlugin, ServerSettings};
 use sukid_shared::config::PROTOCOL_ID;
 use sukid_shared::discovery::{Announce, Probe};
 
@@ -20,6 +20,7 @@ fn server_answers_probes() {
             name: "Test server".into(),
             discovery: Some("127.0.0.1:0".parse().unwrap()),
             private_key: generate_key(),
+            npcs: Population::none(),
         },
     });
     server.finish();

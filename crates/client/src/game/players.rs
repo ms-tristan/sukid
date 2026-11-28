@@ -1,6 +1,6 @@
 //! How players look, and how their simulation state is turned into
 //! a `Transform` and animations. The dead are hidden: their body is a ragdoll now (see
-//! [`super::corpses`]).
+//! [`super::corpses`]). Zombies are made of the same character (see [`super::npcs`]).
 //!
 //! Replicated players arrive in one of two flavors:
 //! - our own player is `Predicted`: simulated locally ahead of the server, and smoothed between
@@ -25,7 +25,7 @@ use std::collections::VecDeque;
 use sukid_shared::config::TICK_DURATION;
 use sukid_shared::life::Life;
 use sukid_shared::protocol::{Heading, PlayerId, Position, Stance, Traversal, VerticalVelocity};
-use sukid_shared::ragdoll::Corpse;
+use sukid_shared::ragdoll::{Corpse, Remains};
 use sukid_shared::{arena, player};
 
 const CHARACTER_MODEL: &str = "models/characters/character.glb";
@@ -100,11 +100,47 @@ pub(super) struct PlayerVisuals;
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub(super) struct BodyHeight(pub f32);
 
-/// The character's model, a child of the player entity.
+/// The character's model, a child of the player (or zombie) entity.
 #[derive(Component)]
-struct Body {
-    /// The player's color, on the character's cape.
-    color: Color,
+pub(super) struct Body {
+    pub outfit: Outfit,
+}
+
+/// How a character is dressed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Outfit {
+    /// A player: its color is on the cape.
+    Player(Color),
+    /// A zombie, in one of its looks.
+    Zombie(u8),
+}
+
+impl Outfit {
+    /// The outfit of whoever left a body.
+    pub fn of(remains: Remains) -> Self {
+        match remains {
+            Remains::Player(peer) => Self::Player(player_color(peer)),
+            Remains::Npc(npc) => Self::Zombie(npc.variant),
+        }
+    }
+
+    /// The color of a zone of the character's model.
+    fn color(self, zone: &str) -> Color {
+        match self {
+            Self::Player(cape) if zone == "cape" => cape,
+            Self::Player(_) => zone_color(zone),
+            Self::Zombie(variant) => zombie_color(zone, variant),
+        }
+    }
+
+    /// What the face's drawing is multiplied by.
+    fn face(self) -> Color {
+        match self {
+            Self::Player(_) => Color::WHITE,
+            // Sunken, bloodshot eyes.
+            Self::Zombie(_) => Color::srgb(0.85, 0.7, 0.62),
+        }
+    }
 }
 
 /// How fast a player moves on the ground, measured from its displayed position.
@@ -212,12 +248,12 @@ fn choose_clip(previous: Clip, speed: f32, grounded: bool, stance: Stance) -> Cl
     }
 }
 
-/// The entity playing a player's animations, inside its model.
+/// The entity playing a character's animations, inside its model.
 #[derive(Component)]
-struct Rig(Entity);
+pub(super) struct Rig(pub Entity);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Clip {
+pub(super) enum Clip {
     #[default]
     Idle,
     Walk,
@@ -315,6 +351,13 @@ pub(super) struct CharacterAssets {
     climb: Handle<AnimationClip>,
 }
 
+impl CharacterAssets {
+    /// The node of a clip in the graph, once the model is loaded.
+    pub fn node(&self, clip: Clip) -> Option<AnimationNodeIndex> {
+        self.nodes.get(clip as usize).copied()
+    }
+}
+
 fn load_character(mut commands: Commands, assets: Res<AssetServer>) {
     commands.insert_resource(CharacterAssets {
         scene: assets.load(GltfAssetLabel::Scene(0).from_asset(CHARACTER_MODEL)),
@@ -335,6 +378,7 @@ fn spawn_visuals(
     for (entity, id, position, heading) in &players {
         commands.entity(entity).insert((
             PlayerVisuals,
+            LeavesABody,
             BlobShadow { radius: 0.45 },
             BodyHeight(player::HEIGHT),
             Motion::default(),
@@ -342,7 +386,7 @@ fn spawn_visuals(
             Visibility::default(),
             children![(
                 Body {
-                    color: player_color(id.0)
+                    outfit: Outfit::Player(player_color(id.0)),
                 },
                 WorldAssetRoot(character.scene.clone()),
                 // The model faces +Z, players face -Z.
@@ -392,7 +436,7 @@ fn setup_character(
         character.graph = graphs.add(graph);
         character.nodes = nodes;
     }
-    wardrobe.dress(ready.entity, body.color, &mut commands);
+    wardrobe.dress(ready.entity, body.outfit, &mut commands);
     for entity in children.iter_descendants(ready.entity) {
         if animation_players.contains(entity) {
             commands.entity(entity).insert((
@@ -450,8 +494,8 @@ fn setup_character(
     }
 }
 
-/// Puts the game's material on the meshes of a character's model: the colors of its zones, the
-/// player's color on its cape, and the face's drawing.
+/// Puts the game's material on the meshes of a character's model: the colors of its zones (the
+/// player's color on its cape), and the face's drawing.
 #[derive(SystemParam)]
 pub(super) struct Wardrobe<'w, 's> {
     children: Query<'w, 's, &'static Children>,
@@ -464,7 +508,7 @@ pub(super) struct Wardrobe<'w, 's> {
 
 impl Wardrobe<'_, '_> {
     /// Dresses the model spawned under `model`. Returns its meshes.
-    pub fn dress(&mut self, model: Entity, cape: Color, commands: &mut Commands) -> Vec<Entity> {
+    pub fn dress(&mut self, model: Entity, outfit: Outfit, commands: &mut Commands) -> Vec<Entity> {
         let mut meshes = Vec::new();
         for entity in self.children.iter_descendants(model) {
             let Ok(zone) = self.zones.get(entity) else {
@@ -477,20 +521,15 @@ impl Wardrobe<'_, '_> {
                     .get(entity)
                     .ok()
                     .and_then(|face| self.standard_materials.get(face));
+                let drawing = LinearRgba::from(face.map_or(Color::WHITE, |face| face.base_color));
+                let tint = LinearRgba::from(outfit.face()).to_vec4() * drawing.to_vec4();
                 self.world
-                    .material(
-                        face.map_or(Color::WHITE, |face| face.base_color),
-                        Lighting::Dynamic,
-                    )
+                    .material(LinearRgba::from_vec4(tint).into(), Lighting::Dynamic)
                     .with_texture(face.and_then(|face| face.base_color_texture.clone()))
                     .with_alpha_mode(AlphaMode::Mask(0.5))
             } else {
-                let color = if zone.0 == "cape" {
-                    cape
-                } else {
-                    zone_color(&zone.0)
-                };
-                self.world.material(color, Lighting::Dynamic)
+                self.world
+                    .material(outfit.color(&zone.0), Lighting::Dynamic)
             };
             commands
                 .entity(entity)
@@ -513,6 +552,24 @@ fn zone_color(zone: &str) -> Color {
         "trousers" => Color::srgb(0.17, 0.16, 0.15),
         "boots" => Color::srgb(0.26, 0.21, 0.19),
         _ => Color::srgb(0.19, 0.17, 0.16), // the gambison
+    }
+}
+
+/// A zombie's colors per zone: grey-green skin, and rags whose colors are faded and soiled.
+fn zombie_color(zone: &str, variant: u8) -> Color {
+    let rags = [
+        Color::srgb(0.24, 0.22, 0.17),
+        Color::srgb(0.27, 0.16, 0.14),
+        Color::srgb(0.17, 0.2, 0.22),
+    ];
+    let rag = rags[usize::from(variant) % rags.len()];
+    match zone {
+        "skin" => Color::srgb(0.43, 0.49, 0.37),
+        "hair" => Color::srgb(0.16, 0.15, 0.12),
+        "cape" | "wraps" => rag.mix(&Color::srgb(0.3, 0.27, 0.2), 0.3),
+        "leather" | "boots" => Color::srgb(0.2, 0.17, 0.14),
+        "trousers" => Color::srgb(0.14, 0.13, 0.12),
+        _ => rag,
     }
 }
 
@@ -661,16 +718,20 @@ fn follow_stance(time: Res<Time>, mut players: Query<(&Stance, &mut BodyHeight)>
     }
 }
 
-/// When a player was last seen dying, in seconds of the clock.
+/// When a player or a creature was last seen dying, in seconds of the clock.
 #[derive(Component)]
 struct SeenDying(f32);
 
-/// Hides the dead: their body is the ragdoll they left. A dead player stays shown until its ragdoll
-/// appears (it's interpolated, a little later than the news of the death reaches the owner), and
-/// shows again when it comes back.
+/// Marks what is hidden once dead, for its body to take its place: players and creatures.
+#[derive(Component)]
+pub(super) struct LeavesABody;
+
+/// Hides the dead: their body is the ragdoll they left. A dead player or creature stays shown until
+/// its ragdoll appears (it's interpolated, a little later than the news of the death reaches the
+/// owner), and a player shows again when it comes back.
 fn hide_the_dead(
     time: Res<Time>,
-    mut players: Query<(Entity, &Life, &mut Visibility, Option<&SeenDying>), With<PlayerVisuals>>,
+    mut players: Query<(Entity, &Life, &mut Visibility, Option<&SeenDying>), With<LeavesABody>>,
     corpses: Query<&Corpse, With<Transform>>,
     mut commands: Commands,
 ) {

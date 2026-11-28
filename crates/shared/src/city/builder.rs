@@ -59,6 +59,8 @@ pub struct CityBuilder<'a> {
     canvas: &'a mut dyn Canvas,
     groups: Vec<Transform>,
     pub solids: Vec<Solid>,
+    /// Where birds land: high edges and rims, in world space.
+    pub perches: Vec<Vec3>,
 }
 
 impl<'a> CityBuilder<'a> {
@@ -68,6 +70,7 @@ impl<'a> CityBuilder<'a> {
             canvas,
             groups: vec![Transform::IDENTITY],
             solids: Vec::new(),
+            perches: Vec::new(),
         }
     }
 
@@ -153,6 +156,13 @@ impl<'a> CityBuilder<'a> {
         let group = self.group(t);
         self.model(group, Model::Prop(name));
         group
+    }
+
+    /// A place where a bird can stand, `at` given in `group` coordinates: on a surface the models
+    /// draw, as the colliders don't know their tops.
+    pub fn perch(&mut self, group: Group, at: Vec3) {
+        let world = self.groups[group.0].transform_point(at);
+        self.perches.push(world);
     }
 
     pub fn solid(&mut self, center: Vec2, half: Vec2) {
