@@ -53,9 +53,9 @@ fn main() -> AppExit {
             LogPlugin {
                 // `lightyear_debug` traces are very verbose, and include events clients can trigger.
                 // Anyone could flood the log through the other two: the UDP endpoint logs every new
-                // address (a failure to bind is reported by our own `network` module), and
-                // netcode warns about every malformed packet.
-                filter: "info,lightyear_debug=off,lightyear_udp::endpoint=off,\
+                // address (its errors still show), and netcode warns about every malformed packet
+                // (`netcode_log` reports those, at a bounded rate).
+                filter: "info,lightyear_debug=off,lightyear_udp::endpoint=error,\
                          lightyear_netcode::error=error"
                     .into(),
                 ..default()

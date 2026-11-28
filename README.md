@@ -349,6 +349,7 @@ crates/
 │   └── auth.rs       connect-token handshake (wire format)
 ├── server/     headless, authoritative server
 │   ├── network.rs    netcode server, token endpoint, links, graceful shutdown
+│   ├── netcode_log.rs  why connections fail, reported at a bounded rate
 │   ├── auth.rs       connect-token issuer
 │   ├── players.rs    spawns players, authorizes inputs
 │   ├── physics.rs    physics simulation of the props
@@ -473,9 +474,10 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   input ticks may be from the server's.
 - **Strangers don't pile up.** Any datagram from a new address makes Lightyear create a link: the
   server drops those not authenticated within 5 s, and silences the lines they would log (new
-  addresses, malformed packets). A patched `lightyear_udp` ([`vendor/`](vendor/README.md)) then
-  forgets the address. A heavy flood still costs while it lasts: nothing limits the rate of
-  datagrams.
+  addresses, malformed packets). What an operator needs to know (a full server, a token already in
+  use, rejected packets) is reported at most once every 10 s per kind. A patched `lightyear_udp`
+  ([`vendor/`](vendor/README.md)) then forgets the address. A heavy flood still costs while it
+  lasts: nothing limits the rate of datagrams.
 - **Discovery can't be used to amplify.** Probes are padded to 64 bytes and an answer is never
   larger, so a spoofed probe can't make a server send more traffic at a victim than it received.
   Packets are parsed by hand (no allocation from their content, nothing trusted), and a server

@@ -9,19 +9,7 @@ turbo on), over localhost: compare them with each other rather than trusting the
 1. Open the pull request for `fix/server-dos`, and let CI run what couldn't run locally
    (`cargo-deny`).
 2. Play with real people on other machines: how it feels, voice, a real network.
-3. Bring back the useful warnings.
-4. Relay fewer voices.
-
-## Bring back the useful warnings
-
-The server's log filter (`main.rs`) silences `lightyear_netcode::error` below `error`, and all of
-`lightyear_udp::endpoint`, because any stranger could flood the log through them. That also hides
-what an operator may want to know: a full server, a refused or reused token, a clock that went
-backwards (netcode), and socket receive or send errors (UDP).
-
-Idea: report some of them ourselves, rate-limited. Netcode's server plugin also writes a
-`NetcodeServerError` message for each error: check that our code can read it. The UDP socket errors
-have no such message as far as we looked.
+3. Relay fewer voices (set aside for later).
 
 ## Relay fewer voices
 
