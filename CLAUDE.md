@@ -140,7 +140,8 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
 
 ## Other files
 
-- `.10x/`: specs, ADRs and decision logs from earlier feature work (status in `.10x/status.md`).
+- `.10x/`: specs, ADRs and decision logs from earlier feature work (status in `.10x/status.md`),
+  and ideas kept for later (`.10x/backlog.md`).
 - `tools/generate_sounds.py`: regenerates the WAV files in `crates/client/assets/sounds`.
 - `tools/generate_textures.py`: regenerates the PNG files in `crates/client/assets/textures`.
 - `tools/generate_button_font.py`: regenerates `SukidButtons.ttf`, the gamepad symbols. Text that
