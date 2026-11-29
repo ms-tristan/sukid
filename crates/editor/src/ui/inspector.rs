@@ -6,7 +6,7 @@ use bevy_egui::egui::{self, RichText};
 use sukid_shared::city::{Awning, Element};
 use sukid_shared::npc::NpcKind;
 use sukid_shared::props::PropKind;
-use sukid_shared::terrain::{DEFAULT_CELL, MAX_SAMPLES};
+use sukid_shared::terrain::{DEFAULT_CELL, MAX_SAMPLES, Surface};
 
 use super::{Editor, theme, transform, widgets};
 use crate::brush::Mode as BrushMode;
@@ -339,13 +339,16 @@ fn terrain_brush(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
                 .changed()
         });
         let label = match brush.mode {
-            BrushMode::Raise | BrushMode::Lower => "Speed",
-            BrushMode::Smooth | BrushMode::Flatten => "Strength",
+            BrushMode::Raise | BrushMode::Lower => Some("Speed"),
+            BrushMode::Smooth | BrushMode::Flatten => Some("Strength"),
+            BrushMode::Paint => None,
         };
-        widgets::row(ui, label, |ui| {
-            ui.add(egui::Slider::new(&mut brush.strength, 0.5..=30.0))
-                .changed()
-        });
+        if let Some(label) = label {
+            widgets::row(ui, label, |ui| {
+                ui.add(egui::Slider::new(&mut brush.strength, 0.5..=30.0))
+                    .changed()
+            });
+        }
         if brush.mode == BrushMode::Flatten {
             widgets::row(ui, "Height", |ui| {
                 ui.add(egui::Slider::new(&mut brush.height, 0.0..=60.0).suffix(" m"))
@@ -353,6 +356,17 @@ fn terrain_brush(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
             });
         }
     });
+    if brush.mode == BrushMode::Paint {
+        ui.horizontal_wrapped(|ui| {
+            for surface in Surface::ALL {
+                ui.selectable_value(&mut brush.surface, surface, surface.label());
+            }
+        });
+        widgets::hint(
+            ui,
+            "Ctrl+click on the map picks up what is painted under the mouse.",
+        );
+    }
     if brush.mode == BrushMode::Flatten {
         widgets::hint(
             ui,

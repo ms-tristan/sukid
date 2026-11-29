@@ -6,6 +6,8 @@
 #[path = "end_to_end/harness.rs"]
 mod harness;
 
+#[path = "end_to_end/assets.rs"]
+mod assets;
 #[path = "end_to_end/combat.rs"]
 mod combat;
 #[path = "end_to_end/creatures.rs"]

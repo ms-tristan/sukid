@@ -7,7 +7,8 @@ use core::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use sukid_server::{PRIVATE_KEY_ENV, Population, ServerPlugin, ServerSettings};
 use sukid_shared::config::{DEFAULT_PORT, DISCOVERY_PORT, TICK_DURATION};
-use sukid_shared::map::{self, Map};
+use sukid_shared::map;
+use sukid_shared::pack::MapPack;
 
 /// Authoritative Sukid game server.
 ///
@@ -40,7 +41,8 @@ struct Cli {
     #[arg(long, env = "SUKID_NPCS", default_value = "")]
     npcs: Population,
 
-    /// The map to run, a RON file (see `crates/shared/maps/`), instead of the town square.
+    /// The map to run, a `.sukmap` pack or a RON file (see `crates/shared/maps/`), instead of the
+    /// town square.
     #[arg(long, env = "SUKID_MAP")]
     map: Option<PathBuf>,
 }
@@ -54,12 +56,12 @@ fn main() -> AppExit {
             return AppExit::error();
         }
     };
-    let map = match &cli.map {
-        Some(path) => Map::load(path),
-        None => Map::from_ron(map::TOWN_SQUARE),
+    let pack = match &cli.map {
+        Some(path) => MapPack::load(path),
+        None => MapPack::from_bytes(map::TOWN_SQUARE.as_bytes()),
     };
-    let map = match map {
-        Ok(map) => map,
+    let MapPack { map, assets } = match pack {
+        Ok(pack) => pack,
         Err(error) => {
             eprintln!("error: {error}");
             return AppExit::error();
@@ -94,6 +96,7 @@ fn main() -> AppExit {
                 private_key,
                 npcs: cli.npcs,
                 map,
+                assets,
             },
         })
         .run()

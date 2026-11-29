@@ -25,9 +25,9 @@ pub const DISCOVERY_PORT: u16 = DEFAULT_PORT + 1;
 /// damage, deaths and bodies; 5: names, chat, emotes and voice; 6: slides, climbs and jump timing;
 /// 7: pigeons, cats and zombies, their bodies, and petting; 8: rounds, reloads, rifles, supplies,
 /// explosions and latencies; 9: the map sent with the connect token; 10: terrain and creatures in
-/// the map, the plaza apart from the ground, hit confirmations; 11: monuments and stalls turn). The map travels with it, so
+/// the map, the plaza apart from the ground, hit confirmations; 11: monuments and stalls turn; 12: painted terrain, the map as a compressed pack sent after the token). The map travels with it, so
 /// changing [`crate::map::Map`] or what it lists (elements, props) changes the wire format too.
-const PROTOCOL_REVISION: u32 = 11;
+const PROTOCOL_REVISION: u32 = 12;
 
 /// Identifies this version of the network protocol.
 ///

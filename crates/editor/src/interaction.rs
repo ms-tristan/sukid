@@ -5,7 +5,7 @@ use bevy::input::mouse::MouseButton;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use crate::brush::Brush;
+use crate::brush::{Brush, Mode as BrushMode};
 use crate::camera::{CameraRequest, EditorCamera};
 use crate::catalog::{Entry, Gesture};
 use crate::document::{Clipboard, Document, Selection};
@@ -240,7 +240,12 @@ fn paint_terrain(
         return;
     };
     if button.pressed {
-        if picking_height {
+        if picking_height && brush.mode == BrushMode::Paint {
+            if let Some(terrain) = &document.map.terrain {
+                brush.surface = terrain.surface_at(ground.xz());
+                status.say(format!("Painting {}", brush.surface.label()));
+            }
+        } else if picking_height {
             brush.height = ground.y;
             status.say(format!("Flatten height: {:.2} m", ground.y));
         } else {
@@ -253,7 +258,10 @@ fn paint_terrain(
         && crate::brush::paint(terrain, brush, ground.xz(), seconds)
     {
         document.touch_city();
-        document.touch_objects();
+        // Painting leaves the relief alone: the props stay where they are.
+        if brush.mode != BrushMode::Paint {
+            document.touch_objects();
+        }
     }
 }
 

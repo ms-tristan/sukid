@@ -7,7 +7,7 @@ use sukid_shared::arena::Arena;
 use sukid_shared::city::{Element, Tree};
 use sukid_shared::map::{Creature, Map};
 use sukid_shared::npc::NpcKind;
-use sukid_shared::terrain::Terrain;
+use sukid_shared::terrain::{Surface, Terrain};
 
 use crate::harness::Harness;
 
@@ -21,12 +21,15 @@ fn slope() -> Map {
             terrain.set_node(column, row, (at.x + 60.0) * 0.1);
         }
     }
+    // Some of it painted: the paint travels with the map too.
+    terrain.set_surface(5, 5, Surface::Sand);
     let mut map = Map::empty(Vec2::splat(60.0));
     map.spawns = vec![Vec3::ZERO];
     map.elements = vec![
         Element::Ground,
         Element::Tree(Tree {
             at: Vec2::new(30.0, 20.0),
+            yaw: 0.0,
         }),
     ];
     map.creatures = vec![Creature {
@@ -46,6 +49,14 @@ fn players_walk_uphill_and_the_map_places_creatures() {
 
     // The client got the relief with its token, and simulates the same ground.
     assert_eq!(harness.clients[a].world().resource::<Map>(), &map);
+    let sandy = map.terrain.as_ref().unwrap().cell_position(5, 5);
+    let terrain = harness.clients[a]
+        .world()
+        .resource::<Map>()
+        .terrain
+        .clone()
+        .unwrap();
+    assert_eq!(terrain.surface_at(sandy), Surface::Sand);
     let probes = [Vec3::new(-30.0, 0.0, 5.0), Vec3::new(25.0, 0.0, -9.0)];
     for probe in probes {
         let client = harness.clients[a].world().resource::<Arena>().ground(probe);

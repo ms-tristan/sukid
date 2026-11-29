@@ -10,8 +10,11 @@
 //! [`postcard`] messages):
 //!
 //! 1. client → server: [`TokenRequest`]
-//! 2. server → client: [`TokenResponse`], with the [`Map`] the server runs when it grants a token,
-//!    so the client simulates the same world before its first packet.
+//! 2. server → client: [`TokenResponse`].
+//! 3. when a token was granted, server → client: the map the server runs, as a
+//!    [`MapPack`](crate::pack::MapPack) (the map and the assets it brings, compressed), so the
+//!    client simulates the same world before its first packet. It is a *blob*: a length of four
+//!    bytes, which allows maps much bigger than a message.
 //!
 //! A connect token contains the keys encrypting the session, so outside of trusted networks it
 //! must travel over an encrypted channel: either put this endpoint behind TLS, or issue tokens from
@@ -25,13 +28,16 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::io;
 
-use crate::map::Map;
+use crate::pack::MAX_PACK_LEN;
 
 /// Maximum size of a request, which anyone can send. Anything bigger is rejected before being read.
 pub const MAX_REQUEST_LEN: usize = 4096;
 
-/// Maximum size of a response, which carries a map: the most the length prefix can say.
+/// Maximum size of a response: the most the length prefix can say.
 pub const MAX_RESPONSE_LEN: usize = u16::MAX as usize;
+
+/// Maximum duration of the transfer of the map, which may be big.
+pub const PACK_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Maximum duration of each step of the handshake (connecting, then exchanging messages).
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -55,7 +61,7 @@ pub struct TokenRequest {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum TokenResponse {
     /// A serialized netcode connect token.
-    Granted { connect_token: Vec<u8>, map: Map },
+    Granted { connect_token: Vec<u8> },
     /// The server refuses to let the client join.
     Denied(DenyReason),
 }
@@ -81,6 +87,31 @@ pub async fn send(
     stream.write_all(&len.to_be_bytes()).await?;
     stream.write_all(&payload).await?;
     stream.flush().await
+}
+
+/// Writes a blob: its length on four bytes, then the bytes themselves.
+pub async fn send_blob(stream: &mut (impl AsyncWrite + Unpin), bytes: &[u8]) -> io::Result<()> {
+    let len = u32::try_from(bytes.len()).map_err(|_| invalid_data("blob too long"))?;
+    stream.write_all(&len.to_be_bytes()).await?;
+    stream.write_all(bytes).await?;
+    stream.flush().await
+}
+
+/// Reads a blob of at most [`MAX_PACK_LEN`] bytes. What the length says is not trusted: it is
+/// read piece by piece, so that a lying sender can't make the receiver allocate in advance.
+pub async fn receive_blob(stream: &mut (impl AsyncRead + Unpin)) -> io::Result<Vec<u8>> {
+    let mut len = [0; 4];
+    stream.read_exact(&mut len).await?;
+    let len = u32::from_be_bytes(len) as usize;
+    if len > MAX_PACK_LEN {
+        return Err(invalid_data("blob too long"));
+    }
+    let mut bytes = Vec::with_capacity(len.min(1 << 20));
+    stream.take(len as u64).read_to_end(&mut bytes).await?;
+    if bytes.len() != len {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(bytes)
 }
 
 /// Reads one length-prefixed message, rejecting those over `max_len` bytes without allocating
@@ -136,6 +167,21 @@ mod tests {
             block_on(receive::<TokenRequest>(&mut buffer, MAX_REQUEST_LEN)).unwrap(),
             request
         );
+    }
+
+    #[test]
+    fn blobs_of_any_size_round_trip_and_liars_are_refused() {
+        let bytes: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        let mut buffer = Cursor::new(Vec::new());
+        block_on(send_blob(&mut buffer, &bytes)).unwrap();
+        buffer.set_position(0);
+        assert_eq!(block_on(receive_blob(&mut buffer)).unwrap(), bytes);
+        // Says a lot, sends a little.
+        let mut lie = Cursor::new([&1_000_000u32.to_be_bytes()[..], &[1, 2, 3]].concat());
+        assert!(block_on(receive_blob(&mut lie)).is_err());
+        // Says more than allowed.
+        let mut huge = Cursor::new(u32::MAX.to_be_bytes().to_vec());
+        assert!(block_on(receive_blob(&mut huge)).is_err());
     }
 
     #[test]

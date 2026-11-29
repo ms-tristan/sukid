@@ -25,6 +25,8 @@ pub(super) enum Texture {
     Cobbles,
     Flagstones,
     Foliage,
+    Dirt,
+    Sand,
     Bark,
     Iron,
     Canvas,
@@ -52,7 +54,7 @@ pub(super) enum Texture {
 }
 
 impl Texture {
-    const ALL: [Self; 24] = [
+    const ALL: [Self; 26] = [
         Self::Stone,
         Self::Plaster,
         Self::Wood,
@@ -62,6 +64,8 @@ impl Texture {
         Self::Cobbles,
         Self::Flagstones,
         Self::Foliage,
+        Self::Dirt,
+        Self::Sand,
         Self::Bark,
         Self::Iron,
         Self::Canvas,
@@ -91,6 +95,8 @@ impl Texture {
             Self::Cobbles => "textures/cobbles.png",
             Self::Flagstones => "textures/flagstones.png",
             Self::Foliage => "textures/foliage.png",
+            Self::Dirt => "textures/dirt.png",
+            Self::Sand => "textures/sand.png",
             Self::Bark => "textures/bark.png",
             Self::Iron => "textures/iron.png",
             Self::Canvas => "textures/canvas.png",
@@ -118,7 +124,7 @@ impl Texture {
             Self::Slate | Self::Tile => 2.0,
             Self::Cobbles => 2.5,
             Self::Flagstones => 4.0,
-            Self::Foliage => 2.0,
+            Self::Foliage | Self::Dirt | Self::Sand => 2.0,
             Self::Iron => 1.0,
             Self::Canvas => 2.0,
             Self::Window => 1.0,

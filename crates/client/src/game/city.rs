@@ -19,7 +19,7 @@ use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use sukid_shared::city::{self, Canvas, HouseKind, Model, PLASTERS, Paint, Shape};
 use sukid_shared::map::Map;
-use sukid_shared::terrain::Terrain;
+use sukid_shared::terrain::{self, Terrain};
 
 const ZONE: f32 = 80.0;
 
@@ -203,8 +203,8 @@ struct Palette {
     square: Surface,
     ground_inlay: Surface,
     road: Surface,
-    /// The relief of the terrain.
-    ground: Surface,
+    /// The relief of the terrain, one surface for each thing it can be painted with.
+    ground: Vec<Surface>,
     foliage: Surface,
     bark: Surface,
     iron: Surface,
@@ -292,7 +292,16 @@ impl Palette {
             square: s.prelit(Color::WHITE, Texture::Cobbles),
             ground_inlay: s.prelit(srgb(0.55, 0.55, 0.58), Texture::Flagstones),
             road: s.prelit(Color::WHITE, Texture::Flagstones),
-            ground: s.prelit(srgb(0.62, 0.74, 0.5), Texture::Foliage),
+            ground: terrain::Surface::ALL
+                .map(|surface| match surface {
+                    terrain::Surface::Grass => s.prelit(srgb(0.62, 0.74, 0.5), Texture::Foliage),
+                    terrain::Surface::Dirt => s.prelit(Color::WHITE, Texture::Dirt),
+                    terrain::Surface::Sand => s.prelit(Color::WHITE, Texture::Sand),
+                    terrain::Surface::Rock => s.prelit(srgb(0.78, 0.76, 0.74), Texture::Stone),
+                    terrain::Surface::Cobbles => s.prelit(Color::WHITE, Texture::Cobbles),
+                    terrain::Surface::Flagstones => s.prelit(Color::WHITE, Texture::Flagstones),
+                })
+                .to_vec(),
             foliage: s.prelit(Color::WHITE, Texture::Foliage),
             bark: s.prelit(Color::WHITE, Texture::Bark),
             iron: s.prelit(Color::WHITE, Texture::Iron),
@@ -653,7 +662,6 @@ impl Canvas for CityCanvas {
     }
 
     fn terrain(&mut self, terrain: &Terrain) {
-        let surface = self.palette.ground.clone();
         let (vertices, triangles) = terrain.mesh();
         let columns = terrain.columns();
         let normals: Vec<Vec3> = (0..vertices.len())
@@ -661,16 +669,18 @@ impl Canvas for CityCanvas {
             .collect();
         // One mesh per zone, as the rest of the scenery, so that the GPU can skip what is off
         // screen.
-        let mut zones: HashMap<(i32, i32), Vec<[u32; 3]>> = HashMap::new();
-        for triangle in triangles {
+        let mut zones: HashMap<((i32, i32), terrain::Surface), Vec<[u32; 3]>> = HashMap::new();
+        for (index, triangle) in triangles.into_iter().enumerate() {
             let middle = triangle.iter().map(|&i| vertices[i as usize]).sum::<Vec3>() / 3.0;
             let zone = (
                 (middle.x / ZONE).floor() as i32,
                 (middle.z / ZONE).floor() as i32,
             );
-            zones.entry(zone).or_default().push(triangle);
+            let surface = terrain.triangle_surface(index);
+            zones.entry((zone, surface)).or_default().push(triangle);
         }
-        for (zone, triangles) in zones {
+        for ((zone, painted), triangles) in zones {
+            let surface = self.palette.ground[painted as usize].clone();
             let key = BatchKey {
                 material: surface.material.id(),
                 zone,

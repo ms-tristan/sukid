@@ -8086,6 +8086,7 @@ dependencies = [
  "async-io",
  "avian3d",
  "bevy",
+ "flate2",
  "futures-lite",
  "lightyear",
  "postcard",

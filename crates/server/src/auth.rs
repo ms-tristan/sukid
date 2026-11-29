@@ -12,9 +12,10 @@ use core::time::Duration;
 use lightyear::netcode::{ConnectToken, Key, USER_DATA_BYTES};
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use sukid_shared::auth::{self, DenyReason, HANDSHAKE_TIMEOUT, TokenRequest, TokenResponse};
+use sukid_shared::auth::{
+    self, DenyReason, HANDSHAKE_TIMEOUT, PACK_TIMEOUT, TokenRequest, TokenResponse,
+};
 use sukid_shared::config::PROTOCOL_ID;
-use sukid_shared::map::Map;
 use sukid_shared::names::PlayerName;
 
 /// Seconds without receiving any packet after which a connection is dropped (written in tokens).
@@ -33,16 +34,16 @@ pub(crate) struct TokenIssuer {
     /// The address the UDP game server is bound to. It is written in the encrypted part of every
     /// token, and the game server only accepts tokens carrying its own address.
     game_addr: SocketAddr,
-    /// The map the server runs, sent with every token.
-    map: Map,
+    /// The map the server runs with its assets, as a pack: sent after every token, as it is.
+    pack: Arc<[u8]>,
 }
 
 impl TokenIssuer {
-    pub(crate) fn new(private_key: Key, game_addr: SocketAddr, map: Map) -> Self {
+    pub(crate) fn new(private_key: Key, game_addr: SocketAddr, pack: Vec<u8>) -> Self {
         Self {
             private_key,
             game_addr,
-            map,
+            pack: pack.into(),
         }
     }
 
@@ -58,10 +59,7 @@ impl TokenIssuer {
         // game server would refuse a duplicate anyway).
         let client_id = rand::random();
         match self.connect_token(client_id, request.server_addr, &name) {
-            Ok(connect_token) => TokenResponse::Granted {
-                connect_token,
-                map: self.map.clone(),
-            },
+            Ok(connect_token) => TokenResponse::Granted { connect_token },
             Err(error) => {
                 error!("Failed to generate a connect token: {error}");
                 TokenResponse::Denied(DenyReason::ServerError)
@@ -108,7 +106,7 @@ pub(crate) async fn serve(listener: TcpListener, issuer: TokenIssuer) {
         IoTaskPool::get()
             .spawn(async move {
                 let _slot = slot;
-                match auth::with_timeout(HANDSHAKE_TIMEOUT, handshake(stream, &issuer)).await {
+                match handshake(stream, &issuer).await {
                     Ok(()) => debug!("Answered the token request of {peer}"),
                     Err(error) => debug!("Token request from {peer} failed: {error}"),
                 }
@@ -118,9 +116,18 @@ pub(crate) async fn serve(listener: TcpListener, issuer: TokenIssuer) {
 }
 
 async fn handshake(mut stream: TcpStream, issuer: &TokenIssuer) -> io::Result<()> {
-    let request: TokenRequest = auth::receive(&mut stream, auth::MAX_REQUEST_LEN).await?;
-    let response = issuer.respond(&request);
-    auth::send(&mut stream, &response).await
+    let response = auth::with_timeout(HANDSHAKE_TIMEOUT, async {
+        let request: TokenRequest = auth::receive(&mut stream, auth::MAX_REQUEST_LEN).await?;
+        let response = issuer.respond(&request);
+        auth::send(&mut stream, &response).await?;
+        Ok(response)
+    })
+    .await?;
+    if matches!(response, TokenResponse::Granted { .. }) {
+        // The map can be big: it has more time than the exchange of messages.
+        auth::with_timeout(PACK_TIMEOUT, auth::send_blob(&mut stream, &issuer.pack)).await?;
+    }
+    Ok(())
 }
 
 /// Who a connection comes from, for the per-source limit. An IPv6 host usually has a whole /64 to
@@ -175,10 +182,13 @@ fn lock(handshakes: &Handshakes) -> MutexGuard<'_, Vec<IpAddr>> {
 mod tests {
     use super::*;
     use lightyear::netcode::generate_key;
+    use sukid_shared::map::Map;
+    use sukid_shared::pack::MapPack;
 
     fn issuer() -> TokenIssuer {
-        let map = Map::empty(Vec2::splat(10.0));
-        TokenIssuer::new(generate_key(), "0.0.0.0:7777".parse().unwrap(), map)
+        let pack = MapPack::of(Map::empty(Vec2::splat(10.0)));
+        let bytes = pack.to_bytes().unwrap();
+        TokenIssuer::new(generate_key(), "0.0.0.0:7777".parse().unwrap(), bytes)
     }
 
     fn request(protocol_id: u64) -> TokenRequest {
@@ -191,12 +201,13 @@ mod tests {
 
     #[test]
     fn grants_compatible_clients_a_token_for_their_address() {
-        let TokenResponse::Granted { connect_token, map } = issuer().respond(&request(PROTOCOL_ID))
+        let TokenResponse::Granted { connect_token } = issuer().respond(&request(PROTOCOL_ID))
         else {
             panic!("token denied");
         };
         assert!(ConnectToken::try_from_bytes(&connect_token).is_ok());
-        assert_eq!(map, Map::empty(Vec2::splat(10.0)));
+        let pack = MapPack::from_bytes(&issuer().pack).unwrap();
+        assert_eq!(pack.map, Map::empty(Vec2::splat(10.0)));
     }
 
     #[test]

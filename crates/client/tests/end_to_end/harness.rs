@@ -22,6 +22,7 @@ use sukid_shared::items::ItemKind;
 use sukid_shared::map::Map;
 use sukid_shared::names::PlayerName;
 use sukid_shared::npc::{Npc, NpcKind};
+use sukid_shared::pack::MapPack;
 use sukid_shared::player::eye_position;
 use sukid_shared::props::{Grabbed, PropKind};
 use sukid_shared::protocol::{Actions, Health, PlayerId, PlayerInput, Position, Stance};
@@ -74,20 +75,29 @@ impl Harness {
     }
 
     pub(crate) fn with_discovery(discovery: Option<std::net::SocketAddr>) -> Self {
-        Self::with(discovery, Population::none(), Map::town_square())
+        Self::with(
+            discovery,
+            Population::none(),
+            MapPack::of(Map::town_square()),
+        )
     }
 
     /// A server running another map, where no creature lives but those the map places.
     pub(crate) fn with_map(map: Map) -> Self {
-        Self::with(None, Population::none(), map)
+        Self::with(None, Population::none(), MapPack::of(map))
+    }
+
+    /// A server running a map that brings assets.
+    pub(crate) fn with_pack(pack: MapPack) -> Self {
+        Self::with(None, Population::none(), pack)
     }
 
     /// A server where `npcs` live, nothing else.
     pub(crate) fn with_npcs(npcs: Population) -> Self {
-        Self::with(None, npcs, Map::town_square())
+        Self::with(None, npcs, MapPack::of(Map::town_square()))
     }
 
-    fn with(discovery: Option<std::net::SocketAddr>, npcs: Population, map: Map) -> Self {
+    fn with(discovery: Option<std::net::SocketAddr>, npcs: Population, pack: MapPack) -> Self {
         let mut server = App::new();
         server.add_plugins((MinimalPlugins, StatesPlugin));
         server.add_plugins(ServerPlugin {
@@ -98,7 +108,8 @@ impl Harness {
                 discovery,
                 private_key: generate_key(),
                 npcs,
-                map,
+                map: pack.map,
+                assets: pack.assets,
             },
         });
         server.finish();

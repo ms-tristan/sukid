@@ -1,0 +1,268 @@
+//! The map file: a [`Map`] and the assets it brings (3D models, textures), in one compressed
+//! container.
+//!
+//! A pack is what the server loads and what it sends to every client, so a map is one file to
+//! share. The map is kept as the RON text its authors read and diff; the whole is deflated, which
+//! makes the RON (terrain rows especially) a small fraction of its size. A file starting with
+//! anything else than the container's magic is read as plain RON, so older maps keep working.
+
+use std::io::Read;
+use std::path::Path;
+
+use bevy::ecs::resource::Resource;
+use flate2::Compression;
+use flate2::read::DeflateDecoder;
+use flate2::write::DeflateEncoder;
+use serde::{Deserialize, Serialize};
+use std::io::Write;
+
+use crate::map::{Map, MapError};
+
+/// What a pack starts with: its name and its format version.
+const MAGIC: &[u8; 8] = b"SUKMAP\x01\0";
+
+/// The extension of a pack, without the dot.
+pub const EXTENSION: &str = "sukmap";
+
+/// The biggest pack, compressed, that is read or sent, in bytes.
+pub const MAX_PACK_LEN: usize = 48 * 1024 * 1024;
+
+/// The most a pack may hold once unpacked: what bounds a malicious file that squeezes a lot into
+/// a few bytes.
+const MAX_UNPACKED: u64 = 128 * 1024 * 1024;
+
+/// The most assets a map may bring.
+pub const MAX_ASSETS: usize = 64;
+
+/// The longest name of an asset, in characters.
+pub const MAX_NAME: usize = 48;
+
+/// What an asset is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AssetKind {
+    /// A binary glTF (`.glb`) model, drawn as a static object.
+    Model,
+    /// A PNG image, to paint the ground or cover a model with.
+    Texture,
+}
+
+/// A file a map brings along, named so that the map's elements can refer to it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asset {
+    pub name: String,
+    pub kind: AssetKind,
+    pub bytes: Vec<u8>,
+}
+
+/// The assets of the map being played or edited, where the game and the editor draw them from.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct MapAssets(pub Vec<Asset>);
+
+impl MapAssets {
+    /// The asset called `name`, if it is a `kind`.
+    pub fn get(&self, name: &str, kind: AssetKind) -> Option<&Asset> {
+        self.0
+            .iter()
+            .find(|asset| asset.name == name && asset.kind == kind)
+    }
+}
+
+/// A map and its assets.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MapPack {
+    pub map: Map,
+    pub assets: Vec<Asset>,
+}
+
+/// What goes into the compressed part of the container.
+#[derive(Serialize, Deserialize)]
+struct Body {
+    description: String,
+    assets: Vec<Asset>,
+}
+
+/// Why a pack can't be used.
+#[derive(Debug, thiserror::Error)]
+pub enum PackError {
+    #[error(transparent)]
+    Map(#[from] MapError),
+    #[error("can't read the map file: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("the map file is damaged: {0}")]
+    Damaged(String),
+    #[error("the map file unpacks to more than {} MiB", MAX_UNPACKED / (1024 * 1024))]
+    TooBig,
+    #[error("a map may bring at most {MAX_ASSETS} assets")]
+    TooManyAssets,
+    #[error(
+        "`{0}` is not a valid name for an asset: letters, digits, `.`, `_` and `-`, at most {MAX_NAME}"
+    )]
+    BadName(String),
+    #[error("two assets are called `{0}`")]
+    Duplicate(String),
+}
+
+/// Whether `name` can name an asset.
+pub fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().count() <= MAX_NAME
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+impl MapPack {
+    /// A pack of a map alone.
+    pub fn of(map: Map) -> Self {
+        Self {
+            map,
+            assets: Vec::new(),
+        }
+    }
+
+    /// Refuses what can't be shared: a map the rules refuse, assets without a good name.
+    pub fn check(&self) -> Result<(), PackError> {
+        self.map.check()?;
+        if self.assets.len() > MAX_ASSETS {
+            return Err(PackError::TooManyAssets);
+        }
+        for (i, asset) in self.assets.iter().enumerate() {
+            if !valid_name(&asset.name) {
+                return Err(PackError::BadName(asset.name.clone()));
+            }
+            if self.assets[..i]
+                .iter()
+                .any(|other| other.name == asset.name)
+            {
+                return Err(PackError::Duplicate(asset.name.clone()));
+            }
+        }
+        Ok(())
+    }
+
+    /// The container: the magic, then the deflated map and assets.
+    pub fn to_bytes(&self) -> Result<Vec<u8>, PackError> {
+        self.check()?;
+        let body = Body {
+            description: self.map.to_ron()?,
+            assets: self.assets.clone(),
+        };
+        let raw = postcard::to_stdvec(&body).map_err(|e| PackError::Damaged(e.to_string()))?;
+        let mut encoder = DeflateEncoder::new(MAGIC.to_vec(), Compression::best());
+        encoder.write_all(&raw)?;
+        Ok(encoder.finish()?)
+    }
+
+    /// Reads a container, or a plain RON map (what the maps were before).
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, PackError> {
+        let Some(packed) = bytes.strip_prefix(MAGIC) else {
+            let text = core::str::from_utf8(bytes)
+                .map_err(|_| PackError::Damaged("neither a pack nor RON text".into()))?;
+            return Ok(Self::of(Map::from_ron(text)?));
+        };
+        let mut raw = Vec::new();
+        DeflateDecoder::new(packed)
+            .take(MAX_UNPACKED + 1)
+            .read_to_end(&mut raw)
+            .map_err(|e| PackError::Damaged(e.to_string()))?;
+        if raw.len() as u64 > MAX_UNPACKED {
+            return Err(PackError::TooBig);
+        }
+        let Body {
+            description,
+            assets,
+        } = postcard::from_bytes(&raw).map_err(|e| PackError::Damaged(e.to_string()))?;
+        let pack = Self {
+            map: Map::from_ron(&description)?,
+            assets,
+        };
+        pack.check()?;
+        Ok(pack)
+    }
+
+    /// Opens a map file: a pack, or a RON map.
+    pub fn load(path: &Path) -> Result<Self, PackError> {
+        Self::from_bytes(&std::fs::read(path)?)
+    }
+
+    /// Writes the container, all at once: a file that is half written never replaces a good one.
+    pub fn save(&self, path: &Path) -> Result<(), PackError> {
+        let bytes = self.to_bytes()?;
+        let mut partial = path.as_os_str().to_owned();
+        partial.push(".part");
+        std::fs::write(&partial, bytes)?;
+        std::fs::rename(&partial, path)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::math::Vec2;
+
+    fn texture(name: &str, len: usize) -> Asset {
+        Asset {
+            name: name.into(),
+            kind: AssetKind::Texture,
+            bytes: (0..len).map(|i| (i * 7 % 251) as u8).collect(),
+        }
+    }
+
+    #[test]
+    fn a_pack_keeps_the_map_and_its_assets() {
+        let mut pack = MapPack::of(Map::town_square());
+        pack.assets = vec![texture("moss.png", 5_000), texture("brick.png", 70_000)];
+        let bytes = pack.to_bytes().unwrap();
+        assert!(bytes.starts_with(MAGIC));
+        assert_eq!(MapPack::from_bytes(&bytes).unwrap(), pack);
+    }
+
+    #[test]
+    fn the_container_is_much_smaller_than_the_text() {
+        let text = Map::town_square().to_ron().unwrap();
+        let bytes = MapPack::of(Map::town_square()).to_bytes().unwrap();
+        assert!(
+            bytes.len() * 2 < text.len(),
+            "{} vs {}",
+            bytes.len(),
+            text.len()
+        );
+    }
+
+    #[test]
+    fn plain_ron_maps_still_open() {
+        let map = Map::empty(Vec2::splat(30.0));
+        let pack = MapPack::from_bytes(map.to_ron().unwrap().as_bytes()).unwrap();
+        assert_eq!(pack, MapPack::of(map));
+    }
+
+    #[test]
+    fn damaged_and_dishonest_files_are_refused() {
+        let mut bytes = MapPack::of(Map::town_square()).to_bytes().unwrap();
+        let cut = bytes.len() / 2;
+        bytes.truncate(cut);
+        assert!(MapPack::from_bytes(&bytes).is_err());
+        assert!(MapPack::from_bytes(b"\xff\xfe nonsense").is_err());
+        // A tiny file that unpacks to far more than allowed.
+        let mut bomb = MAGIC.to_vec();
+        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::best());
+        let zeros = vec![0u8; 1 << 20];
+        for _ in 0..(MAX_UNPACKED >> 20) + 2 {
+            encoder.write_all(&zeros).unwrap();
+        }
+        bomb.extend(encoder.finish().unwrap());
+        assert!(matches!(MapPack::from_bytes(&bomb), Err(PackError::TooBig)));
+    }
+
+    #[test]
+    fn assets_need_good_unique_names() {
+        let mut pack = MapPack::of(Map::empty(Vec2::splat(10.0)));
+        pack.assets = vec![texture("a b.png", 1)];
+        assert!(matches!(pack.to_bytes(), Err(PackError::BadName(_))));
+        pack.assets = vec![texture("a.png", 1), texture("a.png", 2)];
+        assert!(matches!(pack.to_bytes(), Err(PackError::Duplicate(_))));
+        pack.assets = vec![texture("../etc", 1)];
+        assert!(pack.check().is_err());
+    }
+}

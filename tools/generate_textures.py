@@ -208,6 +208,20 @@ def foliage(u, v):
     return mix((0.10, 0.17, 0.07), (0.34, 0.46, 0.18), t)
 
 
+def dirt(u, v):
+    clods = fbm(111, u, v, 7)
+    grit = value_noise(112, u, v, 40, 40)
+    t = max(0.0, min(1.0, clods * 1.3 - 0.15 + 0.3 * grit))
+    return mix((0.25, 0.17, 0.10), (0.46, 0.33, 0.20), t)
+
+
+def sand(u, v):
+    ripples = fbm(121, u * 1.0, v * 0.35, 9, octaves=3)
+    grains = value_noise(122, u, v, 56, 56)
+    t = max(0.0, min(1.0, ripples * 1.2 - 0.1 + 0.2 * grains))
+    return mix((0.66, 0.57, 0.38), (0.84, 0.76, 0.54), t)
+
+
 def bark(u, v):
     streaks = fbm(101, u * 1.0, v * 0.15, 16, octaves=3)
     color = mix((0.20, 0.16, 0.12), (0.40, 0.34, 0.27), streaks)
@@ -399,6 +413,8 @@ TEXTURES = [
     ("cobbles", cobbles, 128, 128),
     ("flagstones", flagstones, 128, 128),
     ("foliage", foliage, 128, 128),
+    ("dirt", dirt, 128, 128),
+    ("sand", sand, 128, 128),
     ("bark", bark, 64, 64),
     ("iron", iron, 64, 64),
     ("canvas", canvas, 64, 64),

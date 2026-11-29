@@ -38,6 +38,7 @@ pub mod map;
 pub mod names;
 pub mod npc;
 pub mod obstacles;
+pub mod pack;
 pub mod pickups;
 pub mod player;
 pub mod props;

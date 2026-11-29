@@ -2,7 +2,7 @@
 
 use crate::footprint::Footprint;
 use bevy::math::Vec2;
-use sukid_shared::terrain::Terrain;
+use sukid_shared::terrain::{Surface, Terrain};
 
 /// What a brush does to the ground under it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,11 +13,19 @@ pub enum Mode {
     Smooth,
     /// Brings the ground to a given height.
     Flatten,
+    /// Paints what the ground is made of, without changing its relief.
+    Paint,
 }
 
 impl Mode {
     /// Every brush, in the order of the panel.
-    pub const ALL: [Self; 4] = [Self::Raise, Self::Lower, Self::Smooth, Self::Flatten];
+    pub const ALL: [Self; 5] = [
+        Self::Raise,
+        Self::Lower,
+        Self::Smooth,
+        Self::Flatten,
+        Self::Paint,
+    ];
 
     /// What the panel calls it.
     pub fn label(self) -> &'static str {
@@ -26,6 +34,7 @@ impl Mode {
             Self::Lower => "Lower",
             Self::Smooth => "Smooth",
             Self::Flatten => "Flatten",
+            Self::Paint => "Paint",
         }
     }
 }
@@ -41,6 +50,8 @@ pub struct Brush {
     pub strength: f32,
     /// The height flattened to, in meters.
     pub height: f32,
+    /// What the paint brush paints.
+    pub surface: Surface,
 }
 
 impl Default for Brush {
@@ -50,6 +61,7 @@ impl Default for Brush {
             radius: 12.0,
             strength: 4.0,
             height: 0.0,
+            surface: Surface::Dirt,
         }
     }
 }
@@ -64,6 +76,9 @@ fn falloff(distance: f32, radius: f32) -> f32 {
 
 /// Paints with `brush` at `center` for `dt` seconds. Returns whether the ground changed.
 pub fn paint(terrain: &mut Terrain, brush: &Brush, center: Vec2, dt: f32) -> bool {
+    if brush.mode == Mode::Paint {
+        return paint_surface(terrain, brush.surface, center, brush.radius);
+    }
     let reach = brush.radius;
     let cell = terrain.cell();
     let half = terrain.half_size();
@@ -94,9 +109,26 @@ pub fn paint(terrain: &mut Terrain, brush: &Brush, center: Vec2, dt: f32) -> boo
                 Mode::Flatten => {
                     height + (brush.height - height) * (brush.strength * 0.5 * dt * weight).min(1.0)
                 }
+                // Painted before, without a relief to change.
+                Mode::Paint => height,
             };
             terrain.set_node(column, row, new);
             changed |= terrain.node(column, row) != before.node(column, row);
+        }
+    }
+    changed
+}
+
+/// Paints the cells whose middle is within `radius` of `center`. Returns whether any changed.
+fn paint_surface(terrain: &mut Terrain, surface: Surface, center: Vec2, radius: f32) -> bool {
+    let mut changed = false;
+    for row in 0..terrain.rows() - 1 {
+        for column in 0..terrain.columns() - 1 {
+            let middle = terrain.cell_position(column, row);
+            if middle.distance(center) <= radius && terrain.surface(column, row) != surface {
+                terrain.set_surface(column, row, surface);
+                changed = true;
+            }
         }
     }
     changed
@@ -188,11 +220,31 @@ mod tests {
             radius: 20.0,
             strength: 20.0,
             height: 2.0,
+            ..Brush::default()
         };
         for _ in 0..200 {
             paint(&mut terrain, &flatten, Vec2::ZERO, 0.1);
         }
         assert!((terrain.height_at(Vec2::ZERO) - 2.0).abs() < 0.02);
+    }
+
+    #[test]
+    fn painting_changes_the_surface_and_leaves_the_relief() {
+        let mut terrain = flat();
+        terrain.set_node(10, 10, 8.0);
+        let before = terrain.clone();
+        let brush = Brush {
+            mode: Mode::Paint,
+            radius: 12.0,
+            surface: Surface::Sand,
+            ..Brush::default()
+        };
+        assert!(paint(&mut terrain, &brush, Vec2::ZERO, 0.1));
+        assert_eq!(terrain.surface_at(Vec2::ZERO), Surface::Sand);
+        assert_eq!(terrain.surface_at(Vec2::new(60.0, 60.0)), Surface::Grass);
+        assert_eq!(terrain.node(10, 10), before.node(10, 10));
+        // Painting the same again changes nothing.
+        assert!(!paint(&mut terrain, &brush, Vec2::ZERO, 0.1));
     }
 
     #[test]
@@ -203,7 +255,7 @@ mod tests {
             mode: Mode::Smooth,
             radius: 12.0,
             strength: 10.0,
-            height: 0.0,
+            ..Brush::default()
         };
         for _ in 0..30 {
             paint(&mut terrain, &brush, Vec2::ZERO, 0.1);

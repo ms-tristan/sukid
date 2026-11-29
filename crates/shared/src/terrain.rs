@@ -40,6 +40,50 @@ pub enum TerrainError {
     WrongSize,
     #[error("a row of the terrain isn't made of 4 hexadecimal digits per sample")]
     BadRow,
+    #[error("the surfaces of the terrain don't match its cells")]
+    BadSurfaces,
+}
+
+/// What the ground is made of, as painted on one cell of the grid: it decides which texture the
+/// ground is drawn with there. The game draws them; the rules don't care.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum Surface {
+    #[default]
+    Grass = 0,
+    Dirt,
+    Sand,
+    Rock,
+    Cobbles,
+    Flagstones,
+}
+
+impl Surface {
+    /// Every surface, in the order of the editor's palette.
+    pub const ALL: [Self; 6] = [
+        Self::Grass,
+        Self::Dirt,
+        Self::Sand,
+        Self::Rock,
+        Self::Cobbles,
+        Self::Flagstones,
+    ];
+
+    /// What the editor calls it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Grass => "Grass",
+            Self::Dirt => "Dirt",
+            Self::Sand => "Sand",
+            Self::Rock => "Rock",
+            Self::Cobbles => "Cobbles",
+            Self::Flagstones => "Flagstones",
+        }
+    }
+
+    fn from_index(index: u8) -> Option<Self> {
+        Self::ALL.get(usize::from(index)).copied()
+    }
 }
 
 /// A grid of heights.
@@ -51,6 +95,9 @@ pub struct Terrain {
     rows: usize,
     /// Row after row, west to east then north to south: in centimeters.
     heights: Vec<u16>,
+    /// What each cell (the square between four samples) is made of, row after row: one less in
+    /// each direction than the samples.
+    surfaces: Vec<u8>,
 }
 
 impl Terrain {
@@ -99,12 +146,64 @@ impl Terrain {
         if heights.len() != columns * rows {
             return Err(TerrainError::WrongSize);
         }
+        let surfaces = vec![0; (columns - 1) * (rows - 1)];
         Ok(Self {
             cell,
             columns,
             rows,
             heights,
+            surfaces,
         })
+    }
+
+    /// The same, painted as `surfaces` says (one number per cell, see [`Surface`]): nothing
+    /// painted at all means grass everywhere.
+    fn with_surfaces(mut self, surfaces: Vec<u8>) -> Result<Self, TerrainError> {
+        if surfaces.is_empty() {
+            return Ok(self);
+        }
+        let known = surfaces.iter().all(|&s| Surface::from_index(s).is_some());
+        if surfaces.len() != self.surfaces.len() || !known {
+            return Err(TerrainError::BadSurfaces);
+        }
+        self.surfaces = surfaces;
+        Ok(self)
+    }
+
+    /// What the cell at `column`, `row` (the square east and south of that sample) is made of.
+    pub fn surface(&self, column: usize, row: usize) -> Surface {
+        let index = row * (self.columns - 1) + column;
+        self.surfaces
+            .get(index)
+            .and_then(|&s| Surface::from_index(s))
+            .unwrap_or_default()
+    }
+
+    /// Paints a cell.
+    pub fn set_surface(&mut self, column: usize, row: usize, surface: Surface) {
+        if column < self.columns - 1 && row < self.rows - 1 {
+            self.surfaces[row * (self.columns - 1) + column] = surface as u8;
+        }
+    }
+
+    /// Where a cell is on the ground plane: its middle.
+    pub fn cell_position(&self, column: usize, row: usize) -> Vec2 {
+        self.node_position(column, row) + Vec2::splat(self.cell / 2.0)
+    }
+
+    /// What the ground is made of at `p` (beyond the grid, what its edge is made of).
+    pub fn surface_at(&self, p: Vec2) -> Surface {
+        let grid = (p + self.half_size()) / self.cell;
+        let column = (grid.x.floor().max(0.0) as usize).min(self.columns - 2);
+        let row = (grid.y.floor().max(0.0) as usize).min(self.rows - 2);
+        self.surface(column, row)
+    }
+
+    /// What the `index`th triangle of [`Self::mesh`] is made of: the mesh goes cell by cell, two
+    /// triangles each.
+    pub fn triangle_surface(&self, index: usize) -> Surface {
+        let cell = index / 2;
+        self.surface(cell % (self.columns - 1), cell / (self.columns - 1))
     }
 
     /// Distance between two samples, in meters.
@@ -158,6 +257,13 @@ impl Terrain {
             for column in 0..columns {
                 let height = self.height_at(new.node_position(column, row));
                 new.set_node(column, row, height);
+            }
+        }
+        // What was painted stays where it was.
+        for row in 0..rows - 1 {
+            for column in 0..columns - 1 {
+                let surface = self.surface_at(new.cell_position(column, row));
+                new.set_surface(column, row, surface);
             }
         }
         Ok(new)
@@ -250,6 +356,10 @@ impl Terrain {
 struct Text {
     cell: f32,
     rows: Vec<String>,
+    /// One hexadecimal digit per cell (see [`Surface`]), a line per row of cells; left out when
+    /// the whole ground is grass.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    surfaces: Vec<String>,
 }
 
 /// How a terrain travels over the network: the heights, as they are.
@@ -259,6 +369,8 @@ struct Binary {
     cell: f32,
     columns: u16,
     heights: Vec<u16>,
+    /// One byte per cell, or none when the whole ground is grass.
+    surfaces: Vec<u8>,
 }
 
 impl Serialize for Terrain {
@@ -276,9 +388,22 @@ impl Serialize for Terrain {
                         })
                 })
                 .collect();
+            let surfaces = if self.surfaces.iter().all(|&s| s == 0) {
+                Vec::new()
+            } else {
+                self.surfaces
+                    .chunks(self.columns - 1)
+                    .map(|row| {
+                        row.iter()
+                            .map(|&s| char::from_digit(u32::from(s), 16).unwrap_or('0'))
+                            .collect()
+                    })
+                    .collect()
+            };
             Text {
                 cell: self.cell,
                 rows,
+                surfaces,
             }
             .serialize(serializer)
         } else {
@@ -286,6 +411,11 @@ impl Serialize for Terrain {
                 cell: self.cell,
                 columns: self.columns as u16,
                 heights: self.heights.clone(),
+                surfaces: if self.surfaces.iter().all(|&s| s == 0) {
+                    Vec::new()
+                } else {
+                    self.surfaces.clone()
+                },
             }
             .serialize(serializer)
         }
@@ -296,7 +426,11 @@ impl<'de> Deserialize<'de> for Terrain {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         use serde::de::Error;
         if deserializer.is_human_readable() {
-            let Text { cell, rows } = Text::deserialize(deserializer)?;
+            let Text {
+                cell,
+                rows,
+                surfaces,
+            } = Text::deserialize(deserializer)?;
             let columns = rows.first().map_or(0, |row| row.len() / 4);
             let mut heights = Vec::with_capacity(rows.len() * columns);
             for row in &rows {
@@ -310,16 +444,30 @@ impl<'de> Deserialize<'de> for Terrain {
                     heights.push(height);
                 }
             }
-            Self::from_parts(cell, columns, rows.len(), heights).map_err(D::Error::custom)
+            let mut painted = Vec::new();
+            for row in &surfaces {
+                for digit in row.chars() {
+                    let value = digit
+                        .to_digit(16)
+                        .ok_or_else(|| D::Error::custom(TerrainError::BadSurfaces))?;
+                    painted.push(value as u8);
+                }
+            }
+            Self::from_parts(cell, columns, rows.len(), heights)
+                .and_then(|terrain| terrain.with_surfaces(painted))
+                .map_err(D::Error::custom)
         } else {
             let Binary {
                 cell,
                 columns,
                 heights,
+                surfaces,
             } = Binary::deserialize(deserializer)?;
             let columns = usize::from(columns);
             let rows = heights.len().checked_div(columns).unwrap_or(0);
-            Self::from_parts(cell, columns, rows, heights).map_err(D::Error::custom)
+            Self::from_parts(cell, columns, rows, heights)
+                .and_then(|terrain| terrain.with_surfaces(surfaces))
+                .map_err(D::Error::custom)
         }
     }
 }
@@ -333,6 +481,31 @@ mod tests {
         let mut terrain = Terrain::flat(4.0, 5, 5).unwrap();
         terrain.set_node(2, 2, 3.0);
         terrain
+    }
+
+    #[test]
+    fn the_ground_remembers_what_was_painted_on_it() {
+        let mut terrain = Terrain::flat(4.0, 5, 5).unwrap();
+        assert_eq!(terrain.surface_at(Vec2::new(3.0, 3.0)), Surface::Grass);
+        terrain.set_surface(3, 1, Surface::Sand);
+        let at = terrain.cell_position(3, 1);
+        assert_eq!(terrain.surface_at(at), Surface::Sand);
+        assert_eq!(terrain.surface_at(Vec2::new(500.0, -500.0)), Surface::Grass);
+        // The triangles of the mesh go cell by cell.
+        let cell = 4 + 3;
+        assert_eq!(terrain.triangle_surface(cell * 2), Surface::Sand);
+        assert_eq!(terrain.triangle_surface(cell * 2 + 1), Surface::Sand);
+        assert_eq!(terrain.triangle_surface(cell * 2 + 2), Surface::Grass);
+        // Text and binary files keep it, and an unpainted ground writes nothing for it.
+        let text = ron::to_string(&terrain).unwrap();
+        assert_eq!(ron::from_str::<Terrain>(&text).unwrap(), terrain);
+        let binary = postcard::to_stdvec(&terrain).unwrap();
+        assert_eq!(postcard::from_bytes::<Terrain>(&binary).unwrap(), terrain);
+        let plain = ron::to_string(&Terrain::flat(4.0, 5, 5).unwrap()).unwrap();
+        assert!(!plain.contains("surfaces"), "{plain}");
+        // A bigger grid keeps the paint where it was on the ground.
+        let finer = terrain.resampled(2.0, 9, 9).unwrap();
+        assert_eq!(finer.surface_at(at), Surface::Sand);
     }
 
     #[test]
