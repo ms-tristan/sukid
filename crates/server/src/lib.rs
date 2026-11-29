@@ -36,7 +36,10 @@ pub use settings::{PRIVATE_KEY_ENV, ServerSettings, SettingsError, parse_private
 use bevy::prelude::*;
 use lightyear::prelude::server::ServerPlugins;
 use sukid_shared::SharedPlugin;
+#[cfg(test)]
+use sukid_shared::arena::Arena;
 use sukid_shared::config::TICK_DURATION;
+use sukid_shared::map::LoadMap;
 
 /// The complete game server: networking, connect-token issuing and gameplay.
 pub struct ServerPlugin {
@@ -51,6 +54,8 @@ impl Plugin for ServerPlugin {
         // The protocol must be registered after Lightyear's plugins.
         app.add_plugins(SharedPlugin);
         app.insert_resource(self.settings.clone());
+        // Before anything starts: the level and the creatures are placed on it.
+        LoadMap(self.settings.map.clone()).apply(app.world_mut());
         app.add_plugins((
             network::plugin,
             players::plugin,
@@ -74,4 +79,11 @@ impl Plugin for ServerPlugin {
             voice::plugin,
         ));
     }
+}
+
+/// The town square's arena, built once for all the tests.
+#[cfg(test)]
+fn town_square() -> &'static Arena {
+    static ARENA: std::sync::OnceLock<Arena> = std::sync::OnceLock::new();
+    ARENA.get_or_init(|| Arena::new(&sukid_shared::map::Map::town_square()))
 }

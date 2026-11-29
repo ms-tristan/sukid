@@ -11,9 +11,10 @@
 //! where it started and where it ends, which the server and the prediction compute alike (see
 //! [`crate::player::step`]). Inputs only ask for it; the server finds the ledge itself.
 
+use crate::arena::Arena;
 use crate::obstacles::{self, Obstacle};
+use crate::player;
 use crate::protocol::{Climb, Stance};
-use crate::{arena, player};
 use bevy::math::{Vec2, Vec3, Vec3Swizzles};
 
 /// How high above its feet a player reaches for a ledge, in meters: about a raised hand.
@@ -47,6 +48,7 @@ pub fn can_grab(grounded: bool, vertical_velocity: f32) -> bool {
 /// The climb onto the ledge in front of a player with its feet at `feet`, going towards
 /// `direction` (the movement input), if there is one within reach.
 pub fn find<'a>(
+    arena: &Arena,
     feet: Vec3,
     direction: Vec2,
     obstacles: impl Iterator<Item = Obstacle<'a>> + Clone,
@@ -58,17 +60,17 @@ pub fn find<'a>(
     let hand = feet.y + REACH;
     let ledge = PROBES.into_iter().find_map(|probe| {
         let ahead = feet.xz() + forward * (player::RADIUS + probe);
-        let top = surface_below(Vec3::new(ahead.x, hand, ahead.y), obstacles.clone())?;
+        let top = surface_below(arena, Vec3::new(ahead.x, hand, ahead.y), obstacles.clone())?;
         (top >= feet.y + MIN_HEIGHT).then_some(Vec3::new(ahead.x, top, ahead.y))
     })?;
     let rise = ledge.y - feet.y;
     // `ceil` of a rise within reach: a handful of steps.
     let steps = (rise / COLUMN_STEP).ceil() as usize;
     let column = (0..=steps).map(|i| feet + Vec3::Y * rise * i as f32 / steps as f32);
-    let on_top = arena::ground(ledge) >= ledge.y
+    let on_top = arena.ground(ledge) >= ledge.y
         || obstacles::supports(obstacles.clone(), ledge, Stance::Standing);
     let fits = |at: Vec3| {
-        arena::clamp(at).distance_squared(at) < FIT_TOLERANCE * FIT_TOLERANCE
+        arena.clamp(at).distance_squared(at) < FIT_TOLERANCE * FIT_TOLERANCE
             && !obstacles::overlaps(obstacles.clone(), at, Stance::Standing)
     };
     (on_top && fits(ledge) && column.into_iter().all(fits)).then_some(Climb {
@@ -80,8 +82,12 @@ pub fn find<'a>(
 
 /// The height of the first surface below `point`, the city's or a heavy prop's: `None` if
 /// `point` is inside something.
-fn surface_below<'a>(point: Vec3, obstacles: impl Iterator<Item = Obstacle<'a>>) -> Option<f32> {
-    let city = arena::surface_below(point)?;
+fn surface_below<'a>(
+    arena: &Arena,
+    point: Vec3,
+    obstacles: impl Iterator<Item = Obstacle<'a>>,
+) -> Option<f32> {
+    let city = arena.surface_below(point)?;
     let props = obstacles::surface_below(obstacles, point, point.y - city).ok()?;
     Some(props.map_or(city, |top| top.max(city)))
 }
@@ -150,6 +156,7 @@ impl Climb {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::map::Map;
     use avian3d::prelude::Collider;
     use bevy::math::Quat;
 
@@ -170,7 +177,9 @@ mod tests {
             position: *position,
             orientation: Quat::IDENTITY,
         });
-        find(feet, direction, obstacles)
+        // Open ground: only the walls are in the way.
+        let arena = Arena::new(&Map::empty(Vec2::splat(200.0)));
+        find(&arena, feet, direction, obstacles)
     }
 
     #[test]

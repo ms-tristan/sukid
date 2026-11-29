@@ -20,6 +20,7 @@ lightyear = { workspace = true, features = [
 async-io.workspace = true
 futures-lite.workspace = true
 postcard.workspace = true
+ron.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 

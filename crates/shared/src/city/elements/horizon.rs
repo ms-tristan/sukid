@@ -6,12 +6,12 @@ use bevy::prelude::*;
 
 use crate::city::{Paint, Shape};
 
-use super::Element;
+use super::Build;
 use crate::city::builder::{CityBuilder, Group};
 
 pub struct Horizon;
 
-impl Element for Horizon {
+impl Build for Horizon {
     fn build(&self, b: &mut CityBuilder) {
         let dark = Paint::DarkStone;
         let slate = Paint::Slate;

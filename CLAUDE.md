@@ -7,8 +7,8 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
 
 - `crates/shared` (`sukid_shared`): everything both sides must agree on: protocol, movement
   rules (`player::step`, with `jump`, `slide` and `climb`), props, items (guns, rounds, reloads),
-  inventory, supplies (`pickups`), explosions, creatures (`npc`), ragdoll skeletons, arena, auth
-  wire format, constants.
+  inventory, supplies (`pickups`), explosions, creatures (`npc`), ragdoll skeletons, the map
+  (`map`, files in `maps/`) and its `arena`, auth wire format, constants.
 - `crates/server` (`sukid_server`): headless authoritative server. Library + small `main.rs`.
 - `crates/client` (`sukid_client`): game client (menus, rendering, audio, HUD). Library + small
   `main.rs`. `ClientNetworkPlugin` runs headless, which the end-to-end test uses.
@@ -55,9 +55,15 @@ README).
   Anything that stops a dead player belongs in shared code that checks `Life`, which the owner
   predicts for that reason.
 - **Every new gameplay action gets an assertion in the end-to-end test**
-  (`crates/client/tests/end_to_end.rs`): it proves the server accepts it and clients see it.
+  (`crates/client/tests/end_to_end/`, one module per topic, the harness in `harness.rs`): it
+  proves the server accepts it and clients see it.
 - **No `unsafe`** (`unsafe_code = "forbid"` in the workspace lints).
 - **MSRV is `rust-version` in `Cargo.toml` (1.97.1)**: CI checks it, don't use newer std APIs.
+- **The map is data, not a global.** `Map` (RON, `crates/shared/maps/`) is a resource; `LoadMap`
+  inserts it with the `Arena` built from it, and editing it rebuilds the arena (and the server's
+  city body, the client's scenery). Rules take `&Arena` / `Res<Arena>`; tests use
+  `Map::empty` when the city doesn't matter. The server sends its map with the connect token: the
+  client never loads its own.
 - New replicated state: component in `shared/src/protocol.rs`, registered with `replicate` (and
   `predict` if the client simulates it). New props/items/creatures: see "Extending" in the README.
 - **Creatures are server-side behaviors** (`server/npcs/`): a `Behavior` per kind, registered with

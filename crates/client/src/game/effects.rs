@@ -22,7 +22,7 @@ use bevy::transform::TransformSystems;
 use core::f32::consts::TAU;
 use lightyear::prelude::MessageReceiver;
 use lightyear::prelude::client::Client;
-use sukid_shared::arena;
+use sukid_shared::arena::Arena;
 use sukid_shared::city::rng::Rng;
 use sukid_shared::explosions::{BLAST_RADIUS, Explosion};
 use sukid_shared::player::GRAVITY;
@@ -284,6 +284,7 @@ struct BarrelSmoke {
 pub(super) struct Effects<'w, 's> {
     assets: Res<'w, EffectAssets>,
     decals: Res<'w, DecalMesh>,
+    arena: Res<'w, Arena>,
     rng: Local<'s, Option<Rng>>,
     commands: Commands<'w, 's>,
 }
@@ -503,9 +504,14 @@ impl Effects<'_, '_> {
         }
         let yaw = self.rng().range(0.0, TAU);
         let scorch = self.assets.scorch.clone();
-        let mark = self
-            .decals
-            .decal(scorch, at, BLAST_RADIUS * 0.5, yaw, SCORCH_LIFETIME);
+        let mark = self.decals.decal(
+            &self.arena,
+            scorch,
+            at,
+            BLAST_RADIUS * 0.5,
+            yaw,
+            SCORCH_LIFETIME,
+        );
         self.commands.spawn(mark);
     }
 }
@@ -587,6 +593,7 @@ fn emit_barrel_smoke(
 /// Moves sprites and debris, and fades sprites away.
 fn animate(
     time: Res<Time>,
+    arena: Res<Arena>,
     assets: Res<EffectAssets>,
     mut sprites: Query<
         (
@@ -623,7 +630,7 @@ fn animate(
             commands.entity(entity).despawn();
             continue;
         }
-        let ground = arena::ground(transform.translation + Vec3::Y * 0.05);
+        let ground = arena.ground(transform.translation + Vec3::Y * 0.05);
         if transform.translation.y <= ground && piece.velocity.y <= 0.0 {
             transform.translation.y = ground;
             continue; // Landed: it lies there.

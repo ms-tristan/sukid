@@ -7,7 +7,7 @@
 
 use bevy::prelude::*;
 
-use super::Element;
+use super::Build;
 use crate::city::Paint;
 use crate::city::builder::{CityBuilder, Group, RampSize};
 
@@ -65,7 +65,7 @@ fn ramp_ends(degrees: f32, rise: f32, z: f32) -> (Vec3, Vec3) {
 
 pub struct TrainingYard;
 
-impl Element for TrainingYard {
+impl Build for TrainingYard {
     fn build(&self, b: &mut CityBuilder) {
         let g = Group::WORLD;
         for (index, height) in TRAINING_WALL_HEIGHTS.into_iter().enumerate() {

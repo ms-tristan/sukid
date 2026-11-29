@@ -10,7 +10,7 @@ use crate::ui;
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
 use lightyear::prelude::Controlled;
-use sukid_shared::arena;
+use sukid_shared::arena::Arena;
 use sukid_shared::life::Life;
 use sukid_shared::names::PlayerName;
 use sukid_shared::protocol::PlayerId;
@@ -93,6 +93,7 @@ fn despawn_orphans(
 
 /// Puts each tag where its player's head is on screen, once the camera has moved.
 fn place_tags(
+    arena: Res<Arena>,
     camera: Single<(&Camera, &Transform), With<OrbitCamera>>,
     ui_scale: Res<UiScale>,
     players: Query<(&Transform, &BodyHeight, &Life)>,
@@ -111,7 +112,9 @@ fn place_tags(
         let distance = to_head.length();
         let seen = life.is_alive()
             && distance < SHOWN_WITHIN
-            && arena::raycast(eye, to_head / distance.max(f32::EPSILON), distance).is_none();
+            && arena
+                .raycast(eye, to_head / distance.max(f32::EPSILON), distance)
+                .is_none();
         let on_screen = camera.world_to_viewport(&view, head).ok().filter(|_| seen);
         visibility.set_if_neq(if on_screen.is_some() {
             Visibility::Inherited

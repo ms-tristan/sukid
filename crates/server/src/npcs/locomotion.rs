@@ -10,7 +10,7 @@ use bevy::math::ops;
 use bevy::prelude::*;
 use core::f32::consts::TAU;
 use sukid_shared::aim::Aim;
-use sukid_shared::arena;
+use sukid_shared::arena::Arena;
 use sukid_shared::city::{self, rng::Rng};
 use sukid_shared::life::Life;
 use sukid_shared::npc::{Npc, NpcKind};
@@ -96,6 +96,7 @@ pub(crate) struct Footing {
 
 fn move_creatures(
     time: Res<Time<Fixed>>,
+    arena: Res<Arena>,
     mut creatures: Query<
         (
             &Npc,
@@ -135,14 +136,14 @@ fn move_creatures(
             }
             (Locomotion::Wings(flight), goal) => {
                 *flight = None;
-                walk(npc.kind, feet, *heading, goal, obstacles, dt)
+                walk(&arena, npc.kind, feet, *heading, goal, obstacles, dt)
             }
-            (Locomotion::Paws, goal) => walk(npc.kind, feet, *heading, goal, obstacles, dt),
+            (Locomotion::Paws, goal) => walk(&arena, npc.kind, feet, *heading, goal, obstacles, dt),
             (Locomotion::Legs(state), goal) => {
                 // The server may have moved it, as it moves players.
                 state.position = *position;
                 state.heading = *heading;
-                *state = player::step(stride(feet, goal), *state, obstacles, dt);
+                *state = player::step(stride(feet, goal), *state, &arena, obstacles, dt);
                 let wanted = match goal {
                     Goal::Walk { to, speed } => (speed * dt).min(feet.xz().distance(to.xz())),
                     _ => 0.0,
@@ -182,6 +183,7 @@ fn stride(feet: Vec3, goal: Goal) -> PlayerInput {
 /// A step on paws (or a bird's feet) towards the goal. Returns where the feet end up, which way
 /// it faces, and whether it was blocked.
 fn walk<'a>(
+    arena: &Arena,
     kind: NpcKind,
     feet: Vec3,
     heading: Heading,
@@ -206,12 +208,12 @@ fn walk<'a>(
     let direction = towards / distance;
     let target = feet + Vec3::new(direction.x, 0.0, direction.y) * step;
     let body = kind.definition().body;
-    let moved = obstacles::push_body_out(obstacles, arena::clamp(target), |feet| {
+    let moved = obstacles::push_body_out(obstacles, arena.clamp(target), |feet| {
         (kind.collider(), body.center(feet))
     });
-    let moved = arena::clamp(moved);
+    let moved = arena.clamp(moved);
     // Down steps and ramps, onto the ground.
-    let moved = moved.with_y(arena::ground(moved));
+    let moved = moved.with_y(arena.ground(moved));
     let covered = moved.xz().distance(feet.xz());
     (
         moved,
@@ -256,10 +258,10 @@ fn turn(heading: Heading, towards: Vec2, dt: f32) -> Heading {
 }
 
 /// Feet on free ground at `point` (on the ground plane): out of every obstacle, in the city.
-pub(crate) fn free_ground(point: Vec2) -> Option<Vec3> {
+pub(crate) fn free_ground(arena: &Arena, point: Vec2) -> Option<Vec3> {
     let feet = Vec3::new(point.x, 0.0, point.y);
-    let feet = feet.with_y(arena::ground(feet));
-    let clamped = arena::clamp(feet);
+    let feet = feet.with_y(arena.ground(feet));
+    let clamped = arena.clamp(feet);
     (clamped.xz().distance(feet.xz()) < 1e-3).then_some(clamped)
 }
 
@@ -278,12 +280,18 @@ pub(crate) fn street(rng: &mut Rng) -> Vec3 {
 
 /// Feet on free ground somewhere between `min` and `max` meters from `center`, if one of a few
 /// tries finds some.
-pub(crate) fn ground_near(center: Vec3, min: f32, max: f32, rng: &mut Rng) -> Option<Vec3> {
+pub(crate) fn ground_near(
+    arena: &Arena,
+    center: Vec3,
+    min: f32,
+    max: f32,
+    rng: &mut Rng,
+) -> Option<Vec3> {
     (0..8).find_map(|_| {
         let angle = rng.range(0.0, TAU);
         let distance = rng.range(min, max);
         let offset = Vec2::new(ops::cos(angle), ops::sin(angle)) * distance;
-        free_ground(center.xz() + offset)
+        free_ground(arena, center.xz() + offset)
     })
 }
 
@@ -320,6 +328,7 @@ mod tests {
         let (mut feet, mut heading) = (AVENUE, Heading::default());
         for _ in 0..64 {
             (feet, heading, _) = walk(
+                crate::town_square(),
                 NpcKind::Cat,
                 feet,
                 heading,
@@ -340,6 +349,7 @@ mod tests {
         let mut blocked = false;
         for _ in 0..64 * 5 {
             (feet, _, blocked) = walk(
+                crate::town_square(),
                 NpcKind::Cat,
                 feet,
                 heading,
@@ -354,12 +364,15 @@ mod tests {
 
     #[test]
     fn free_ground_is_out_of_the_city() {
-        assert!(free_ground(AVENUE.xz()).is_some());
+        assert!(free_ground(crate::town_square(), AVENUE.xz()).is_some());
         // The middle of the eastern fountain.
-        assert_eq!(free_ground(Vec2::new(28.0, 0.0)), None);
+        assert_eq!(
+            free_ground(crate::town_square(), Vec2::new(28.0, 0.0)),
+            None
+        );
         let mut rng = Rng::new(3);
         for _ in 0..20 {
-            let feet = ground_near(AVENUE, 2.0, 5.0, &mut rng).unwrap();
+            let feet = ground_near(crate::town_square(), AVENUE, 2.0, 5.0, &mut rng).unwrap();
             let distance = feet.xz().distance(AVENUE.xz());
             assert!((2.0..=5.0 + 1e-4).contains(&distance), "{feet}");
         }

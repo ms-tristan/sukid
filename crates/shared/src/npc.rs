@@ -8,7 +8,7 @@
 //! its looks on the client (see "Extending" in the README).
 
 use crate::aim::Aim;
-use crate::arena;
+use crate::arena::Arena;
 use crate::life::Life;
 use crate::obstacles;
 use crate::player;
@@ -204,6 +204,7 @@ pub struct NpcHit {
 /// Finds living creatures along lines.
 #[derive(SystemParam)]
 pub struct NpcCaster<'w, 's> {
+    arena: Res<'w, Arena>,
     npcs: Query<
         'w,
         's,
@@ -220,7 +221,10 @@ impl NpcCaster<'_, '_> {
     /// The first living creature within `radius` of the line from `origin` along `direction` (a
     /// unit vector), up to `range`. The line doesn't go through the city.
     pub fn cast(&self, origin: Vec3, direction: Vec3, range: f32, radius: f32) -> Option<NpcHit> {
-        let range = arena::raycast(origin, direction, range).unwrap_or(range);
+        let range = self
+            .arena
+            .raycast(origin, direction, range)
+            .unwrap_or(range);
         self.npcs
             .iter()
             .filter(|(.., life)| life.is_none_or(Life::is_alive))

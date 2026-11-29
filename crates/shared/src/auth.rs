@@ -10,7 +10,8 @@
 //! [`postcard`] messages):
 //!
 //! 1. client → server: [`TokenRequest`]
-//! 2. server → client: [`TokenResponse`]
+//! 2. server → client: [`TokenResponse`], with the [`Map`] the server runs when it grants a token,
+//!    so the client simulates the same world before its first packet.
 //!
 //! A connect token contains the keys encrypting the session, so outside of trusted networks it
 //! must travel over an encrypted channel: either put this endpoint behind TLS, or issue tokens from
@@ -24,8 +25,13 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::io;
 
-/// Maximum size of a handshake message. Anything bigger is rejected before being read.
-pub const MAX_MESSAGE_LEN: usize = 4096;
+use crate::map::Map;
+
+/// Maximum size of a request, which anyone can send. Anything bigger is rejected before being read.
+pub const MAX_REQUEST_LEN: usize = 4096;
+
+/// Maximum size of a response, which carries a map: the most the length prefix can say.
+pub const MAX_RESPONSE_LEN: usize = u16::MAX as usize;
 
 /// Maximum duration of each step of the handshake (connecting, then exchanging messages).
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -46,10 +52,10 @@ pub struct TokenRequest {
 }
 
 /// The server's answer to a [`TokenRequest`].
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum TokenResponse {
     /// A serialized netcode connect token.
-    Granted { connect_token: Vec<u8> },
+    Granted { connect_token: Vec<u8>, map: Map },
     /// The server refuses to let the client join.
     Denied(DenyReason),
 }
@@ -71,21 +77,22 @@ pub async fn send(
     message: &impl Serialize,
 ) -> io::Result<()> {
     let payload = postcard::to_stdvec(message).map_err(invalid_data)?;
-    let len = u16::try_from(payload.len())
-        .ok()
-        .filter(|&len| usize::from(len) <= MAX_MESSAGE_LEN)
-        .ok_or_else(|| invalid_data("message too long"))?;
+    let len = u16::try_from(payload.len()).map_err(|_| invalid_data("message too long"))?;
     stream.write_all(&len.to_be_bytes()).await?;
     stream.write_all(&payload).await?;
     stream.flush().await
 }
 
-/// Reads one length-prefixed message, rejecting oversized ones without allocating them.
-pub async fn receive<T: DeserializeOwned>(stream: &mut (impl AsyncRead + Unpin)) -> io::Result<T> {
+/// Reads one length-prefixed message, rejecting those over `max_len` bytes without allocating
+/// them.
+pub async fn receive<T: DeserializeOwned>(
+    stream: &mut (impl AsyncRead + Unpin),
+    max_len: usize,
+) -> io::Result<T> {
     let mut len = [0; 2];
     stream.read_exact(&mut len).await?;
     let len = usize::from(u16::from_be_bytes(len));
-    if len > MAX_MESSAGE_LEN {
+    if len > max_len {
         return Err(invalid_data("message too long"));
     }
     let mut payload = vec![0; len];
@@ -126,7 +133,7 @@ mod tests {
         block_on(send(&mut buffer, &request)).unwrap();
         buffer.set_position(0);
         assert_eq!(
-            block_on(receive::<TokenRequest>(&mut buffer)).unwrap(),
+            block_on(receive::<TokenRequest>(&mut buffer, MAX_REQUEST_LEN)).unwrap(),
             request
         );
     }
@@ -134,14 +141,14 @@ mod tests {
     #[test]
     fn oversized_messages_are_rejected() {
         let mut buffer = Cursor::new(u16::MAX.to_be_bytes().to_vec());
-        let error = block_on(receive::<TokenRequest>(&mut buffer)).unwrap_err();
+        let error = block_on(receive::<TokenRequest>(&mut buffer, MAX_REQUEST_LEN)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     }
 
     #[test]
     fn garbage_is_rejected() {
         let mut buffer = Cursor::new(vec![0, 3, 0xff, 0xff, 0xff]);
-        assert!(block_on(receive::<TokenRequest>(&mut buffer)).is_err());
+        assert!(block_on(receive::<TokenRequest>(&mut buffer, MAX_REQUEST_LEN)).is_err());
     }
 
     #[test]

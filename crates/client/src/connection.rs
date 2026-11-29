@@ -22,6 +22,7 @@ use lightyear::prelude::*;
 use std::io;
 use sukid_shared::auth::{self, DenyReason, HANDSHAKE_TIMEOUT, TokenRequest, TokenResponse};
 use sukid_shared::config::{DEFAULT_PORT, PROTOCOL_ID};
+use sukid_shared::map::{LoadMap, Map, MapError};
 use sukid_shared::names::PlayerName;
 use sukid_shared::protocol::{PlayerId, PlayerInput};
 
@@ -91,6 +92,8 @@ pub enum JoinError {
     Denied(DenyReason),
     #[error("The server sent an invalid connect token")]
     InvalidToken,
+    #[error("The server runs a broken map ({0})")]
+    InvalidMap(MapError),
 }
 
 pub(crate) struct ConnectionPlugin {
@@ -125,10 +128,11 @@ impl Plugin for ConnectionPlugin {
 #[derive(Component)]
 struct PendingToken(Task<Result<Ticket, JoinError>>);
 
-/// A connect token, and the address of the game server it was issued for.
+/// A connect token, the address of the game server it was issued for, and the map it runs.
 struct Ticket {
     token: ConnectToken,
     server_addr: SocketAddr,
+    map: Map,
 }
 
 fn join(
@@ -190,6 +194,8 @@ fn finish_token_request(
             NetcodeConfig::default(),
         ) {
             Ok(netcode) => {
+                // Before the first tick: what the server simulates, the client predicts.
+                commands.queue(LoadMap(ticket.map));
                 commands
                     .entity(client)
                     .insert((netcode, LocalAddr(unspecified_addr(ticket.server_addr))));
@@ -291,15 +297,22 @@ async fn request_token(server: ServerAddress, name: PlayerName) -> Result<Ticket
             name: name.into(),
         };
         auth::send(&mut stream, &request).await?;
-        auth::receive::<TokenResponse>(&mut stream).await
+        auth::receive::<TokenResponse>(&mut stream, auth::MAX_RESPONSE_LEN).await
     })
     .await
     .map_err(JoinError::Handshake)?;
     match response {
-        TokenResponse::Granted { connect_token } if connect_token.len() == CONNECT_TOKEN_BYTES => {
+        TokenResponse::Granted { connect_token, map }
+            if connect_token.len() == CONNECT_TOKEN_BYTES =>
+        {
             let token = ConnectToken::try_from_bytes(&connect_token)
                 .map_err(|_| JoinError::InvalidToken)?;
-            Ok(Ticket { token, server_addr })
+            map.check().map_err(JoinError::InvalidMap)?;
+            Ok(Ticket {
+                token,
+                server_addr,
+                map,
+            })
         }
         TokenResponse::Granted { .. } => Err(JoinError::InvalidToken),
         TokenResponse::Denied(reason) => Err(JoinError::Denied(reason)),

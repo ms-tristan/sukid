@@ -6,7 +6,7 @@
 
 - [ ] `cargo test --workspace` passes locally
 - [ ] Played it: server + at least two clients (`--simulate-network poor` for netcode changes)
-- [ ] New gameplay action: assertion added to `crates/client/tests/end_to_end.rs`
+- [ ] New gameplay action: assertion added to `crates/client/tests/end_to_end/`
 
 ## Checklist
 

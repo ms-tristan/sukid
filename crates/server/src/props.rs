@@ -8,7 +8,7 @@ use avian3d::prelude::{
 };
 use bevy::prelude::*;
 use lightyear::prelude::*;
-use sukid_shared::arena::{self, HALF_EXTENT};
+use sukid_shared::arena::Arena;
 use sukid_shared::life::Life;
 use sukid_shared::obstacles::Obstacle;
 use sukid_shared::player::{HEIGHT, STRENGTH};
@@ -134,6 +134,7 @@ fn push_props(
 /// Props can't leave the city, short of a bug in the physics simulation. Bring back those that
 /// would to the closest spawn point: an item lost under the ground is lost for the whole game.
 fn rescue_lost_props(
+    arena: Res<Arena>,
     mut props: Query<
         (
             &PropKind,
@@ -145,12 +146,13 @@ fn rescue_lost_props(
     >,
 ) {
     for (kind, mut position, mut velocity, mut angular_velocity) in &mut props {
-        if is_inside(position.0) {
+        if is_inside(&arena, position.0) {
             continue;
         }
         warn!("{kind:?} left the city at {}: bringing it back", position.0);
         // Positions may not even be numbers anymore: any spawn point does, then.
-        let closest = arena::spawn_points()
+        let closest = arena
+            .spawn_points()
             .min_by(|a, b| {
                 let distance = |spawn: &Vec3| spawn.distance_squared(position.0);
                 distance(a).total_cmp(&distance(b))
@@ -163,9 +165,10 @@ fn rescue_lost_props(
 }
 
 /// Whether a prop centered at `position` is in the city. False for NaN.
-fn is_inside(position: Vec3) -> bool {
-    position.x.abs() <= HALF_EXTENT.x
-        && position.z.abs() <= HALF_EXTENT.y
+fn is_inside(arena: &Arena, position: Vec3) -> bool {
+    let half_extent = arena.half_extent();
+    position.x.abs() <= half_extent.x
+        && position.z.abs() <= half_extent.y
         && position.y >= -0.5
         && position.y.is_finite()
 }
@@ -178,6 +181,7 @@ mod tests {
     use bevy::time::TimeUpdateStrategy;
     use core::f32::consts::FRAC_PI_2;
     use sukid_shared::config::TICK_DURATION;
+    use sukid_shared::map::{LoadMap, Map};
     use sukid_shared::props::PropPlugin;
 
     /// Runs the physics simulation alone, tick by tick.
@@ -187,6 +191,7 @@ mod tests {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(TICK_DURATION));
         app.insert_resource(Time::<Fixed>::from_duration(TICK_DURATION));
         app.add_plugins((crate::physics::plugin, PropPlugin));
+        LoadMap(Map::town_square()).apply(app.world_mut());
         app.finish();
         app.cleanup();
         app
@@ -196,7 +201,9 @@ mod tests {
     #[test]
     fn props_do_not_go_through_the_city() {
         let mut app = simulation();
-        let props: Vec<_> = arena::spawn_points()
+        let arena = crate::town_square();
+        let props: Vec<_> = arena
+            .spawn_points()
             .flat_map(|spawn| {
                 [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].map(|direction| PropSpawn {
                     velocity: direction * MAX_SPEED,
@@ -205,7 +212,7 @@ mod tests {
             })
             .map(|spawn| {
                 let (start, direction) = (spawn.position, spawn.velocity.normalize());
-                let wall = arena::raycast(start, direction, 1_000.0).expect("a wall");
+                let wall = arena.raycast(start, direction, 1_000.0).expect("a wall");
                 (
                     app.world_mut().spawn(spawn.bundle()).id(),
                     start,
@@ -231,6 +238,7 @@ mod tests {
     /// Props at rest sleep: they cost neither simulation nor bandwidth.
     #[test]
     fn shoved_props_come_to_rest() {
+        let arena = crate::town_square();
         let mut app = simulation();
         let props: Vec<_> = PropKind::all()
             .enumerate()
@@ -269,18 +277,28 @@ mod tests {
                 "{kind:?} still moves at {position:?}"
             );
             assert!(position.z > start.z, "{kind:?} didn't move");
-            assert!(is_inside(position.0), "{kind:?} at {position:?}");
+            assert!(is_inside(arena, position.0), "{kind:?} at {position:?}");
         }
     }
 
     #[test]
     fn props_outside_of_the_city_are_lost() {
-        assert!(is_inside(Vec3::new(1.0, 0.5, -3.0)));
-        assert!(is_inside(Vec3::new(-HALF_EXTENT.x + 0.5, 30.0, 0.0)));
-        assert!(!is_inside(Vec3::new(HALF_EXTENT.x + 0.5, 1.0, 0.0)));
-        assert!(!is_inside(Vec3::new(0.0, 1.0, -HALF_EXTENT.y - 0.5)));
-        assert!(!is_inside(Vec3::NEG_Y));
-        assert!(!is_inside(Vec3::NAN));
-        assert!(!is_inside(Vec3::INFINITY));
+        let arena = crate::town_square();
+        assert!(is_inside(arena, Vec3::new(1.0, 0.5, -3.0)));
+        assert!(is_inside(
+            arena,
+            Vec3::new(-arena.half_extent().x + 0.5, 30.0, 0.0)
+        ));
+        assert!(!is_inside(
+            arena,
+            Vec3::new(arena.half_extent().x + 0.5, 1.0, 0.0)
+        ));
+        assert!(!is_inside(
+            arena,
+            Vec3::new(0.0, 1.0, -arena.half_extent().y - 0.5)
+        ));
+        assert!(!is_inside(arena, Vec3::NEG_Y));
+        assert!(!is_inside(arena, Vec3::NAN));
+        assert!(!is_inside(arena, Vec3::INFINITY));
     }
 }

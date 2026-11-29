@@ -219,11 +219,13 @@ mod tests {
     #[test]
     fn the_player_aims_at_the_prop_or_the_ground_under_the_crosshair() {
         use bevy::ecs::system::RunSystemOnce;
+        use sukid_shared::map::{LoadMap, Map};
         use sukid_shared::props::{PropKind, PropPlugin};
         use sukid_shared::protocol::Orientation;
 
         let mut app = App::new();
         app.add_plugins(PropPlugin);
+        LoadMap(Map::town_square()).apply(app.world_mut());
         app.world_mut().spawn((
             PropKind::Crate,
             Position(Vec3::new(0.6, 1.5, -5.0)),

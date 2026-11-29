@@ -12,7 +12,7 @@ use lightyear::prelude::server::input::{InputValidationAppExt, authorize_control
 use lightyear::prelude::server::*;
 use lightyear::prelude::*;
 use sukid_shared::aim::Aiming;
-use sukid_shared::arena;
+use sukid_shared::arena::Arena;
 use sukid_shared::emotes::Emote;
 use sukid_shared::inventory::{Inventory, SelectedSlot};
 use sukid_shared::items::{LastUse, Trigger};
@@ -123,6 +123,7 @@ fn spawn_player(
     trigger: On<Add<Connected>>,
     clients: Query<(&RemoteId, Option<&TokenUserData>), With<ClientOf>>,
     names: Query<&PlayerName>,
+    arena: Res<Arena>,
     mut commands: Commands,
 ) {
     let Ok((&RemoteId(peer), user_data)) = clients.get(trigger.entity) else {
@@ -133,7 +134,7 @@ fn spawn_player(
         .and_then(|data| PlayerName::from_user_data(&data.0))
         .unwrap_or_default();
     let name = unique_name(chosen, &names);
-    let position = spawn_point(peer.to_bits());
+    let position = spawn_point(&arena, peer.to_bits());
     let player = commands
         .spawn((
             Name::new(format!("Player {peer} ({name})")),
@@ -203,8 +204,8 @@ fn log_disconnection(
 }
 
 /// Where a player appears: one of the map's spawn points, picked from `seed`.
-pub(crate) fn spawn_point(seed: u64) -> Vec3 {
-    let spawns: Vec<Vec3> = arena::spawn_points().collect();
+pub(crate) fn spawn_point(arena: &Arena, seed: u64) -> Vec3 {
+    let spawns: Vec<Vec3> = arena.spawn_points().collect();
     // Fibonacci hashing spreads any kind of id evenly over the spawn points.
     let hash = (seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 32) as usize;
     hash.checked_rem(spawns.len())

@@ -23,7 +23,7 @@ use avian3d::prelude::{Collider, Forces, LinearVelocity, WriteRigidBodyForces};
 use bevy::prelude::*;
 use lightyear::prelude::{ControlledBy, InterpolationDelay, LocalTimeline, Tick};
 use std::collections::VecDeque;
-use sukid_shared::arena;
+use sukid_shared::arena::Arena;
 use sukid_shared::explosions::{BLAST_IMPULSE, blast_damage, blast_falloff};
 use sukid_shared::inventory::Inventory;
 use sukid_shared::items::{LastUse, UseKind, UseStyle};
@@ -213,6 +213,7 @@ fn record_poses(
 /// Applies the uses that started on this tick (see [`sukid_shared::items::ItemSystems`]).
 fn hit_with_items(
     timeline: Res<LocalTimeline>,
+    arena: Res<Arena>,
     shooters: Query<(
         Entity,
         &PlayerId,
@@ -253,7 +254,9 @@ fn hit_with_items(
             (seen, overstep)
         };
         // Through nothing of the city.
-        let range = arena::raycast(eye, direction, usage.range).unwrap_or(usage.range);
+        let range = arena
+            .raycast(eye, direction, usage.range)
+            .unwrap_or(usage.range);
         let player_hit = targets
             .iter()
             .filter(|(target, _, life)| *target != shooter && life.is_alive())
@@ -324,6 +327,7 @@ fn hit_by_creatures(
 
 /// Blasts hurt whoever they reach, through nothing of the city, and blow their bodies away.
 fn hurt_by_blasts(
+    arena: Res<Arena>,
     mut blasts: MessageReader<Blast>,
     mut bodies: Query<(
         &Position,
@@ -342,7 +346,7 @@ fn hurt_by_blasts(
             let center = hitbox.center(feet.0);
             let distance = center.distance(blast.at);
             let damage = blast_damage(distance);
-            if !life.is_alive() || damage <= 0.0 || !in_the_open(blast.at, center) {
+            if !life.is_alive() || damage <= 0.0 || !in_the_open(&arena, blast.at, center) {
                 continue;
             }
             health.damage(damage);
@@ -459,6 +463,7 @@ fn hurt_by_props(
 /// Players and creatures without health left die: they leave a body, and players their items.
 fn kill(
     timeline: Res<LocalTimeline>,
+    arena: Res<Arena>,
     mut corpses: Local<u32>,
     mut dying: Query<(
         Option<&PlayerId>,
@@ -499,7 +504,7 @@ fn kill(
         if let Some(mut inventory) = inventory
             && inventory.items().next().is_some()
         {
-            scatter_items(&mut commands, &inventory, feet.0);
+            scatter_items(&mut commands, &arena, &inventory, feet.0);
             *inventory = Inventory::default();
         }
         *life = Life::Dead(Death {
@@ -517,6 +522,7 @@ fn kill(
 /// The dead come back, as new, at a spawn point.
 fn respawn(
     timeline: Res<LocalTimeline>,
+    arena: Res<Arena>,
     mut players: Query<(
         &PlayerId,
         &mut Life,
@@ -552,7 +558,7 @@ fn respawn(
             continue;
         }
         // Not always the same spawn point.
-        let spawn = spawn_point(id.0.to_bits().wrapping_add(u64::from(death.corpse)));
+        let spawn = spawn_point(&arena, id.0.to_bits().wrapping_add(u64::from(death.corpse)));
         *life = Life::Alive;
         *health = Health::full();
         position.0 = spawn;

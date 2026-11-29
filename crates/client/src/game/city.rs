@@ -18,6 +18,7 @@ use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use sukid_shared::city::{self, Canvas, HouseKind, Model, PLASTERS, Paint, Shape};
+use sukid_shared::map::Map;
 
 const ZONE: f32 = 80.0;
 
@@ -42,9 +43,14 @@ pub(super) fn plugin(app: &mut App) {
     app.add_systems(Startup, load_models);
     app.add_systems(
         Update,
-        build_city
-            .run_if(in_state(AppState::InGame))
-            .run_if(models_ready),
+        (
+            forget_city.run_if(resource_exists_and_changed::<Map>),
+            build_city
+                .run_if(in_state(AppState::InGame))
+                .run_if(resource_exists::<Map>)
+                .run_if(models_ready),
+        )
+            .chain(),
     );
 }
 
@@ -86,6 +92,13 @@ fn load_models(mut commands: Commands, assets: Res<AssetServer>) {
         .map(|&(name, file)| (name, assets.load(format!("models/{file}.glb"))))
         .collect();
     commands.insert_resource(CityModels { houses, props });
+}
+
+/// A new or edited map: the city is built again.
+fn forget_city(parts: Query<Entity, With<CityPart>>, mut commands: Commands) {
+    for part in &parts {
+        commands.entity(part).despawn();
+    }
 }
 
 /// Once every model is loaded, and the city isn't built yet.
@@ -145,6 +158,7 @@ fn build_city(
     models: Res<CityModels>,
     gltfs: Res<Assets<Gltf>>,
     gltf_meshes: Res<Assets<GltfMesh>>,
+    map: Res<Map>,
 ) {
     let mut canvas = CityCanvas {
         houses: models.houses.iter().map(|(kind, _)| *kind).collect(),
@@ -163,7 +177,7 @@ fn build_city(
         batches: HashMap::new(),
         lamps: Vec::new(),
     };
-    city::build(&mut canvas);
+    city::build(&map, &mut canvas);
     canvas.finish(&mut commands, &mut meshes);
 }
 

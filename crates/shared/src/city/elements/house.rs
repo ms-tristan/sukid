@@ -1,10 +1,11 @@
 //! Town houses, in rows along the streets, and the plain rooftops of the city behind them.
 
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use crate::city::{Model, PLASTERS, Paint, Shape};
 
-use super::Element;
+use super::Build;
 use crate::city::HOUSE_DEPTH;
 use crate::city::builder::CityBuilder;
 
@@ -13,14 +14,14 @@ const WIDTHS: [f32; 3] = [7.0, 8.5, 10.0];
 
 /// A town house facing the street: a Blender variant of the right width. `foot` is the middle of the facade on
 /// the ground, `facing` the direction of the street (one of the four axes).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct House {
     pub foot: Vec2,
     pub facing: Vec2,
     pub width: f32,
 }
 
-impl Element for House {
+impl Build for House {
     fn build(&self, b: &mut CityBuilder) {
         let House {
             foot,
@@ -58,14 +59,14 @@ impl Element for House {
 }
 
 /// A row of houses of varied widths, facades aligned from `start` to `end`, facing `facing`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Row {
     pub start: Vec2,
     pub end: Vec2,
     pub facing: Vec2,
 }
 
-impl Element for Row {
+impl Build for Row {
     fn build(&self, b: &mut CityBuilder) {
         let dir = (self.end - self.start).normalize();
         let length = (self.end - self.start).length();
@@ -85,7 +86,7 @@ impl Element for Row {
 }
 
 /// The rooftops of the city behind the streets: plain houses, without detail.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Rooftops {
     pub x0: f32,
     pub x1: f32,
@@ -93,7 +94,7 @@ pub struct Rooftops {
     pub z1: f32,
 }
 
-impl Element for Rooftops {
+impl Build for Rooftops {
     fn build(&self, b: &mut CityBuilder) {
         let mut x = self.x0;
         while x < self.x1 - 6.0 {

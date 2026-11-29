@@ -6,13 +6,13 @@ use bevy::prelude::*;
 
 use crate::city::{Paint, Shape};
 
-use super::Element;
+use super::Build;
 use crate::city::builder::{CityBuilder, Group};
 use crate::city::{AVENUE, AVENUE_END, SQUARE};
 
 pub struct Ground;
 
-impl Element for Ground {
+impl Build for Ground {
     fn build(&self, b: &mut CityBuilder) {
         let g = Group::WORLD;
         let road = Shape::Cuboid(Vec3::new(1600.0, 1.0, 1600.0));
@@ -99,7 +99,7 @@ impl Element for Ground {
 /// Invisible walls at the ends of the avenues.
 pub struct Boundaries;
 
-impl Element for Boundaries {
+impl Build for Boundaries {
     fn build(&self, b: &mut CityBuilder) {
         for (c, size) in [
             (Vec2::new(0.0, -AVENUE_END), Vec2::new(AVENUE, 1.0)),

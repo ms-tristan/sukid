@@ -4,8 +4,10 @@ use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use clap::Parser;
 use core::net::{Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
 use sukid_server::{PRIVATE_KEY_ENV, Population, ServerPlugin, ServerSettings};
 use sukid_shared::config::{DEFAULT_PORT, DISCOVERY_PORT, TICK_DURATION};
+use sukid_shared::map::{self, Map};
 
 /// Authoritative Sukid game server.
 ///
@@ -37,12 +39,27 @@ struct Cli {
     /// commas, among pigeon, cat and zombie (`zombie=0` lets players be).
     #[arg(long, env = "SUKID_NPCS", default_value = "")]
     npcs: Population,
+
+    /// The map to run, a RON file (see `crates/shared/maps/`), instead of the town square.
+    #[arg(long, env = "SUKID_MAP")]
+    map: Option<PathBuf>,
 }
 
 fn main() -> AppExit {
     let cli = Cli::parse();
     let private_key = match ServerSettings::private_key_from_env() {
         Ok(key) => key,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return AppExit::error();
+        }
+    };
+    let map = match &cli.map {
+        Some(path) => Map::load(path),
+        None => Map::from_ron(map::TOWN_SQUARE),
+    };
+    let map = match map {
+        Ok(map) => map,
         Err(error) => {
             eprintln!("error: {error}");
             return AppExit::error();
@@ -76,6 +93,7 @@ fn main() -> AppExit {
                 discovery: (!cli.no_lan).then(|| SocketAddr::new(cli.bind.ip(), DISCOVERY_PORT)),
                 private_key,
                 npcs: cli.npcs,
+                map,
             },
         })
         .run()

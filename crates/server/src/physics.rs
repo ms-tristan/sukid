@@ -11,7 +11,7 @@ use avian3d::prelude::{
     Position as BodyPosition, RigidBody, Rotation as BodyRotation,
 };
 use bevy::prelude::*;
-use sukid_shared::arena;
+use sukid_shared::arena::Arena;
 use sukid_shared::player::GRAVITY;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Orientation, Position};
@@ -28,15 +28,27 @@ pub(crate) fn plugin(app: &mut App) {
     );
     // The same gravity as the players', so that thrown items and jumping players match.
     app.insert_resource(Gravity(Vec3::NEG_Y * GRAVITY));
-    app.add_systems(Startup, spawn_city);
+    // Before the first tick, and again whenever the map changes.
+    app.add_systems(
+        PreUpdate,
+        spawn_city.run_if(resource_exists_and_changed::<Arena>),
+    );
     app.add_systems(FixedPostUpdate, publish_poses.in_set(PhysicsSystems::Last));
 }
 
-fn spawn_city(mut commands: Commands) {
+/// The static body of the city, of which there is one.
+#[derive(Component)]
+struct City;
+
+fn spawn_city(mut commands: Commands, arena: Res<Arena>, cities: Query<Entity, With<City>>) {
+    for city in &cities {
+        commands.entity(city).despawn();
+    }
     commands.spawn((
         Name::new("City"),
+        City,
         RigidBody::Static,
-        arena::collider().clone(),
+        arena.collider().clone(),
         Friction::new(CITY_FRICTION),
         BodyPosition(Vec3::ZERO),
     ));

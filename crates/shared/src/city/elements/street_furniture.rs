@@ -3,8 +3,9 @@
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 
-use super::Element;
+use super::Build;
 use crate::city::builder::CityBuilder;
 
 /// How high the cap of a street lamp is (lantern.glb).
@@ -13,12 +14,12 @@ const LANTERN_CAP: f32 = 5.18;
 const FOUNTAIN_RIMS: [(f32, f32, usize); 2] = [(2.4, 4.72, 6), (7.1, 1.04, 10)];
 
 /// A town tree (one of the Blender variants), turned and sized at random.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Tree {
     pub at: Vec2,
 }
 
-impl Element for Tree {
+impl Build for Tree {
     fn build(&self, b: &mut CityBuilder) {
         let variant = ["tree_0", "tree_1", "tree_2"][b.rng.pick(3)];
         let t = Transform::from_xyz(self.at.x, 0.0, self.at.y)
@@ -30,13 +31,13 @@ impl Element for Tree {
 }
 
 /// A street lamp; `lit` means it really lights its surroundings (a light has a cost, so they are limited).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Lantern {
     pub at: Vec2,
     pub lit: bool,
 }
 
-impl Element for Lantern {
+impl Build for Lantern {
     fn build(&self, b: &mut CityBuilder) {
         let g = b.prop("lantern", Transform::from_xyz(self.at.x, 0.0, self.at.y));
         b.round_solid(self.at, 0.35);
@@ -49,12 +50,12 @@ impl Element for Lantern {
 }
 
 /// An octagonal fountain with a basin on a column.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Fountain {
     pub center: Vec2,
 }
 
-impl Element for Fountain {
+impl Build for Fountain {
     fn build(&self, b: &mut CityBuilder) {
         let g = b.prop(
             "fountain",
@@ -72,25 +73,25 @@ impl Element for Fountain {
     }
 }
 
-/// The colour of a stall's canvas.
-#[derive(Clone, Copy)]
-pub enum Canvas {
+/// The colour of a stall's awning.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Awning {
     Red,
     Ochre,
 }
 
-/// A market stall under its canvas.
-#[derive(Clone, Copy)]
+/// A market stall under its awning.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stall {
     pub at: Vec2,
-    pub canvas: Canvas,
+    pub awning: Awning,
 }
 
-impl Element for Stall {
+impl Build for Stall {
     fn build(&self, b: &mut CityBuilder) {
-        let name = match self.canvas {
-            Canvas::Red => "stall_red",
-            Canvas::Ochre => "stall_ochre",
+        let name = match self.awning {
+            Awning::Red => "stall_red",
+            Awning::Ochre => "stall_ochre",
         };
         b.prop(name, Transform::from_xyz(self.at.x, 0.0, self.at.y));
         // A few barrels and crates behind the stall, never twice the same
@@ -108,13 +109,13 @@ impl Element for Stall {
 }
 
 /// A stone bench, facing `facing`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bench {
     pub at: Vec2,
     pub facing: Vec2,
 }
 
-impl Element for Bench {
+impl Build for Bench {
     fn build(&self, b: &mut CityBuilder) {
         let t = Transform::from_xyz(self.at.x, 0.15, self.at.y)
             .with_rotation(Quat::from_rotation_y(self.facing.x.atan2(self.facing.y)));

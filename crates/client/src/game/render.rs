@@ -17,6 +17,7 @@ use bevy::render::render_resource::AsBindGroup;
 use bevy::render::storage::ShaderBuffer;
 use bevy::shader::ShaderRef;
 use sukid_shared::city::{self, Canvas};
+use sukid_shared::map::Map;
 
 const SHADER: &str = "shaders/retro.wesl";
 /// The brightness of the city's street lamps, which other lamps are compared to.
@@ -27,7 +28,11 @@ pub(super) const MAX_LIGHT: f32 = 2.0;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<RetroMaterial>::default())
-        .init_resource::<RetroWorld>();
+        .init_resource::<RetroWorld>()
+        .add_systems(
+            Update,
+            light_the_map.run_if(resource_exists_and_changed::<Map>),
+        );
 }
 
 /// Where a surface's light comes from.
@@ -159,10 +164,10 @@ impl Canvas for LampCanvas {
     }
 }
 
-/// The lamps of the city (where they are doesn't depend on anything but the city's seed).
-pub(super) fn city_lamps() -> Vec<Lamp> {
+/// The lamps of the city of `map` (where they are depends on nothing else).
+pub(super) fn city_lamps(map: &Map) -> Vec<Lamp> {
     let mut canvas = LampCanvas::default();
-    city::build(&mut canvas);
+    city::build(map, &mut canvas);
     canvas.0
 }
 
@@ -170,7 +175,8 @@ pub(super) fn city_lamps() -> Vec<Lamp> {
 /// sun direction, sun color, ambient, fog color, `(fog start, fog end, lamp count, fog max)`, then
 /// two per lamp: `(position, range)` and `(color, 0)`.
 ///
-/// It never changes once created: the lamps are known before the city is drawn.
+/// It changes with the map only ([`light_the_map`]): the lamps are known before the city is
+/// drawn.
 #[derive(Resource)]
 pub(super) struct RetroWorld {
     buffer: Handle<ShaderBuffer>,
@@ -178,11 +184,25 @@ pub(super) struct RetroWorld {
 
 impl FromWorld for RetroWorld {
     fn from_world(world: &mut World) -> Self {
-        let data = world_data(&ATMOSPHERE, &city_lamps());
+        // No map yet before joining a game: no lamps.
+        let lamps = world
+            .get_resource::<Map>()
+            .map(city_lamps)
+            .unwrap_or_default();
+        let data = world_data(&ATMOSPHERE, &lamps);
         let buffer = world
             .resource_mut::<Assets<ShaderBuffer>>()
             .add(ShaderBuffer::new(data, RenderAssetUsages::RENDER_WORLD));
         Self { buffer }
+    }
+}
+
+/// Puts the lamps of a new or edited map in the buffer every material reads. Bevy rebinds the
+/// materials if its size changes.
+fn light_the_map(world: Res<RetroWorld>, map: Res<Map>, mut buffers: ResMut<Assets<ShaderBuffer>>) {
+    let data = world_data(&ATMOSPHERE, &city_lamps(&map));
+    if let Some(mut buffer) = buffers.get_mut(&world.buffer) {
+        *buffer = ShaderBuffer::new(data, RenderAssetUsages::RENDER_WORLD);
     }
 }
 
@@ -297,7 +317,7 @@ mod tests {
 
     #[test]
     fn the_world_buffer_has_two_entries_per_lamp() {
-        let lamps = city_lamps();
+        let lamps = city_lamps(&Map::town_square());
         assert!(!lamps.is_empty());
         let data = world_data(&ATMOSPHERE, &lamps);
         assert_eq!(data.len(), 5 + 2 * lamps.len());

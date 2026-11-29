@@ -7,7 +7,7 @@
 //! Adding a prop is adding a [`PropKind`] and its [`PropDefinition`] (and its model on the client).
 
 use crate::aim::Aim;
-use crate::arena;
+use crate::arena::Arena;
 use crate::items::ItemKind;
 use crate::pickups::PickupKind;
 use crate::player;
@@ -288,6 +288,7 @@ pub struct PropHit {
 /// Finds props along lines.
 #[derive(SystemParam)]
 pub struct PropCaster<'w, 's> {
+    arena: Res<'w, Arena>,
     props: Query<
         'w,
         's,
@@ -305,7 +306,10 @@ impl PropCaster<'_, '_> {
     /// The first prop within `radius` of the line from `origin` along `direction` (a unit vector).
     /// The line doesn't go through the city.
     pub fn cast(&self, origin: Vec3, direction: Vec3, range: f32, radius: f32) -> Option<PropHit> {
-        let range = arena::raycast(origin, direction, range).unwrap_or(range);
+        let range = self
+            .arena
+            .raycast(origin, direction, range)
+            .unwrap_or(range);
         self.props
             .iter()
             .filter_map(|(entity, kind, position, orientation, collider)| {
@@ -354,7 +358,7 @@ impl PropCaster<'_, '_> {
     pub fn line_length(&self, origin: Vec3, direction: Vec3, range: f32) -> f32 {
         let prop = self.cast(origin, direction, range, 0.0);
         prop.map(|hit| hit.distance)
-            .or_else(|| arena::raycast(origin, direction, range))
+            .or_else(|| self.arena.raycast(origin, direction, range))
             .unwrap_or(range)
     }
 
@@ -385,6 +389,7 @@ mod tests {
     fn world_with(props: &[(PropKind, Vec3)]) -> World {
         let mut app = App::new();
         app.add_plugins(PropPlugin);
+        crate::map::LoadMap(crate::map::Map::town_square()).apply(app.world_mut());
         for (kind, position) in props {
             app.world_mut()
                 .spawn((*kind, Position(*position), Orientation::default()));
