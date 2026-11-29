@@ -21,10 +21,14 @@ use crate::players::{Motion, PlayerActionSystems, spawn_point};
 use crate::ragdolls::Fallen;
 use avian3d::prelude::{Collider, Forces, LinearVelocity, WriteRigidBodyForces};
 use bevy::prelude::*;
-use lightyear::prelude::{ControlledBy, InterpolationDelay, LocalTimeline, Tick};
+use lightyear::prelude::server::ClientOf;
+use lightyear::prelude::{
+    Connected, ControlledBy, InterpolationDelay, LocalTimeline, MessageSender, Tick,
+};
 use std::collections::VecDeque;
 use sukid_shared::arena::Arena;
-use sukid_shared::explosions::{BLAST_IMPULSE, blast_damage, blast_falloff};
+use sukid_shared::explosions::{BLAST_IMPULSE, EventChannel, blast_damage, blast_falloff};
+use sukid_shared::hits::{HitConfirmed, Outcome};
 use sukid_shared::inventory::Inventory;
 use sukid_shared::items::{LastUse, UseKind, UseStyle};
 use sukid_shared::life::{Death, DeathCause, Life, fall_damage, impact_damage};
@@ -229,6 +233,7 @@ fn hit_with_items(
     caster: PropCaster,
     mut bodies: Query<Forces>,
     mut detonations: MessageWriter<Detonate>,
+    mut confirmations: Query<&mut MessageSender<HitConfirmed>, (With<ClientOf>, With<Connected>)>,
 ) {
     let now = timeline.tick();
     for (shooter, id, last_use, feet, stance, life, controller) in &shooters {
@@ -280,6 +285,15 @@ fn hit_with_items(
                         },
                         push: Some((eye + direction * distance, direction * usage.impulse)),
                     });
+                    // Only the shooter is told: they are the one who needs to see it landed.
+                    if let Ok(mut sender) = confirmations.get_mut(controller.owner) {
+                        let outcome = if health.is_dead() {
+                            Outcome::Killed
+                        } else {
+                            Outcome::Hurt
+                        };
+                        sender.send::<EventChannel>(HitConfirmed { outcome });
+                    }
                 }
             }
             (_, Some(hit)) if usage.style == UseStyle::Shot && hit.kind.explodes() => {

@@ -45,7 +45,8 @@ cats and zombies live in the city.
   barrel. Boxes of rounds and first aid kits lie around, and come back after being taken.
 - **Damage and death.** Items hurt players (shots are lag-compensated), so do long falls, heavy
   props falling on them, and red barrels, which go off when shot and set each other off. Whoever is hurt bleeds, with a wet thud: a hit never goes unnoticed. The dead leave a ragdoll that stays in the world as a prop, see their
-  death on a fading screen, and come back at a spawn point after five seconds.
+  death on a fading screen, and come back at a spawn point after five seconds. A shot that hurts
+  someone shows a hitmarker round the crosshair (red for the shot that kills).
 - **Slides and climbs.** Crouching while running slides on, feet first, with a low hitbox; steep
   ramps slide players down on their own. Jumping towards a wall within reach climbs onto it, also
   by catching its ledge during a jump. Both are predicted like the rest of the movement.
@@ -505,6 +506,7 @@ crates/
 │   ├── items.rs      kinds of items, using them: guns' magazines, reloads
 │   ├── pickups.rs    supplies lying around: ammunition and first aid
 │   ├── explosions.rs blasts of the red barrels: reach, damage, the message telling clients
+│   ├── hits.rs       the message telling a shooter that a shot hurt someone (the hitmarker)
 │   ├── inventory.rs  hotbar slots and what they contain, rounds carried
 │   ├── npc.rs        kinds of creatures (body, health, looks), what they do, finding them on a line
 │   ├── life.rs       alive or dead, causes of death, how much falls and impacts hurt
@@ -585,7 +587,7 @@ crates/
     │                 creatures, thumbnails of them
     ├── game/         city, players, creatures (npcs/: looks, posed parts, zombies, sounds,
     │                 petting), props and held items (posed arms, reloads), bodies of the dead,
-    │                 wounds, effects (gunfire, explosions), decals, death screen, camera, aiming,
+    │                 wounds, hitmarker, effects (gunfire, explosions), decals, death screen, camera, aiming,
     │                 input, HUD, ammunition counter, player list, item wheel, vibrations, hands
     │                 holding ledges (grips), rendering (render, textures, atmosphere, coronas,
     │                 blob shadows), impact sounds, name tags, chat, emotes and gestures, voice
@@ -650,6 +652,9 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
 - **Explosions.** The server decides when a barrel goes off and what the blast does, and tells every
   client where it happened (`Explosion`, reliable but unordered, on its own channel) for them to
   show and hear it. The rest is replicated as usual: the barrel gone, props flying, health lost.
+- **Hit confirmations.** A shot that hurts a player or a creature is told to the shooter alone
+  (`HitConfirmed`, on the same channel as explosions), for the client to show the hitmarker: the
+  target's health shows up later and says nothing of who caused it.
 - **Latencies.** The server writes how long each client's messages take to come back (`Latency`),
   every 2 s, for the list of players.
 - **Aiming.** The crosshair belongs to the client's camera. Inputs only carry the direction from the

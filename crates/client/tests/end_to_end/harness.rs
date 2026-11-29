@@ -16,6 +16,7 @@ use sukid_shared::aim::Aim;
 use sukid_shared::arena::Arena;
 use sukid_shared::chat::ChatLine;
 use sukid_shared::explosions::Explosion;
+use sukid_shared::hits::HitConfirmed;
 use sukid_shared::inventory::{HotbarSlot, Inventory, SelectedSlot};
 use sukid_shared::items::ItemKind;
 use sukid_shared::map::Map;
@@ -135,12 +136,14 @@ impl Harness {
         client.init_resource::<Inbox<ChatLine>>();
         client.init_resource::<Inbox<VoiceFrame>>();
         client.init_resource::<Inbox<Explosion>>();
+        client.init_resource::<Inbox<HitConfirmed>>();
         client.add_systems(
             Update,
             (
                 collect::<ChatLine>,
                 collect::<VoiceFrame>,
                 collect::<Explosion>,
+                collect::<HitConfirmed>,
             ),
         );
         client.finish();
@@ -461,6 +464,14 @@ impl Harness {
         &self.clients[client]
             .world()
             .resource::<Inbox<Explosion>>()
+            .0
+    }
+
+    /// The hit confirmations a client received: the shots of its player that hurt someone.
+    pub(crate) fn hit_confirmations(&self, client: usize) -> &[HitConfirmed] {
+        &self.clients[client]
+            .world()
+            .resource::<Inbox<HitConfirmed>>()
             .0
     }
 

@@ -9,6 +9,7 @@ use crate::aim::{Aim, Aiming};
 use crate::chat::{ChatChannel, ChatLine, SendChat};
 use crate::emotes::{Emote, PlayEmote};
 use crate::explosions::{EventChannel, Explosion};
+use crate::hits::HitConfirmed;
 use crate::inventory::{HotbarSlot, Inventory, SelectedSlot};
 use crate::items::{LastUse, Trigger};
 use crate::life::Life;
@@ -139,6 +140,8 @@ impl Plugin for ProtocolPlugin {
         })
         .add_direction(NetworkDirection::ServerToClient);
         app.register_message::<Explosion>()
+            .add_direction(NetworkDirection::ServerToClient);
+        app.register_message::<HitConfirmed>()
             .add_direction(NetworkDirection::ServerToClient);
 
         // What players say to each other. Chat lines and emote requests must all arrive, in order.
