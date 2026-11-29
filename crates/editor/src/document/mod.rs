@@ -1,0 +1,313 @@
+//! The map being edited: what it holds, how it changes, and how it is saved.
+//!
+//! Every change goes through a [`Document`], which remembers what the map was before it (undo),
+//! and tells the editor what to draw again: the city (its elements, its terrain) is rebuilt as a
+//! whole, which takes a moment; props, creatures and spawn points are cheap.
+
+use std::path::{Path, PathBuf};
+
+use bevy::ecs::resource::Resource;
+use bevy::math::Vec2;
+use sukid_shared::city::Element;
+use sukid_shared::map::{Map, MapError};
+use sukid_shared::terrain::Terrain;
+
+/// How many changes can be undone.
+const HISTORY: usize = 200;
+
+/// The shortest a row of houses can be, in meters.
+pub const MIN_ROW: f32 = 4.0;
+
+/// The smallest a block of rooftops can be on each side, in meters.
+pub const MIN_BLOCK: f32 = 8.0;
+
+/// An end of a row of houses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowEnd {
+    Start,
+    End,
+}
+
+/// A side of a block of rooftops: west and east are along `x`, north and south along `z`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    West,
+    East,
+    North,
+    South,
+}
+
+/// How something turns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Turns {
+    /// To any angle.
+    Free,
+    /// A quarter turn at a time: it is laid out along the axes.
+    Quarters,
+}
+
+/// Something on the map that can be selected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selection {
+    Element(usize),
+    Prop(usize),
+    Creature(usize),
+    Spawn(usize),
+}
+
+impl Selection {
+    /// Whether it is a prop: props can be lifted off the ground.
+    pub fn is_prop(self) -> bool {
+        matches!(self, Self::Prop(_))
+    }
+}
+
+#[derive(Resource, Clone)]
+pub struct Document {
+    pub map: Map,
+    /// Where it is saved, once it is.
+    pub path: Option<PathBuf>,
+    saved: Map,
+    undo: Vec<Map>,
+    redo: Vec<Map>,
+    /// The city (elements, terrain, seed, limits) changed since it was last drawn.
+    pub city_dirty: bool,
+    /// Counts the changes to the city.
+    pub city_version: u64,
+    /// Counts the changes to props, creatures and spawn points.
+    pub objects_version: u64,
+    /// What the last change was about, and when (in seconds): the same gesture isn't an undo step
+    /// for every frame of it.
+    gesture: Option<(u64, f64)>,
+}
+
+impl Document {
+    pub fn new(map: Map, path: Option<PathBuf>) -> Self {
+        Self {
+            saved: map.clone(),
+            map,
+            path,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            city_dirty: true,
+            city_version: 1,
+            objects_version: 1,
+            gesture: None,
+        }
+    }
+
+    /// A new map: flat ground, one place to appear.
+    pub fn blank(half_extent: Vec2, with_terrain: bool) -> Self {
+        let mut map = Map::empty(half_extent);
+        map.elements = vec![Element::Ground];
+        if with_terrain {
+            map.terrain = Terrain::covering(half_extent, sukid_shared::terrain::DEFAULT_CELL).ok();
+        }
+        Self::new(map, None)
+    }
+
+    /// Becomes another document: what is drawn is drawn again.
+    pub fn replace(&mut self, mut other: Self) {
+        other.city_version = self.city_version + 1;
+        other.objects_version = self.objects_version + 1;
+        *self = other;
+    }
+
+    pub fn open(path: &Path) -> Result<Self, MapError> {
+        Ok(Self::new(Map::load(path)?, Some(path.to_owned())))
+    }
+
+    /// Writes the map to `path`, which becomes the document's.
+    pub fn save(&mut self, path: &Path) -> Result<(), MapError> {
+        self.map.check()?;
+        let text = self.map.to_ron()?;
+        // Written beside, then moved over the old file: a crash while saving can't leave half a map.
+        let partial = path.with_extension("ron.part");
+        std::fs::write(&partial, text)?;
+        std::fs::rename(&partial, path)?;
+        self.path = Some(path.to_owned());
+        self.saved = self.map.clone();
+        Ok(())
+    }
+
+    /// Whether the map differs from what is saved.
+    pub fn is_dirty(&self) -> bool {
+        self.map != self.saved
+    }
+
+    /// Why the map can't be saved or played, if it can't.
+    pub fn problem(&self) -> Option<String> {
+        self.map.check().err().map(|error| error.to_string())
+    }
+
+    pub fn touch_city(&mut self) {
+        self.city_dirty = true;
+        self.city_version += 1;
+    }
+
+    pub fn touch_objects(&mut self) {
+        self.objects_version += 1;
+    }
+
+    fn touch_all(&mut self) {
+        self.touch_city();
+        self.touch_objects();
+    }
+
+    /// Remembers the map as it is, before a change. Calling it again for the same `gesture`
+    /// within half a second (a slider being dragged, a brush being held) remembers nothing more.
+    pub fn checkpoint(&mut self, gesture: u64, now: f64) {
+        if let Some((last, at)) = self.gesture
+            && last == gesture
+            && now - at < 0.5
+        {
+            self.gesture = Some((gesture, now));
+            return;
+        }
+        self.gesture = Some((gesture, now));
+        self.undo.push(self.map.clone());
+        if self.undo.len() > HISTORY {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    /// Remembers the map as it is, before a change that goes on for as long as the mouse button is
+    /// held (`press` numbers the press): one step for the whole drag, however long it takes.
+    pub fn checkpoint_press(&mut self, press: u64) {
+        if self.gesture.is_some_and(|(last, _)| last == press) {
+            return;
+        }
+        self.gesture = Some((press, f64::MAX));
+        self.undo.push(self.map.clone());
+        if self.undo.len() > HISTORY {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    /// Remembers the map as it is, as a step of its own.
+    pub fn checkpoint_now(&mut self) {
+        self.gesture = None;
+        self.checkpoint(0, 0.0);
+        self.gesture = None;
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    pub fn undo(&mut self) -> bool {
+        let Some(before) = self.undo.pop() else {
+            return false;
+        };
+        self.redo.push(core::mem::replace(&mut self.map, before));
+        self.gesture = None;
+        self.touch_all();
+        true
+    }
+
+    pub fn redo(&mut self) -> bool {
+        let Some(after) = self.redo.pop() else {
+            return false;
+        };
+        self.undo.push(core::mem::replace(&mut self.map, after));
+        self.gesture = None;
+        self.touch_all();
+        true
+    }
+
+    /// The height of the ground at `p`.
+    pub fn ground(&self, p: Vec2) -> f32 {
+        self.map.terrain.as_ref().map_or(0.0, |t| t.height_at(p))
+    }
+}
+
+mod group;
+mod items;
+
+pub use items::{element_label, rest_height};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sukid_shared::npc::NpcKind;
+    use sukid_shared::props::PropKind;
+
+    fn document() -> Document {
+        Document::blank(Vec2::splat(100.0), true)
+    }
+
+    #[test]
+    fn a_blank_map_is_a_valid_map() {
+        let doc = document();
+        assert_eq!(doc.problem(), None);
+        assert!(doc.map.terrain.is_some());
+        assert_eq!(doc.map.elements, vec![Element::Ground]);
+        assert!(!doc.is_dirty());
+    }
+
+    #[test]
+    fn changes_can_be_undone_and_redone() {
+        let mut doc = document();
+        doc.checkpoint_now();
+        doc.add_prop(PropKind::Crate, Vec2::new(5.0, 5.0), 0.0);
+        assert!(doc.is_dirty());
+        assert!(doc.undo());
+        assert!(doc.map.props.is_empty() && !doc.is_dirty());
+        assert!(doc.redo());
+        assert_eq!(doc.map.props.len(), 1);
+        assert!(!doc.undo() || !doc.undo());
+    }
+
+    #[test]
+    fn one_gesture_is_one_step() {
+        let mut doc = document();
+        for frame in 0..30 {
+            doc.checkpoint(7, f64::from(frame) / 60.0);
+            doc.map.seed += 1;
+        }
+        assert_eq!(doc.undo.len(), 1);
+        // Another gesture, or the same one a while later, is a new step.
+        doc.checkpoint(8, 1.0);
+        doc.checkpoint(8, 5.0);
+        assert_eq!(doc.undo.len(), 3);
+    }
+
+    #[test]
+    fn a_long_drag_is_one_step_even_with_pauses() {
+        let mut doc = document();
+        doc.checkpoint_press(5);
+        doc.map.seed += 1;
+        // The mouse stays still for a while, then moves on.
+        doc.checkpoint_press(5);
+        doc.map.seed += 1;
+        assert_eq!(doc.undo.len(), 1);
+        doc.checkpoint_press(6);
+        assert_eq!(doc.undo.len(), 2);
+        // Undoing the second drag goes back to where the first one left the map, and the first one
+        // is undone in one go.
+        assert!(doc.undo());
+        assert_eq!(doc.map.seed, 2);
+        assert!(doc.undo());
+        assert_eq!(doc.map.seed, 0);
+    }
+
+    #[test]
+    fn a_saved_map_opens_again_the_same() {
+        let mut doc = document();
+        doc.add_prop(PropKind::Barrel, Vec2::new(3.0, 4.0), 0.5);
+        doc.add_creature(NpcKind::Cat, Vec2::new(-3.0, 4.0), 1.0);
+        let path = std::env::temp_dir().join(format!("sukid-editor-{}.ron", std::process::id()));
+        doc.save(&path).unwrap();
+        assert!(!doc.is_dirty());
+        let again = Document::open(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(again.map, doc.map);
+        assert_eq!(again.path.as_deref(), Some(path.as_path()));
+    }
+}

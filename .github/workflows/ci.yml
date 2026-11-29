@@ -128,13 +128,13 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --release --locked --bins
 
-      # The client looks for its assets next to its executable.
+      # The client and the editor look for their assets next to their executable.
       - name: Package
         shell: bash
         run: |
           dir="sukid-${{ matrix.name }}"
           mkdir -p "$dir"
-          cp "target/release/client$EXE" "target/release/server$EXE" README.md "$dir/"
+          cp "target/release/client$EXE" "target/release/server$EXE" "target/release/editor$EXE" README.md "$dir/"
           cp -r crates/client/assets "$dir/assets"
           echo "PACKAGE=$dir" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7
@@ -193,7 +193,7 @@ jobs:
       - name: Archive
         run: |
           # Artifacts don't keep the executable bit.
-          chmod +x sukid-linux/client sukid-linux/server
+          chmod +x sukid-linux/client sukid-linux/server sukid-linux/editor
           tar -czf sukid-linux.tar.gz sukid-linux
           zip -qr sukid-windows.zip sukid-windows
       - name: Publish the GitHub release

@@ -1,0 +1,193 @@
+//! Where things stand on the ground plane, to draw their outline and to click on them.
+
+use bevy::math::Vec2;
+use sukid_shared::city::{Bench, CouncilPalace, Element, HOUSE_DEPTH, Rooftops, Row, TownHall};
+
+/// The ground an element covers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Footprint {
+    Disc {
+        center: Vec2,
+        radius: f32,
+    },
+    /// Axis-aligned: the city is laid out along the axes.
+    Rect {
+        min: Vec2,
+        max: Vec2,
+    },
+}
+
+impl Footprint {
+    pub fn center(&self) -> Vec2 {
+        match *self {
+            Self::Disc { center, .. } => center,
+            Self::Rect { min, max } => (min + max) / 2.0,
+        }
+    }
+
+    /// How far `p` is from it: 0 inside.
+    pub fn distance(&self, p: Vec2) -> f32 {
+        match *self {
+            Self::Disc { center, radius } => (p.distance(center) - radius).max(0.0),
+            Self::Rect { min, max } => {
+                let outside = (min - p).max(p - max).max(Vec2::ZERO);
+                outside.length()
+            }
+        }
+    }
+
+    /// How big it is along each axis, in meters.
+    pub fn size(&self) -> Vec2 {
+        match *self {
+            Self::Disc { radius, .. } => Vec2::splat(2.0 * radius),
+            Self::Rect { min, max } => max - min,
+        }
+    }
+
+    /// The radius of the smallest circle around its middle that holds all of it.
+    pub fn radius(&self) -> f32 {
+        match *self {
+            Self::Disc { radius, .. } => radius,
+            Self::Rect { min, max } => (max - min).length() / 2.0,
+        }
+    }
+
+    pub fn area(&self) -> f32 {
+        match *self {
+            Self::Disc { radius, .. } => core::f32::consts::PI * radius * radius,
+            Self::Rect { min, max } => {
+                let size = max - min;
+                size.x * size.y
+            }
+        }
+    }
+
+    /// The same, `by` meters bigger on every side.
+    pub fn grown(&self, by: f32) -> Self {
+        match *self {
+            Self::Disc { center, radius } => Self::Disc {
+                center,
+                radius: radius + by,
+            },
+            Self::Rect { min, max } => Self::Rect {
+                min: min - Vec2::splat(by),
+                max: max + Vec2::splat(by),
+            },
+        }
+    }
+
+    /// Points around it, a closed loop, to draw its outline.
+    pub fn outline(&self) -> Vec<Vec2> {
+        match *self {
+            Self::Disc { center, radius } => (0..=32)
+                .map(|i| {
+                    let a = core::f32::consts::TAU * i as f32 / 32.0;
+                    center + Vec2::new(a.cos(), a.sin()) * radius
+                })
+                .collect(),
+            Self::Rect { min, max } => vec![
+                min,
+                Vec2::new(max.x, min.y),
+                max,
+                Vec2::new(min.x, max.y),
+                min,
+            ],
+        }
+    }
+}
+
+/// The footprint of a row of houses from `start` to `end`, facing `facing`: its houses stand
+/// behind the line, away from the street.
+pub fn row(start: Vec2, end: Vec2, facing: Vec2) -> Footprint {
+    let back = -facing * HOUSE_DEPTH;
+    let corners = [start, end, start + back, end + back];
+    let min = corners.into_iter().reduce(Vec2::min).unwrap_or(start);
+    let max = corners.into_iter().reduce(Vec2::max).unwrap_or(end);
+    Footprint::Rect { min, max }
+}
+
+/// The footprint of an element, if it stands in one place.
+pub fn of(element: &Element) -> Option<Footprint> {
+    Some(match *element {
+        Element::Row(Row { start, end, facing }) => row(start, end, facing),
+        Element::Rooftops(Rooftops { x0, x1, z0, z1 }) => Footprint::Rect {
+            min: Vec2::new(x0.min(x1), z0.min(z1)),
+            max: Vec2::new(x0.max(x1), z0.max(z1)),
+        },
+        Element::TownHall(TownHall { z }) => Footprint::Rect {
+            min: Vec2::new(-TownHall::WIDTH / 2.0, z - TownHall::DEPTH),
+            max: Vec2::new(TownHall::WIDTH / 2.0, z),
+        },
+        Element::CouncilPalace(CouncilPalace { z }) => Footprint::Rect {
+            min: Vec2::new(-50.0, z - 50.0),
+            max: Vec2::new(50.0, z),
+        },
+        Element::Fountain(fountain) => Footprint::Disc {
+            center: fountain.center,
+            radius: 7.2,
+        },
+        Element::Stall(stall) => Footprint::Disc {
+            center: stall.at,
+            radius: 2.2,
+        },
+        Element::Bench(Bench { at, .. }) => Footprint::Disc {
+            center: at,
+            radius: 1.4,
+        },
+        Element::Tree(tree) => Footprint::Disc {
+            center: tree.at,
+            radius: 0.8,
+        },
+        Element::Lantern(lantern) => Footprint::Disc {
+            center: lantern.at,
+            radius: 0.6,
+        },
+        Element::Ground
+        | Element::Plaza
+        | Element::Boundaries
+        | Element::Horizon
+        | Element::DropTower
+        | Element::TrainingYard => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distances_are_zero_inside() {
+        let disc = Footprint::Disc {
+            center: Vec2::ZERO,
+            radius: 2.0,
+        };
+        assert_eq!(disc.distance(Vec2::new(1.0, 1.0)), 0.0);
+        assert!((disc.distance(Vec2::new(5.0, 0.0)) - 3.0).abs() < 1e-5);
+        let rect = Footprint::Rect {
+            min: Vec2::splat(-1.0),
+            max: Vec2::splat(1.0),
+        };
+        assert_eq!(rect.distance(Vec2::new(0.5, -0.9)), 0.0);
+        assert!((rect.distance(Vec2::new(4.0, 1.0)) - 3.0).abs() < 1e-5);
+        assert!((rect.distance(Vec2::new(4.0, 5.0)) - 5.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_row_stands_behind_its_street() {
+        // Along x, facing +z: the houses are at lower z.
+        let footprint = row(Vec2::new(0.0, 0.0), Vec2::new(30.0, 0.0), Vec2::Y);
+        assert_eq!(
+            footprint,
+            Footprint::Rect {
+                min: Vec2::new(0.0, -HOUSE_DEPTH),
+                max: Vec2::new(30.0, 0.0)
+            }
+        );
+    }
+
+    #[test]
+    fn landmarks_have_no_place() {
+        assert_eq!(of(&Element::Ground), None);
+        assert!(of(&Element::Horizon).is_none());
+    }
+}

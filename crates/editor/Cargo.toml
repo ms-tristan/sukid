@@ -1,0 +1,25 @@
+[package]
+name = "sukid_editor"
+description = "Sukid map editor: place buildings, props, items and creatures, and shape the terrain"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "editor"
+path = "src/main.rs"
+
+[dependencies]
+sukid_shared.workspace = true
+# The editor draws a map with the game's own look, through its `scene` module.
+sukid_client.workspace = true
+# The features the game draws its world with (see the client's manifest).
+bevy = { workspace = true, features = ["3d", "ui", "serialize"] }
+bevy_egui = { workspace = true }
+clap.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

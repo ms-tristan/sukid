@@ -33,6 +33,7 @@ mod players;
 mod props;
 mod render;
 mod rumble;
+pub mod scene;
 mod textures;
 mod voice;
 mod world;

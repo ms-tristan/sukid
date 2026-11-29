@@ -12,6 +12,10 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
 - `crates/server` (`sukid_server`): headless authoritative server. Library + small `main.rs`.
 - `crates/client` (`sukid_client`): game client (menus, rendering, audio, HUD). Library + small
   `main.rs`. `ClientNetworkPlugin` runs headless, which the end-to-end test uses.
+- `crates/editor` (`sukid_editor`): the map editor, a third binary (`editor`). It reuses the
+  client's drawing of a map through `sukid_client::scene` and edits a `Map`, which it saves as the
+  RON the server loads. It only places what the game's code defines (the drawer is
+  `catalog.rs`): no gameplay logic lives in it, and nothing in `shared` or `server` depends on it.
 - `vendor/lightyear_udp`: patched copy of the dependency, outside the workspace (see
   `vendor/README.md`: reapply or drop the patch when upgrading Lightyear).
 
@@ -20,6 +24,7 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
 ```sh
 cargo run -p sukid_server                     # 0.0.0.0:7777, UDP game + TCP tokens
 cargo run -p sukid_client                     # menu; `-- --connect` joins 127.0.0.1:7777
+cargo run -p sukid_editor                     # map editor; `-- <map.ron>` opens a map
 cargo test --workspace                        # unit + end-to-end (real sockets on localhost)
 cargo test -p sukid_client --test end_to_end  # end-to-end only
 cargo clippy --workspace --all-targets -- -D warnings
@@ -59,13 +64,31 @@ README).
   proves the server accepts it and clients see it.
 - **No `unsafe`** (`unsafe_code = "forbid"` in the workspace lints).
 - **MSRV is `rust-version` in `Cargo.toml` (1.97.1)**: CI checks it, don't use newer std APIs.
+- **The terrain is part of the map.** `Map::terrain` is a grid of heights (cm, never below the old
+  flat floor at 0, at most `MAX_SAMPLES`: the map travels in the connect token's 64 KiB response).
+  Only `Arena` reads it for the rules (`floor`, `ground`, `ground_normal`, `surface_below`), and
+  its triangles are the collision shape (`Arena::relief`, a body of its own: a compound can't hold
+  a mesh) and the drawn mesh, so they can't disagree. What the city builds stands on the ground
+  under its foot (`CityBuilder::stand_on_ground_at`); anything that assumes the floor is at y = 0
+  must go through the arena instead.
 - **The map is data, not a global.** `Map` (RON, `crates/shared/maps/`) is a resource; `LoadMap`
   inserts it with the `Arena` built from it, and editing it rebuilds the arena (and the server's
   city body, the client's scenery). Rules take `&Arena` / `Res<Arena>`; tests use
   `Map::empty` when the city doesn't matter. The server sends its map with the connect token: the
   client never loads its own.
+- **The editor is an interface, not a rules engine.** A new kind of prop, item, creature or element
+  gets its card in `crates/editor/src/catalog.rs` (and a pictogram in `ui/icons.rs` if it isn't a
+  prop or a creature), and an element its `footprint.rs` entry. What can't be moved, turned or
+  scaled says why (`gizmo::limitation`). The selection is a set (`state::Selected`: the last one
+  chosen is the primary): anything acting on it takes a slice, and `document/group.rs` does to
+  several what `document/items.rs` does to one. Logic lives in plain functions with unit tests (document,
+  gizmo `drag`, camera math, brushes, picking, `validate`); the panels in `ui/` only draw. Letter
+  shortcuts use logical keys (`ButtonInput<Key>`, see `interaction::letter`) so AZERTY works; keep
+  every `.rs` file under 1,000 lines.
 - New replicated state: component in `shared/src/protocol.rs`, registered with `replicate` (and
   `predict` if the client simulates it). New props/items/creatures: see "Extending" in the README.
+- **Creatures placed by the map** (`Map::creatures`) are spawned once by the server at start
+  (`npcs/population.rs`), on top of the population, and aren't replaced when they die.
 - **Creatures are server-side behaviors** (`server/npcs/`): a `Behavior` per kind, registered with
   `add_behavior`, sharing senses, locomotion and population. Clients only show them. The end-to-end
   harness starts with `Population::none()`: tests that need creatures ask for them.

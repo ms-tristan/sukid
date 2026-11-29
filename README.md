@@ -23,6 +23,7 @@ cats and zombies live in the city.
 - [Getting started](#getting-started)
 - [Playing](#playing)
 - [Look and sound](#look-and-sound)
+- [Map editor](#map-editor)
 - [Configuration](#configuration)
 - [Deployment](#deployment)
 - [Development](#development)
@@ -61,6 +62,9 @@ cats and zombies live in the city.
 - **LAN discovery.** The main menu's *Local network* section lists the servers of the local
   network, with their name and player count: click one to join it, no address to type; *Direct
   connect* takes an address. See [Playing](#playing).
+- **Map editor.** A visual editor in its own binary: place buildings, scenery, props, items,
+  supplies and creatures from a content drawer, set where players appear, and sculpt the terrain
+  with brushes. It saves the RON map the server loads. See [Map editor](#map-editor).
 - **PS2-era look and sound.** 448-line picture, per-vertex lighting, small palettized textures,
   low-poly models, ADPCM-crunched sounds and a chunky console-style interface.
   See [Look and sound](#look-and-sound).
@@ -97,6 +101,7 @@ Then, from the repository root:
 ```sh
 cargo run -p sukid_server     # listens on 0.0.0.0:7777
 cargo run -p sukid_client     # opens the menu: enter your name, then pick a server or type its address
+cargo run -p sukid_editor     # the map editor (see "Map editor"); not needed to play
 ```
 
 Start several clients to see each other (on the same network, the server shows up in the menu's
@@ -317,6 +322,66 @@ blender -b --factory-startup --python tools/blender/traversal_clips.py -- \
     crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
 ```
 
+## Map editor
+
+```sh
+cargo run -p sukid_editor                                   # a new map
+cargo run -p sukid_editor -- crates/shared/maps/town_square.ron   # an existing one
+cargo run -p sukid_server -- --map crates/shared/maps/my_map.ron  # play what you saved
+```
+
+The editor places what the game's code already defines: it creates no logic. Its content drawer
+lists the elements of the city (house rows, rooftops, the town hall, trees, lamps, benches,
+stalls, fountains, the landmarks of the town square), the props, items and supplies, the
+creatures, and the places players appear. The terrain is shaped with brushes. The scene is drawn
+by the game's own scenery, so what is on screen is what players will see; the file it writes is
+the `Map` the server loads (see [Netcode](#netcode)). `F1` lists every control in the editor.
+
+| Input | Action |
+| --- | --- |
+| Middle button drag (or `Alt` + left) | Orbit around the point under the mouse; with `Shift`, pan |
+| Wheel | Zoom towards the mouse |
+| Right button held + `W` `A` `S` `D` | Fly (`Q` down, `E` up, `Shift` faster, wheel: speed) |
+| Arrow keys | Pan along the ground |
+| `F` / `Home` / `T` | Frame the selection / the whole map / look straight down |
+| Click | Select (the list on the right works too; double-click goes there) |
+| `Shift`+click, drag a box | Add or remove one thing, or select everything inside a box (`Shift` adds to the selection) |
+| `Ctrl+A`, `Esc` | Select everything, select nothing |
+| `W` / `E` / `R` | Move / Rotate / Scale handles on the selection |
+| Click a card of the drawer | Arm it: click on the map to place, `Q` `E` turn it, `F` flips a row's street side, `Esc` stops |
+| `2`, then left button held | Paint the terrain: raise, lower, smooth or flatten; `[` `]` resize the brush; `Ctrl`+click picks a height |
+| `Delete`, `Ctrl+D` | Delete, duplicate the selection |
+| `Ctrl+Z`, `Ctrl+Y` (or `Ctrl+Shift+Z`) | Undo, redo |
+| `Ctrl+N`, `Ctrl+O`, `Ctrl+S` (`Shift` to choose a file) | New, open, save |
+
+The letter shortcuts follow the letters printed on your keys, so they work on AZERTY and QWERTY
+alike; the flying keys follow the position of `W` `A` `S` `D`.
+
+Things worth knowing:
+
+- **Several things at once:** the handles sit at the middle of the group, and everything in it moves
+  (and, for props and creatures, turns round that middle) together. Dragging any selected thing
+  drags them all; delete, duplicate and *Drop the props on the ground* act on all of them. A group
+  can't be scaled.
+- **Move, Rotate, Scale** show handles only where they mean something. Props and creatures turn
+  freely; benches and rows of houses turn by quarters; nothing else has a facing. Only rows of
+  houses and blocks of rooftops resize: the size of everything else (a tree, a barrel, a fountain)
+  is decided by the game's code, and the editor says so instead of doing nothing.
+- **Terrain** is a grid of heights (at most 16,384 samples: it travels with the map in the connect
+  token's response). Buildings, trees and lamps stand on the ground under their foot: select one
+  and use *Level the ground under it* first. After sculpting, *Drop props on the ground* rests the
+  props on the new relief. The landmarks laid out for the town square (plaza, drop tower, training
+  yard) stay at the lowest ground.
+- **Problems** lists what a player would run into (a place to appear inside a wall, a prop under
+  the ground, no ground element, a terrain that doesn't reach the map's limits). The map is checked
+  on save, on open, and when asked; clicking a problem goes to it.
+- **Creatures** placed on the map stand where it says when the server starts, besides those the
+  server's population adds (`--npcs zombie=0,cat=0,pigeon=0` leaves only yours). Nothing replaces
+  them when they die.
+- Saving writes beside the file, then replaces it, so a crash can't leave half a map; closing the
+  window, `New` and `Open` ask first when there are unsaved changes.
+- The editor never runs the game's rules. To try a map, save it and start a server with `--map`.
+
 ## Configuration
 
 ### Server
@@ -444,10 +509,12 @@ crates/
 │   ├── npc.rs        kinds of creatures (body, health, looks), what they do, finding them on a line
 │   ├── life.rs       alive or dead, causes of death, how much falls and impacts hurt
 │   ├── ragdoll/      the parts and joints of the bodies the dead leave: human, cat, pigeon
-│   ├── map.rs        the map as data (RON): the city's elements, spawn points, limits, props;
-│   │                 loading it, and keeping the arena in step with it
-│   ├── arena.rs      the map as the rules see it (a resource): obstacles, ground, limits, the
-│   │                 collider stopping props and shots, spawn points, perches
+│   ├── map.rs        the map as data (RON): the city's elements, spawn points, limits, props,
+│   │                 creatures, terrain; loading it, and keeping the arena in step with it
+│   ├── terrain.rs    the relief: a grid of heights (centimeters), sampled by the rules
+│   ├── arena.rs      the map as the rules see it (a resource): obstacles, ground (flat or the
+│   │                 terrain), limits, the colliders stopping props and shots, spawn points,
+│   │                 perches
 │   ├── names.rs      player names, and the characters the interface can show
 │   ├── chat.rs       chat messages and lines, cleaning them
 │   ├── emotes.rs     kinds of emotes, what interrupts them
@@ -481,6 +548,23 @@ crates/
 │   ├── allowance.rs  how often each client may chat, emote and send voice
 │   ├── discovery.rs  answers LAN discovery probes (tests in `tests/discovery.rs`)
 │   └── settings.rs   configuration, private key
+├── editor/     the map editor (a binary of its own, `editor`)
+│   ├── document/     the map being edited: changes, undo, atomic saving (`mod`), what is on it
+│   │                 one thing at a time (`items`), and a selection at a time (`group`)
+│   ├── catalog.rs    what the content drawer lists (every kind the game defines)
+│   ├── interaction.rs  the tools: select, place, terrain brush; the keyboard shortcuts
+│   ├── gizmo/        the move, rotate and scale handles: their layout (`layout`), what dragging
+│   │                 one changes (`drag`, plain functions with tests) and their drawing
+│   ├── camera.rs     orbit, pan, zoom, fly and framing, with their math as pure functions
+│   ├── brush.rs      what a stroke does to the terrain's heights, levelling under a building
+│   ├── picking.rs    what the mouse points at: the ground, props, elements
+│   ├── footprint.rs  where elements stand, for outlines and clicks
+│   ├── validate.rs   what is wrong with a map: spawns in walls, props under the ground...
+│   ├── sync.rs       keeps the drawn city, props and creatures in step with the document
+│   ├── overlay.rs    outlines, the brush, spawn points and the grid, drawn over the scene
+│   ├── ui/           egui panels, one file each: toolbar, content drawer (with `icons`),
+│   │                 inspector, dialogs (and the controls window), status bar, theme
+│   └── files.rs      the maps folder, names to paths
 └── client/     game client
     ├── connection.rs connection lifecycle (token request, connect, disconnect)
     ├── menu.rs       main menu: the name, then the local network or a direct connection
@@ -497,6 +581,8 @@ crates/
     ├── ui.rs         the interface (Bevy's headless widgets), with ui/: style (palette, bevels,
     │                 fonts), widgets, gamepad symbols in text, navigation, feedback (looks, sounds)
     ├── screen.rs     the 448-line picture, colour filter, composite-video pass, death and hurt
+    ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
+    │                 creatures, thumbnails of them
     ├── game/         city, players, creatures (npcs/: looks, posed parts, zombies, sounds,
     │                 petting), props and held items (posed arms, reloads), bodies of the dead,
     │                 wounds, effects (gunfire, explosions), decals, death screen, camera, aiming,
@@ -670,9 +756,12 @@ Before going to production:
   rendered from its model: only choose how it's turned, in `game/item_icons.rs`.
 - **New supplies:** a `PickupKind` and what it gives in `pickups.rs`, its model, and its place in
   the map: it comes back after being taken (`restock.rs`).
-- **Maps:** a map is a RON file listing elements, spawn points, limits and props (`map.rs`); an
-  editor changes the `Map` resource and the arena, the server's city body and the client's scenery
-  follow. New kinds of scenery are an `Element` variant in `city/elements/`, built by the
+- **Maps:** a map is a RON file listing elements, spawn points, limits, props, creatures and an
+  optional terrain (`map.rs`); an editor changes the `Map` resource and the arena, the server's
+  city body and the client's scenery follow. The [map editor](#map-editor) writes these files:
+  a new kind of prop, item, creature or element shows up in its drawer once it is listed in
+  `crates/editor/src/catalog.rs` (props and creatures are listed from the game's own `PropKind`
+  and `NpcKind`, an element needs its `Entry` and its footprint in `footprint.rs`). New kinds of scenery are an `Element` variant in `city/elements/`, built by the
   `CityBuilder`: colliders and perches never depend on the canvas. The elements and props travel
   in the token response, so changing them changes the wire format (`PROTOCOL_REVISION`).
 - **Predicted physics:** [`lightyear_avian3d`](https://github.com/cBournhonesque/lightyear/tree/main/examples/avian_3d)

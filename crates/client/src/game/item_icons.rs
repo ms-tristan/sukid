@@ -133,7 +133,7 @@ fn pose(item: ItemKind) -> Quat {
 }
 
 /// An item turned and scaled to fill its icon.
-fn fitted(item: ItemKind) -> Transform {
+pub(super) fn fitted(item: ItemKind) -> Transform {
     let rotation = pose(item);
     let size = item.definition().prop.shape.size();
     // The size of the box around the turned item.

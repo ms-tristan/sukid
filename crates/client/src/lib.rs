@@ -19,6 +19,8 @@ mod settings;
 mod settings_menu;
 mod ui;
 
+pub use game::scene;
+
 use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
 use bevy::prelude::*;
 use connection::{ConnectionPlugin, JoinServer, ServerAddress};
