@@ -1,11 +1,13 @@
 //! Which props the city contains when the server starts.
 
 use crate::props::PropSpawn;
+use crate::restock::Restocks;
 use bevy::prelude::*;
 use core::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 use sukid_shared::arena;
 use sukid_shared::city::{DROP_LEDGE_TOP, DROP_TOWER_TOP};
 use sukid_shared::items::ItemKind;
+use sukid_shared::pickups::PickupKind;
 use sukid_shared::props::PropKind;
 
 /// A prop of the level.
@@ -41,7 +43,7 @@ impl Placement {
     const fn item(item: ItemKind, position: Vec3, yaw: f32) -> Self {
         let pose = match item {
             ItemKind::Bat | ItemKind::Hammer => Pose::OnFront,
-            ItemKind::Blaster => Pose::OnSide,
+            ItemKind::Pistol | ItemKind::Rifle => Pose::OnSide,
         };
         Self {
             kind: PropKind::Item(item),
@@ -49,6 +51,11 @@ impl Placement {
             yaw,
             pose,
         }
+    }
+
+    /// Supplies, lying flat.
+    const fn pickup(pickup: PickupKind, position: Vec3, yaw: f32) -> Self {
+        Self::new(PropKind::Pickup(pickup), position, yaw)
     }
 
     fn orientation(&self) -> Quat {
@@ -70,7 +77,7 @@ const PLAYGROUND: &[Placement] = &[
     Placement::new(PropKind::Crate, Vec3::new(-0.45, 1.2, -9.0), 0.0),
     Placement::new(PropKind::Crate, Vec3::new(0.45, 1.2, -9.0), 0.0),
     Placement::new(PropKind::Crate, Vec3::new(0.0, 2.0, -9.0), 0.0),
-    // On the right (+X): barrels, barely light enough to be lifted.
+    // On the right (+X): red barrels, barely light enough to be lifted, that go off when shot.
     Placement::new(PropKind::Barrel, Vec3::new(9.0, 0.5, -1.5), 0.0),
     Placement::new(PropKind::Barrel, Vec3::new(9.0, 0.5, 0.0), 0.0),
     Placement::new(PropKind::Barrel, Vec3::new(9.0, 0.5, 1.5), 0.0),
@@ -88,12 +95,19 @@ const PLAYGROUND: &[Placement] = &[
     // Items: more than an inventory can hold.
     Placement::item(ItemKind::Bat, Vec3::new(-3.0, 0.06, -6.5), 0.4),
     Placement::item(ItemKind::Hammer, Vec3::new(-1.0, 0.09, -6.5), -0.3),
-    Placement::item(ItemKind::Blaster, Vec3::new(1.0, 0.06, -6.5), 1.0),
+    Placement::item(ItemKind::Pistol, Vec3::new(1.0, 0.03, -6.5), 1.0),
     Placement::item(ItemKind::Bat, Vec3::new(3.0, 0.06, -6.5), 0.8),
-    Placement::item(ItemKind::Blaster, Vec3::new(6.5, 0.06, 4.0), -0.5),
+    Placement::item(ItemKind::Rifle, Vec3::new(5.0, 0.035, -6.5), 0.2),
+    Placement::item(ItemKind::Pistol, Vec3::new(6.5, 0.03, 4.0), -0.5),
+    Placement::item(ItemKind::Rifle, Vec3::new(6.5, 0.035, -4.0), 1.3),
     Placement::item(ItemKind::Hammer, Vec3::new(-6.5, 0.09, 4.0), 0.0),
     // On top of a heavy crate.
-    Placement::item(ItemKind::Blaster, Vec3::new(0.0, 1.17, 10.0), 0.6),
+    Placement::item(ItemKind::Pistol, Vec3::new(0.0, 1.13, 10.0), 0.6),
+    // Supplies: they come back a while after being taken.
+    Placement::pickup(PickupKind::Ammo, Vec3::new(5.5, 0.11, 6.0), 0.3),
+    Placement::pickup(PickupKind::Ammo, Vec3::new(-2.0, 0.11, -12.0), -0.2),
+    Placement::pickup(PickupKind::FirstAid, Vec3::new(-5.5, 0.07, 6.0), -0.4),
+    Placement::pickup(PickupKind::FirstAid, Vec3::new(2.0, 0.07, -12.0), 0.5),
 ];
 
 /// On top of the drop tower (see `sukid_shared::city`), by its east edge: something to push onto
@@ -117,7 +131,9 @@ const DROP_LEDGE: &[Placement] = &[
 const SPAWN_KIT: &[Placement] = &[
     Placement::item(ItemKind::Bat, Vec3::new(-1.5, 0.06, -3.5), 0.4),
     Placement::item(ItemKind::Hammer, Vec3::new(0.0, 0.09, -3.5), -0.3),
-    Placement::item(ItemKind::Blaster, Vec3::new(1.5, 0.06, -3.5), 1.0),
+    Placement::item(ItemKind::Pistol, Vec3::new(1.5, 0.03, -3.5), 1.0),
+    Placement::pickup(PickupKind::Ammo, Vec3::new(-2.5, 0.11, 2.5), 0.4),
+    Placement::pickup(PickupKind::FirstAid, Vec3::new(2.5, 0.07, 2.5), -0.3),
     Placement::new(PropKind::Crate, Vec3::new(3.5, 0.4, -4.5), 0.0),
     Placement::new(PropKind::Crate, Vec3::new(3.5, 1.2, -4.5), 0.3),
     Placement::new(PropKind::Barrel, Vec3::new(-3.5, 0.5, -4.5), 0.0),
@@ -135,7 +151,11 @@ fn spawn_props(mut commands: Commands) {
             orientation: placement.orientation(),
             ..PropSpawn::new(placement.kind, origin + placement.position)
         };
-        commands.spawn(spawn.bundle());
+        let restocks = Restocks::of(&spawn);
+        let mut prop = commands.spawn(spawn.bundle());
+        if let Some(restocks) = restocks {
+            prop.insert(restocks);
+        }
     }
 }
 

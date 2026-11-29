@@ -1,4 +1,5 @@
-//! Props: the physical objects of the world. Some are [items](crate::items).
+//! Props: the physical objects of the world. Some are [items](crate::items), some
+//! [supplies](crate::pickups).
 //!
 //! Only the server simulates them. Clients display them slightly in the past, between two server
 //! updates, and use the same shapes as the server to find what their player aims at and bumps into.
@@ -8,6 +9,7 @@
 use crate::aim::Aim;
 use crate::arena;
 use crate::items::ItemKind;
+use crate::pickups::PickupKind;
 use crate::player;
 use crate::protocol::{Orientation, Position};
 use crate::ragdoll::BodyPart;
@@ -55,6 +57,8 @@ pub enum PropKind {
     SteelBlock,
     /// An item lying in the world.
     Item(ItemKind),
+    /// Supplies lying in the world.
+    Pickup(PickupKind),
     /// A part of a body (see [`crate::ragdoll`]).
     Body(BodyPart),
 }
@@ -95,7 +99,7 @@ pub enum PropShape {
 /// How a prop and the body of a player affect each other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlayerContact {
-    /// Players walk over items without kicking them around.
+    /// Players walk over items and supplies without kicking them around.
     Ignored,
     /// Players push the prop away, and are never slowed down by it. As it can't affect them, its
     /// replication delay can't make them mispredict their movement.
@@ -121,6 +125,7 @@ impl PropKind {
         Self::BASIC
             .into_iter()
             .chain(ItemKind::ALL.into_iter().map(Self::Item))
+            .chain(PickupKind::ALL.into_iter().map(Self::Pickup))
     }
 
     /// The item players get by picking the prop up, if it's one.
@@ -129,6 +134,19 @@ impl PropKind {
             Self::Item(item) => Some(item),
             _ => None,
         }
+    }
+
+    /// The supplies players get by picking the prop up, if it's some.
+    pub const fn pickup(self) -> Option<PickupKind> {
+        match self {
+            Self::Pickup(pickup) => Some(pickup),
+            _ => None,
+        }
+    }
+
+    /// Whether a shot sets it off (see [`crate::explosions`]): the red barrels.
+    pub const fn explodes(self) -> bool {
+        matches!(self, Self::Barrel)
     }
 
     pub const fn definition(self) -> PropDefinition {
@@ -187,12 +205,13 @@ impl PropKind {
                 restitution: 0.0,
             },
             Self::Item(item) => item.definition().prop,
+            Self::Pickup(pickup) => pickup.definition(),
             Self::Body(part) => part.definition(),
         }
     }
 
     pub fn player_contact(self) -> PlayerContact {
-        if self.item().is_some() {
+        if self.item().is_some() || self.pickup().is_some() {
             PlayerContact::Ignored
         } else if self.definition().mass >= BLOCKING_MASS {
             PlayerContact::Blocked
@@ -471,9 +490,9 @@ mod tests {
             PropKind::HeavyCrate.player_contact(),
             PlayerContact::Blocked
         );
-        for item in ItemKind::ALL {
-            let contact = PropKind::Item(item).player_contact();
-            assert_eq!(contact, PlayerContact::Ignored);
+        let carried = ItemKind::ALL.map(PropKind::Item).into_iter();
+        for kind in carried.chain(PickupKind::ALL.map(PropKind::Pickup)) {
+            assert_eq!(kind.player_contact(), PlayerContact::Ignored, "{kind:?}");
         }
     }
 

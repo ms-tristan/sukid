@@ -35,11 +35,12 @@ pub(super) fn plugin(app: &mut App) {
 }
 
 /// The actions that start when their button is pressed, and the bit that sends them.
-const TAPPED_ACTIONS: [(Action, Actions); 4] = [
+const TAPPED_ACTIONS: [(Action, Actions); 5] = [
     (Action::Jump, Actions::JUMP),
     (Action::Use, Actions::USE),
     (Action::PickUp, Actions::PICK_UP),
     (Action::Throw, Actions::THROW),
+    (Action::Reload, Actions::RELOAD),
 ];
 
 /// Button presses that last beyond the frame they happen in.

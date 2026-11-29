@@ -29,7 +29,11 @@ fn prompts(menu: Menu, style: PadStyle) -> String {
     let back = style.name(style.back());
     let common = format!("{MOVE_SYMBOLS}: move   {confirm}: select");
     match menu {
-        Menu::Main => common,
+        Menu::Main => format!(
+            "{common}   {} / {}: section",
+            style.name(GamepadButton::LeftTrigger),
+            style.name(GamepadButton::RightTrigger)
+        ),
         Menu::Pause => format!(
             "{common}   {back} / {}: resume",
             style.name(GamepadButton::Start)
@@ -129,5 +133,7 @@ mod tests {
         // Nintendo's pads validate with their A, on the right.
         let nintendo = prompts(Menu::Dialog, PadStyle::Nintendo);
         assert!(nintendo.ends_with("A: select   B: cancel"), "{nintendo}");
+        let main = prompts(Menu::Main, PadStyle::Xbox);
+        assert!(main.ends_with("LB / RB: section"), "{main}");
     }
 }

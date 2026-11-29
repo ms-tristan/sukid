@@ -20,17 +20,19 @@ use sukid_shared::arena;
 use sukid_shared::chat::{ChatChannel, ChatLine, SendChat};
 use sukid_shared::city::{DROP_TOWER_TOP, TRAINING_WALL_HEIGHTS, training_wall_foot};
 use sukid_shared::emotes::{Emote, EmoteKind, PlayEmote};
+use sukid_shared::explosions::Explosion;
 use sukid_shared::inventory::{HotbarSlot, Inventory, SLOT_COUNT, SelectedSlot};
-use sukid_shared::items::{ItemKind, LastUse};
+use sukid_shared::items::{AmmoKind, ItemKind, LastUse, UseKind};
 use sukid_shared::life::{DeathCause, Life};
 use sukid_shared::names::PlayerName;
 use sukid_shared::npc::{Activity, Npc, NpcKind, Pats};
+use sukid_shared::pickups::PickupKind;
 use sukid_shared::player::{
     GRAVITY, JUMP_SPEED, MAX_HEALTH, RADIUS, RUN_SPEED, WALK_SPEED, eye_position,
 };
 use sukid_shared::props::{Grabbed, PropKind};
 use sukid_shared::protocol::{
-    Actions, Health, Orientation, PlayerId, PlayerInput, Position, Stance, Traversal,
+    Actions, Health, Latency, Orientation, PlayerId, PlayerInput, Position, Stance, Traversal,
 };
 use sukid_shared::ragdoll::{Corpse, Remains, Skeleton};
 use sukid_shared::voice::{
@@ -136,7 +138,15 @@ impl Harness {
         );
         client.init_resource::<Inbox<ChatLine>>();
         client.init_resource::<Inbox<VoiceFrame>>();
-        client.add_systems(Update, (collect::<ChatLine>, collect::<VoiceFrame>));
+        client.init_resource::<Inbox<Explosion>>();
+        client.add_systems(
+            Update,
+            (
+                collect::<ChatLine>,
+                collect::<VoiceFrame>,
+                collect::<Explosion>,
+            ),
+        );
         client.finish();
         client.cleanup();
         let server = ServerAddress {
@@ -413,6 +423,36 @@ impl Harness {
             .iter(world)
             .filter(|(corpse, _)| matches!(corpse.of, Remains::Npc(npc) if npc.kind == kind))
             .count()
+    }
+
+    /// Gives a player an inventory, on the server, and waits for its client to know.
+    fn equip(&mut self, client: usize, peer: PeerId, inventory: Inventory) {
+        let (entity, _) = self.server_player(peer).unwrap();
+        self.server
+            .world_mut()
+            .entity_mut(entity)
+            .insert(inventory.clone());
+        self.run_until("the client to know what its player carries", |h| {
+            h.player::<Inventory>(Some(client), peer).as_ref() == Some(&inventory)
+        });
+    }
+
+    /// The rounds in the magazine of a player's gun in hand, and those of its kind it carries, as
+    /// seen by the server, or by a client.
+    fn rounds(&mut self, client: Option<usize>, peer: PeerId) -> Option<(u8, u16)> {
+        let inventory: Inventory = self.player(client, peer)?;
+        let selected: SelectedSlot = self.player(client, peer)?;
+        let gun = inventory.carried(selected.0)?;
+        let carried = inventory.ammunition().rounds(gun.item.magazine()?.ammo);
+        Some((gun.loaded, carried))
+    }
+
+    /// The explosions a client was told about.
+    fn explosions(&self, client: usize) -> &[Explosion] {
+        &self.clients[client]
+            .world()
+            .resource::<Inbox<Explosion>>()
+            .0
     }
 
     /// A player as seen by a client: its entity, position, and whether it's predicted.
@@ -747,8 +787,8 @@ fn players_pick_up_use_and_throw_items() {
     let (a, peer_a) = harness.join();
     let (b, peer_b) = harness.join();
     harness.run_for(Duration::from_secs(1));
-    let kind = PropKind::Item(ItemKind::Blaster);
-    let (blaster, position) = harness
+    let kind = PropKind::Item(ItemKind::Pistol);
+    let (pistol, position) = harness
         .prop_near(None, kind, Vec3::new(6.5, 0.0, 4.0))
         .unwrap();
     let count = harness.props(None, kind).len();
@@ -763,13 +803,13 @@ fn players_pick_up_use_and_throw_items() {
     harness.teleport(a, peer_a, beside);
     let input = harness.aiming_at(a, peer_a, position);
     harness.press(a, input, Actions::PICK_UP);
-    harness.run_until("everyone to see A hold the blaster", |h| {
+    harness.run_until("everyone to see A hold the pistol", |h| {
         [None, Some(a), Some(b)].into_iter().all(|world| {
-            h.held_item(world, peer_a) == Some(ItemKind::Blaster)
+            h.held_item(world, peer_a) == Some(ItemKind::Pistol)
                 && h.props(world, kind).len() == count - 1
         })
     });
-    assert!(harness.server.world().get_entity(blaster).is_err());
+    assert!(harness.server.world().get_entity(pistol).is_err());
     assert_eq!(harness.held_item(None, peer_b), None);
 
     // Selecting another slot empties A's hands, and the others see it.
@@ -792,7 +832,7 @@ fn players_pick_up_use_and_throw_items() {
     assert!(moved.x < start.x - 0.3, "{start} -> {moved}");
     harness.run_until("everyone to see the shot", |h| {
         let last_use: LastUse = h.player(None, peer_a).unwrap();
-        assert!(last_use.is_some_and(|last| last.item == ItemKind::Blaster));
+        assert!(last_use.is_some_and(|last| last.item == ItemKind::Pistol));
         [Some(a), Some(b)]
             .into_iter()
             .all(|world| h.player::<LastUse>(world, peer_a) == Some(last_use))
@@ -813,7 +853,7 @@ fn players_pick_up_use_and_throw_items() {
     harness.teleport(a, peer_a, Vec3::new(0.0, 0.0, 5.0));
     let right = PlayerInput::default().with_aim(Aim::from_direction(Vec3::X));
     harness.press(a, right, Actions::THROW);
-    harness.run_until("everyone to see the thrown blaster", |h| {
+    harness.run_until("everyone to see the thrown pistol", |h| {
         [None, Some(a), Some(b)].into_iter().all(|world| {
             h.held_item(world, peer_a).is_none() && h.props(world, kind).len() == count
         })
@@ -878,7 +918,10 @@ fn players_with_empty_hands_drag_props_within_their_strength() {
     assert!(dropped.y < 1.0, "still at {dropped}");
 
     // A block that is too heavy doesn't move, however long A pulls it.
-    let (block, position) = harness.props(None, PropKind::SteelBlock)[0];
+    // The one of the square: the drop tower's stands on it, out of reach.
+    let (block, position) = harness
+        .prop_near(None, PropKind::SteelBlock, Vec3::new(4.0, 0.45, 10.0))
+        .unwrap();
     harness.teleport(a, peer_a, Vec3::new(position.x, 0.0, position.z - 2.5));
     let input = harness.aiming_at(a, peer_a, position);
     harness.send(a, input.holding(Actions::USE));
@@ -961,7 +1004,7 @@ fn full_inventories_leave_items_in_the_world() {
         .world_mut()
         .entity_mut(entity)
         .insert(inventory.clone());
-    let kind = PropKind::Item(ItemKind::Blaster);
+    let kind = PropKind::Item(ItemKind::Pistol);
     let count = harness.props(None, kind).len();
     let (_, position) = harness
         .prop_near(None, kind, Vec3::new(6.5, 0.0, 4.0))
@@ -1025,22 +1068,22 @@ fn players_are_hurt_die_and_come_back() {
     let (b, peer_b) = harness.join();
     harness.run_for(Duration::from_secs(1));
 
-    // A has a blaster, and shoots B in the chest: B loses health, and both clients see it.
+    // A has a pistol, and shoots B in the chest: B loses health, and both clients see it.
     let (entity, _) = harness.server_player(peer_a).unwrap();
     let mut inventory = Inventory::default();
-    inventory.insert(ItemKind::Blaster, slot(0));
+    inventory.insert(ItemKind::Pistol, slot(0));
     harness
         .server
         .world_mut()
         .entity_mut(entity)
         .insert(inventory);
-    harness.run_until("A to hold the blaster", |h| {
-        h.held_item(Some(a), peer_a) == Some(ItemKind::Blaster)
+    harness.run_until("A to hold the pistol", |h| {
+        h.held_item(Some(a), peer_a) == Some(ItemKind::Pistol)
     });
     let target = Vec3::new(20.0, 0.0, -25.0);
     harness.teleport(a, peer_a, Vec3::new(20.0, 0.0, -20.0));
     harness.teleport(b, peer_b, target);
-    let damage = ItemKind::Blaster.definition().usage.damage;
+    let damage = ItemKind::Pistol.definition().usage.damage;
     let chest = target.with_y(arena::ground(target) + 1.0);
     let aim = harness.aiming_at(a, peer_a, chest);
     harness.press(a, aim, Actions::USE);
@@ -1053,7 +1096,7 @@ fn players_are_hurt_die_and_come_back() {
     assert_eq!(harness.server_health(peer_a), Some(MAX_HEALTH));
 
     // A walks off the top of the drop tower: the fall kills it, for everyone.
-    let blasters = harness.props(None, PropKind::Item(ItemKind::Blaster)).len();
+    let pistols = harness.props(None, PropKind::Item(ItemKind::Pistol)).len();
     // By its west edge: the props of the platform are on the other side.
     harness.teleport(a, peer_a, DROP_TOWER_TOP + Vec3::new(-1.2, 0.0, 1.0));
     harness.set_input(a, Vec2::NEG_X);
@@ -1071,7 +1114,7 @@ fn players_are_hurt_die_and_come_back() {
             .all(|world| h.player::<Life>(world, peer_a) == Some(life))
     });
 
-    // It left its body, a ragdoll everyone sees, and dropped its blaster.
+    // It left its body, a ragdoll everyone sees, and dropped its pistol.
     let parts = |h: &mut Harness, client: Option<usize>| {
         let world = h.world_mut(client);
         let mut query = world.query::<(&Corpse, &PropKind)>();
@@ -1086,8 +1129,8 @@ fn players_are_hurt_die_and_come_back() {
     });
     assert_eq!(harness.held_item(None, peer_a), None);
     assert_eq!(
-        harness.props(None, PropKind::Item(ItemKind::Blaster)).len(),
-        blasters + 1
+        harness.props(None, PropKind::Item(ItemKind::Pistol)).len(),
+        pistols + 1
     );
 
     // A comes back as new at a spawn point, and its body stays.
@@ -1265,20 +1308,20 @@ fn creatures_are_petted_strike_die_and_leave_bodies() {
     // A shoots the zombie: everyone sees it hurt (and bleed).
     let (entity, _) = harness.server_player(peer_a).unwrap();
     let mut inventory = Inventory::default();
-    inventory.insert(ItemKind::Blaster, slot(0));
+    inventory.insert(ItemKind::Pistol, slot(0));
     harness
         .server
         .world_mut()
         .entity_mut(entity)
         .insert(inventory);
-    harness.run_until("A to hold the blaster", |h| {
-        h.held_item(Some(a), peer_a) == Some(ItemKind::Blaster)
+    harness.run_until("A to hold the pistol", |h| {
+        h.held_item(Some(a), peer_a) == Some(ItemKind::Pistol)
     });
     let zombie_at = harness.place(zombie, spot + Vec3::new(-6.0, 0.0, 3.0));
     harness.run_for(Duration::from_millis(150));
     let aim = harness.aiming_at(a, peer_a, zombie_at + Vec3::Y * 1.0);
     harness.press(a, aim, Actions::USE);
-    let wounded = NpcKind::Zombie.definition().health - ItemKind::Blaster.definition().usage.damage;
+    let wounded = NpcKind::Zombie.definition().health - ItemKind::Pistol.definition().usage.damage;
     harness.run_until("everyone to see the zombie hurt", |h| {
         [None, Some(a), Some(b)].into_iter().all(|world| {
             h.creature::<Health>(world, NpcKind::Zombie)
@@ -1366,4 +1409,153 @@ fn strangers_cannot_pile_up_links_nor_hold_every_handshake() {
     drop(silent);
     harness.run_for(Duration::from_millis(200));
     harness.join();
+}
+
+#[test]
+fn players_fire_reload_and_take_supplies() {
+    let mut harness = Harness::new();
+    let (a, peer_a) = harness.join();
+    let (b, _) = harness.join();
+    harness.run_for(Duration::from_secs(1));
+    let mut inventory = Inventory::default();
+    inventory.insert(ItemKind::Pistol, slot(0));
+    inventory.insert(ItemKind::Rifle, slot(1));
+    harness.equip(a, peer_a, inventory);
+    let capacity = |item: ItemKind| item.magazine().unwrap().capacity;
+    let pistol = capacity(ItemKind::Pistol);
+
+    // A pistol fires once per press: the server and A's prediction spend the same rounds.
+    harness.teleport(a, peer_a, Vec3::new(20.0, 0.0, -20.0));
+    let ahead = PlayerInput::default().with_aim(Aim::from_direction(Vec3::new(0.0, 0.1, -1.0)));
+    for _ in 0..3 {
+        harness.press(a, ahead, Actions::USE);
+    }
+    harness.run_until("everyone to count three shots", |h| {
+        let fired = Some((pistol - 3, 0));
+        h.rounds(None, peer_a) == fired && h.rounds(Some(a), peer_a) == fired
+    });
+    // Without rounds to load, reloading does nothing.
+    harness.press(a, ahead, Actions::RELOAD);
+    assert_eq!(harness.rounds(None, peer_a), Some((pistol - 3, 0)));
+
+    // A full first aid kit is left where it is; a hurt player takes it, and heals.
+    let kit = PropKind::Pickup(PickupKind::FirstAid);
+    let kits = harness.props(None, kit).len();
+    let (_, at) = harness
+        .prop_near(None, kit, Vec3::new(-5.5, 0.0, 6.0))
+        .unwrap();
+    harness.teleport(a, peer_a, Vec3::new(at.x + 1.5, 0.0, at.z));
+    let take = harness.aiming_at(a, peer_a, at);
+    harness.press(a, take, Actions::PICK_UP);
+    assert_eq!(harness.props(None, kit).len(), kits);
+    let (entity, _) = harness.server_player(peer_a).unwrap();
+    harness
+        .server
+        .world_mut()
+        .entity_mut(entity)
+        .insert(Health::new(30.0));
+    harness.press(a, take, Actions::PICK_UP);
+    harness.run_until("A to be healed, and everyone to see the kit gone", |h| {
+        h.client_health(a, peer_a) == Some(80.0)
+            && [None, Some(a), Some(b)]
+                .into_iter()
+                .all(|world| h.props(world, kit).len() == kits - 1)
+    });
+
+    // A box of rounds restocks every kind, and the gun is reloaded from them.
+    let ammunition = PropKind::Pickup(PickupKind::Ammo);
+    let (_, at) = harness
+        .prop_near(None, ammunition, Vec3::new(5.5, 0.0, 6.0))
+        .unwrap();
+    harness.teleport(a, peer_a, Vec3::new(at.x - 1.5, 0.0, at.z));
+    let take = harness.aiming_at(a, peer_a, at);
+    harness.press(a, take, Actions::PICK_UP);
+    harness.run_until("A to carry rounds", |h| {
+        h.player::<Inventory>(Some(a), peer_a)
+            .is_some_and(|inventory| {
+                AmmoKind::ALL
+                    .into_iter()
+                    .all(|kind| inventory.ammunition().rounds(kind) > 0)
+            })
+    });
+    let (_, carried) = harness.rounds(None, peer_a).unwrap();
+    harness.press(a, take, Actions::RELOAD);
+    harness.run_until("everyone to see A reload", |h| {
+        [Some(a), Some(b)].into_iter().all(|world| {
+            h.player::<LastUse>(world, peer_a)
+                .and_then(|last| last.0)
+                .is_some_and(|last| last.kind == UseKind::Reload)
+        })
+    });
+    harness.run_until("the rounds to go in", |h| {
+        let reloaded = Some((pistol, carried - 3));
+        h.rounds(None, peer_a) == reloaded && h.rounds(Some(a), peer_a) == reloaded
+    });
+
+    // Held down, the rifle fires again and again.
+    harness.send(a, ahead.with_slot(slot(1)));
+    harness.run_until("A to hold the rifle", |h| {
+        h.held_item(None, peer_a) == Some(ItemKind::Rifle)
+    });
+    let rifle = capacity(ItemKind::Rifle);
+    harness.send(a, ahead.with_slot(slot(1)).holding(Actions::USE));
+    harness.run_for(Duration::from_millis(500));
+    harness.send(a, ahead.with_slot(slot(1)));
+    let (loaded, _) = harness.rounds(None, peer_a).unwrap();
+    assert!(loaded < rifle - 3, "{loaded} rounds left of {rifle}");
+    harness.run_until("A's prediction to agree", |h| {
+        h.rounds(Some(a), peer_a) == h.rounds(None, peer_a)
+    });
+
+    // Everyone knows how long A's messages take, for the list of players.
+    harness.run_until("B to know A's latency", |h| {
+        h.player::<Latency>(Some(b), peer_a).is_some()
+    });
+}
+
+#[test]
+fn shot_barrels_go_off_and_hurt_who_is_around() {
+    let mut harness = Harness::new();
+    let (a, peer_a) = harness.join();
+    let (b, peer_b) = harness.join();
+    harness.run_for(Duration::from_secs(1));
+    let mut inventory = Inventory::default();
+    inventory.insert(ItemKind::Pistol, slot(0));
+    harness.equip(a, peer_a, inventory);
+    let barrels = harness.props(None, PropKind::Barrel).len();
+    let (barrel, at) = harness
+        .prop_near(None, PropKind::Barrel, Vec3::new(9.0, 0.0, -1.5))
+        .unwrap();
+
+    // A shoots a barrel of the stack from out of reach of the blast; B stands right behind it.
+    harness.teleport(a, peer_a, Vec3::new(at.x - 6.0, 0.0, at.z));
+    harness.teleport(b, peer_b, Vec3::new(at.x + 2.5, 0.0, at.z));
+    let aim = harness.aiming_at(a, peer_a, at);
+    harness.press(a, aim, Actions::USE);
+
+    // It goes off, and sets off the barrels around it: everyone is told each explosion, and sees
+    // them gone.
+    harness.run_until("everyone to hear the barrels go off", |h| {
+        [a, b]
+            .into_iter()
+            .all(|client| h.explosions(client).len() >= 4)
+    });
+    assert!(harness.server.world().get_entity(barrel).is_err());
+    let first = harness.explosions(a)[0].position;
+    assert!(first.distance(at) < 0.1, "{first} for a barrel at {at}");
+    harness.run_until("everyone to see the barrels gone", |h| {
+        [None, Some(a), Some(b)]
+            .into_iter()
+            .all(|world| h.props(world, PropKind::Barrel).len() == barrels - 4)
+    });
+
+    // The blasts killed B, who was too close, and spared A.
+    harness.run_until("B to die of it, for everyone to see", |h| {
+        [None, Some(a), Some(b)].into_iter().all(|world| {
+            h.player::<Life>(world, peer_b)
+                .and_then(|life| life.death().copied())
+                .is_some_and(|death| death.cause == DeathCause::Exploded)
+        })
+    });
+    assert_eq!(harness.server_health(peer_a), Some(MAX_HEALTH));
 }

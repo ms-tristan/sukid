@@ -1,4 +1,4 @@
-//! Third-person camera, over the shoulder of the local player.
+//! Third-person camera, over the shoulder of the local player. Blasts shake it.
 
 use super::atmosphere::ATMOSPHERE;
 use super::item_wheel::ItemWheel;
@@ -11,6 +11,7 @@ use crate::settings::{Action, InputButton, Settings};
 use bevy::camera::RenderTarget;
 use bevy::input::InputSystems;
 use bevy::input::mouse::AccumulatedMouseMotion;
+use bevy::math::ops;
 use bevy::prelude::*;
 use bevy::render::view::{DebandDither, Tonemapping};
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
@@ -38,6 +39,43 @@ const AIM_FIELD_OF_VIEW: f32 = 0.6;
 const AIM_SENSITIVITY: f32 = 0.55;
 /// How fast the zoom follows the aim button, per second.
 const AIM_SPEED: f32 = 14.0;
+/// How far the strongest shake moves the camera, in meters, how fast it trembles, in radians per
+/// second, and how much of it is left after a second.
+const SHAKE_DISTANCE: f32 = 0.18;
+const SHAKE_SPEED: f32 = 55.0;
+const SHAKE_DECAY: f32 = 0.08;
+
+/// How much the camera shakes, from 0 (still) to 1, after a blast (see `effects`).
+#[derive(Resource, Debug, Default)]
+pub(super) struct CameraShake {
+    trauma: f32,
+    time: f32,
+}
+
+impl CameraShake {
+    /// Shakes the camera, `amount` (0 to 1) on top of what's left.
+    pub fn add(&mut self, amount: f32) {
+        self.trauma = (self.trauma + amount).clamp(0.0, 1.0);
+    }
+
+    /// Calms down by `dt` seconds, and returns how far the camera is moved. The shake grows with
+    /// the square of the trauma: a far blast barely nudges it.
+    fn advance(&mut self, dt: f32) -> Vec3 {
+        self.trauma *= SHAKE_DECAY.powf(dt);
+        if self.trauma < 1e-3 {
+            self.trauma = 0.0;
+            return Vec3::ZERO;
+        }
+        self.time += dt;
+        let t = self.time * SHAKE_SPEED;
+        let wobble = Vec3::new(
+            ops::sin(t) + 0.5 * ops::sin(t * 2.3 + 1.0),
+            ops::sin(t * 1.3 + 2.0) + 0.5 * ops::sin(t * 2.9),
+            ops::sin(t * 0.7 + 4.0),
+        ) / 1.5;
+        wobble * SHAKE_DISTANCE * self.trauma * self.trauma
+    }
+}
 
 /// Where the camera orbits around the local player.
 #[derive(Component, Debug)]
@@ -82,6 +120,7 @@ impl OrbitCamera {
 }
 
 pub(super) fn plugin(app: &mut App) {
+    app.init_resource::<CameraShake>();
     app.add_systems(OnEnter(AppState::InGame), spawn_camera);
     app.add_systems(OnEnter(GameState::Playing), grab_cursor);
     app.add_systems(OnExit(GameState::Playing), release_cursor);
@@ -179,6 +218,8 @@ pub(super) fn orbit(
 const BODY_FOCUS_HEIGHT: f32 = 1.2;
 
 fn follow_local_player(
+    time: Res<Time>,
+    mut shake: ResMut<CameraShake>,
     camera: Single<(&OrbitCamera, &mut Transform)>,
     player: Query<(&Transform, &BodyHeight, &Life), (LocalPlayer, Without<OrbitCamera>)>,
     bodies: Query<(&Corpse, &PropKind, &Transform), Without<OrbitCamera>>,
@@ -198,6 +239,7 @@ fn follow_local_player(
         Err(_) => (Vec3::ZERO, sukid_shared::player::HEIGHT),
     };
     *transform = orbit.transform(feet, height, arena::ground(feet));
+    transform.translation += shake.advance(time.delta_secs());
 }
 
 /// Zooms in while the aim button is held (and only while playing: not in the pause menu).

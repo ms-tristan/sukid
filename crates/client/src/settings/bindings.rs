@@ -25,6 +25,8 @@ pub(crate) enum Action {
     Use,
     PickUp,
     Throw,
+    /// Reload the gun in hand.
+    Reload,
     /// Zoom in and turn slower, while held.
     Aim,
     SelectSlot1,
@@ -40,13 +42,15 @@ pub(crate) enum Action {
     Chat,
     /// Open the list of emotes.
     Emotes,
+    /// Show the list of players, while held.
+    PlayerList,
     /// Talk to those around, while held.
     PushToTalk,
 }
 
 impl Action {
     /// Every action, in the order the settings menu lists them.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 24] = [
         Self::MoveForward,
         Self::MoveBackward,
         Self::MoveLeft,
@@ -57,6 +61,7 @@ impl Action {
         Self::Use,
         Self::PickUp,
         Self::Throw,
+        Self::Reload,
         Self::Aim,
         Self::SelectSlot1,
         Self::SelectSlot2,
@@ -68,6 +73,7 @@ impl Action {
         Self::ItemWheel,
         Self::Chat,
         Self::Emotes,
+        Self::PlayerList,
         Self::PushToTalk,
     ];
 
@@ -96,6 +102,7 @@ impl Action {
             Self::Use => "Use item / drag props",
             Self::PickUp => "Pick up item",
             Self::Throw => "Throw item",
+            Self::Reload => "Reload",
             Self::Aim => "Aim",
             Self::SelectSlot1 => "Select slot 1",
             Self::SelectSlot2 => "Select slot 2",
@@ -107,6 +114,7 @@ impl Action {
             Self::ItemWheel => "Item wheel / previous",
             Self::Chat => "Chat",
             Self::Emotes => "Emotes",
+            Self::PlayerList => "Players",
             Self::PushToTalk => "Push to talk",
         }
     }
@@ -124,6 +132,7 @@ impl Action {
             Self::Use => (Mouse(MouseButton::Left), None),
             Self::PickUp => (Key(KeyCode::KeyE), None),
             Self::Throw => (Key(KeyCode::KeyZ), None),
+            Self::Reload => (Key(KeyCode::KeyR), None),
             Self::Aim => (Mouse(MouseButton::Right), None),
             Self::SelectSlot1 => (Key(KeyCode::Digit1), None),
             Self::SelectSlot2 => (Key(KeyCode::Digit2), None),
@@ -136,6 +145,7 @@ impl Action {
             Self::ItemWheel => return self.with_default_pad(None, None),
             Self::Chat => (Key(KeyCode::KeyT), None),
             Self::Emotes => (Key(KeyCode::KeyG), None),
+            Self::PlayerList => (Key(KeyCode::Tab), None),
             Self::PushToTalk => (Key(KeyCode::KeyV), None),
         };
         self.with_default_pad(Some(primary), secondary)
@@ -170,6 +180,7 @@ impl Action {
             Self::ItemWheel => Pad::LeftTrigger,
             Self::NextSlot => Pad::RightTrigger,
             Self::Emotes => Pad::DPadRight,
+            Self::Reload => Pad::DPadLeft,
             Self::MoveForward
             | Self::MoveBackward
             | Self::MoveLeft
@@ -180,7 +191,9 @@ impl Action {
             | Self::SelectSlot4
             | Self::SelectSlot5
             | Self::PreviousSlot
-            | Self::Chat => return None,
+            | Self::Chat
+            // Select shows the players, whatever the bindings (see `game::player_list`).
+            | Self::PlayerList => return None,
         })
     }
 

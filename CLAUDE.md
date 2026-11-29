@@ -6,8 +6,9 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
 ## Crates
 
 - `crates/shared` (`sukid_shared`): everything both sides must agree on: protocol, movement
-  rules (`player::step`, with `jump`, `slide` and `climb`), props, items, inventory, creatures
-  (`npc`), ragdoll skeletons, arena, auth wire format, constants.
+  rules (`player::step`, with `jump`, `slide` and `climb`), props, items (guns, rounds, reloads),
+  inventory, supplies (`pickups`), explosions, creatures (`npc`), ragdoll skeletons, arena, auth
+  wire format, constants.
 - `crates/server` (`sukid_server`): headless authoritative server. Library + small `main.rs`.
 - `crates/client` (`sukid_client`): game client (menus, rendering, audio, HUD). Library + small
   `main.rs`. `ClientNetworkPlugin` runs headless, which the end-to-end test uses.
@@ -36,7 +37,8 @@ README).
   features to `sukid_server` or `sukid_shared`.
 - **Gameplay rules live in `shared` and run in `FixedUpdate`** (64 Hz), deterministically: the
   client replays them for prediction. Movement is the pure function `player::step`.
-- **Clients only send inputs** (`PlayerInput`, 8 bytes, quantized), plus what players say: chat
+- **Clients only send inputs** (`PlayerInput`, 8 bytes, quantized: its buttons byte is full, a new
+  action needs a wider field), plus what players say: chat
   text, emote requests and voice packets, as messages. The server validates every input and
   message and decides every action (reach, strength, cooldowns, inventory, who spoke). Never trust
   a value from the client that the server can compute. Messages from clients are rate-limited
@@ -47,7 +49,8 @@ README).
 - **The server never panics outside tests**: `unwrap`/`expect` are denied in `sukid_server`
   (a panic stops the game for every player). Return or log the error instead.
 - **Only the server hurts and kills.** `Health` and `Life` (players' and creatures') are written by
-  `server/combat.rs` alone: a creature's blow is a `Strike` message for it to apply.
+  `server/combat.rs` alone: a creature's blow is a `Strike`, a barrel's blast a `Blast`, first aid
+  a `Heal`, messages for it to apply.
   Hits against players are lag-compensated there (bounded rewind): keep new hits going through it.
   Anything that stops a dead player belongs in shared code that checks `Life`, which the owner
   predicts for that reason.
@@ -72,6 +75,9 @@ and sound" in the README.
   `Lighting::Prelit` (light baked in `city.rs`), what moves is `Lighting::Dynamic`, light sources
   `Fullbright`, glows `Glow`. Don't add `StandardMaterial` lighting, Bevy lights, shadow maps,
   SSAO, bloom, HDR, anti-aliasing, outlines or post effects beyond `screen.wesl`.
+- **Effects are sprites** of `game/effects.rs` (smoke, flashes, fire, sparks, tracers), fading in
+  steps through a few `RetroMaterial`s, and marks on the ground are `game/decals.rs`: no particle
+  systems nor alpha animation per entity.
 - **Shadows are blobs** (`BlobShadow` on whatever moves), lamps and the sun get coronas
   (`Corona`). New lamps go through `Canvas::light`: they're baked and lit from there.
 - **Colors and light come from `game/atmosphere.rs`.** Tune the sky, haze, sun, ambient, lamps

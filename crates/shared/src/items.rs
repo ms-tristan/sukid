@@ -3,6 +3,10 @@
 //! Adding an item is adding an [`ItemKind`] and its [`ItemDefinition`] (and its model on the
 //! client). Using it is simulated here, so that the client predicts its own uses; the effect on the
 //! world is applied by the server alone.
+//!
+//! Guns fire the rounds of their magazine ([`Magazine`]), and are reloaded from the rounds their
+//! player carries (see [`crate::inventory::Ammunition`]). Firing, reloading and the rounds they use
+//! are predicted like the rest: both sides run this code, from the same inputs.
 
 use crate::aim::Aim;
 use crate::inventory::{Inventory, SelectedSlot, select_slots};
@@ -27,7 +31,9 @@ impl Plugin for ItemPlugin {
         app.configure_sets(FixedUpdate, ItemSystems.before(PlayerMovementSystems));
         app.add_systems(
             FixedUpdate,
-            (select_slots, use_items).chain().in_set(ItemSystems),
+            (select_slots, finish_reloads, use_items)
+                .chain()
+                .in_set(ItemSystems),
         );
     }
 }
@@ -36,7 +42,9 @@ impl Plugin for ItemPlugin {
 pub enum ItemKind {
     Bat,
     Hammer,
-    Blaster,
+    Pistol,
+    /// An automatic rifle.
+    Rifle,
 }
 
 /// What an item is, as a prop lying in the world and in a player's hands.
@@ -60,6 +68,11 @@ pub struct ItemUsage {
     pub damage: f32,
     /// Ticks before the player can use an item again.
     pub cooldown: u32,
+    /// Whether holding the button uses it again and again (a club, an automatic rifle). Otherwise
+    /// each use takes a new press (a pistol).
+    pub repeats: bool,
+    /// What a gun fires; `None` for what never runs out.
+    pub magazine: Option<Magazine>,
 }
 
 /// How an item is used, which decides how it looks and sounds.
@@ -71,9 +84,38 @@ pub enum UseStyle {
     Shot,
 }
 
+/// The magazine of a gun: what it's loaded with, how much it holds, how long it takes to reload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Magazine {
+    pub ammo: AmmoKind,
+    /// In rounds.
+    pub capacity: u8,
+    /// In ticks: the rounds go in at the end.
+    pub reload: u32,
+}
+
+/// The kinds of rounds guns fire. Each gun takes one; players carry some of each.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Reflect)]
+pub enum AmmoKind {
+    Pistol,
+    Rifle,
+}
+
+impl AmmoKind {
+    pub const ALL: [Self; 2] = [Self::Pistol, Self::Rifle];
+
+    /// The most rounds of the kind a player carries, besides those in its guns.
+    pub const fn max_carried(self) -> u16 {
+        match self {
+            Self::Pistol => 96,
+            Self::Rifle => 240,
+        }
+    }
+}
+
 impl ItemKind {
     /// Every item.
-    pub const ALL: [Self; 3] = [Self::Bat, Self::Hammer, Self::Blaster];
+    pub const ALL: [Self; 4] = [Self::Bat, Self::Hammer, Self::Pistol, Self::Rifle];
 
     pub const fn definition(self) -> ItemDefinition {
         match self {
@@ -95,6 +137,8 @@ impl ItemKind {
                     impulse: 120.0,
                     damage: 25.0,
                     cooldown: 28,
+                    repeats: true,
+                    magazine: None,
                 },
             },
             Self::Hammer => ItemDefinition {
@@ -114,15 +158,17 @@ impl ItemKind {
                     impulse: 600.0,
                     damage: 45.0,
                     cooldown: 64,
+                    repeats: true,
+                    magazine: None,
                 },
             },
-            Self::Blaster => ItemDefinition {
+            Self::Pistol => ItemDefinition {
                 prop: PropDefinition {
-                    label: "Blaster",
+                    label: "Pistol",
                     shape: PropShape::Cuboid {
-                        size: Vec3::new(0.12, 0.3, 0.6),
+                        size: Vec3::new(0.06, 0.16, 0.24),
                     },
-                    mass: 2.5,
+                    mass: 1.0,
                     friction: 0.6,
                     restitution: 0.2,
                 },
@@ -132,10 +178,47 @@ impl ItemKind {
                     radius: 0.0,
                     impulse: 60.0,
                     damage: 20.0,
-                    cooldown: 12,
+                    cooldown: 10,
+                    repeats: false,
+                    magazine: Some(Magazine {
+                        ammo: AmmoKind::Pistol,
+                        capacity: 12,
+                        reload: 72,
+                    }),
+                },
+            },
+            Self::Rifle => ItemDefinition {
+                prop: PropDefinition {
+                    label: "Rifle",
+                    shape: PropShape::Cuboid {
+                        size: Vec3::new(0.07, 0.24, 0.92),
+                    },
+                    mass: 3.5,
+                    friction: 0.6,
+                    restitution: 0.15,
+                },
+                usage: ItemUsage {
+                    style: UseStyle::Shot,
+                    range: 80.0,
+                    radius: 0.0,
+                    impulse: 45.0,
+                    damage: 14.0,
+                    // About 640 rounds a minute.
+                    cooldown: 6,
+                    repeats: true,
+                    magazine: Some(Magazine {
+                        ammo: AmmoKind::Rifle,
+                        capacity: 30,
+                        reload: 104,
+                    }),
                 },
             },
         }
+    }
+
+    /// What it fires, if it's a gun.
+    pub const fn magazine(self) -> Option<Magazine> {
+        self.definition().usage.magazine
     }
 }
 
@@ -166,6 +249,33 @@ pub struct ItemUse {
     pub tick: Tick,
     /// Where the player was aiming.
     pub aim: Aim,
+    pub kind: UseKind,
+}
+
+/// What a player did with its item.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
+pub enum UseKind {
+    /// Swung it, or fired it.
+    #[default]
+    Use,
+    /// Started reloading it.
+    Reload,
+}
+
+impl ItemUse {
+    /// How many ticks it lasts: until the item can be used again.
+    pub fn duration(&self) -> u32 {
+        let usage = self.item.definition().usage;
+        match (self.kind, usage.magazine) {
+            (UseKind::Reload, Some(magazine)) => magazine.reload,
+            _ => usage.cooldown,
+        }
+    }
+
+    /// Whether `tick` is the last one of a reload: its rounds go in then.
+    fn ends_reload_on(&self, tick: Tick) -> bool {
+        self.kind == UseKind::Reload && i64::from(tick - self.tick) == i64::from(self.duration())
+    }
 }
 
 impl LastUse {
@@ -175,37 +285,122 @@ impl LastUse {
         if t < 1.0 { start } else { end }
     }
 
-    /// The use that starts on `tick` when a player holds the use button, or `None` while the last
-    /// item used is cooling down. Holding the button uses the item repeatedly.
-    fn next(&self, item: ItemKind, aim: Aim, tick: Tick) -> Option<ItemUse> {
-        let ready = self.0.is_none_or(|last| {
-            let elapsed = i64::from(tick - last.tick);
-            elapsed >= i64::from(last.item.definition().usage.cooldown)
-        });
-        ready.then_some(ItemUse { item, tick, aim })
+    /// Whether `item` can be used on `tick`: the last use is over. A reload doesn't hold up another
+    /// item: putting the gun away abandons it.
+    fn ready(&self, item: ItemKind, tick: Tick) -> bool {
+        self.0.is_none_or(|last| {
+            let abandoned = last.kind == UseKind::Reload && last.item != item;
+            abandoned || i64::from(tick - last.tick) >= i64::from(last.duration())
+        })
     }
+
+    /// The use that starts on `tick`, unless the last one is still going on.
+    fn next(&self, item: ItemKind, aim: Aim, tick: Tick, kind: UseKind) -> Option<ItemUse> {
+        self.ready(item, tick).then_some(ItemUse {
+            item,
+            tick,
+            aim,
+            kind,
+        })
+    }
+}
+
+/// Whether a player's trigger was let go since its last shot: a gun that doesn't repeat fires
+/// once per press.
+///
+/// It's predicted with the rest, so that a rollback replays the presses the same way. Only the
+/// owner needs it; it changes on the presses and releases of the button only.
+#[derive(
+    Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Reflect, Deref, DerefMut,
+)]
+pub struct Trigger {
+    pub released: bool,
+}
+
+impl Default for Trigger {
+    fn default() -> Self {
+        Self { released: true }
+    }
+}
+
+/// What a player holding `item`, with `loaded` rounds in it, does on a tick where it holds
+/// `actions` and its trigger is as `trigger` says. `None`: nothing.
+fn wanted_use(
+    item: ItemKind,
+    loaded: u8,
+    inventory: &Inventory,
+    actions: Actions,
+    trigger: Trigger,
+) -> Option<UseKind> {
+    let usage = item.definition().usage;
+    let pulled = actions.contains(Actions::USE) && (usage.repeats || trigger.released);
+    let Some(magazine) = usage.magazine else {
+        return pulled.then_some(UseKind::Use);
+    };
+    if pulled && loaded > 0 {
+        return Some(UseKind::Use);
+    }
+    // Pulling the trigger of an empty gun reloads it, as asking to does.
+    let can_reload = loaded < magazine.capacity && inventory.ammunition().rounds(magazine.ammo) > 0;
+    (can_reload && (pulled || actions.contains(Actions::RELOAD))).then_some(UseKind::Reload)
 }
 
 fn use_items(
     timeline: Res<LocalTimeline>,
     mut players: Query<(
         &ActionState<PlayerInput>,
-        &Inventory,
+        &mut Inventory,
         &SelectedSlot,
         &mut LastUse,
+        &mut Trigger,
         Option<&Life>,
     )>,
 ) {
-    for (input, inventory, selected, mut last_use, life) in &mut players {
+    let now = timeline.tick();
+    for (input, mut inventory, selected, mut last_use, mut trigger, life) in &mut players {
+        let actions = input.0.actions();
+        let pulled = actions.contains(Actions::USE);
+        let released = trigger.released || !pulled;
         let alive = life.is_none_or(Life::is_alive);
-        if !alive || !input.0.actions().contains(Actions::USE) {
-            continue;
-        }
-        let Some(item) = inventory.get(selected.0) else {
-            continue; // Empty hands grab props instead.
-        };
-        if let Some(item_use) = last_use.next(item, input.0.aim(), timeline.tick()) {
+        // Empty hands grab props instead.
+        let carried = inventory.carried(selected.0).filter(|_| alive);
+        let used = carried.and_then(|carried| {
+            let wanted = wanted_use(
+                carried.item,
+                carried.loaded,
+                &inventory,
+                actions,
+                Trigger { released },
+            )?;
+            last_use.next(carried.item, input.0.aim(), now, wanted)
+        });
+        // Only accessed mutably when they change: they'd be re-sent otherwise.
+        let fired = used.is_some_and(|item_use| item_use.kind == UseKind::Use);
+        trigger.set_if_neq(Trigger {
+            released: released && !(fired && pulled),
+        });
+        if let Some(item_use) = used {
+            if fired && item_use.item.magazine().is_some() {
+                inventory.fire(selected.0);
+            }
             last_use.0 = Some(item_use);
+        }
+    }
+}
+
+/// The rounds of a reload go in when it ends, if the gun is still in hand.
+fn finish_reloads(
+    timeline: Res<LocalTimeline>,
+    mut players: Query<(&LastUse, &SelectedSlot, &mut Inventory, Option<&Life>)>,
+) {
+    let now = timeline.tick();
+    for (last_use, selected, mut inventory, life) in &mut players {
+        let Some(reload) = last_use.0.filter(|last| last.ends_reload_on(now)) else {
+            continue;
+        };
+        let in_hand = inventory.get(selected.0) == Some(reload.item);
+        if in_hand && life.is_none_or(Life::is_alive) {
+            inventory.reload(selected.0);
         }
     }
 }
@@ -213,6 +408,9 @@ fn use_items(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::inventory::HotbarSlot;
+
+    const PISTOL_CAPACITY: u8 = 12;
 
     #[test]
     fn uses_wait_for_the_cooldown() {
@@ -220,15 +418,44 @@ mod tests {
         let cooldown = ItemKind::Hammer.definition().usage.cooldown;
         let mut last_use = LastUse::default();
         let start = Tick(1_000);
-        let first = last_use.next(ItemKind::Hammer, aim, start);
+        let first = last_use.next(ItemKind::Hammer, aim, start, UseKind::Use);
         assert!(first.is_some());
         last_use.0 = first;
         let almost = start + (cooldown as i32 - 1);
-        assert_eq!(last_use.next(ItemKind::Hammer, aim, almost), None);
+        assert_eq!(
+            last_use.next(ItemKind::Hammer, aim, almost, UseKind::Use),
+            None
+        );
         // Switching to a faster item doesn't skip the cooldown.
-        assert_eq!(last_use.next(ItemKind::Blaster, aim, almost), None);
+        assert_eq!(
+            last_use.next(ItemKind::Pistol, aim, almost, UseKind::Use),
+            None
+        );
         let ready = start + cooldown as i32;
-        assert!(last_use.next(ItemKind::Blaster, aim, ready).is_some());
+        assert!(
+            last_use
+                .next(ItemKind::Pistol, aim, ready, UseKind::Use)
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn a_reload_holds_up_its_gun_only() {
+        let aim = Aim::default();
+        let start = Tick(50);
+        let reload = ItemKind::Rifle.magazine().unwrap().reload;
+        let last_use = LastUse(Some(ItemUse {
+            item: ItemKind::Rifle,
+            tick: start,
+            aim,
+            kind: UseKind::Reload,
+        }));
+        let during = start + (reload as i32 - 1);
+        assert!(!last_use.ready(ItemKind::Rifle, during));
+        assert!(last_use.ready(ItemKind::Bat, during));
+        assert!(last_use.ready(ItemKind::Rifle, start + reload as i32));
+        assert!(last_use.0.unwrap().ends_reload_on(start + reload as i32));
+        assert!(!last_use.0.unwrap().ends_reload_on(during));
     }
 
     #[test]
@@ -241,14 +468,119 @@ mod tests {
             assert!(usage.impulse > 0.0, "{}", prop.label);
             assert!(usage.damage > 0.0, "{}", prop.label);
             assert!(usage.cooldown > 0, "{}", prop.label);
+            // Guns, and only guns, take rounds.
+            let is_gun = usage.style == UseStyle::Shot;
+            assert_eq!(usage.magazine.is_some(), is_gun, "{}", prop.label);
+            if let Some(magazine) = usage.magazine {
+                assert!(magazine.capacity > 0 && magazine.reload > usage.cooldown);
+                assert!(u16::from(magazine.capacity) <= magazine.ammo.max_carried());
+            }
         }
     }
 
     #[test]
     fn uses_show_at_the_end_of_interpolation() {
         let start = LastUse::default();
-        let end = LastUse(start.next(ItemKind::Bat, Aim::default(), Tick(1)));
+        let end = LastUse(start.next(ItemKind::Bat, Aim::default(), Tick(1), UseKind::Use));
         assert_eq!(LastUse::interpolate(start, end, 0.99), start);
         assert_eq!(LastUse::interpolate(start, end, 1.0), end);
+    }
+
+    fn armed() -> Trigger {
+        Trigger { released: true }
+    }
+
+    #[test]
+    fn a_pistol_fires_once_per_press_and_a_rifle_while_held() {
+        let inventory = Inventory::default();
+        let fire = Actions::USE;
+        let held = Trigger { released: false };
+        let pistol = |trigger| wanted_use(ItemKind::Pistol, 5, &inventory, fire, trigger);
+        assert_eq!(pistol(armed()), Some(UseKind::Use));
+        assert_eq!(pistol(held), None);
+        let rifle = wanted_use(ItemKind::Rifle, 5, &inventory, fire, held);
+        assert_eq!(rifle, Some(UseKind::Use));
+        // Clubs never run out.
+        let bat = wanted_use(ItemKind::Bat, 0, &inventory, fire, held);
+        assert_eq!(bat, Some(UseKind::Use));
+    }
+
+    #[test]
+    fn empty_guns_reload_from_what_is_carried() {
+        let mut inventory = Inventory::default();
+        let wanted = |inventory: &Inventory, loaded, actions| {
+            wanted_use(ItemKind::Pistol, loaded, inventory, actions, armed())
+        };
+        // Nothing to reload with: an empty gun only clicks.
+        assert_eq!(wanted(&inventory, 0, Actions::USE), None);
+        assert_eq!(wanted(&inventory, 3, Actions::RELOAD), None);
+        inventory.restock(AmmoKind::Pistol, 20);
+        assert_eq!(wanted(&inventory, 0, Actions::USE), Some(UseKind::Reload));
+        assert_eq!(
+            wanted(&inventory, 3, Actions::RELOAD),
+            Some(UseKind::Reload)
+        );
+        // A full magazine isn't reloaded.
+        let full = wanted(&inventory, PISTOL_CAPACITY, Actions::RELOAD);
+        assert_eq!(full, None);
+    }
+
+    /// Runs the item systems on `ticks` ticks, holding `actions`.
+    fn run(app: &mut App, player: Entity, actions: Actions, ticks: u32) {
+        for _ in 0..ticks {
+            let mut entity = app.world_mut().entity_mut(player);
+            entity.get_mut::<ActionState<PlayerInput>>().unwrap().0 =
+                PlayerInput::new(Vec2::ZERO, actions);
+            app.world_mut().run_schedule(FixedUpdate);
+            let mut timeline = app.world_mut().resource_mut::<LocalTimeline>();
+            timeline.apply_delta(1);
+        }
+    }
+
+    #[test]
+    fn firing_spends_rounds_and_reloading_brings_them_back() {
+        let mut app = App::new();
+        app.init_resource::<LocalTimeline>();
+        app.add_plugins(ItemPlugin);
+        let slot = HotbarSlot::default();
+        let mut inventory = Inventory::default();
+        inventory.insert(ItemKind::Pistol, slot);
+        inventory.restock(AmmoKind::Pistol, 30);
+        let player = app
+            .world_mut()
+            .spawn((
+                ActionState::<PlayerInput>::default(),
+                inventory,
+                SelectedSlot(slot),
+                LastUse::default(),
+                Trigger::default(),
+            ))
+            .id();
+        let loaded = |app: &App| {
+            let inventory = app.world().get::<Inventory>(player).unwrap();
+            let carried = inventory.carried(slot).unwrap();
+            (
+                carried.loaded,
+                inventory.ammunition().rounds(AmmoKind::Pistol),
+            )
+        };
+        // Held down, a pistol fires once.
+        run(&mut app, player, Actions::USE, 30);
+        assert_eq!(loaded(&app), (PISTOL_CAPACITY - 1, 30));
+        // Each press fires once more.
+        for _ in 0..3 {
+            run(&mut app, player, Actions::NONE, 12);
+            run(&mut app, player, Actions::USE, 1);
+        }
+        assert_eq!(loaded(&app), (PISTOL_CAPACITY - 4, 30));
+        // Once the last shot is over, a reload takes its time, then fills the magazine from what is
+        // carried.
+        run(&mut app, player, Actions::NONE, 12);
+        run(&mut app, player, Actions::RELOAD, 1);
+        let reload = ItemKind::Pistol.magazine().unwrap().reload;
+        run(&mut app, player, Actions::NONE, reload - 1);
+        assert_eq!(loaded(&app), (PISTOL_CAPACITY - 4, 30));
+        run(&mut app, player, Actions::NONE, 1);
+        assert_eq!(loaded(&app), (PISTOL_CAPACITY, 26));
     }
 }

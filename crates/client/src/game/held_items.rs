@@ -1,18 +1,27 @@
 //! Shows what players have in their hands, and what they do with it.
 //!
 //! The held item is in the character's right hand: it follows the hand's bone as the clips move
-//! it. While a player aims or uses something, its arm leaves the clip: it points the item where
-//! the player aims (a gun), raises it (a club, ready to strike), swings it, or reaches out for
-//! what it grabs. The arm is posed after the clips, before the transforms are propagated, so
-//! the item and the hand never lag behind each other.
+//! it. While a player aims or uses something, its arm leaves the clip: it raises a club, ready to
+//! strike, swings it, or reaches out for what it grabs. A gun is held in both hands: the right one
+//! brings it up before the eyes (bending the elbow, by inverse kinematics), the left one holds it
+//! underneath; during a reload, the left hand pulls the magazine, slaps a new one in and racks the
+//! gun. The arms are posed after the clips, before the transforms are propagated, so the item and
+//! the hands never lag behind each other.
+//!
+//! Shots are seen and heard: the muzzle flashes, a trail races to what was hit, smoke comes out of
+//! the barrel (see [`super::effects`]).
 
+use super::GameState;
 use super::aiming::{Bodies, first_body};
 use super::camera::OrbitCamera;
+use super::effects::Effects;
+use super::grips;
 use super::models::{ModelStyle, Models};
-use super::players::{ArmBones, Hand, LocalPlayer, PlayerVisuals};
+use super::players::{ArmBones, GestureBones, Hand, LocalPlayer, PlayerVisuals};
 use super::rumble::Rumble;
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect, distance_volume};
+use crate::settings::{Action, InputButton, Settings};
 use bevy::app::AnimationSystems;
 use bevy::math::ops;
 use bevy::prelude::*;
@@ -20,31 +29,36 @@ use bevy::transform::TransformSystems;
 use core::f32::consts::FRAC_PI_2;
 use lightyear::prelude::Tick;
 use sukid_shared::aim::Aiming;
+use sukid_shared::config::TICK_DURATION;
 use sukid_shared::inventory::{Inventory, SelectedSlot};
-use sukid_shared::items::{ItemKind, LastUse, UseStyle};
+use sukid_shared::items::{AmmoKind, ItemKind, LastUse, UseKind, UseStyle};
 use sukid_shared::player;
 use sukid_shared::props::{PropCaster, PropKind};
-use sukid_shared::protocol::{Heading, Position, Stance};
+use sukid_shared::protocol::{Heading, Health, Position, Stance};
 
-/// How long the uses of items are shown, in seconds.
+/// How long swings are shown, in seconds.
 const SWING_DURATION: f32 = 0.32;
-const RECOIL_DURATION: f32 = 0.16;
-const TRACER_DURATION: f32 = 0.09;
 /// How high a club is raised before a swing, and where the swing ends, in radians above the aim.
 const SWING_RAISED: f32 = 2.2;
 const SWING_STRUCK: f32 = -0.6;
 /// How high a club is held, ready, while aiming with it, in radians above the horizon.
 const READY: f32 = 0.9;
-/// How much shots kick the gun up, in radians.
-const RECOIL_ANGLE: f32 = 0.35;
 /// How fast the arm reaches its pose and goes back to the clip's, per second.
 const ARM_SPEED: f32 = 18.0;
-const TRACER_COLOR: LinearRgba = LinearRgba::new(0.4, 1.0, 1.0, 1.0);
-/// Where shots leave the hand, in front of it.
-const MUZZLE: Vec3 = Vec3::new(0.0, 0.12, -0.44);
 /// Where a handle is in the hand, from the wrist, in meters, in the space of the hand's bone: its
 /// `Y` axis runs along the fingers, `X` towards the thumb, and `Z` out of the palm.
 const PALM: Vec3 = Vec3::new(0.0, 0.08, 0.03);
+/// Where the elbows point while holding a gun, in the space of the player (which faces `-Z`, its
+/// right is `+X`): down and outwards.
+const RIGHT_ELBOW: Vec3 = Vec3::new(1.0, -1.0, 0.3);
+const LEFT_ELBOW: Vec3 = Vec3::new(-0.8, -1.0, 0.2);
+/// During a reload, the gun is held before the chest, its muzzle to the left and a little up, and
+/// canted so that its magazine faces the left hand: around its barrel, in radians.
+const RELOAD_DIRECTION: Vec3 = Vec3::new(-0.35, 0.12, -1.0);
+const RELOAD_CANT: f32 = -0.55;
+/// How long the reload's sound is when played as recorded, in seconds: a pistol's reload. Longer
+/// reloads play it slower (and lower).
+const RELOAD_SOUND: f32 = 1.125;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
@@ -63,7 +77,13 @@ pub(super) fn plugin(app: &mut App) {
     );
     app.add_systems(
         Update,
-        (play_inventory_sounds, draw_tracers).run_if(in_state(AppState::InGame)),
+        (play_inventory_sounds, play_supply_sounds).run_if(in_state(AppState::InGame)),
+    );
+    app.add_systems(
+        PreUpdate,
+        click_empty_guns
+            .after(crate::settings::InputButtonSystems)
+            .run_if(in_state(GameState::Playing)),
     );
 }
 
@@ -83,18 +103,68 @@ struct ShownUse {
 }
 
 struct UseAnimation {
-    style: UseStyle,
+    motion: UseMotion,
     /// Up or down, in radians.
     pitch: f32,
     elapsed: f32,
 }
 
-/// The trail of a shot.
-#[derive(Component)]
-struct Tracer {
-    from: Vec3,
-    to: Vec3,
-    age: f32,
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum UseMotion {
+    /// Raised, then struck down.
+    Swing,
+    /// A gun kicking up this far, in radians, for this long, in seconds.
+    Recoil { angle: f32, duration: f32 },
+    /// A reload, lasting this long, in seconds.
+    Reload { duration: f32 },
+}
+
+/// The places of a gun the hands go to, in the space of its model (its barrel along `-Z`): where
+/// the left wrist is to hold it, to pull its magazine, and to rack it. Also where its muzzle is,
+/// for its shots.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Gun {
+    muzzle: Vec3,
+    support: Vec3,
+    magazine: Vec3,
+    rack: Vec3,
+    /// How far in front of the shoulder the right wrist holds it, in meters, and how far towards
+    /// the middle of the body: a pistol at arm's length, a rifle against the shoulder.
+    reach: f32,
+    inwards: f32,
+    /// How much a shot kicks it up, in radians, and for how long, in seconds.
+    recoil: (f32, f32),
+    /// How wide its muzzle flash is, in meters.
+    flash: f32,
+    sound: SoundEffect,
+}
+
+fn gun(item: Option<ItemKind>) -> Option<Gun> {
+    match item? {
+        ItemKind::Bat | ItemKind::Hammer => None,
+        ItemKind::Pistol => Some(Gun {
+            muzzle: Vec3::new(0.0, 0.05, -0.125),
+            support: Vec3::new(-0.06, -0.09, 0.09),
+            magazine: Vec3::new(-0.02, -0.13, 0.1),
+            rack: Vec3::new(-0.04, 0.06, 0.1),
+            reach: 0.45,
+            inwards: 0.1,
+            recoil: (0.35, 0.16),
+            flash: 0.3,
+            sound: SoundEffect::PistolShot,
+        }),
+        ItemKind::Rifle => Some(Gun {
+            muzzle: Vec3::new(0.0, 0.045, -0.455),
+            support: Vec3::new(-0.04, -0.04, -0.17),
+            magazine: Vec3::new(-0.02, -0.15, -0.06),
+            rack: Vec3::new(-0.06, 0.07, 0.05),
+            reach: 0.24,
+            inwards: 0.04,
+            recoil: (0.12, 0.09),
+            flash: 0.42,
+            sound: SoundEffect::RifleShot,
+        }),
+    }
 }
 
 /// How an item sits in a closed hand: a handle lies across the palm, along the thumb, and a gun's
@@ -106,7 +176,9 @@ fn carry(item: Option<ItemKind>) -> Quat {
             Quat::from_mat3(&Mat3::from_cols(Vec3::Z, Vec3::X, Vec3::Y))
         }
         // The barrel (`-Z`) along the fingers, the grip (`-Y`) along the thumb.
-        Some(ItemKind::Blaster) => Quat::from_mat3(&Mat3::from_cols(-Vec3::Z, Vec3::X, -Vec3::Y)),
+        Some(ItemKind::Pistol | ItemKind::Rifle) => {
+            Quat::from_mat3(&Mat3::from_cols(-Vec3::Z, Vec3::X, -Vec3::Y))
+        }
         None => Quat::IDENTITY,
     }
 }
@@ -115,7 +187,7 @@ fn carry(item: Option<ItemKind>) -> Quat {
 /// club's head (`Y`) too, and an empty hand's fingers. Relative to a view looking that way.
 fn pointing(item: Option<ItemKind>) -> Quat {
     match item {
-        Some(ItemKind::Blaster) => Quat::IDENTITY,
+        Some(ItemKind::Pistol | ItemKind::Rifle) => Quat::IDENTITY,
         Some(ItemKind::Bat | ItemKind::Hammer) => Quat::from_rotation_x(-FRAC_PI_2),
         None => Quat::from_rotation_x(-FRAC_PI_2) * carry(None).inverse(),
     }
@@ -126,7 +198,8 @@ fn handle(item: ItemKind) -> Vec3 {
     match item {
         ItemKind::Bat => Vec3::new(0.0, 0.33, 0.0),
         ItemKind::Hammer => Vec3::new(0.0, 0.3, 0.0),
-        ItemKind::Blaster => Vec3::new(0.0, 0.05, -0.15),
+        ItemKind::Pistol => Vec3::new(0.0, 0.035, -0.075),
+        ItemKind::Rifle => Vec3::new(0.0, 0.05, -0.1),
     }
 }
 
@@ -195,6 +268,7 @@ fn show_uses(
     camera: Single<&Transform, With<OrbitCamera>>,
     props: PropCaster,
     bodies: Bodies,
+    mut effects: Effects,
     mut commands: Commands,
 ) {
     for (entity, last_use, mut shown, feet, stance, hand, is_local) in &mut players {
@@ -208,35 +282,49 @@ fn show_uses(
         shown.tick = Some(item_use.tick);
         let usage = item_use.item.definition().usage;
         let direction = item_use.aim.direction();
+        let gun = gun(Some(item_use.item));
+        let motion = match (item_use.kind, gun) {
+            (UseKind::Reload, _) => UseMotion::Reload {
+                duration: item_use.duration() as f32 * TICK_DURATION.as_secs_f32(),
+            },
+            (UseKind::Use, Some(gun)) => UseMotion::Recoil {
+                angle: gun.recoil.0,
+                duration: gun.recoil.1,
+            },
+            (UseKind::Use, None) => UseMotion::Swing,
+        };
         shown.animation = Some(UseAnimation {
-            style: usage.style,
+            motion,
             pitch: ops::asin(direction.y.clamp(-1.0, 1.0)),
             elapsed: 0.0,
         });
 
         let eye = player::eye_position(feet.0, *stance);
-        let effect = match usage.style {
-            UseStyle::Swing => SoundEffect::Swing,
-            UseStyle::Shot => {
-                let from = hands
-                    .get(hand.0)
-                    .map_or(eye, |hand| hand.transform_point(MUZZLE));
+        let sound = match (motion, gun) {
+            (UseMotion::Reload { duration }, _) => {
+                PlaySound::new(SoundEffect::Reload).with_speed(RELOAD_SOUND / duration)
+            }
+            (UseMotion::Recoil { .. }, Some(gun)) => {
+                let hand_transform = hands.get(hand.0).ok();
+                let muzzle = handle(item_use.item) + gun.muzzle;
+                let from = hand_transform.map_or(eye, |hand| hand.transform_point(muzzle));
                 // As far as the server would judge it: the first prop, player or wall.
                 let length = props.line_length(eye, direction, usage.range);
-                let length = first_body(&bodies, entity, eye, direction, length).unwrap_or(length);
-                commands.spawn((
-                    DespawnOnExit(AppState::InGame),
-                    Tracer {
-                        from,
-                        to: eye + direction * length,
-                        age: 0.0,
-                    },
-                ));
+                let body = first_body(&bodies, entity, eye, direction, length);
+                let to = eye + direction * body.unwrap_or(length);
+                effects.tracer(from, to);
+                effects.muzzle_flash(from, direction, gun.flash);
+                effects.gun_smoke(from, direction, hand.0, muzzle);
+                // Bodies bleed instead (see `wounds`); a shot into the sky hits nothing.
+                if body.is_none() && length < usage.range {
+                    effects.impact(to, direction);
+                }
                 if is_local {
                     commands.trigger(Rumble::Shot);
                 }
-                SoundEffect::Shot
+                PlaySound::new(gun.sound)
             }
+            _ => PlaySound::new(SoundEffect::Swing),
         };
         let volume = if is_local {
             1.0
@@ -244,7 +332,7 @@ fn show_uses(
             distance_volume(camera.translation, feet.0)
         };
         if volume > 0.0 {
-            let sound = PlaySound::new(effect).with_volume(volume);
+            let sound = sound.with_volume(volume);
             // Ours is heard from where we are; others' come from where they are.
             commands.trigger(if is_local { sound } else { sound.at(feet.0) });
         }
@@ -258,25 +346,69 @@ fn raised(angle: f32) -> Vec3 {
 }
 
 impl UseAnimation {
+    fn duration(&self) -> f32 {
+        match self.motion {
+            UseMotion::Swing => SWING_DURATION,
+            UseMotion::Recoil { duration, .. } | UseMotion::Reload { duration } => duration,
+        }
+    }
+
+    fn progress(&self) -> Option<f32> {
+        let progress = self.elapsed / self.duration();
+        (progress < 1.0).then_some(progress)
+    }
+
     /// Where the arm points, in the space of the player; `None` once the animation is over.
     fn direction(&self) -> Option<Vec3> {
-        let duration = match self.style {
-            UseStyle::Swing => SWING_DURATION,
-            UseStyle::Shot => RECOIL_DURATION,
-        };
-        let progress = self.elapsed / duration;
-        if progress >= 1.0 {
-            return None;
-        }
-        Some(match self.style {
+        let progress = self.progress()?;
+        Some(match self.motion {
             // Raised high, then struck down: fast at first, slower at the end.
-            UseStyle::Swing => {
+            UseMotion::Swing => {
                 let strike = ops::sqrt(progress);
                 raised(self.pitch + SWING_RAISED + (SWING_STRUCK - SWING_RAISED) * strike)
             }
-            UseStyle::Shot => raised(self.pitch + (1.0 - progress) * RECOIL_ANGLE),
+            UseMotion::Recoil { angle, .. } => raised(self.pitch + (1.0 - progress) * angle),
+            UseMotion::Reload { .. } => RELOAD_DIRECTION.normalize(),
         })
     }
+
+    /// How far a reload went, if one is going on.
+    fn reload(&self) -> Option<f32> {
+        matches!(self.motion, UseMotion::Reload { .. })
+            .then(|| self.progress())
+            .flatten()
+    }
+}
+
+/// Where the left wrist goes during a reload, in the space of the gun, and how much the arm follows
+/// that rather than its clip, at `progress` (0 to 1) along it: in step with its sound, it leaves
+/// where it holds the gun, takes the magazine, pulls it down and away, brings a new one up and
+/// slaps it in, racks the gun, and holds it again.
+fn reload_hand(gun: &Gun, progress: f32) -> (Vec3, f32) {
+    let down = |meters: f32| gun.magazine + Vec3::NEG_Y * meters;
+    let keys = [
+        (0.0, gun.support, 1.0),
+        (0.1, gun.magazine, 1.0),
+        (0.22, down(0.14), 1.0),
+        (0.3, down(0.3) + Vec3::NEG_X * 0.1, 0.7),
+        (0.38, down(0.14), 1.0),
+        (0.44, gun.magazine, 1.0),
+        (0.56, gun.magazine, 1.0),
+        (0.68, gun.rack, 1.0),
+        (0.76, gun.rack + Vec3::Z * 0.07, 1.0),
+        (0.86, gun.rack, 1.0),
+        (1.0, gun.support, 1.0),
+    ];
+    let next = keys
+        .iter()
+        .position(|(at, ..)| *at > progress)
+        .unwrap_or(keys.len() - 1)
+        .max(1);
+    let (from, to) = (keys[next - 1], keys[next]);
+    let t = ((progress - from.0) / (to.0 - from.0)).clamp(0.0, 1.0);
+    // Eased: the hand slows down where it arrives.
+    let t = t * t * (3.0 - 2.0 * t);
+    (from.1.lerp(to.1, t), from.2 + (to.2 - from.2) * t)
 }
 
 /// Where a player's arm points, in its space, if it leaves the clip: what it uses, what it aims.
@@ -336,25 +468,40 @@ impl Arm<'_, '_, '_, '_> {
         };
         self.turn(parent, bone, along, weight)
     }
+
+    /// Where the joints of an arm are: its shoulder, upper arm and forearm.
+    fn joints(&self, bones: &ArmBones) -> Option<[Transform; 3]> {
+        let shoulder = self.compose(&bones.chain)?;
+        let upper_arm = shoulder.mul_transform(*self.transforms.get(bones.upper_arm).ok()?);
+        let forearm = upper_arm.mul_transform(*self.transforms.get(bones.forearm).ok()?);
+        Some([shoulder, upper_arm, forearm])
+    }
 }
 
 /// Where the arm holding an item is posed, over the clips and gestures.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct ArmPoseSystems;
 
-/// Poses the arm of each player over its clip (and its gesture), and puts its hand (what it holds)
-/// at the end.
+/// Poses the arms of each player over its clip (and its gesture), and puts its hand (what it
+/// holds) at the end.
 fn pose_arms(
     time: Res<Time>,
-    mut players: Query<(&Hand, &ArmBones, &mut ShownUse, &Aiming, &Heading)>,
+    mut players: Query<(
+        &Hand,
+        &ArmBones,
+        Option<&GestureBones>,
+        &mut ShownUse,
+        &Aiming,
+        &Heading,
+    )>,
     items: Query<&ShownItem>,
     mut transforms: Query<&mut Transform>,
 ) {
     let dt = time.delta_secs();
-    for (hand, bones, mut shown, aiming, heading) in &mut players {
+    for (hand, bones, gesture_bones, mut shown, aiming, heading) in &mut players {
         if let Some(animation) = &mut shown.animation {
             animation.elapsed += dt;
-            if animation.direction().is_none() {
+            if animation.progress().is_none() {
                 shown.animation = None;
             }
         }
@@ -368,47 +515,62 @@ fn pose_arms(
             shown.direction = direction;
         }
         let (weight, direction) = (shown.weight, shown.direction.normalize_or(Vec3::NEG_Z));
+        let gun = gun(item);
+        let reload = shown.animation.as_ref().and_then(UseAnimation::reload);
         let mut arm = Arm {
             transforms: &mut transforms,
         };
-        let Some(shoulder) = arm.compose(&bones.chain) else {
+        if let Some(gun) = gun {
+            // The wrist comes up before the eyes, the elbow bent.
+            let Some([_, upper_arm, _]) = arm.joints(bones) else {
+                continue;
+            };
+            let wrist = upper_arm.translation
+                + direction * gun.reach
+                + Vec3::NEG_X * gun.inwards
+                + Vec3::NEG_Y * 0.04;
+            grips::reach(&mut arm, bones, wrist, RIGHT_ELBOW, weight);
+        } else {
+            let Some(shoulder) = arm.compose(&bones.chain) else {
+                continue;
+            };
+            let Some(upper_arm) = arm.point(&shoulder, bones.upper_arm, direction, weight) else {
+                continue;
+            };
+            arm.point(&upper_arm, bones.forearm, direction, weight);
+        }
+        let Some([_, _, forearm]) = arm.joints(bones) else {
             continue;
         };
-        let Some(upper_arm) = arm.point(&shoulder, bones.upper_arm, direction, weight) else {
-            continue;
-        };
-        let Some(forearm) = arm.point(&upper_arm, bones.forearm, direction, weight) else {
-            continue;
-        };
-        let look = Transform::IDENTITY.looking_to(direction, Vec3::Y).rotation;
+        let cant = reload.map_or(Quat::IDENTITY, |_| Quat::from_rotation_z(RELOAD_CANT));
+        let look = Transform::IDENTITY.looking_to(direction, Vec3::Y).rotation * cant;
         let held = look * pointing(item) * carry(item).inverse();
         let Some(wrist) = arm.turn(&forearm, bones.hand, |_| held, weight) else {
             continue;
         };
-        if let Ok(mut transform) = transforms.get_mut(hand.0) {
-            *transform = Transform {
-                translation: wrist.translation + wrist.rotation * PALM,
-                rotation: wrist.rotation * carry(item),
-                scale: Vec3::ONE,
-            };
+        let in_hand = Transform {
+            translation: wrist.translation + wrist.rotation * PALM,
+            rotation: wrist.rotation * carry(item),
+            scale: Vec3::ONE,
+        };
+        if let Ok(mut transform) = arm.transforms.get_mut(hand.0) {
+            *transform = in_hand;
         }
-    }
-}
-
-fn draw_tracers(
-    time: Res<Time>,
-    mut tracers: Query<(Entity, &mut Tracer)>,
-    mut gizmos: Gizmos,
-    mut commands: Commands,
-) {
-    for (entity, mut tracer) in &mut tracers {
-        let fade = 1.0 - tracer.age / TRACER_DURATION;
-        if fade <= 0.0 {
-            commands.entity(entity).despawn();
+        // The other hand holds the gun, or reloads it.
+        let (Some(gun), Some(item), Some(left)) = (gun, item, gesture_bones) else {
             continue;
+        };
+        let (point, left_weight) = match reload {
+            Some(progress) => {
+                let (point, hold) = reload_hand(&gun, progress);
+                (point, hold * weight)
+            }
+            None => (gun.support, weight),
+        };
+        if left_weight > 0.0 {
+            let target = in_hand.transform_point(handle(item) + point);
+            grips::reach(&mut arm, &left.left_arm, target, LEFT_ELBOW, left_weight);
         }
-        gizmos.line(tracer.from, tracer.to, TRACER_COLOR.with_alpha(fade));
-        tracer.age += time.delta_secs();
     }
 }
 
@@ -439,38 +601,94 @@ fn play_inventory_sounds(
     *last = current;
 }
 
+/// The local player's supplies, as the server gives them: more rounds than it had, or more
+/// health while alive (coming back to life isn't first aid).
+fn play_supply_sounds(
+    player: Query<(&Inventory, &Health), LocalPlayer>,
+    mut last: Local<Option<(u32, f32)>>,
+    mut commands: Commands,
+) {
+    let current = player.single().ok().map(|(inventory, health)| {
+        let rounds = AmmoKind::ALL
+            .into_iter()
+            .map(|kind| u32::from(inventory.ammunition().rounds(kind)))
+            .sum();
+        (rounds, health.current())
+    });
+    if let (Some((rounds, health)), Some((last_rounds, last_health))) = (current, *last) {
+        if rounds > last_rounds {
+            commands.trigger(PlaySound::new(SoundEffect::AmmoPickUp));
+        }
+        if health > last_health && last_health > 0.0 {
+            commands.trigger(PlaySound::new(SoundEffect::FirstAid));
+        }
+    }
+    *last = current;
+}
+
+/// Pulling the trigger of a gun that's empty, with nothing to reload it with, clicks: only the
+/// player hears it, from what its client knows.
+fn click_empty_guns(
+    buttons: Res<ButtonInput<InputButton>>,
+    settings: Res<Settings>,
+    player: Query<(&Inventory, &SelectedSlot), LocalPlayer>,
+    mut commands: Commands,
+) {
+    if !settings.bindings.just_pressed(Action::Use, &buttons) {
+        return;
+    }
+    let Ok((inventory, selected)) = player.single() else {
+        return;
+    };
+    let Some(carried) = inventory.carried(selected.0) else {
+        return;
+    };
+    if let Some(magazine) = carried.item.magazine()
+        && carried.loaded == 0
+        && inventory.ammunition().rounds(magazine.ammo) == 0
+    {
+        commands.trigger(PlaySound::new(SoundEffect::Empty));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn animation(style: UseStyle, elapsed: f32) -> UseAnimation {
+    fn animation(motion: UseMotion, elapsed: f32) -> UseAnimation {
         UseAnimation {
-            style,
+            motion,
             pitch: 0.0,
             elapsed,
         }
     }
 
+    const RECOIL: UseMotion = UseMotion::Recoil {
+        angle: 0.35,
+        duration: 0.16,
+    };
+
     #[test]
     fn animations_end() {
-        for (style, duration) in [
-            (UseStyle::Swing, SWING_DURATION),
-            (UseStyle::Shot, RECOIL_DURATION),
+        for (motion, duration) in [
+            (UseMotion::Swing, SWING_DURATION),
+            (RECOIL, 0.16),
+            (UseMotion::Reload { duration: 1.5 }, 1.5),
         ] {
-            assert!(animation(style, duration * 0.99).direction().is_some());
-            assert!(animation(style, duration).direction().is_none());
+            assert!(animation(motion, duration * 0.99).direction().is_some());
+            assert!(animation(motion, duration).direction().is_none());
         }
     }
 
     #[test]
     fn swings_come_down_from_high_and_shots_kick_up() {
-        let start = animation(UseStyle::Swing, 0.0).direction().unwrap();
-        let end = animation(UseStyle::Swing, SWING_DURATION * 0.99)
+        let start = animation(UseMotion::Swing, 0.0).direction().unwrap();
+        let end = animation(UseMotion::Swing, SWING_DURATION * 0.99)
             .direction()
             .unwrap();
         assert!(start.y > 0.5, "{start}");
         assert!(end.y < -0.4 && end.z < 0.0, "{end}");
-        let shot = animation(UseStyle::Shot, 0.02).direction().unwrap();
+        let shot = animation(RECOIL, 0.02).direction().unwrap();
         assert!(shot.y > 0.1 && shot.z < 0.0, "{shot}");
     }
 
@@ -479,7 +697,7 @@ mod tests {
         for item in ItemKind::ALL {
             // In the hand, a club's length runs along the thumb, a gun's barrel along the fingers.
             let (axis, hand_axis) = match item {
-                ItemKind::Blaster => (Vec3::NEG_Z, Vec3::Y),
+                ItemKind::Pistol | ItemKind::Rifle => (Vec3::NEG_Z, Vec3::Y),
                 ItemKind::Bat | ItemKind::Hammer => (Vec3::Y, Vec3::X),
             };
             assert!(
@@ -508,11 +726,43 @@ mod tests {
         };
         let aim = Vec3::new(0.0, -0.2, -1.0).normalize();
         assert_eq!(
-            arm_target(&shown, Some(ItemKind::Blaster), Some(aim)),
+            arm_target(&shown, Some(ItemKind::Pistol), Some(aim)),
             Some(aim)
         );
         let ready = arm_target(&shown, Some(ItemKind::Bat), Some(aim)).unwrap();
         assert!(ready.y > 0.4, "{ready}");
         assert_eq!(arm_target(&shown, Some(ItemKind::Bat), None), None);
+    }
+
+    #[test]
+    fn guns_have_their_places_and_clubs_none() {
+        for item in ItemKind::ALL {
+            let is_gun = item.magazine().is_some();
+            assert_eq!(gun(Some(item)).is_some(), is_gun, "{item:?}");
+            if let Some(gun) = gun(Some(item)) {
+                // The muzzle is at the front of the model, inside its box.
+                let size = item.definition().prop.shape.size();
+                assert!(gun.muzzle.z < -size.z * 0.4, "{item:?}");
+                assert!(gun.muzzle.abs().cmple(size / 2.0 + 0.01).all(), "{item:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_left_hand_reloads_then_holds_the_gun_again() {
+        let gun = gun(Some(ItemKind::Rifle)).unwrap();
+        let (start, _) = reload_hand(&gun, 0.0);
+        assert!(start.distance(gun.support) < 1e-5);
+        // It holds the magazine, pulls it down, slaps the new one in, racks the gun.
+        let (point, hold) = reload_hand(&gun, 0.1);
+        assert!(point.distance(gun.magazine) < 1e-5 && hold == 1.0);
+        let (pulled, _) = reload_hand(&gun, 0.22);
+        assert!(pulled.y < gun.magazine.y - 0.1, "{pulled}");
+        let (inserted, _) = reload_hand(&gun, 0.5);
+        assert!(inserted.distance(gun.magazine) < 1e-5);
+        let (racked, _) = reload_hand(&gun, 0.76);
+        assert!(racked.z > gun.rack.z, "{racked}");
+        let (end, hold) = reload_hand(&gun, 0.9999);
+        assert!(end.distance(gun.support) < 1e-3 && hold == 1.0, "{end}");
     }
 }

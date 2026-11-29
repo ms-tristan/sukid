@@ -1,8 +1,10 @@
-//! What players do with items: picking them up and throwing them back. What using them does is in
-//! [`crate::combat`].
+//! What players do with items: picking them up and throwing them back, and taking the supplies
+//! they aim at. What using items does is in [`crate::combat`].
 //!
 //! None of it is predicted by clients, as it depends on props, which only the server simulates.
+//! A gun keeps the rounds left in it when it's put back in the world ([`Loaded`]).
 
+use crate::combat::Heal;
 use crate::players::{JustPressed, Motion, PlayerActionSystems};
 use crate::props::PropSpawn;
 use bevy::math::ops;
@@ -10,12 +12,12 @@ use bevy::prelude::*;
 use core::f32::consts::TAU;
 use lightyear::prelude::input::native::ActionState;
 use sukid_shared::arena::{self, HALF_EXTENT};
-use sukid_shared::inventory::{Inventory, SelectedSlot};
-use sukid_shared::items::ItemKind;
+use sukid_shared::inventory::{Carried, Inventory, SelectedSlot};
 use sukid_shared::life::Life;
+use sukid_shared::pickups::Supply;
 use sukid_shared::player;
 use sukid_shared::props::{Grabbed, PropCaster, PropKind};
-use sukid_shared::protocol::{Actions, PlayerId, PlayerInput, Position, Stance};
+use sukid_shared::protocol::{Actions, Health, PlayerId, PlayerInput, Position, Stance};
 
 /// How fast items are thrown, in meters per second, besides the player's own speed.
 const THROW_SPEED: f32 = 7.0;
@@ -31,6 +33,10 @@ const SCATTER_SPEED: f32 = 1.5;
 /// A hit never changes the speed of a prop by more than this, in meters per second, however light.
 const MAX_HIT_SPEED: f32 = 14.0;
 
+/// The rounds left in a gun lying in the world. One without it is new, and full.
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct Loaded(u8);
+
 pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
         FixedUpdate,
@@ -43,6 +49,7 @@ pub(crate) fn plugin(app: &mut App) {
 
 fn pick_up_items(
     mut players: Query<(
+        Entity,
         &PlayerId,
         &JustPressed,
         &ActionState<PlayerInput>,
@@ -50,23 +57,25 @@ fn pick_up_items(
         &Stance,
         &SelectedSlot,
         &mut Inventory,
+        &Health,
         &Life,
     )>,
     caster: PropCaster,
     grabbed: Query<&Grabbed>,
+    loaded: Query<&Loaded>,
+    mut heals: MessageWriter<Heal>,
     mut commands: Commands,
 ) {
     // Despawning is deferred: two players must not pick up the same item on the same tick.
     let mut taken = Vec::new();
-    for (id, pressed, input, feet, stance, selected, mut inventory, life) in &mut players {
+    for (player, id, pressed, input, feet, stance, selected, mut inventory, health, life) in
+        &mut players
+    {
         if !pressed.contains(Actions::PICK_UP) || !life.is_alive() {
             continue;
         }
         let eye = player::eye_position(feet.0, *stance);
         let Some(hit) = caster.target(eye, input.0.aim()) else {
-            continue;
-        };
-        let Some(item) = hit.kind.item() else {
             continue;
         };
         let held_by_another = grabbed
@@ -76,7 +85,39 @@ fn pick_up_items(
             continue;
         }
         // A full inventory isn't accessed mutably: it would count as changed, and be re-sent.
-        if inventory.free_slot(selected.0).is_some() && inventory.insert(item, selected.0) {
+        let picked = match (hit.kind.item(), hit.kind.pickup()) {
+            (Some(item), _) => {
+                let rounds = loaded.get(hit.entity).map_or(u8::MAX, |loaded| loaded.0);
+                inventory.free_slot(selected.0).is_some()
+                    && inventory.insert(Carried::new(item, rounds), selected.0)
+            }
+            // Supplies are only taken by who needs them.
+            (None, Some(pickup)) => match pickup.supply() {
+                Supply::Rounds(rounds) => {
+                    let needed = rounds
+                        .iter()
+                        .any(|&(kind, _)| inventory.ammunition().room(kind) > 0);
+                    if needed {
+                        for &(kind, count) in rounds {
+                            inventory.restock(kind, count);
+                        }
+                    }
+                    needed
+                }
+                Supply::Health(amount) => {
+                    let wounded = !health.is_full();
+                    if wounded {
+                        heals.write(Heal {
+                            target: player,
+                            amount,
+                        });
+                    }
+                    wounded
+                }
+            },
+            (None, None) => false,
+        };
+        if picked {
             taken.push(hit.entity);
             commands.entity(hit.entity).despawn();
         }
@@ -104,21 +145,22 @@ fn throw_items(
         {
             continue;
         }
-        let Some(item) = inventory.take(selected.0) else {
+        let Some(carried) = inventory.take(selected.0) else {
             continue;
         };
         let direction = input.0.aim().direction();
         let eye = player::eye_position(feet.0, *stance);
         let from = throw_origin(eye, direction);
-        commands.spawn(
+        commands.spawn((
             PropSpawn {
                 orientation: input.0.aim().heading().to_quat(),
                 velocity: motion.velocity + direction * THROW_SPEED,
                 angular_velocity: input.0.aim().heading().to_quat() * Vec3::NEG_X * THROW_SPIN,
-                ..item_spawn(item, from)
+                ..item_spawn(carried, from)
             }
             .bundle(),
-        );
+            Loaded(carried.loaded),
+        ));
     }
 }
 
@@ -148,23 +190,24 @@ fn drop_items_of_leaving_players(
 /// Puts the items of `inventory` back in the world, spread around feet at `feet`.
 pub(crate) fn scatter_items(commands: &mut Commands, inventory: &Inventory, feet: Vec3) {
     let count = inventory.items().count().max(1) as f32;
-    for (index, item) in inventory.items().enumerate() {
+    for (index, carried) in inventory.items().enumerate() {
         let (sin, cos) = ops::sin_cos(index as f32 / count * TAU);
         let outwards = Vec3::new(cos, 0.0, sin);
         let from = feet + outwards * player::RADIUS + Vec3::Y * player::HEIGHT / 2.0;
-        commands.spawn(
+        commands.spawn((
             PropSpawn {
                 velocity: outwards * SCATTER_SPEED,
-                ..item_spawn(item, from)
+                ..item_spawn(carried, from)
             }
             .bundle(),
-        );
+            Loaded(carried.loaded),
+        ));
     }
 }
 
 /// An item appearing around `position`, inside the city and above the ground.
-fn item_spawn(item: ItemKind, position: Vec3) -> PropSpawn {
-    let kind = PropKind::Item(item);
+fn item_spawn(carried: Carried, position: Vec3) -> PropSpawn {
+    let kind = PropKind::Item(carried.item);
     let radius = kind.definition().shape.bounding_radius();
     let limit = HALF_EXTENT - Vec2::splat(radius);
     let position = Vec3::new(
@@ -179,6 +222,7 @@ fn item_spawn(item: ItemKind, position: Vec3) -> PropSpawn {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sukid_shared::items::ItemKind;
 
     #[test]
     fn hits_move_heavy_props_less() {
@@ -195,7 +239,7 @@ mod tests {
     #[test]
     fn items_appear_inside_the_city() {
         for item in ItemKind::ALL {
-            let spawn = item_spawn(item, Vec3::new(1e3, -5.0, -1e3));
+            let spawn = item_spawn(item.into(), Vec3::new(1e3, -5.0, -1e3));
             let radius = spawn.kind.definition().shape.bounding_radius();
             assert!(spawn.position.x + radius <= HALF_EXTENT.x);
             assert!(spawn.position.z - radius >= -HALF_EXTENT.y);

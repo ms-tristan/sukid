@@ -171,7 +171,7 @@ pub(crate) struct HostHelp {
 #[derive(Component)]
 struct HelpContent;
 
-/// The "?" opening the help, in the top right corner of its parent.
+/// The small "?" button opening the help.
 pub(crate) fn help_button() -> impl Bundle {
     (
         Button,
@@ -180,9 +180,6 @@ pub(crate) fn help_button() -> impl Bundle {
         TabIndex(0),
         ui::focus_ring(),
         Node {
-            position_type: PositionType::Absolute,
-            top: px(8),
-            right: px(8),
             width: px(24),
             height: px(24),
             justify_content: JustifyContent::Center,

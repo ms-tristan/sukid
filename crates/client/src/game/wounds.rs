@@ -1,11 +1,12 @@
 //! Wounds: whoever is hurt bleeds, and the blow is heard. Drops of blood (and, from a pigeon, a
-//! puff of feathers) spurt from the body, away from the camera, and stain the ground for a while:
-//! a hit can't go unnoticed.
+//! puff of feathers) spurt from the body, away from the camera, and stain the ground for a while
+//! (see [`super::decals`]): a hit can't go unnoticed.
 //!
 //! Like the knocks of props, it's seen from the replicated state: when a player's or a creature's
 //! [`Health`] drops, it was hurt. The server sends nothing more.
 
 use super::camera::OrbitCamera;
+use super::decals::DecalMesh;
 use super::render::{Lighting, RetroMaterial, RetroWorld};
 use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
@@ -32,20 +33,15 @@ const FEATHER_FALL: f32 = 0.5;
 const FEATHER_LIFETIME: f32 = 3.0;
 /// How many drops of a wound leave a stain where they land.
 const STAINING_DROPS: usize = 2;
-/// How big a stain is, in meters, how long it stays, in seconds, and how long it takes to go.
+/// How big a stain is, in meters, and how long it stays, in seconds.
 const STAIN_SIZE: (f32, f32) = (0.2, 0.45);
 const STAIN_LIFETIME: f32 = 25.0;
-const STAIN_FADE: f32 = 3.0;
-/// At most this many stains: the oldest go first.
-const MAX_STAINS: usize = 48;
-/// Stains are drawn this far above the ground, below blob shadows, against z-fighting.
-const STAIN_LIFT: f32 = 0.02;
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<WoundAssets>();
     app.add_systems(
         Update,
-        (bleed, fly, dry).chain().run_if(in_state(AppState::InGame)),
+        (bleed, fly).chain().run_if(in_state(AppState::InGame)),
     );
 }
 
@@ -53,7 +49,6 @@ pub(super) fn plugin(app: &mut App) {
 struct WoundAssets {
     drop: Handle<Mesh>,
     feather: Handle<Mesh>,
-    stain: Handle<Mesh>,
     blood: Handle<RetroMaterial>,
     plumage: Handle<RetroMaterial>,
     pool: Handle<RetroMaterial>,
@@ -78,12 +73,10 @@ impl FromWorld for WoundAssets {
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
         let drop = meshes.add(Cuboid::from_length(0.035));
         let feather = meshes.add(Cuboid::new(0.05, 0.004, 0.022));
-        let stain = meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(0.5)));
         let mut materials = world.resource_mut::<Assets<RetroMaterial>>();
         Self {
             drop,
             feather,
-            stain,
             blood: materials.add(blood),
             plumage: materials.add(plumage),
             pool: materials.add(pool),
@@ -104,13 +97,6 @@ struct Droplet {
     /// Whether it stains the ground where it lands.
     stains: bool,
     age: f32,
-}
-
-/// A stain of blood on the ground.
-#[derive(Component, Debug)]
-struct Stain {
-    age: f32,
-    size: f32,
 }
 
 /// Starts a spurt of blood from each body whose health dropped.
@@ -215,6 +201,7 @@ fn fly(
     time: Res<Time>,
     mut droplets: Query<(Entity, &mut Droplet, &mut Transform)>,
     assets: Res<WoundAssets>,
+    decals: Res<DecalMesh>,
     mut rng: Local<Option<Rng>>,
     mut commands: Commands,
 ) {
@@ -227,16 +214,13 @@ fn fly(
             commands.entity(entity).despawn();
             if landed && droplet.stains {
                 let size = rng.range(STAIN_SIZE.0, STAIN_SIZE.1);
-                let at = transform.translation.with_y(ground + STAIN_LIFT);
-                commands.spawn((
-                    Name::new("Blood stain"),
-                    Stain { age: 0.0, size },
-                    Mesh3d(assets.stain.clone()),
-                    MeshMaterial3d(assets.pool.clone()),
-                    Transform::from_translation(at)
-                        .with_rotation(Quat::from_rotation_y(rng.range(0.0, TAU)))
-                        .with_scale(Vec3::splat(size)),
-                    DespawnOnExit(AppState::InGame),
+                let yaw = rng.range(0.0, TAU);
+                commands.spawn(decals.decal(
+                    assets.pool.clone(),
+                    transform.translation,
+                    size,
+                    yaw,
+                    STAIN_LIFETIME,
                 ));
             }
         }
@@ -266,33 +250,6 @@ fn step(droplet: &mut Droplet, transform: &mut Transform, ground: f32, dt: f32) 
         return Some(true);
     }
     (droplet.feather && droplet.age > FEATHER_LIFETIME).then_some(false)
-}
-
-/// Stains dry up after a while, shrinking away, and the oldest go when there are too many.
-fn dry(
-    time: Res<Time>,
-    mut stains: Query<(Entity, &mut Stain, &mut Transform)>,
-    mut commands: Commands,
-) {
-    let dt = time.delta_secs();
-    let mut by_age: Vec<(Entity, f32)> = Vec::new();
-    for (entity, mut stain, mut transform) in &mut stains {
-        stain.age += dt;
-        let left = STAIN_LIFETIME - stain.age;
-        if left <= 0.0 {
-            commands.entity(entity).despawn();
-            continue;
-        }
-        let size = stain.size * (left / STAIN_FADE).min(1.0);
-        transform.scale = Vec3::splat(size);
-        by_age.push((entity, stain.age));
-    }
-    if by_age.len() > MAX_STAINS {
-        by_age.sort_by(|a, b| b.1.total_cmp(&a.1));
-        for (entity, _) in &by_age[..by_age.len() - MAX_STAINS] {
-            commands.entity(*entity).despawn();
-        }
-    }
 }
 
 #[cfg(test)]

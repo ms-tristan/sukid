@@ -43,10 +43,16 @@ pub(super) enum Texture {
     Hand,
     /// A splash of blood on the ground (see `wounds`).
     Blood,
+    /// A puff of smoke (see `effects`).
+    Smoke,
+    /// A muzzle flash, or the fire of a blast (see `effects`).
+    Flash,
+    /// The mark a blast leaves on the ground (see `effects`).
+    Scorch,
 }
 
 impl Texture {
-    const ALL: [Self; 21] = [
+    const ALL: [Self; 24] = [
         Self::Stone,
         Self::Plaster,
         Self::Wood,
@@ -68,6 +74,9 @@ impl Texture {
         Self::Feathers,
         Self::Hand,
         Self::Blood,
+        Self::Smoke,
+        Self::Flash,
+        Self::Scorch,
     ];
 
     /// The file, relative to the `assets` folder.
@@ -94,6 +103,9 @@ impl Texture {
             Self::Feathers => "textures/feathers.png",
             Self::Hand => "textures/hand.png",
             Self::Blood => "textures/blood.png",
+            Self::Smoke => "textures/smoke.png",
+            Self::Flash => "textures/flash.png",
+            Self::Scorch => "textures/scorch.png",
         }
     }
 
@@ -111,7 +123,14 @@ impl Texture {
             Self::Canvas => 2.0,
             Self::Window => 1.0,
             Self::Water => 3.0,
-            Self::Clouds | Self::Glow | Self::Blob | Self::Hand | Self::Blood => 1.0,
+            Self::Clouds
+            | Self::Glow
+            | Self::Blob
+            | Self::Hand
+            | Self::Blood
+            | Self::Smoke
+            | Self::Flash
+            | Self::Scorch => 1.0,
             Self::Fur | Self::Feathers => 0.25,
         }
     }
@@ -119,10 +138,20 @@ impl Texture {
 
 impl Texture {
     /// Whether the texture gets mip levels. Coronas and blob shadows are soft gradients that don't
-    /// shimmer; they were drawn blank with generated mip levels. The hand and the blood are cut out
-    /// along their transparency, which averaged mip levels would blur.
+    /// shimmer; they were drawn blank with generated mip levels, and so are the other sprites
+    /// (smoke, flashes). The hand, the blood and the scorch marks are cut out along their
+    /// transparency, which averaged mip levels would blur.
     fn mipmapped(self) -> bool {
-        !matches!(self, Self::Glow | Self::Blob | Self::Hand | Self::Blood)
+        !matches!(
+            self,
+            Self::Glow
+                | Self::Blob
+                | Self::Hand
+                | Self::Blood
+                | Self::Smoke
+                | Self::Flash
+                | Self::Scorch
+        )
     }
 }
 

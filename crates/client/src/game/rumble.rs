@@ -1,4 +1,4 @@
-//! Vibrations of the gamepad: getting hurt, dying, and firing the blaster. They're felt only
+//! Vibrations of the gamepad: getting hurt, dying, firing a gun and blasts nearby. They're felt only
 //! while the gamepad is what the player is using, as strongly as the settings say.
 
 use crate::gamepad::ActiveGamepad;
@@ -18,6 +18,8 @@ pub(super) enum Rumble {
     Wound(f32),
     Death,
     Shot,
+    /// A blast nearby, from 0 (far) to 1 (right there).
+    Blast(f32),
 }
 
 impl Rumble {
@@ -31,6 +33,10 @@ impl Rumble {
             }
             Self::Death => (600, 1.0, 0.8),
             Self::Shot => (70, 0.0, 0.4),
+            Self::Blast(closeness) => {
+                let closeness = closeness.clamp(0.0, 1.0);
+                (350, closeness, 0.3 + 0.5 * closeness)
+            }
         };
         (setting > 0.0).then(|| {
             let intensity = GamepadRumbleIntensity {
@@ -74,7 +80,12 @@ mod tests {
 
     #[test]
     fn rumbles_follow_the_setting_and_how_bad_it_is() {
-        for felt in [Rumble::Wound(0.5), Rumble::Death, Rumble::Shot] {
+        for felt in [
+            Rumble::Wound(0.5),
+            Rumble::Death,
+            Rumble::Shot,
+            Rumble::Blast(0.4),
+        ] {
             assert!(felt.motors(0.0).is_none(), "{felt:?}");
         }
         let strong = |felt: Rumble, setting| felt.motors(setting).unwrap().1.strong_motor;

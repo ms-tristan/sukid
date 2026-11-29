@@ -1,0 +1,701 @@
+//! Effects, the way the games of the time drew them: sprites turned to the camera (smoke, fire,
+//! flashes, sparks), streaks along a line (the trail of a bullet), flying debris and marks on the
+//! ground. Gunfire and explosions are made of them.
+//!
+//! They're only looks, from what the client sees: shots (the replicated uses of guns, see
+//! [`super::held_items`]) and explosions (the server's [`Explosion`] messages). As on the hardware
+//! of the time, sprites fade in steps: each one takes one of a few materials of decreasing opacity.
+
+use super::PresentationSystems;
+use super::camera::{CameraShake, OrbitCamera};
+use super::decals::DecalMesh;
+use super::players::LocalPlayer;
+use super::render::{Lighting, RetroMaterial, RetroWorld};
+use super::rumble::Rumble;
+use super::textures::{Texture, TextureLibrary};
+use crate::AppState;
+use crate::audio::{PlaySound, SoundEffect};
+use bevy::ecs::system::SystemParam;
+use bevy::math::ops;
+use bevy::prelude::*;
+use bevy::transform::TransformSystems;
+use core::f32::consts::TAU;
+use lightyear::prelude::MessageReceiver;
+use lightyear::prelude::client::Client;
+use sukid_shared::arena;
+use sukid_shared::city::rng::Rng;
+use sukid_shared::explosions::{BLAST_RADIUS, Explosion};
+use sukid_shared::player::GRAVITY;
+
+/// How many materials of decreasing opacity each look has.
+const FADE_STEPS: usize = 8;
+/// How fast a bullet's trail goes, in meters per second (slower than a bullet, to be seen), and how
+/// long it is, in meters.
+const TRACER_SPEED: f32 = 220.0;
+const TRACER_LENGTH: f32 = 2.2;
+const TRACER_WIDTH: f32 = 0.03;
+/// How long smoke keeps coming out of a barrel after a shot, in seconds, and how often.
+const BARREL_SMOKE: f32 = 0.55;
+const BARREL_SMOKE_INTERVAL: f32 = 0.06;
+/// An explosion is heard this far, in meters, louder than the rest.
+const EXPLOSION_HEARING: f32 = 120.0;
+/// Within this distance, an explosion shakes the camera, and a gamepad, in meters.
+const SHAKE_DISTANCE: f32 = BLAST_RADIUS * 4.0;
+/// How long a blast's scorch mark stays, in seconds.
+const SCORCH_LIFETIME: f32 = 40.0;
+
+pub(super) fn plugin(app: &mut App) {
+    app.init_resource::<EffectAssets>();
+    app.add_systems(
+        Update,
+        (receive_explosions, emit_barrel_smoke, animate, fly_streaks)
+            .chain()
+            .run_if(in_state(AppState::InGame)),
+    );
+    app.add_systems(
+        PostUpdate,
+        face_camera
+            .after(PresentationSystems::Camera)
+            .before(TransformSystems::Propagate)
+            .run_if(in_state(AppState::InGame)),
+    );
+}
+
+/// What a sprite looks like: each look has its own materials.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Look {
+    /// Light gray, out of a barrel.
+    GunSmoke,
+    /// Dark, out of a blast.
+    Soot,
+    /// Brown, kicked up where a bullet hits.
+    Dust,
+    /// Orange, added to the picture.
+    Fire,
+    /// White-hot, added to the picture.
+    Flash,
+    /// Yellow, added to the picture.
+    Spark,
+    /// The pale gray trail of a bullet.
+    Tracer,
+}
+
+impl Look {
+    const ALL: [Self; 7] = [
+        Self::GunSmoke,
+        Self::Soot,
+        Self::Dust,
+        Self::Fire,
+        Self::Flash,
+        Self::Spark,
+        Self::Tracer,
+    ];
+
+    /// Its color and opacity at the full step, its texture, and whether it's added to the picture
+    /// (light) rather than blended over it.
+    fn paint(self) -> (Color, Option<Texture>, bool) {
+        match self {
+            Self::GunSmoke => (
+                Color::srgba(0.78, 0.77, 0.74, 0.55),
+                Some(Texture::Smoke),
+                false,
+            ),
+            Self::Soot => (
+                Color::srgba(0.2, 0.19, 0.18, 0.85),
+                Some(Texture::Smoke),
+                false,
+            ),
+            Self::Dust => (
+                Color::srgba(0.55, 0.5, 0.42, 0.7),
+                Some(Texture::Smoke),
+                false,
+            ),
+            Self::Fire => (Color::srgb(1.0, 0.55, 0.18), Some(Texture::Flash), true),
+            Self::Flash => (Color::srgb(1.0, 0.9, 0.6), Some(Texture::Flash), true),
+            Self::Spark => (Color::srgb(1.0, 0.8, 0.35), Some(Texture::Glow), true),
+            Self::Tracer => (Color::srgba(0.82, 0.82, 0.8, 0.8), None, false),
+        }
+    }
+}
+
+/// The meshes and materials of every effect.
+#[derive(Resource)]
+struct EffectAssets {
+    quad: Handle<Mesh>,
+    chunk: Handle<Mesh>,
+    /// Per [`Look`], from opaque to faint.
+    looks: Vec<[Handle<RetroMaterial>; FADE_STEPS]>,
+    /// Pieces of a barrel: painted wood and its iron hoops.
+    debris: [Handle<RetroMaterial>; 2],
+    scorch: Handle<RetroMaterial>,
+}
+
+impl FromWorld for EffectAssets {
+    fn from_world(world: &mut World) -> Self {
+        let textures = world.resource::<TextureLibrary>();
+        let texture = |texture: Option<Texture>| texture.map(|texture| textures.get(texture));
+        let painted = |look: Look| -> [RetroMaterial; FADE_STEPS] {
+            let (color, image, additive) = look.paint();
+            let world = world.resource::<RetroWorld>();
+            core::array::from_fn(|step| {
+                let strength = 1.0 - step as f32 / FADE_STEPS as f32;
+                let tint = color.with_alpha(color.alpha() * strength);
+                let (lighting, alpha) = if additive {
+                    (Lighting::Glow, AlphaMode::Add)
+                } else {
+                    (Lighting::Fullbright, AlphaMode::Blend)
+                };
+                world
+                    .material(tint, lighting)
+                    .with_texture(texture(image))
+                    .with_alpha_mode(alpha)
+            })
+        };
+        let looks: Vec<_> = Look::ALL.into_iter().map(painted).collect();
+        let world_materials = world.resource::<RetroWorld>();
+        let wood = world_materials
+            .material(Color::srgb(0.9, 0.36, 0.28), Lighting::Dynamic)
+            .with_texture(texture(Some(Texture::Planks)));
+        let iron = world_materials
+            .material(Color::srgb(0.5, 0.5, 0.54), Lighting::Dynamic)
+            .with_texture(texture(Some(Texture::Iron)));
+        let scorch = world_materials
+            .material(Color::WHITE, Lighting::Dynamic)
+            .with_texture(texture(Some(Texture::Scorch)))
+            .with_alpha_mode(AlphaMode::Mask(0.5));
+        let mut materials = world.resource_mut::<Assets<RetroMaterial>>();
+        let looks = looks
+            .into_iter()
+            .map(|steps| steps.map(|material| materials.add(material)))
+            .collect();
+        let debris = [materials.add(wood), materials.add(iron)];
+        let scorch = materials.add(scorch);
+        let mut meshes = world.resource_mut::<Assets<Mesh>>();
+        Self {
+            quad: meshes.add(Rectangle::new(1.0, 1.0)),
+            chunk: meshes.add(Cuboid::new(0.14, 0.05, 0.09)),
+            looks,
+            debris,
+            scorch,
+        }
+    }
+}
+
+impl EffectAssets {
+    fn material(&self, look: Look, step: usize) -> Handle<RetroMaterial> {
+        self.looks[look as usize][step.min(FADE_STEPS - 1)].clone()
+    }
+}
+
+/// How a sprite is turned.
+#[derive(Clone, Copy, Debug)]
+enum Facing {
+    /// Towards the camera, spun by its angle.
+    Camera,
+    /// Stretched along this direction, its face as close to the camera as it can be.
+    Axis(Vec3),
+}
+
+/// A sprite: it moves, grows and fades away.
+#[derive(Component, Debug)]
+struct Sprite {
+    look: Look,
+    facing: Facing,
+    velocity: Vec3,
+    /// Gravity pulls sparks down; smoke rises.
+    acceleration: Vec3,
+    /// How fast it loses its speed, per second.
+    drag: f32,
+    /// Its width at its birth and at its death, in meters. Along its axis, it's `stretch` times
+    /// longer.
+    size: (f32, f32),
+    stretch: f32,
+    spin: f32,
+    spin_speed: f32,
+    age: f32,
+    lifetime: f32,
+}
+
+impl Sprite {
+    fn new(look: Look, size: (f32, f32), lifetime: f32) -> Self {
+        Self {
+            look,
+            facing: Facing::Camera,
+            velocity: Vec3::ZERO,
+            acceleration: Vec3::ZERO,
+            drag: 0.0,
+            size,
+            stretch: 1.0,
+            spin: 0.0,
+            spin_speed: 0.0,
+            age: 0.0,
+            lifetime,
+        }
+    }
+
+    fn progress(&self) -> f32 {
+        (self.age / self.lifetime).clamp(0.0, 1.0)
+    }
+
+    /// Its fade step: full at once (a flash) or quickly, then fading out to the end.
+    fn step(&self) -> usize {
+        let fade = self.progress();
+        (fade * fade * FADE_STEPS as f32) as usize
+    }
+
+    fn width(&self) -> f32 {
+        let grown = 1.0 - (1.0 - self.progress()).powi(3);
+        self.size.0 + (self.size.1 - self.size.0) * grown
+    }
+}
+
+/// A piece of something blown up, tumbling until it lands.
+#[derive(Component, Debug)]
+struct Debris {
+    velocity: Vec3,
+    spin: Vec3,
+    age: f32,
+}
+
+/// How long debris stays where it landed, in seconds.
+const DEBRIS_LIFETIME: f32 = 4.0;
+
+/// The trail of a bullet, flying from where it was fired to where it hit.
+#[derive(Component, Debug)]
+struct Streak {
+    from: Vec3,
+    to: Vec3,
+    /// How far its head went, in meters.
+    travelled: f32,
+}
+
+/// A barrel smoking after a shot: puffs come out of its muzzle, wherever the gun goes.
+#[derive(Component, Debug)]
+struct BarrelSmoke {
+    /// The entity the gun is attached to, and where its muzzle is in its space.
+    hand: Entity,
+    muzzle: Vec3,
+    left: f32,
+    until_next: f32,
+}
+
+/// Spawns effects.
+#[derive(SystemParam)]
+pub(super) struct Effects<'w, 's> {
+    assets: Res<'w, EffectAssets>,
+    decals: Res<'w, DecalMesh>,
+    rng: Local<'s, Option<Rng>>,
+    commands: Commands<'w, 's>,
+}
+
+impl Effects<'_, '_> {
+    fn rng(&mut self) -> &mut Rng {
+        self.rng.get_or_insert_with(|| Rng::new(0x5e1f_ec75))
+    }
+
+    fn spawn_sprite(&mut self, at: Vec3, sprite: Sprite) {
+        let material = self.assets.material(sprite.look, 0);
+        self.commands.spawn((
+            Name::new("Sprite"),
+            Mesh3d(self.assets.quad.clone()),
+            MeshMaterial3d(material),
+            Transform::from_translation(at).with_scale(Vec3::ZERO),
+            sprite,
+            DespawnOnExit(AppState::InGame),
+        ));
+    }
+
+    /// A direction around `direction`, spread by up to `spread` (a fraction of its length).
+    fn scatter(&mut self, direction: Vec3, spread: f32) -> Vec3 {
+        let rng = self.rng();
+        let noise = Vec3::new(
+            rng.range(-1.0, 1.0),
+            rng.range(-1.0, 1.0),
+            rng.range(-1.0, 1.0),
+        );
+        (direction + noise * spread).normalize_or(Vec3::Y)
+    }
+
+    /// The fire of a shot at the muzzle `at` of a gun firing along `direction`: a star seen from
+    /// the front, and a tongue of fire along the barrel seen from the side. `size` is its width.
+    pub fn muzzle_flash(&mut self, at: Vec3, direction: Vec3, size: f32) {
+        let lifetime = 0.05;
+        let spin = self.rng().range(0.0, TAU);
+        self.spawn_sprite(
+            at + direction * size * 0.2,
+            Sprite {
+                spin,
+                ..Sprite::new(Look::Flash, (size, size * 0.8), lifetime)
+            },
+        );
+        self.spawn_sprite(
+            at + direction * size * 0.6,
+            Sprite {
+                facing: Facing::Axis(direction),
+                stretch: 2.4,
+                ..Sprite::new(Look::Fire, (size * 0.55, size * 0.4), lifetime)
+            },
+        );
+    }
+
+    /// Smoke blown out of the muzzle at `at` along `direction`, then trickling out of it for a
+    /// moment, wherever the gun attached to `hand` goes (`muzzle` is where it is in its space).
+    pub fn gun_smoke(&mut self, at: Vec3, direction: Vec3, hand: Entity, muzzle: Vec3) {
+        for index in 0..3 {
+            let velocity = self.scatter(direction, 0.35) * (1.6 + index as f32 * 0.9);
+            let lifetime = self.rng().range(0.6, 1.0);
+            let spin = self.rng().range(0.0, TAU);
+            self.spawn_sprite(
+                at,
+                Sprite {
+                    velocity,
+                    acceleration: Vec3::Y * 0.6,
+                    drag: 3.0,
+                    spin,
+                    spin_speed: 1.2,
+                    ..Sprite::new(Look::GunSmoke, (0.08, 0.5), lifetime)
+                },
+            );
+        }
+        self.commands.spawn((
+            Name::new("Barrel smoke"),
+            BarrelSmoke {
+                hand,
+                muzzle,
+                left: BARREL_SMOKE,
+                until_next: BARREL_SMOKE_INTERVAL,
+            },
+            DespawnOnExit(AppState::InGame),
+        ));
+    }
+
+    /// The trail of a bullet from `from` to `to`.
+    pub fn tracer(&mut self, from: Vec3, to: Vec3) {
+        let Some(direction) = (to - from).try_normalize() else {
+            return;
+        };
+        self.commands.spawn((
+            Name::new("Tracer"),
+            Mesh3d(self.assets.quad.clone()),
+            MeshMaterial3d(self.assets.material(Look::Tracer, 0)),
+            Transform::from_translation(from).with_scale(Vec3::ZERO),
+            // Its first frame already shows it, out of the muzzle.
+            Streak {
+                from,
+                to,
+                travelled: TRACER_LENGTH.min(from.distance(to)),
+            },
+            Sprite {
+                facing: Facing::Axis(direction),
+                ..Sprite::new(Look::Tracer, (TRACER_WIDTH, TRACER_WIDTH), f32::INFINITY)
+            },
+            DespawnOnExit(AppState::InGame),
+        ));
+    }
+
+    /// A bullet hitting something at `at`, coming along `direction`: a puff of dust and sparks
+    /// thrown back.
+    pub fn impact(&mut self, at: Vec3, direction: Vec3) {
+        let back = -direction;
+        let lifetime = self.rng().range(0.5, 0.8);
+        let velocity = self.scatter(back, 0.4) * 1.2;
+        self.spawn_sprite(
+            at + back * 0.05,
+            Sprite {
+                velocity,
+                acceleration: Vec3::Y * 0.3,
+                drag: 2.5,
+                ..Sprite::new(Look::Dust, (0.1, 0.55), lifetime)
+            },
+        );
+        for _ in 0..4 {
+            let velocity = self.scatter(back, 0.8) * self.rng().range(3.0, 7.0);
+            let lifetime = self.rng().range(0.1, 0.22);
+            self.spawn_sprite(
+                at + back * 0.03,
+                Sprite {
+                    velocity,
+                    acceleration: Vec3::NEG_Y * GRAVITY,
+                    ..Sprite::new(Look::Spark, (0.06, 0.03), lifetime)
+                },
+            );
+        }
+    }
+
+    /// A barrel going off at `at`: a flash, a ball of fire, a column of soot, pieces of the barrel
+    /// and sparks flying, and a scorch mark left on the ground.
+    pub fn explosion(&mut self, at: Vec3) {
+        self.spawn_sprite(
+            at,
+            Sprite::new(Look::Flash, (BLAST_RADIUS * 0.9, BLAST_RADIUS * 1.1), 0.12),
+        );
+        for _ in 0..7 {
+            let offset = self.scatter(Vec3::Y * 0.4, 1.0) * self.rng().range(0.2, 0.9);
+            let rng = self.rng();
+            let (lifetime, spin, spin_speed, size) = (
+                rng.range(0.35, 0.6),
+                rng.range(0.0, TAU),
+                rng.range(-2.0, 2.0),
+                rng.range(1.2, 2.0),
+            );
+            self.spawn_sprite(
+                at + offset,
+                Sprite {
+                    velocity: offset * 3.0 + Vec3::Y * 1.5,
+                    drag: 3.0,
+                    spin,
+                    spin_speed,
+                    ..Sprite::new(Look::Fire, (size, size * 1.9), lifetime)
+                },
+            );
+        }
+        for _ in 0..12 {
+            let velocity = self.scatter(Vec3::Y, 0.9) * self.rng().range(1.0, 4.0);
+            let lifetime = self.rng().range(2.2, 4.0);
+            let size = self.rng().range(1.0, 1.8);
+            let spin = self.rng().range(0.0, TAU);
+            self.spawn_sprite(
+                at + velocity * 0.15,
+                Sprite {
+                    velocity,
+                    acceleration: Vec3::Y * 1.2,
+                    drag: 1.2,
+                    spin,
+                    spin_speed: 0.4,
+                    ..Sprite::new(Look::Soot, (size, size * 2.6), lifetime)
+                },
+            );
+        }
+        for _ in 0..14 {
+            let velocity = self.scatter(Vec3::Y * 0.6, 1.0) * self.rng().range(5.0, 14.0);
+            let lifetime = self.rng().range(0.25, 0.6);
+            self.spawn_sprite(
+                at,
+                Sprite {
+                    velocity,
+                    acceleration: Vec3::NEG_Y * GRAVITY,
+                    drag: 0.5,
+                    ..Sprite::new(Look::Spark, (0.12, 0.06), lifetime)
+                },
+            );
+        }
+        for index in 0..10 {
+            let velocity = self.scatter(Vec3::Y * 0.8, 1.0) * self.rng().range(4.0, 11.0);
+            let rng = self.rng();
+            let spin = Vec3::new(
+                rng.range(-12.0, 12.0),
+                rng.range(-12.0, 12.0),
+                rng.range(-12.0, 12.0),
+            );
+            let material = self.assets.debris[usize::from(index % 4 == 0)].clone();
+            self.commands.spawn((
+                Name::new("Debris"),
+                Debris {
+                    velocity,
+                    spin,
+                    age: 0.0,
+                },
+                Mesh3d(self.assets.chunk.clone()),
+                MeshMaterial3d(material),
+                Transform::from_translation(at),
+                DespawnOnExit(AppState::InGame),
+            ));
+        }
+        let yaw = self.rng().range(0.0, TAU);
+        let scorch = self.assets.scorch.clone();
+        let mark = self
+            .decals
+            .decal(scorch, at, BLAST_RADIUS * 0.5, yaw, SCORCH_LIFETIME);
+        self.commands.spawn(mark);
+    }
+}
+
+/// Shows, makes heard and makes felt the explosions the server tells about.
+fn receive_explosions(
+    mut receivers: Query<&mut MessageReceiver<Explosion>, With<Client>>,
+    camera: Option<Single<&Transform, With<OrbitCamera>>>,
+    player: Query<&Transform, LocalPlayer>,
+    mut shake: ResMut<CameraShake>,
+    mut effects: Effects,
+) {
+    for mut receiver in &mut receivers {
+        for Explosion { position } in receiver.receive() {
+            effects.explosion(position);
+            let listener = camera
+                .as_ref()
+                .map_or(position, |camera| camera.translation);
+            let volume = (1.0 - listener.distance(position) / EXPLOSION_HEARING).max(0.0);
+            if volume > 0.0 {
+                effects.commands.trigger(
+                    PlaySound::new(SoundEffect::Explosion)
+                        .with_volume(volume)
+                        .at(position),
+                );
+            }
+            // Felt by the player, from where it stands.
+            let felt_from = player
+                .single()
+                .map_or(listener, |player| player.translation);
+            let felt = (1.0 - felt_from.distance(position) / SHAKE_DISTANCE).max(0.0);
+            if felt > 0.0 {
+                shake.add(felt);
+                effects.commands.trigger(Rumble::Blast(felt));
+            }
+        }
+    }
+}
+
+/// Puffs of smoke trickle out of the muzzles of guns that just fired.
+fn emit_barrel_smoke(
+    time: Res<Time>,
+    mut emitters: Query<(Entity, &mut BarrelSmoke)>,
+    hands: Query<&GlobalTransform>,
+    mut effects: Effects,
+) {
+    let dt = time.delta_secs();
+    for (entity, mut smoke) in &mut emitters {
+        smoke.left -= dt;
+        smoke.until_next -= dt;
+        let Some(hand) = hands.get(smoke.hand).ok().filter(|_| smoke.left > 0.0) else {
+            effects.commands.entity(entity).despawn();
+            continue;
+        };
+        if smoke.until_next > 0.0 {
+            continue;
+        }
+        smoke.until_next += BARREL_SMOKE_INTERVAL;
+        // Thinner as the barrel cools down.
+        let strength = smoke.left / BARREL_SMOKE;
+        let at = hand.transform_point(smoke.muzzle);
+        let velocity = effects.scatter(Vec3::Y, 0.3) * 0.5;
+        let lifetime = effects.rng().range(0.5, 0.9);
+        let spin = effects.rng().range(0.0, TAU);
+        effects.spawn_sprite(
+            at,
+            Sprite {
+                velocity,
+                acceleration: Vec3::Y * 0.4,
+                drag: 1.0,
+                spin,
+                spin_speed: 1.5,
+                ..Sprite::new(Look::GunSmoke, (0.03, 0.12 + 0.22 * strength), lifetime)
+            },
+        );
+    }
+}
+
+/// Moves sprites and debris, and fades sprites away.
+fn animate(
+    time: Res<Time>,
+    assets: Res<EffectAssets>,
+    mut sprites: Query<
+        (
+            Entity,
+            &mut Sprite,
+            &mut Transform,
+            &mut MeshMaterial3d<RetroMaterial>,
+        ),
+        Without<Streak>,
+    >,
+    mut debris: Query<(Entity, &mut Debris, &mut Transform), Without<Sprite>>,
+    mut commands: Commands,
+) {
+    let dt = time.delta_secs();
+    for (entity, mut sprite, mut transform, mut material) in &mut sprites {
+        sprite.age += dt;
+        if sprite.age >= sprite.lifetime {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let acceleration = sprite.acceleration;
+        let drag = ops::exp(-sprite.drag * dt);
+        sprite.velocity = (sprite.velocity + acceleration * dt) * drag;
+        transform.translation += sprite.velocity * dt;
+        sprite.spin += sprite.spin_speed * dt;
+        let wanted = assets.material(sprite.look, sprite.step());
+        if material.0 != wanted {
+            material.0 = wanted;
+        }
+    }
+    for (entity, mut piece, mut transform) in &mut debris {
+        piece.age += dt;
+        if piece.age > DEBRIS_LIFETIME {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let ground = arena::ground(transform.translation + Vec3::Y * 0.05);
+        if transform.translation.y <= ground && piece.velocity.y <= 0.0 {
+            transform.translation.y = ground;
+            continue; // Landed: it lies there.
+        }
+        piece.velocity.y -= GRAVITY * dt;
+        transform.translation += piece.velocity * dt;
+        let spin = piece.spin * dt;
+        transform.rotate(Quat::from_euler(EulerRot::XYZ, spin.x, spin.y, spin.z));
+    }
+}
+
+/// Bullet trails race from the muzzle to what they hit, then vanish into it.
+fn fly_streaks(
+    time: Res<Time>,
+    mut streaks: Query<(Entity, &mut Streak, &mut Transform, &mut Sprite)>,
+    mut commands: Commands,
+) {
+    let dt = time.delta_secs();
+    for (entity, mut streak, mut transform, mut sprite) in &mut streaks {
+        let length = streak.from.distance(streak.to);
+        let head = streak.travelled.min(length);
+        let tail = (streak.travelled - TRACER_LENGTH).clamp(0.0, length);
+        streak.travelled += TRACER_SPEED * dt;
+        if tail >= length {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let direction = (streak.to - streak.from) / length.max(f32::MIN_POSITIVE);
+        transform.translation = streak.from + direction * (head + tail) / 2.0;
+        sprite.stretch = (head - tail).max(TRACER_WIDTH) / TRACER_WIDTH;
+    }
+}
+
+/// Turns sprites to the camera, after it has moved.
+fn face_camera(
+    camera: Single<&Transform, (With<OrbitCamera>, Without<Sprite>)>,
+    mut sprites: Query<(&Sprite, &mut Transform)>,
+) {
+    let eye = camera.translation;
+    for (sprite, mut transform) in &mut sprites {
+        let width = sprite.width();
+        match sprite.facing {
+            Facing::Camera => {
+                transform.rotation = camera.rotation * Quat::from_rotation_z(sprite.spin);
+                transform.scale = Vec3::new(width, width, 1.0);
+            }
+            Facing::Axis(axis) => {
+                let to_camera = eye - transform.translation;
+                let normal = (to_camera - axis * to_camera.dot(axis))
+                    .normalize_or(axis.any_orthonormal_vector());
+                let up = normal.cross(axis);
+                transform.rotation = Quat::from_mat3(&Mat3::from_cols(axis, up, normal));
+                transform.scale = Vec3::new(width * sprite.stretch, width, 1.0);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sprites_grow_and_fade_to_their_end() {
+        let mut sprite = Sprite::new(Look::GunSmoke, (0.1, 0.5), 1.0);
+        assert_eq!(sprite.step(), 0);
+        assert!((sprite.width() - 0.1).abs() < 1e-6);
+        sprite.age = 0.5;
+        let middle = sprite.width();
+        assert!(middle > 0.3 && middle < 0.5, "{middle}");
+        sprite.age = 0.99;
+        assert_eq!(sprite.step(), FADE_STEPS - 1);
+        assert!((sprite.width() - 0.5).abs() < 1e-3);
+    }
+}

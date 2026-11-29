@@ -427,7 +427,7 @@ mod tests {
             swap_warning(&bindings, wanted(Action::Chat, GamepadButton::East), pad).unwrap();
         assert!(consequences.ends_with("\"Crouch\" loses it and gets nothing."));
         // A free button, or the one already there, is bound right away.
-        for button in [GamepadButton::DPadLeft, GamepadButton::South] {
+        for button in [GamepadButton::DPadDown, GamepadButton::South] {
             assert_eq!(
                 swap_warning(&bindings, wanted(Action::Jump, button), pad),
                 None

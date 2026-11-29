@@ -8,8 +8,9 @@
 use crate::aim::{Aim, Aiming};
 use crate::chat::{ChatChannel, ChatLine, SendChat};
 use crate::emotes::{Emote, PlayEmote};
+use crate::explosions::{EventChannel, Explosion};
 use crate::inventory::{HotbarSlot, Inventory, SelectedSlot};
-use crate::items::LastUse;
+use crate::items::{LastUse, Trigger};
 use crate::life::Life;
 use crate::names::PlayerName;
 use crate::npc::{Activity, Npc, Pats};
@@ -93,13 +94,16 @@ impl Plugin for ProtocolPlugin {
             .predict()
             .with_rollback_condition(Traversal::should_rollback)
             .add_interpolation_with(Traversal::interpolate);
-        // Carried items change on the server alone, but what the owner does with them is predicted.
+        // Picking up and throwing items change them on the server alone, but what the owner does
+        // with them is predicted: selecting, firing (the rounds it spends) and reloading.
         app.component::<Inventory>().replicate().predict();
         app.component::<SelectedSlot>().replicate().predict();
         app.component::<LastUse>()
             .replicate()
             .predict()
             .add_interpolation_with(LastUse::interpolate);
+        // Like the jump timing: only the owner needs it, to replay its presses.
+        app.component::<Trigger>().replicate().predict();
         // How others see a player aim, and the owner predicts it like its heading.
         app.component::<Aiming>()
             .replicate()
@@ -125,6 +129,17 @@ impl Plugin for ProtocolPlugin {
 
         // Gestures are decided by the server, and shown as they come: nobody predicts them.
         app.component::<Emote>().replicate();
+        // Measured by the server, for the list of players.
+        app.component::<Latency>().replicate();
+
+        // What happens in the world besides the state of its entities.
+        app.add_channel::<EventChannel>(ChannelSettings {
+            mode: ChannelMode::UnorderedReliable(ReliableSettings::default()),
+            ..default()
+        })
+        .add_direction(NetworkDirection::ServerToClient);
+        app.register_message::<Explosion>()
+            .add_direction(NetworkDirection::ServerToClient);
 
         // What players say to each other. Chat lines and emote requests must all arrive, in order.
         app.add_channel::<ChatChannel>(ChannelSettings {
@@ -190,11 +205,29 @@ impl Health {
         self.0 = (self.0 - amount.max(0.0)).clamp(0.0, player::MAX_HEALTH);
     }
 
+    /// Gives back `amount` health, up to [`player::MAX_HEALTH`], ignoring non-positive or
+    /// non-finite amounts.
+    pub fn heal(&mut self, amount: f32) {
+        self.0 = (self.0 + amount.max(0.0)).clamp(0.0, player::MAX_HEALTH);
+    }
+
+    /// Whether the player has all its health.
+    pub fn is_full(self) -> bool {
+        self.0 >= player::MAX_HEALTH
+    }
+
     /// Whether the player has no health left.
     pub fn is_dead(self) -> bool {
         self.0 <= 0.0
     }
 }
+
+/// How long a message takes to go to a player's client and back, in milliseconds, as the server
+/// measures it.
+#[derive(
+    Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect, Deref,
+)]
+pub struct Latency(pub u16);
 
 /// Where an entity is, in meters: the feet of a player, the center of a prop.
 #[derive(
@@ -588,10 +621,10 @@ impl PlayerInput {
 
 /// A set of buttons held during a tick, one bit each.
 ///
-/// Decoding rejects unknown bits: only a modified client sends them, so the server drops the
-/// message instead of guessing what it meant.
+/// Every bit of the byte is an action, so any byte is a valid set: a new action needs a wider field,
+/// whose unknown bits decoding must reject (only a modified client would send them).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Reflect)]
-#[serde(try_from = "u8", into = "u8")]
+#[serde(from = "u8", into = "u8")]
 pub struct Actions(u8);
 
 impl Actions {
@@ -607,14 +640,8 @@ impl Actions {
     pub const THROW: Self = Self(1 << 5);
     /// Aim: the body faces where the camera looks, and raises what it holds.
     pub const AIM: Self = Self(1 << 6);
-    const KNOWN_BITS: u8 = Self::RUN.0
-        | Self::JUMP.0
-        | Self::CROUCH.0
-        | Self::USE.0
-        | Self::PICK_UP.0
-        | Self::THROW.0
-        | Self::AIM.0;
-
+    /// Reload the gun in hand.
+    pub const RELOAD: Self = Self(1 << 7);
     /// Whether every button of `actions` is held.
     pub const fn contains(self, actions: Self) -> bool {
         self.0 & actions.0 == actions.0
@@ -644,15 +671,9 @@ impl core::ops::BitOr for Actions {
     }
 }
 
-impl TryFrom<u8> for Actions {
-    type Error = UnknownActions;
-
-    fn try_from(bits: u8) -> Result<Self, Self::Error> {
-        if bits & !Self::KNOWN_BITS == 0 {
-            Ok(Self(bits))
-        } else {
-            Err(UnknownActions(bits))
-        }
+impl From<u8> for Actions {
+    fn from(bits: u8) -> Self {
+        Self(bits)
     }
 }
 
@@ -661,11 +682,6 @@ impl From<Actions> for u8 {
         actions.0
     }
 }
-
-/// A received [`Actions`] byte has bits that no action uses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("unknown action bits in {0:#010b}")]
-pub struct UnknownActions(u8);
 
 // Inputs must support entity mapping; this one doesn't reference any entity.
 impl MapEntities for PlayerInput {
@@ -729,9 +745,7 @@ mod tests {
     fn malformed_inputs_are_rejected() {
         let decode =
             |actions, slot| postcard::from_bytes::<PlayerInput>(&[0, 0, actions, slot, 0, 0, 0, 0]);
-        assert!(decode(0b111_1111, 4).is_ok());
-        assert!(decode(0b1000_0000, 0).is_err());
-        assert!(decode(0xff, 0).is_err());
+        assert!(decode(0xff, 4).is_ok());
         assert!(decode(0, 5).is_err());
         assert!(decode(0, 0xff).is_err());
     }
@@ -739,8 +753,8 @@ mod tests {
     #[test]
     fn action_sets() {
         assert_eq!(
-            Actions::try_from(0b111),
-            Ok(Actions::RUN | Actions::JUMP | Actions::CROUCH)
+            Actions::from(0b111),
+            Actions::RUN | Actions::JUMP | Actions::CROUCH
         );
         let pressed = (Actions::RUN | Actions::USE).without(Actions::RUN | Actions::JUMP);
         assert_eq!(pressed, Actions::USE);
@@ -831,6 +845,14 @@ mod tests {
         health.damage(-5.0);
         health.damage(f32::NAN);
         assert_eq!(health.current(), 70.0);
+
+        health.heal(20.0);
+        assert_eq!(health.current(), 90.0);
+        health.heal(f32::NAN);
+        health.heal(-40.0);
+        assert_eq!(health.current(), 90.0);
+        health.heal(500.0);
+        assert!(health.is_full());
 
         health.damage(f32::INFINITY);
         assert_eq!(health.current(), 0.0);

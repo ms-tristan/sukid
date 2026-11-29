@@ -113,8 +113,10 @@ fn describe(cause: DeathCause) -> String {
         DeathCause::Killed { item, .. } => match item {
             ItemKind::Bat => "Beaten down with a bat".into(),
             ItemKind::Hammer => "Hammered flat".into(),
-            ItemKind::Blaster => "Shot down".into(),
+            ItemKind::Pistol => "Shot down".into(),
+            ItemKind::Rifle => "Gunned down".into(),
         },
+        DeathCause::Exploded => "Blown to pieces".into(),
         DeathCause::Attacked(NpcKind::Zombie) => "Mauled by a zombie".into(),
         DeathCause::Attacked(kind) => {
             format!("Attacked by a {}", kind.definition().label.to_lowercase())

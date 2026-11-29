@@ -349,6 +349,46 @@ def blood(u, v):
     return (red, 0.05 + gloss * 0.3, 0.05 + gloss * 0.3, 1.0)
 
 
+def smoke(u, v):
+    # A puff of smoke: a soft, lumpy ball, light so that its color tints it, fading to transparent.
+    r = math.hypot(u - 0.5, v - 0.5) * 2
+    lumps = fbm(201, u, v, 4, octaves=3)
+    density = max(0.0, 1.0 - r) ** 1.3 * (0.55 + 0.9 * lumps)
+    alpha = min(0.85, density)
+    light = 0.8 + 0.2 * (1 - v) * lumps
+    return (light, light, light, alpha)
+
+
+def flash(u, v):
+    # A muzzle flash, seen from the front: a white-hot core and a few uneven spikes, black (no
+    # effect when added) around. Coloured by its tint.
+    x, y = u - 0.5, v - 0.5
+    r = math.hypot(x, y) * 2
+    angle = math.atan2(y, x)
+    spikes = 0.5 + 0.5 * math.cos(5 * angle + 0.4) ** 8 + 0.35 * math.cos(3 * angle + 1.7) ** 12
+    reach = 0.35 + 0.6 * spikes
+    star = max(0.0, 1.0 - r / reach) ** 1.5
+    core = math.exp(-r * r * 30)
+    value = min(1.0, star * 0.85 + core)
+    return (value, value, value, 1.0)
+
+
+def scorch(u, v):
+    # The mark a blast leaves on the ground: soot, darkest in the middle, ragged and streaked
+    # outwards. Transparent around: it's cut out along its edge.
+    x, y = u - 0.5, v - 0.5
+    angle = math.atan2(y, x)
+    distance = math.hypot(x, y)
+    ragged = 0.34 + 0.03 * math.sin(5 * angle + 0.6) + 0.02 * math.sin(9 * angle) + 0.14 * (
+        fbm(211, u, v, 6) - 0.5
+    )
+    if distance > ragged:
+        return (0.0, 0.0, 0.0, 0.0)
+    streaks = fbm(213, 0.5 + math.cos(angle) * 0.4, 0.5 + math.sin(angle) * 0.4, 12)
+    light = 0.06 + 0.22 * (distance / ragged) ** 2 + 0.06 * streaks * distance / ragged
+    return (light, light * 0.95, light * 0.9, 1.0)
+
+
 TEXTURES = [
     ("stone", stone, 128, 128),
     ("plaster", plaster, 128, 128),
@@ -371,6 +411,9 @@ TEXTURES = [
     ("feathers", feathers, 64, 64),
     ("hand", hand, 128, 128),
     ("blood", blood, 64, 64),
+    ("smoke", smoke, 64, 64),
+    ("flash", flash, 64, 64),
+    ("scorch", scorch, 64, 64),
 ]
 
 
