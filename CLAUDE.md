@@ -55,7 +55,8 @@ README).
   Anything that stops a dead player belongs in shared code that checks `Life`, which the owner
   predicts for that reason.
 - **Every new gameplay action gets an assertion in the end-to-end test**
-  (`crates/client/tests/end_to_end.rs`): it proves the server accepts it and clients see it.
+  (`crates/client/tests/end_to_end/`, one module per topic, the harness in `harness.rs`): it
+  proves the server accepts it and clients see it.
 - **No `unsafe`** (`unsafe_code = "forbid"` in the workspace lints).
 - **MSRV is `rust-version` in `Cargo.toml` (1.97.1)**: CI checks it, don't use newer std APIs.
 - **The map is data, not a global.** `Map` (RON, `crates/shared/maps/`) is a resource; `LoadMap`

@@ -264,7 +264,7 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   resolution instead.
 - **Interface.** It's laid out on a 448-line canvas, so it's as big as on a TV, in the style of
   the games of the time: raised, bevelled boxes with gradients, hard shadows, framed panels, a bold
-  display font (`ui.rs`). It isn't drawn in the window, so the mouse reaches it through a virtual
+  display font (`ui/style.rs`). It isn't drawn in the window, so the mouse reaches it through a virtual
   pointer.
 - **Light per vertex.** One material draws the world (`game/render.rs`, `retro.wesl`). The static
   city is prelit: sun, ambient light and lamps are baked into its vertex colors when it's built,
@@ -494,7 +494,8 @@ crates/
     │                     bindings, their navigation, confirmation dialogs, microphone
     ├── audio.rs      sound effects: files, volumes, playback
     ├── microphone.rs records the chosen microphone, lists the devices
-    ├── ui.rs         palette, widgets and keyboard navigation (Bevy's headless widgets)
+    ├── ui.rs         the interface (Bevy's headless widgets), with ui/: style (palette, bevels,
+    │                 fonts), widgets, gamepad symbols in text, navigation, feedback (looks, sounds)
     ├── screen.rs     the 448-line picture, colour filter, composite-video pass, death and hurt
     ├── game/         city, players, creatures (npcs/: looks, posed parts, zombies, sounds,
     │                 petting), props and held items (posed arms, reloads), bodies of the dead,

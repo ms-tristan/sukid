@@ -1,0 +1,114 @@
+//! Creatures: the server spawns them and decides what they do; clients see them, and players pet,
+//! hurt and kill them.
+
+use bevy::prelude::*;
+use core::time::Duration;
+use sukid_server::Population;
+use sukid_shared::inventory::Inventory;
+use sukid_shared::items::ItemKind;
+use sukid_shared::life::Life;
+use sukid_shared::npc::{Activity, NpcKind, Pats};
+use sukid_shared::player::MAX_HEALTH;
+use sukid_shared::protocol::{Actions, Health, Position};
+use sukid_shared::ragdoll::Skeleton;
+
+use crate::harness::{Harness, slot};
+
+#[test]
+fn creatures_are_petted_strike_die_and_leave_bodies() {
+    let npcs = NpcKind::ALL
+        .into_iter()
+        .fold(Population::none(), |population, kind| {
+            population.with(kind, 1)
+        });
+    let mut harness = Harness::with_npcs(npcs);
+    let (a, peer_a) = harness.join();
+    let (b, peer_b) = harness.join();
+
+    // The server spawns them, and everyone sees them, doing something.
+    harness.run_until("everyone to see the creatures", |h| {
+        NpcKind::ALL.into_iter().all(|kind| {
+            [None, Some(a), Some(b)].into_iter().all(|world| {
+                h.creatures(world, kind).len() == 1 && h.creature::<Activity>(world, kind).is_some()
+            })
+        })
+    });
+
+    // A, with empty hands, clicks a cat: one pat, which everyone sees.
+    let spot = Vec3::new(20.0, 0.0, -20.0);
+    harness.teleport(a, peer_a, spot);
+    harness.run_for(Duration::from_millis(300));
+    let (cat, _) = harness.creatures(None, NpcKind::Cat)[0];
+    let cat_at = harness.place(cat, spot + Vec3::NEG_Z * 1.5);
+    harness.run_for(Duration::from_millis(200));
+    let input = harness.aiming_at(a, peer_a, cat_at + Vec3::Y * 0.2);
+    harness.press(a, input, Actions::USE);
+    harness.run_until("everyone to see A pet the cat", |h| {
+        [None, Some(a), Some(b)]
+            .into_iter()
+            .all(|world| h.creature::<Pats>(world, NpcKind::Cat) == Some(Pats(1)))
+    });
+
+    // A zombie reaches B: it strikes, and B sees itself hurt.
+    let (zombie, _) = harness.creatures(None, NpcKind::Zombie)[0];
+    let (_, at_b) = harness.server_player(peer_b).unwrap();
+    harness.place(zombie, at_b + Vec3::X * 0.8);
+    harness.run_until("B to be struck, and to see it", |h| {
+        h.server_health(peer_b)
+            .is_some_and(|health| health < MAX_HEALTH)
+            && h.client_health(b, peer_b)
+                .is_some_and(|health| health < MAX_HEALTH)
+    });
+
+    // A shoots the zombie: everyone sees it hurt (and bleed).
+    let (entity, _) = harness.server_player(peer_a).unwrap();
+    let mut inventory = Inventory::default();
+    inventory.insert(ItemKind::Pistol, slot(0));
+    harness
+        .server
+        .world_mut()
+        .entity_mut(entity)
+        .insert(inventory);
+    harness.run_until("A to hold the pistol", |h| {
+        h.held_item(Some(a), peer_a) == Some(ItemKind::Pistol)
+    });
+    let zombie_at = harness.place(zombie, spot + Vec3::new(-6.0, 0.0, 3.0));
+    harness.run_for(Duration::from_millis(150));
+    let aim = harness.aiming_at(a, peer_a, zombie_at + Vec3::Y * 1.0);
+    harness.press(a, aim, Actions::USE);
+    let wounded = NpcKind::Zombie.definition().health - ItemKind::Pistol.definition().usage.damage;
+    harness.run_until("everyone to see the zombie hurt", |h| {
+        [None, Some(a), Some(b)].into_iter().all(|world| {
+            h.creature::<Health>(world, NpcKind::Zombie)
+                .is_some_and(|health| health.current() == wounded)
+        })
+    });
+    harness.place(zombie, Vec3::new(0.0, 0.0, 200.0));
+
+    // A shoots a pigeon: it dies, leaves its body for everyone to see, and goes.
+    let (pigeon, _) = harness.creatures(None, NpcKind::Pigeon)[0];
+    // Far enough from A and the cat not to fly off.
+    harness.place(pigeon, spot + Vec3::X * 6.0);
+    harness.run_for(Duration::from_millis(500));
+    let pigeon_at = harness.server.world().get::<Position>(pigeon).unwrap().0;
+    let aim = harness.aiming_at(a, peer_a, pigeon_at + Vec3::Y * 0.12);
+    harness.press(a, aim, Actions::USE);
+    harness.run_until("the pigeon to die", |h| {
+        h.creature::<Life>(None, NpcKind::Pigeon)
+            .is_none_or(|life| !life.is_alive())
+    });
+    let parts = Skeleton::Pigeon.parts().len();
+    assert_eq!(harness.creature_remains(None, NpcKind::Pigeon), parts);
+    harness.run_until("everyone to see the pigeon's body", |h| {
+        [Some(a), Some(b)]
+            .into_iter()
+            .all(|world| h.creature_remains(world, NpcKind::Pigeon) == parts)
+    });
+    harness.run_until("the pigeon to be gone, its body staying", |h| {
+        [None, Some(a), Some(b)]
+            .into_iter()
+            .all(|world| h.creatures(world, NpcKind::Pigeon).is_empty())
+    });
+    assert_eq!(harness.creature_remains(Some(b), NpcKind::Pigeon), parts);
+    assert!(harness.server.world().get_entity(pigeon).is_err());
+}
