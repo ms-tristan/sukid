@@ -1,7 +1,7 @@
 //! The right-hand panel: the selection's fields, the terrain brush, the map's settings, its
 //! problems and everything it holds.
 
-use bevy::math::Vec2;
+use bevy::math::Vec3Swizzles;
 use bevy_egui::egui::{self, RichText};
 use sukid_shared::city::{Awning, Element};
 use sukid_shared::npc::NpcKind;
@@ -82,7 +82,8 @@ fn selection(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
             ui.heading("Nothing selected");
             widgets::hint(
                 ui,
-                "Click something on the map, drag a box round several, or pick them in the list below.",
+                "Click something on the map, drag a box round several, or pick them in the \
+                 list below.",
             );
         }
         [single] if editor.document.contains(*single) => one(ui, editor, *single),
@@ -99,25 +100,15 @@ fn one(ui: &mut egui::Ui, editor: &mut Editor<'_>, chosen: Selection) {
 
     let gesture = gesture(chosen);
     transform::show(ui, editor, chosen, gesture);
-    let edited = match chosen {
+    match chosen {
         Selection::Element(i) => element_fields(ui, editor, i, gesture),
         Selection::Prop(i) => prop_fields(ui, editor, i, gesture),
         Selection::Creature(i) => creature_fields(ui, editor, i, gesture),
-        Selection::Spawn(_) => None,
-    };
-    if let Some(city) = edited {
-        if city {
-            editor.document.touch_city();
-        }
-        editor.document.touch_objects();
+        Selection::Spawn(_) => {}
     }
 
     // What the tools can't do to it.
-    for mode in Mode::ALL {
-        if let Some(reason) = limitation(editor.document, &[chosen], mode) {
-            widgets::hint(ui, &format!("{}: {reason}", mode.label()));
-        }
-    }
+    limitation_hints(ui, editor, &[chosen]);
     actions(ui, editor, chosen);
 }
 
@@ -129,22 +120,10 @@ fn many(ui: &mut egui::Ui, editor: &mut Editor<'_>, items: &[Selection]) {
         ui,
         "They move and turn together. Shift+click adds or removes one; Esc selects nothing.",
     );
-    for mode in Mode::ALL {
-        if let Some(reason) = limitation(editor.document, items, mode) {
-            widgets::hint(ui, &format!("{}: {reason}", mode.label()));
-        }
-    }
+    limitation_hints(ui, editor, items);
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
-        if ui.button("Focus").on_hover_text("F").clicked() {
-            editor.camera.push(CameraRequest::FrameSelection);
-        }
-        if ui.button("Duplicate").on_hover_text("Ctrl+D").clicked() {
-            duplicate_selection(editor.document, editor.selected, editor.status);
-        }
-        if ui.button("Delete").on_hover_text("Del").clicked() {
-            delete_selection(editor.document, editor.selected, editor.status);
-        }
+        selection_buttons(ui, editor);
         if ui.button("Select none").on_hover_text("Esc").clicked() {
             editor.selected.clear();
         }
@@ -160,6 +139,28 @@ fn many(ui: &mut egui::Ui, editor: &mut Editor<'_>, items: &[Selection]) {
         editor
             .status
             .say(format!("{moved} props dropped on the ground"));
+    }
+}
+
+/// Focus, duplicate and delete: what every selection can be asked.
+fn selection_buttons(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
+    if ui.button("Focus").on_hover_text("F").clicked() {
+        editor.camera.push(CameraRequest::FrameSelection);
+    }
+    if ui.button("Duplicate").on_hover_text("Ctrl+D").clicked() {
+        duplicate_selection(editor.document, editor.selected, editor.status);
+    }
+    if ui.button("Delete").on_hover_text("Del").clicked() {
+        delete_selection(editor.document, editor.selected, editor.status);
+    }
+}
+
+/// What the tools can't do to the selection, and why.
+fn limitation_hints(ui: &mut egui::Ui, editor: &Editor<'_>, items: &[Selection]) {
+    for mode in Mode::ALL {
+        if let Some(reason) = limitation(editor.document, items, mode) {
+            widgets::hint(ui, &format!("{}: {reason}", mode.label()));
+        }
     }
 }
 
@@ -185,17 +186,7 @@ fn breakdown(items: &[Selection]) -> String {
 /// Duplicate, delete, focus, and what a terrain asks of its buildings.
 fn actions(ui: &mut egui::Ui, editor: &mut Editor<'_>, chosen: Selection) {
     ui.add_space(4.0);
-    ui.horizontal_wrapped(|ui| {
-        if ui.button("Focus").on_hover_text("F").clicked() {
-            editor.camera.push(CameraRequest::FrameSelection);
-        }
-        if ui.button("Duplicate").on_hover_text("Ctrl+D").clicked() {
-            duplicate_selection(editor.document, editor.selected, editor.status);
-        }
-        if ui.button("Delete").on_hover_text("Del").clicked() {
-            delete_selection(editor.document, editor.selected, editor.status);
-        }
-    });
+    ui.horizontal_wrapped(|ui| selection_buttons(ui, editor));
     if editor.document.map.terrain.is_some() && editor.document.footprint(chosen).is_some() {
         let level = ui
             .button("Level the ground under it")
@@ -211,14 +202,9 @@ fn actions(ui: &mut egui::Ui, editor: &mut Editor<'_>, chosen: Selection) {
     }
 }
 
-/// What is particular to an element (its transform is in [`transform`]). Returns `Some(true)` if
-/// it changed.
-fn element_fields(
-    ui: &mut egui::Ui,
-    editor: &mut Editor<'_>,
-    index: usize,
-    gesture: u64,
-) -> Option<bool> {
+/// What is particular to an element (its transform is in [`transform`]): the city is built again
+/// when it changes.
+fn element_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, index: usize, gesture: u64) {
     let original = editor.document.map.elements[index];
     let mut element = original;
     let particular = matches!(
@@ -258,20 +244,16 @@ fn element_fields(
         }
         _ => {}
     });
-    (element != original).then(|| {
+    if element != original {
         editor.document.checkpoint(gesture, editor.now);
         editor.document.map.elements[index] = element;
-        true
-    })
+        editor.document.touch_city();
+        editor.document.touch_objects();
+    }
 }
 
 /// What is particular to a prop: which one it is, and putting it back on the ground.
-fn prop_fields(
-    ui: &mut egui::Ui,
-    editor: &mut Editor<'_>,
-    index: usize,
-    gesture: u64,
-) -> Option<bool> {
+fn prop_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, index: usize, gesture: u64) {
     let original = editor.document.map.props[index];
     let mut prop = original;
     widgets::rows(ui, "prop", |ui| {
@@ -282,33 +264,28 @@ fn prop_fields(
         .on_hover_text("Rests it on the ground below it")
         .clicked()
     {
-        let at = Vec2::new(prop.position.x, prop.position.z);
-        prop.position.y = editor.document.ground(at) + rest_height(prop.kind, prop.yaw);
+        prop.position.y =
+            editor.document.ground(prop.position.xz()) + rest_height(prop.kind, prop.yaw);
     }
-    (prop != original).then(|| {
+    if prop != original {
         editor.document.checkpoint(gesture, editor.now);
         editor.document.map.props[index] = prop;
-        false
-    })
+        editor.document.touch_objects();
+    }
 }
 
 /// What is particular to a creature: which one it is.
-fn creature_fields(
-    ui: &mut egui::Ui,
-    editor: &mut Editor<'_>,
-    index: usize,
-    gesture: u64,
-) -> Option<bool> {
+fn creature_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, index: usize, gesture: u64) {
     let original = editor.document.map.creatures[index];
     let mut creature = original;
     widgets::rows(ui, "creature", |ui| {
         widgets::row(ui, "Kind", |ui| creature_kind_box(ui, &mut creature.kind));
     });
-    (creature != original).then(|| {
+    if creature != original {
         editor.document.checkpoint(gesture, editor.now);
         editor.document.map.creatures[index] = creature;
-        false
-    })
+        editor.document.touch_objects();
+    }
 }
 
 fn prop_kind_box(ui: &mut egui::Ui, kind: &mut PropKind) -> bool {
@@ -416,23 +393,7 @@ fn map(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
             let mut half = editor.document.map.half_extent;
             let mut changed = false;
             widgets::row(ui, "Half size", |ui| {
-                changed |= ui
-                    .add(
-                        egui::DragValue::new(&mut half.x)
-                            .speed(1.0)
-                            .range(8.0..=1_000.0)
-                            .suffix(" m"),
-                    )
-                    .changed();
-                ui.label("x");
-                changed |= ui
-                    .add(
-                        egui::DragValue::new(&mut half.y)
-                            .speed(1.0)
-                            .range(8.0..=1_000.0)
-                            .suffix(" m"),
-                    )
-                    .changed();
+                changed = widgets::half_size(ui, &mut half);
                 changed
             });
             // Resizing rebuilds the terrain: only once the mouse is up.

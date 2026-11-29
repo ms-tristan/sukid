@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use bevy::ecs::resource::Resource;
-use bevy::math::Vec2;
+use bevy::math::{Vec2, Vec3};
 use sukid_shared::city::Element;
 use sukid_shared::map::{Map, MapError};
 use sukid_shared::terrain::Terrain;
@@ -58,7 +58,7 @@ pub enum Turns {
 }
 
 /// Something on the map that can be selected.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Selection {
     Element(usize),
     Prop(usize),
@@ -74,6 +74,8 @@ impl Selection {
 }
 
 #[derive(Resource, Clone)]
+/// The map being edited, with what it takes to edit it: where it is saved, what to undo, and what
+/// the editor has yet to draw again.
 pub struct Document {
     pub map: Map,
     /// Where it is saved, once it is.
@@ -90,9 +92,12 @@ pub struct Document {
     /// What the last change was about, and when (in seconds): the same gesture isn't an undo step
     /// for every frame of it.
     gesture: Option<(u64, f64)>,
+    /// How many presses of the mouse button were numbered (see [`Self::next_press`]).
+    presses: u64,
 }
 
 impl Document {
+    /// A document for a map, saved at `path` if it already is.
     pub fn new(map: Map, path: Option<PathBuf>) -> Self {
         Self {
             saved: map.clone(),
@@ -104,6 +109,7 @@ impl Document {
             city_version: 1,
             objects_version: 1,
             gesture: None,
+            presses: 0,
         }
     }
 
@@ -124,6 +130,7 @@ impl Document {
         *self = other;
     }
 
+    /// Opens the map file at `path`.
     pub fn open(path: &Path) -> Result<Self, MapError> {
         Ok(Self::new(Map::load(path)?, Some(path.to_owned())))
     }
@@ -132,7 +139,8 @@ impl Document {
     pub fn save(&mut self, path: &Path) -> Result<(), MapError> {
         self.map.check()?;
         let text = self.map.to_ron()?;
-        // Written beside, then moved over the old file: a crash while saving can't leave half a map.
+        // Written beside, then moved over the old file: a crash while saving can't leave half
+        // a map.
         let partial = path.with_extension("ron.part");
         std::fs::write(&partial, text)?;
         std::fs::rename(&partial, path)?;
@@ -151,11 +159,13 @@ impl Document {
         self.map.check().err().map(|error| error.to_string())
     }
 
+    /// Says that the city (its elements, terrain, seed or limits) changed: it is built again.
     pub fn touch_city(&mut self) {
         self.city_dirty = true;
         self.city_version += 1;
     }
 
+    /// Says that props, creatures or spawn points changed: they are drawn again.
     pub fn touch_objects(&mut self) {
         self.objects_version += 1;
     }
@@ -168,19 +178,20 @@ impl Document {
     /// Remembers the map as it is, before a change. Calling it again for the same `gesture`
     /// within half a second (a slider being dragged, a brush being held) remembers nothing more.
     pub fn checkpoint(&mut self, gesture: u64, now: f64) {
-        if let Some((last, at)) = self.gesture
-            && last == gesture
-            && now - at < 0.5
-        {
-            self.gesture = Some((gesture, now));
-            return;
-        }
+        let same = self
+            .gesture
+            .is_some_and(|(last, at)| last == gesture && now - at < 0.5);
         self.gesture = Some((gesture, now));
-        self.undo.push(self.map.clone());
-        if self.undo.len() > HISTORY {
-            self.undo.remove(0);
+        if !same {
+            self.push_undo();
         }
-        self.redo.clear();
+    }
+
+    /// Numbers a press of the mouse button: every drag takes a fresh one, so that two drags are
+    /// never taken for one (see [`Self::checkpoint_press`]).
+    pub fn next_press(&mut self) -> u64 {
+        self.presses += 1;
+        self.presses
     }
 
     /// Remembers the map as it is, before a change that goes on for as long as the mouse button is
@@ -190,6 +201,17 @@ impl Document {
             return;
         }
         self.gesture = Some((press, f64::MAX));
+        self.push_undo();
+    }
+
+    /// Remembers the map as it is, as a step of its own.
+    pub fn checkpoint_now(&mut self) {
+        self.gesture = None;
+        self.push_undo();
+    }
+
+    /// Puts the map as it is on the undo history, and forgets what was undone.
+    fn push_undo(&mut self) {
         self.undo.push(self.map.clone());
         if self.undo.len() > HISTORY {
             self.undo.remove(0);
@@ -197,21 +219,17 @@ impl Document {
         self.redo.clear();
     }
 
-    /// Remembers the map as it is, as a step of its own.
-    pub fn checkpoint_now(&mut self) {
-        self.gesture = None;
-        self.checkpoint(0, 0.0);
-        self.gesture = None;
-    }
-
+    /// Whether there is a change to undo.
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
 
+    /// Whether there is an undone change to do again.
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }
 
+    /// Goes back to the map as it was before the last change. Returns whether there was one.
     pub fn undo(&mut self) -> bool {
         let Some(before) = self.undo.pop() else {
             return false;
@@ -222,6 +240,7 @@ impl Document {
         true
     }
 
+    /// Does again the change that was undone last. Returns whether there was one.
     pub fn redo(&mut self) -> bool {
         let Some(after) = self.redo.pop() else {
             return false;
@@ -235,6 +254,11 @@ impl Document {
     /// The height of the ground at `p`.
     pub fn ground(&self, p: Vec2) -> f32 {
         self.map.terrain.as_ref().map_or(0.0, |t| t.height_at(p))
+    }
+
+    /// The point of the ground at `p` on the ground plane, in the world.
+    pub fn on_ground(&self, p: Vec2) -> Vec3 {
+        Vec3::new(p.x, self.ground(p), p.y)
     }
 }
 
@@ -251,6 +275,16 @@ mod tests {
 
     fn document() -> Document {
         Document::blank(Vec2::splat(100.0), true)
+    }
+
+    #[test]
+    fn two_drags_are_two_undo_steps() {
+        let mut doc = document();
+        let (first, second) = (doc.next_press(), doc.next_press());
+        doc.checkpoint_press(first);
+        doc.checkpoint_press(first);
+        doc.checkpoint_press(second);
+        assert_eq!(doc.undo.len(), 2);
     }
 
     #[test]

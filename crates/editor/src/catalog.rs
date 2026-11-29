@@ -25,6 +25,7 @@ pub enum Category {
 }
 
 impl Category {
+    /// Every tab, in the order of the drawer.
     pub const ALL: [Self; 8] = [
         Self::Buildings,
         Self::Scenery,
@@ -36,6 +37,7 @@ impl Category {
         Self::Spawns,
     ];
 
+    /// What the tab is called.
     pub fn label(self) -> &'static str {
         match self {
             Self::Buildings => "Buildings",
@@ -114,6 +116,7 @@ impl Entry {
         entries
     }
 
+    /// The tab it is in.
     pub fn category(self) -> Category {
         match self {
             Self::HouseRow | Self::Rooftops | Self::TownHall | Self::CouncilPalace => {
@@ -136,6 +139,7 @@ impl Entry {
         }
     }
 
+    /// What the card says.
     pub fn label(self) -> String {
         match self {
             Self::HouseRow => "House row".into(),
@@ -175,7 +179,7 @@ impl Entry {
             Self::Lantern { lit: false } => {
                 "A street lamp that doesn't light anything (lights are limited)."
             }
-            Self::Bench => "A stone bench. R turns it.",
+            Self::Bench => "A stone bench. Q and E turn it as you place it.",
             Self::Stall(_) => "A market stall with barrels and crates behind it.",
             Self::Fountain => "An octagonal fountain with birds' perches.",
             Self::Ground => "The road everywhere, and the relief of the terrain. A map needs it.",
@@ -187,11 +191,14 @@ impl Entry {
             Self::Prop(PropKind::Item(_)) => "An item lying on the ground, for players to pick up.",
             Self::Prop(PropKind::Pickup(_)) => "Supplies, which come back after being taken.",
             Self::Prop(_) => "A physical object: players push, drag and climb it.",
-            Self::Creature(_) => "A creature standing here when the server starts. R turns it.",
+            Self::Creature(_) => {
+                "A creature standing here when the server starts. Q and E turn it as you place it."
+            }
             Self::PlayerSpawn => "Where players appear (one is picked at random).",
         }
     }
 
+    /// How a click puts it on the map.
     pub fn gesture(self) -> Gesture {
         match self {
             Self::HouseRow => Gesture::Line,

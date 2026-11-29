@@ -54,6 +54,29 @@ pub fn ground_point(ui: &mut egui::Ui, at: &mut Vec2) -> bool {
     changed
 }
 
+/// The half size of a map, in meters: its width and its depth, each way from the middle.
+pub fn half_size(ui: &mut egui::Ui, half: &mut Vec2) -> bool {
+    let mut changed = false;
+    for (i, value) in [&mut half.x, &mut half.y].into_iter().enumerate() {
+        if i > 0 {
+            ui.label("x");
+        }
+        changed |= ui
+            .add(
+                egui::DragValue::new(value)
+                    .speed(1.0)
+                    .range(MIN_HALF_SIZE..=MAX_HALF_SIZE)
+                    .suffix(" m"),
+            )
+            .changed();
+    }
+    changed
+}
+
+/// The smallest and the biggest half size a map can be given, in meters.
+const MIN_HALF_SIZE: f32 = 8.0;
+const MAX_HALF_SIZE: f32 = 1_000.0;
+
 /// An angle around the vertical axis, in radians, shown in degrees.
 pub fn angle(ui: &mut egui::Ui, radians: &mut f32) -> bool {
     let mut degrees = radians.to_degrees().rem_euclid(360.0);

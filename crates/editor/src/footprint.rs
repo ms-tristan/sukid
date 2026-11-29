@@ -18,6 +18,7 @@ pub enum Footprint {
 }
 
 impl Footprint {
+    /// The middle of it.
     pub fn center(&self) -> Vec2 {
         match *self {
             Self::Disc { center, .. } => center,
@@ -52,6 +53,7 @@ impl Footprint {
         }
     }
 
+    /// How much ground it covers, in square meters: the smallest thing under the mouse wins.
     pub fn area(&self) -> f32 {
         match *self {
             Self::Disc { radius, .. } => core::f32::consts::PI * radius * radius,

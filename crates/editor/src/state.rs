@@ -2,7 +2,7 @@
 
 use bevy::math::{Vec2, Vec3};
 use bevy::prelude::Ray3d;
-use bevy::prelude::Resource;
+use bevy::prelude::{ButtonInput, KeyCode, Resource};
 
 use crate::brush::Brush;
 use crate::catalog::Entry;
@@ -19,8 +19,7 @@ pub enum Tool {
     Terrain,
 }
 
-/// What is selected: one thing, or several. The last one chosen is the primary one: the one the
-/// inspector shows when there is only a single thing to show, and the one a drag grabs.
+/// What is selected: one thing, or several, in the order they were chosen.
 #[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
 pub struct Selected {
     items: Vec<Selection>,
@@ -32,23 +31,22 @@ impl Selected {
         &self.items
     }
 
-    /// The thing chosen last.
-    pub fn primary(&self) -> Option<Selection> {
-        self.items.last().copied()
-    }
-
+    /// Whether nothing is selected.
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
 
+    /// How many things are selected.
     pub fn len(&self) -> usize {
         self.items.len()
     }
 
+    /// Whether this is one of the selected things.
     pub fn contains(&self, selection: Selection) -> bool {
         self.items.contains(&selection)
     }
 
+    /// Selects nothing.
     pub fn clear(&mut self) {
         self.items.clear();
     }
@@ -75,7 +73,7 @@ impl Selected {
         }
     }
 
-    /// Adds it, as the primary one, unless it's already selected.
+    /// Adds it, unless it's already selected.
     pub fn add(&mut self, selection: Selection) {
         if !self.contains(selection) {
             self.items.push(selection);
@@ -93,6 +91,30 @@ impl Selected {
     /// Forgets what is no longer in the document.
     pub fn retain_valid(&mut self, document: &Document) {
         self.items.retain(|&item| document.contains(item));
+    }
+}
+
+/// Which of the keys that change what a click or a drag does are held.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Modifiers {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+}
+
+impl Modifiers {
+    /// Reads the keyboard: either key of a pair counts.
+    pub fn read(keys: &ButtonInput<KeyCode>) -> Self {
+        Self {
+            shift: keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]),
+            ctrl: keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]),
+            alt: keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]),
+        }
+    }
+
+    /// A click adds to what is selected instead of replacing it.
+    pub fn adds(self) -> bool {
+        self.shift || self.ctrl
     }
 }
 
@@ -116,6 +138,7 @@ impl Default for Grid {
 }
 
 impl Grid {
+    /// `p` moved to the nearest point of the grid, or as it is when snapping is off.
     pub fn snapped(&self, p: Vec2) -> Vec2 {
         if self.snap > 0.0 {
             (p / self.snap).round() * self.snap
@@ -164,12 +187,14 @@ impl Status {
     /// How long a message stays, in seconds.
     const LIFETIME: f32 = 6.0;
 
+    /// Says what happened.
     pub fn say(&mut self, text: impl Into<String>) {
         self.text = text.into();
         self.error = false;
         self.age = 0.0;
     }
 
+    /// Says what went wrong.
     pub fn complain(&mut self, text: impl Into<String>) {
         self.text = text.into();
         self.error = true;
@@ -204,6 +229,7 @@ pub enum StreetSide {
 }
 
 impl StreetSide {
+    /// The other side.
     pub fn flipped(self) -> Self {
         match self {
             Self::Inwards => Self::Outwards,
@@ -225,7 +251,7 @@ pub struct Turn {
 
 impl Turn {
     /// The step of a free turn, in radians.
-    pub const STEP: f32 = core::f32::consts::PI / 12.0;
+    const STEP: f32 = core::f32::consts::PI / 12.0;
 
     /// Turns by `steps` of [`Self::STEP`] (and as many quarters, for what is laid out along the
     /// axes): positive is clockwise seen from above.
@@ -244,12 +270,10 @@ mod tests {
     #[test]
     fn selecting_replaces_and_toggling_adds_and_removes() {
         let mut selected = Selected::default();
-        assert!(selected.is_empty() && selected.primary().is_none());
+        assert!(selected.is_empty());
         selected.select(Selection::Prop(1));
         selected.toggle(Selection::Prop(2));
         assert_eq!(selected.items(), [Selection::Prop(1), Selection::Prop(2)]);
-        // The last one chosen is the primary one.
-        assert_eq!(selected.primary(), Some(Selection::Prop(2)));
         selected.toggle(Selection::Prop(1));
         assert_eq!(selected.items(), [Selection::Prop(2)]);
         selected.select(Selection::Spawn(0));

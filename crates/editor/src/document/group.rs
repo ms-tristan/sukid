@@ -3,7 +3,7 @@
 //! Each operation takes the selected things as a slice and does to every one of them what the
 //! single-item operation of [`super::items`] does to one, so the two never disagree.
 
-use bevy::math::{Quat, Vec2, Vec3};
+use bevy::math::{Quat, Vec2, Vec3, Vec3Swizzles};
 
 use super::{Document, Selection};
 
@@ -63,7 +63,7 @@ impl Document {
             let Some(prop) = self.map.props.get(i) else {
                 continue;
             };
-            let at = Vec2::new(prop.position.x, prop.position.z);
+            let at = prop.position.xz();
             let y = (prop.position.y + dy).max(self.ground(at));
             self.set_height(item, y);
             moved += 1;
@@ -87,7 +87,7 @@ impl Document {
                     let Some(prop) = self.map.props.get(i).copied() else {
                         continue;
                     };
-                    let from = Vec2::new(prop.position.x, prop.position.z);
+                    let from = prop.position.xz();
                     let above = prop.position.y - self.ground(from);
                     let to = orbit(from);
                     self.map.props[i].position = Vec3::new(to.x, self.ground(to) + above, to.y);
@@ -127,7 +127,7 @@ impl Document {
             let Some(prop) = self.map.props.get(i).copied() else {
                 continue;
             };
-            let at = Vec2::new(prop.position.x, prop.position.z);
+            let at = prop.position.xz();
             let y = self.ground(at) + super::rest_height(prop.kind, prop.yaw);
             if (prop.position.y - y).abs() > 1e-3 {
                 self.set_height(item, y);
@@ -141,7 +141,7 @@ impl Document {
     pub fn remove_many(&mut self, items: &[Selection]) -> usize {
         // From the last to the first, so that a removal doesn't move what is left to remove.
         let mut items = items.to_vec();
-        items.sort_by_key(|item| core::cmp::Reverse(order(*item)));
+        items.sort_by_key(|&item| core::cmp::Reverse(item));
         items.dedup();
         items.into_iter().filter(|&item| self.remove(item)).count()
     }
@@ -152,16 +152,6 @@ impl Document {
             .iter()
             .filter_map(|&item| self.duplicate(item))
             .collect()
-    }
-}
-
-/// A sort key: the kind of thing, then its index, so that equal kinds sort by position.
-fn order(item: Selection) -> (u8, usize) {
-    match item {
-        Selection::Element(i) => (0, i),
-        Selection::Prop(i) => (1, i),
-        Selection::Creature(i) => (2, i),
-        Selection::Spawn(i) => (3, i),
     }
 }
 

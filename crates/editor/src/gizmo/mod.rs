@@ -20,7 +20,7 @@ use bevy::window::PrimaryWindow;
 
 use crate::camera::{EditorCamera, meters_per_pixel};
 use crate::document::Document;
-use crate::state::{Cursor, Grid, Selected, Status, Tool, UiState};
+use crate::state::{Cursor, Grid, Modifiers, Selected, Status, Tool, UiState};
 use drag::Grab;
 
 /// How far a handle is from the middle of its thing, on screen, in pixels.
@@ -68,8 +68,10 @@ pub enum Mode {
 }
 
 impl Mode {
+    /// Every mode, in the order of the toolbar.
     pub const ALL: [Self; 4] = [Self::Select, Self::Move, Self::Rotate, Self::Scale];
 
+    /// What the toolbar calls it.
     pub fn label(self) -> &'static str {
         match self {
             Self::Select => "Select",
@@ -89,6 +91,7 @@ impl Mode {
         }
     }
 
+    /// What to do with the mouse in this mode, for the status bar.
     pub fn hint(self) -> &'static str {
         match self {
             Self::Select => {
@@ -114,8 +117,6 @@ pub struct Gizmo {
     pub mode: Mode,
     hovered: Option<Handle>,
     active: Option<Grab>,
-    /// Tells one drag from the next, for the undo history.
-    presses: u64,
 }
 
 impl Gizmo {
@@ -190,7 +191,7 @@ pub(crate) fn handles(
         && let Some(handle) = gizmo.hovered
         && let Some(ray) = cursor.ray
     {
-        gizmo.presses += 1;
+        let press = document.next_press();
         gizmo.active = layout::grab(
             &document,
             handle,
@@ -199,11 +200,8 @@ pub(crate) fn handles(
             ray,
             transform.translation(),
             arm,
-        )
-        .map(|mut grab| {
-            grab.press = gizmo.presses;
-            grab
-        });
+            press,
+        );
     }
 
     // Dragging it.
@@ -219,7 +217,7 @@ pub(crate) fn handles(
     let Some(hit) = grab.point_under(&document, ray, transform.translation()) else {
         return;
     };
-    let free_angle = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
+    let free_angle = Modifiers::read(&keys).alt;
     if let Some(edit) = drag::plan(grab, &document, hit, &grid, free_angle) {
         document.checkpoint_press(grab.press);
         if let drag::Edit::Turn { to, .. } = edit {

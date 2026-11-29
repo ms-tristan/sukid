@@ -2,9 +2,10 @@
 //!
 //! | Input | Action |
 //! | --- | --- |
-//! | Right mouse button held | look around; `W` `A` `S` `D` fly, `Q` `E` down and up, `Shift` faster |
+//! | Right mouse button held | look around; `W` `A` `S` `D` fly, `Q` `E` down and up |
 //! | Middle mouse button (or `Alt` + left) | orbit around the point under the mouse |
 //! | `Shift` + middle mouse button | pan |
+//! | `Shift` while flying | faster |
 //! | Wheel | zoom towards the point under the mouse (the fly speed while looking) |
 //! | Arrow keys | pan along the ground |
 //! | `F` / `Home` / `T` | frame the selection / the whole map / look straight down |
@@ -18,7 +19,7 @@ use core::f32::consts::FRAC_PI_2;
 
 use crate::document::Document;
 use crate::picking::ground_hit;
-use crate::state::{Cursor, Selected, UiState};
+use crate::state::{Cursor, Modifiers, Selected, UiState};
 
 /// How far the camera can look up or down, in radians: never quite straight, so that "up" stays
 /// defined.
@@ -245,13 +246,6 @@ fn pivot_ahead(document: &Document, transform: &Transform) -> Vec3 {
         .unwrap_or_else(|| transform.translation + *transform.forward() * SKY_DISTANCE)
 }
 
-/// Which of the keys that change what a drag does are held.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Modifiers {
-    shift: bool,
-    alt: bool,
-}
-
 /// What the camera reads of the keyboard and the mouse in a frame.
 struct Input<'a> {
     mouse: &'a ButtonInput<MouseButton>,
@@ -299,10 +293,7 @@ fn navigate(
         scroll: scroll.delta.y,
         over_ui: ui.over_ui,
         typing: ui.typing,
-        modifiers: Modifiers {
-            shift: keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]),
-            alt: keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]),
-        },
+        modifiers: Modifiers::read(&keys),
         dt: time.delta_secs().min(0.1),
     };
     let lens = Lens {

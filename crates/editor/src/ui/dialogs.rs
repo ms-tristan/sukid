@@ -101,23 +101,7 @@ fn new_map(
     let mut keep = true;
     window(ctx, "New map", |ui| {
         widgets::rows(ui, "new", |ui| {
-            widgets::row(ui, "Half size", |ui| {
-                let x = ui
-                    .add(
-                        egui::DragValue::new(&mut half.x)
-                            .range(8.0..=1_000.0)
-                            .suffix(" m"),
-                    )
-                    .changed();
-                ui.label("x");
-                x | ui
-                    .add(
-                        egui::DragValue::new(&mut half.y)
-                            .range(8.0..=1_000.0)
-                            .suffix(" m"),
-                    )
-                    .changed()
-            });
+            widgets::row(ui, "Half size", |ui| widgets::half_size(ui, &mut half));
             widgets::row(ui, "Terrain", |ui| {
                 ui.checkbox(&mut terrain, "Shapeable relief").changed()
             });

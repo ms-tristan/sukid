@@ -28,6 +28,7 @@ pub enum Handle {
 }
 
 impl Handle {
+    /// The color it is drawn in, the same for the same axis.
     pub(super) fn color(self) -> Color {
         match self {
             Self::Free => Color::srgb(1.0, 0.85, 0.2),
@@ -183,6 +184,7 @@ pub(super) fn grab(
     ray: Ray3d,
     eye: Vec3,
     arm: f32,
+    press: u64,
 ) -> Option<Grab> {
     let spec = specs.iter().find(|spec| spec.handle == handle)?;
     let anchor = document.centroid(items)?;
@@ -191,7 +193,7 @@ pub(super) fn grab(
         items: items.to_vec(),
         offset: Vec3::ZERO,
         arm,
-        press: 0,
+        press,
         anchor,
         turned_to: 0.0,
     };

@@ -5,7 +5,7 @@ use bevy::input::mouse::MouseButton;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use crate::brush;
+use crate::brush::Brush;
 use crate::camera::{CameraRequest, EditorCamera};
 use crate::catalog::{Entry, Gesture};
 use crate::document::{Document, Selection};
@@ -13,7 +13,7 @@ use crate::document::{MIN_BLOCK, MIN_ROW};
 use crate::gizmo::{Gizmo, Mode};
 use crate::picking::{ground_hit, inside_box, pick};
 use crate::state::{
-    BrushSettings, Cursor, Grid, Selected, Status, StreetSide, Tool, Turn, UiState,
+    BrushSettings, Cursor, Grid, Modifiers, Selected, Status, StreetSide, Tool, Turn, UiState,
 };
 use sukid_shared::city::{Element, Rooftops, Row};
 
@@ -38,8 +38,8 @@ pub struct Interaction {
     /// A box being drawn on the screen, to select what is inside it.
     pub marquee: Option<Marquee>,
     stroking: bool,
-    /// Tells one gesture from the next, for the undo history.
-    gestures: u64,
+    /// The press of the mouse button that is going on, for the undo history.
+    press: u64,
 }
 
 /// A thing, or a group, being dragged by one of them.
@@ -120,6 +120,16 @@ pub(crate) fn row_between(start: Vec2, to: Vec2, side: StreetSide) -> (Vec2, Vec
     (start, end, facing)
 }
 
+/// What the left mouse button is doing, in a frame.
+#[derive(Clone, Copy, Debug)]
+struct Button {
+    /// It went down on the scene on this frame: a click for the tool in hand.
+    pressed: bool,
+    /// Numbers the press it belongs to, for the undo history.
+    gesture: u64,
+}
+
+/// What a click, a drag, or the mouse button being held does, for the tool in hand.
 fn interact(
     mut document: ResMut<Document>,
     mut selected: ResMut<Selected>,
@@ -140,12 +150,11 @@ fn interact(
 ) {
     let (camera, camera_transform, orbit) = *camera;
     // A click that moves the camera (right button, or Alt with the left) isn't for the tools.
-    let moving_camera = orbit.is_moving()
-        || mouse.pressed(MouseButton::Right)
-        || keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
-    let pointing = !ui.over_ui && !moving_camera;
-    let pressed = mouse.just_pressed(MouseButton::Left) && pointing;
-    if !mouse.pressed(MouseButton::Left) {
+    let modifiers = Modifiers::read(&keys);
+    let moving_camera = orbit.is_moving() || mouse.pressed(MouseButton::Right) || modifiers.alt;
+    let pressed = mouse.just_pressed(MouseButton::Left) && !ui.over_ui && !moving_camera;
+    let held = mouse.pressed(MouseButton::Left);
+    if !held {
         state.drag = None;
         state.stroking = false;
         if let Some(marquee) = state.marquee.take() {
@@ -153,26 +162,23 @@ fn interact(
         }
     }
     if pressed {
-        state.gestures += 1;
+        state.press = document.next_press();
     }
-    let gesture = state.gestures;
+    let button = Button {
+        pressed,
+        gesture: state.press,
+    };
 
     match *tool {
         Tool::Select => {
-            let additive = keys.any_pressed([
-                KeyCode::ShiftLeft,
-                KeyCode::ShiftRight,
-                KeyCode::ControlLeft,
-                KeyCode::ControlRight,
-            ]);
-            if pressed && !gizmo.busy() {
+            if button.pressed && !gizmo.busy() {
                 click(
                     &mut state,
                     &mut selected,
                     &document,
                     &cursor,
                     &window,
-                    additive,
+                    modifiers.adds(),
                     gizmo.mode,
                 );
             }
@@ -182,7 +188,7 @@ fn interact(
                 &selected,
                 &cursor,
                 &grid,
-                gesture,
+                button.gesture,
             );
             if let Some(marquee) = &mut state.marquee
                 && let Some(at) = window.cursor_position()
@@ -191,7 +197,7 @@ fn interact(
             }
         }
         Tool::Place(entry) => {
-            if let (true, Some(at)) = (pressed, cursor.snapped) {
+            if let (true, Some(at)) = (button.pressed, cursor.snapped) {
                 place(
                     entry,
                     at.xz(),
@@ -204,28 +210,50 @@ fn interact(
             }
         }
         Tool::Terrain => {
-            if pressed && cursor.ground.is_some() {
-                if keys.pressed(KeyCode::ControlLeft) {
-                    // Picks the height under the mouse, for the flattening brush.
-                    if let Some(ground) = cursor.ground {
-                        brush_settings.0.height = ground.y;
-                        status.say(format!("Flatten height: {:.2} m", ground.y));
-                    }
-                } else {
-                    state.stroking = true;
-                    document.checkpoint_press(gesture);
-                }
-            }
-            if state.stroking
-                && mouse.pressed(MouseButton::Left)
-                && let Some(ground) = cursor.ground
-                && let Some(terrain) = document.map.terrain.as_mut()
-                && brush::paint(terrain, &brush_settings.0, ground.xz(), time.delta_secs())
-            {
-                document.touch_city();
-                document.touch_objects();
-            }
+            paint_terrain(
+                &mut state,
+                &mut document,
+                &mut status,
+                &mut brush_settings.0,
+                &cursor,
+                button,
+                modifiers.ctrl,
+                time.delta_secs(),
+            );
         }
+    }
+}
+
+/// The terrain tool: a stroke while the button is held, or with Ctrl a height picked for the
+/// flattening brush.
+fn paint_terrain(
+    state: &mut Interaction,
+    document: &mut Document,
+    status: &mut Status,
+    brush: &mut Brush,
+    cursor: &Cursor,
+    button: Button,
+    picking_height: bool,
+    seconds: f32,
+) {
+    let Some(ground) = cursor.ground else {
+        return;
+    };
+    if button.pressed {
+        if picking_height {
+            brush.height = ground.y;
+            status.say(format!("Flatten height: {:.2} m", ground.y));
+        } else {
+            state.stroking = true;
+            document.checkpoint_press(button.gesture);
+        }
+    }
+    if state.stroking
+        && let Some(terrain) = document.map.terrain.as_mut()
+        && crate::brush::paint(terrain, brush, ground.xz(), seconds)
+    {
+        document.touch_city();
+        document.touch_objects();
     }
 }
 
@@ -380,10 +408,6 @@ fn place(
 /// Whether the key printed with this letter was just pressed, whatever the keyboard layout: on
 /// an AZERTY keyboard, Z is where a QWERTY one has W.
 pub(crate) fn letter(keys: &ButtonInput<Key>, letter: char) -> bool {
-    letter_pressed(keys, letter)
-}
-
-fn letter_pressed(keys: &ButtonInput<Key>, letter: char) -> bool {
     keys.get_just_pressed().any(|key| {
         matches!(key, Key::Character(typed)
             if typed.chars().all(|c| c.eq_ignore_ascii_case(&letter)) && !typed.is_empty())
@@ -394,15 +418,12 @@ fn letter_pressed(keys: &ButtonInput<Key>, letter: char) -> bool {
 struct Keys<'a> {
     physical: &'a ButtonInput<KeyCode>,
     letters: &'a ButtonInput<Key>,
+    modifiers: Modifiers,
 }
 
 impl Keys<'_> {
-    fn letter(&self, letter: char) -> bool {
-        letter_pressed(self.letters, letter)
-    }
-
-    fn pressed(&self, keys: [KeyCode; 2]) -> bool {
-        self.physical.any_pressed(keys)
+    fn letter(&self, wanted: char) -> bool {
+        letter(self.letters, wanted)
     }
 }
 
@@ -428,11 +449,11 @@ fn shortcuts(
     let keys = Keys {
         physical: &keys,
         letters: &letters,
+        modifiers: Modifiers::read(&keys),
     };
     // Whatever is gone from the document can't stay selected.
     selected.retain_valid(&document);
-    let control = keys.pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
-    if control {
+    if keys.modifiers.ctrl {
         control_keys(&keys, &mut document, &mut selected, &mut status);
         return;
     }
@@ -465,22 +486,40 @@ fn control_keys(
     selected: &mut Selected,
     status: &mut Status,
 ) {
-    let shift = keys.pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    let shift = keys.modifiers.shift;
     if keys.letter('z') && !shift {
-        let done = document.undo();
-        // What the indexes of the selection pointed at may not be there any more.
-        selected.clear();
-        status.say(if done { "Undone" } else { "Nothing to undo" });
+        undo_selection(document, selected, status);
     } else if keys.letter('y') || (shift && keys.letter('z')) {
-        let done = document.redo();
-        selected.clear();
-        status.say(if done { "Redone" } else { "Nothing to redo" });
+        redo_selection(document, selected, status);
     } else if keys.letter('a') {
         selected.replace(document.everything());
         status.say(format!("{} things selected", selected.len()));
     } else if keys.letter('d') && !selected.is_empty() {
         duplicate_selection(document, selected, status);
     }
+}
+
+/// Goes back one change. What the indexes of the selection pointed at may not be there any more:
+/// nothing stays selected.
+pub(crate) fn undo_selection(
+    document: &mut Document,
+    selected: &mut Selected,
+    status: &mut Status,
+) {
+    let done = document.undo();
+    selected.clear();
+    status.say(if done { "Undone" } else { "Nothing to undo" });
+}
+
+/// Does again the change that was undone (see [`undo_selection`]).
+pub(crate) fn redo_selection(
+    document: &mut Document,
+    selected: &mut Selected,
+    status: &mut Status,
+) {
+    let done = document.redo();
+    selected.clear();
+    status.say(if done { "Redone" } else { "Nothing to redo" });
 }
 
 /// Copies what is selected, and selects the copies.

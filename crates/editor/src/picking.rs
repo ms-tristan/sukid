@@ -1,6 +1,6 @@
 //! What the mouse points at: the ground under it, and what stands there.
 
-use bevy::math::{Dir3, Vec2, Vec3, Vec3Swizzles};
+use bevy::math::{Vec2, Vec3, Vec3Swizzles};
 use bevy::prelude::Ray3d;
 use sukid_shared::terrain::Terrain;
 
@@ -114,14 +114,16 @@ pub fn inside_box(
         .collect()
 }
 
-/// A ray from `origin` towards `target`.
-pub fn ray_towards(origin: Vec3, target: Vec3) -> Option<Ray3d> {
-    Some(Ray3d::new(origin, Dir3::new(target - origin).ok()?))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::math::Dir3;
+
+    /// A ray from `origin` towards `target`.
+    pub fn ray_towards(origin: Vec3, target: Vec3) -> Option<Ray3d> {
+        Some(Ray3d::new(origin, Dir3::new(target - origin).ok()?))
+    }
+
     use sukid_shared::city::{Element, Tree};
     use sukid_shared::props::PropKind;
 

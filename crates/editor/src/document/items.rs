@@ -1,4 +1,5 @@
-//! What is on the map, one thing at a time: finding it, moving it, turning it, adding and removing it.
+//! What is on the map, one thing at a time: finding it, moving it, turning it, adding it and
+//! removing it.
 
 use bevy::math::{Vec2, Vec3, Vec3Swizzles};
 use sukid_shared::city::{Bench, CouncilPalace, Element, Rooftops, Row, TownHall};
@@ -11,6 +12,7 @@ use super::{Document, Edge, MIN_BLOCK, MIN_ROW, RowEnd, Selection, Size, Turns};
 use crate::footprint::{self, Footprint};
 
 impl Document {
+    /// Whether this is still on the map: a selection outlives the changes that remove its thing.
     pub fn contains(&self, selection: Selection) -> bool {
         match selection {
             Selection::Element(i) => i < self.map.elements.len(),
@@ -22,7 +24,7 @@ impl Document {
 
     /// Where something stands, at ground level.
     pub fn position(&self, selection: Selection) -> Option<Vec3> {
-        let on_ground = |p: Vec2| Vec3::new(p.x, self.ground(p), p.y);
+        let on_ground = |p: Vec2| self.on_ground(p);
         match selection {
             Selection::Element(i) => {
                 let footprint = footprint::of(self.map.elements.get(i)?)?;
@@ -34,6 +36,7 @@ impl Document {
         }
     }
 
+    /// The ground an element covers.
     pub fn footprint(&self, selection: Selection) -> Option<Footprint> {
         match selection {
             Selection::Element(i) => footprint::of(self.map.elements.get(i)?),
@@ -272,7 +275,7 @@ impl Document {
     /// Moves something so that its middle is at `at` on the ground plane.
     pub fn move_to(&mut self, selection: Selection, at: Vec2) {
         if let Some(here) = self.position(selection) {
-            self.translate(selection, at - Vec2::new(here.x, here.z));
+            self.translate(selection, at - here.xz());
         }
     }
 
@@ -372,6 +375,7 @@ impl Document {
 
     // Adding to the map.
 
+    /// Adds an element to the city, in the place the order of the city asks.
     pub fn add_element(&mut self, element: Element) -> Selection {
         // The ground comes first, and the plaza right after it.
         let at = match element {
@@ -400,6 +404,7 @@ impl Document {
         }
     }
 
+    /// Puts a prop at `at`, resting on the ground.
     pub fn add_prop(&mut self, kind: PropKind, at: Vec2, yaw: f32) -> Selection {
         let position = Vec3::new(at.x, self.ground(at) + rest_height(kind, yaw), at.y);
         self.map.props.push(Placement {
@@ -411,12 +416,14 @@ impl Document {
         Selection::Prop(self.map.props.len() - 1)
     }
 
+    /// Puts a creature at `at`, which the server places on the ground when it starts.
     pub fn add_creature(&mut self, kind: NpcKind, at: Vec2, yaw: f32) -> Selection {
         self.map.creatures.push(Creature { kind, at, yaw });
         self.touch_objects();
         Selection::Creature(self.map.creatures.len() - 1)
     }
 
+    /// Adds a place for players to appear, on the ground at `at`.
     pub fn add_spawn(&mut self, at: Vec2) -> Selection {
         let position = Vec3::new(at.x, self.ground(at), at.y);
         self.map.spawns.push(position);
@@ -426,20 +433,8 @@ impl Document {
 
     /// Puts every prop on the ground again, at the height it rests on it. Returns how many moved.
     pub fn drop_props(&mut self) -> usize {
-        let mut moved = 0;
-        for i in 0..self.map.props.len() {
-            let prop = self.map.props[i];
-            let at = Vec2::new(prop.position.x, prop.position.z);
-            let y = self.ground(at) + rest_height(prop.kind, prop.yaw);
-            if (prop.position.y - y).abs() > 1e-3 {
-                self.map.props[i].position.y = y;
-                moved += 1;
-            }
-        }
-        if moved > 0 {
-            self.touch_objects();
-        }
-        moved
+        let props: Vec<Selection> = (0..self.map.props.len()).map(Selection::Prop).collect();
+        self.drop_many(&props)
     }
 
     /// Levels the terrain under an element, and a margin around it, to the height at its middle:
@@ -467,6 +462,7 @@ impl Document {
         Ok(())
     }
 
+    /// Flattens the ground: the map has no terrain any more.
     pub fn remove_terrain(&mut self) {
         self.map.terrain = None;
         self.touch_all();
@@ -476,14 +472,11 @@ impl Document {
     pub fn resize(&mut self, half_extent: Vec2) {
         self.map.half_extent = half_extent;
         if let Some(old) = &self.map.terrain
-            && let Ok(mut new) = Terrain::covering(half_extent, old.cell())
+            && let Ok(covering) = Terrain::covering(half_extent, old.cell())
+            && let Ok(resampled) =
+                old.resampled(covering.cell(), covering.columns(), covering.rows())
         {
-            for row in 0..new.rows() {
-                for column in 0..new.columns() {
-                    new.set_node(column, row, old.height_at(new.node_position(column, row)));
-                }
-            }
-            self.map.terrain = Some(new);
+            self.map.terrain = Some(resampled);
         }
         self.touch_all();
     }
@@ -551,7 +544,7 @@ fn translate_element(element: &mut Element, by: Vec2) {
 
 /// A quarter turn on the spot, for what has a facing. Returns whether there was one.
 fn rotate_element(element: &mut Element) -> bool {
-    let quarter = |v: Vec2| Vec2::new(-v.y, v.x);
+    let quarter = Vec2::perp;
     match element {
         Element::Row(Row { start, end, facing }) => {
             let middle = (*start + *end) / 2.0;

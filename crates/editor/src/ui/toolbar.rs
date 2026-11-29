@@ -8,7 +8,7 @@ use super::dialogs::{Dialog, Then};
 use super::{Editor, Panels, inspector, theme, widgets};
 use crate::camera::CameraRequest;
 use crate::gizmo::{Mode, limitation};
-use crate::interaction::{delete_selection, duplicate_selection};
+use crate::interaction::{delete_selection, duplicate_selection, redo_selection, undo_selection};
 use crate::state::Tool;
 use crate::validate::Severity;
 
@@ -113,10 +113,10 @@ fn file_menu(ui: &mut egui::Ui, editor: &mut Editor<'_>, panels: &mut Panels) {
 
 fn edit_menu(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
     if item(ui, "Undo", "Ctrl+Z", editor.document.can_undo()) {
-        undo(editor);
+        undo_selection(editor.document, editor.selected, editor.status);
     }
     if item(ui, "Redo", "Ctrl+Y", editor.document.can_redo()) {
-        redo(editor);
+        redo_selection(editor.document, editor.selected, editor.status);
     }
     ui.separator();
     let some = !editor.selected.is_empty();
@@ -124,10 +124,10 @@ fn edit_menu(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
         editor.selected.replace(editor.document.everything());
     }
     if item(ui, "Duplicate", "Ctrl+D", some) {
-        duplicate(editor);
+        duplicate_selection(editor.document, editor.selected, editor.status);
     }
     if item(ui, "Delete", "Del", some) {
-        delete(editor);
+        delete_selection(editor.document, editor.selected, editor.status);
     }
     if item(ui, "Deselect", "Esc", some) {
         editor.selected.clear();
@@ -157,25 +157,6 @@ fn view_menu(ui: &mut egui::Ui, editor: &mut Editor<'_>, air: &mut Air) {
     {
         *air = if hazy { Air::Hazy } else { Air::Clear };
     }
-}
-
-fn duplicate(editor: &mut Editor<'_>) {
-    duplicate_selection(editor.document, editor.selected, editor.status);
-}
-
-fn delete(editor: &mut Editor<'_>) {
-    delete_selection(editor.document, editor.selected, editor.status);
-}
-
-/// What the selection's indexes pointed at may not be there any more: nothing stays selected.
-fn undo(editor: &mut Editor<'_>) {
-    editor.document.undo();
-    editor.selected.clear();
-}
-
-fn redo(editor: &mut Editor<'_>) {
-    editor.document.redo();
-    editor.selected.clear();
 }
 
 /// The row of tools. It wraps onto a second row in a narrow window.
@@ -225,14 +206,14 @@ fn transform_tools(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
         .on_hover_text("Ctrl+D")
         .clicked()
     {
-        duplicate(editor);
+        duplicate_selection(editor.document, editor.selected, editor.status);
     }
     if ui
         .add_enabled(has, egui::Button::new("Delete"))
         .on_hover_text("Del")
         .clicked()
     {
-        delete(editor);
+        delete_selection(editor.document, editor.selected, editor.status);
     }
 }
 
@@ -242,14 +223,14 @@ fn history_tools(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
         .on_hover_text("Ctrl+Z")
         .clicked()
     {
-        undo(editor);
+        undo_selection(editor.document, editor.selected, editor.status);
     }
     if ui
         .add_enabled(editor.document.can_redo(), egui::Button::new("Redo"))
         .on_hover_text("Ctrl+Y, or Ctrl+Shift+Z")
         .clicked()
     {
-        redo(editor);
+        redo_selection(editor.document, editor.selected, editor.status);
     }
 }
 

@@ -16,8 +16,10 @@ pub enum Mode {
 }
 
 impl Mode {
+    /// Every brush, in the order of the panel.
     pub const ALL: [Self; 4] = [Self::Raise, Self::Lower, Self::Smooth, Self::Flatten];
 
+    /// What the panel calls it.
     pub fn label(self) -> &'static str {
         match self {
             Self::Raise => "Raise",
@@ -29,6 +31,7 @@ impl Mode {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+/// The brush of the terrain tool: what it does, how far it reaches and how hard.
 pub struct Brush {
     pub mode: Mode,
     /// In meters.
@@ -53,7 +56,7 @@ impl Default for Brush {
 
 /// How much of its effect a brush has at `distance` from its center: full in the middle, none at
 /// the edge, smooth in between.
-pub fn falloff(distance: f32, radius: f32) -> f32 {
+fn falloff(distance: f32, radius: f32) -> f32 {
     let t = (distance / radius).clamp(0.0, 1.0);
     let s = 1.0 - t * t;
     s * s
@@ -100,8 +103,8 @@ pub fn paint(terrain: &mut Terrain, brush: &Brush, center: Vec2, dt: f32) -> boo
 }
 
 /// Levels the ground under `area` and `margin` meters around it to `height`, with the samples just
-/// beyond it eased towards the old ground (levelling again widens the ease a little): what a building needs to stand on. Returns whether the
-/// ground changed.
+/// beyond it eased towards the old ground (levelling again widens the ease a little): what a
+/// building needs to stand on. Returns whether the ground changed.
 pub fn level(terrain: &mut Terrain, area: &Footprint, margin: f32, height: f32) -> bool {
     let before = terrain.clone();
     let ease = terrain.cell() * 2.0;
