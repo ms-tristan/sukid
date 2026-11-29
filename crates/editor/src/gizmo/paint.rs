@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use core::f32::consts::TAU;
 
 use super::layout::{self, Handle, RING};
-use super::{Gizmo, arm};
+use super::{Gizmo, HandleGizmos, arm};
 use crate::camera::EditorCamera;
 use crate::document::{Document, Turns};
 use crate::state::{Selected, Tool};
@@ -19,7 +19,7 @@ pub(super) fn draw(
     selected: Res<Selected>,
     tool: Res<Tool>,
     camera: Single<(&Camera, &GlobalTransform, &Projection), With<EditorCamera>>,
-    mut gizmos: Gizmos,
+    mut gizmos: Gizmos<HandleGizmos>,
 ) {
     let (camera, transform, projection) = *camera;
     let items = selected.items();
@@ -66,7 +66,7 @@ pub(super) fn draw(
 
 /// The ring of the rotation handle, with a notch every 30 degrees (every 90 for what only turns
 /// by quarters, so that the steps show).
-fn ring(gizmos: &mut Gizmos, at: Vec3, radius: f32, quarters: bool, color: Color) {
+fn ring(gizmos: &mut Gizmos<HandleGizmos>, at: Vec3, radius: f32, quarters: bool, color: Color) {
     let point = |angle: f32, scale: f32| {
         at + Vec3::new(angle.cos(), 0.15, angle.sin())
             * Vec3::new(radius * scale, 1.0, radius * scale)

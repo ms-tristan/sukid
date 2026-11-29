@@ -173,6 +173,7 @@ fn interact(
                     &cursor,
                     &window,
                     additive,
+                    gizmo.mode,
                 );
             }
             drag_selection(
@@ -229,7 +230,7 @@ fn interact(
 }
 
 /// A click with the select tool: on a thing, it selects it (Shift or Ctrl toggles it in and out of
-/// what is selected) and takes it to drag; on nothing, it starts a box.
+/// what is selected) and, in move mode, takes it to drag; on nothing, it starts a box.
 fn click(
     state: &mut Interaction,
     selected: &mut Selected,
@@ -237,6 +238,7 @@ fn click(
     cursor: &Cursor,
     window: &Window,
     additive: bool,
+    mode: Mode,
 ) {
     let Some(hit) = cursor.hover else {
         state.marquee = window.cursor_position().map(|at| Marquee {
@@ -252,9 +254,10 @@ fn click(
         // Taking one of a group keeps the group: it all moves together.
         selected.select(hit);
     }
+    // Only the move mode moves things: the select mode is for looking round without a risk.
     state.drag = cursor
         .ground
-        .filter(|_| selected.contains(hit))
+        .filter(|_| selected.contains(hit) && mode == Mode::Move)
         .and_then(|ground| {
             let at = document.position(hit)?;
             Some(Drag {

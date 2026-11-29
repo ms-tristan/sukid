@@ -87,7 +87,7 @@ fn group_specs(document: &Document, items: &[Selection], mode: Mode, arm: f32) -
                 add(Handle::Ring, at + Vec3::NEG_Z * arm * RING);
             }
         }
-        Mode::Scale => {}
+        Mode::Select | Mode::Scale => {}
     }
     specs
 }
@@ -100,6 +100,7 @@ fn single_specs(document: &Document, selection: Selection, mode: Mode, arm: f32)
     let mut specs = Vec::new();
     let mut add = |handle, at| specs.push(Spec { handle, at });
     match mode {
+        Mode::Select => {}
         Mode::Move => {
             add(Handle::Free, at);
             add(Handle::AxisX, at + Vec3::X * arm);
@@ -207,7 +208,7 @@ pub fn limitation(document: &Document, items: &[Selection], mode: Mode) -> Optio
         [] => None,
         [single] => single_limitation(document, *single, mode),
         group => match mode {
-            Mode::Move => None,
+            Mode::Select | Mode::Move => None,
             Mode::Rotate => (!group.iter().copied().any(orbits))
                 .then(|| "None of them has a facing to turn: the game decides it".to_owned()),
             Mode::Scale => Some(
@@ -221,6 +222,7 @@ pub fn limitation(document: &Document, items: &[Selection], mode: Mode) -> Optio
 fn single_limitation(document: &Document, selection: Selection, mode: Mode) -> Option<String> {
     let name = document.describe(selection);
     match mode {
+        Mode::Select => None,
         Mode::Move => document
             .position(selection)
             .is_none()
@@ -284,6 +286,16 @@ mod tests {
             [Handle::RowEnd(RowEnd::Start), Handle::RowEnd(RowEnd::End)]
         );
         assert_eq!(handles(Mode::Rotate), [Handle::Ring]);
+    }
+
+    #[test]
+    fn the_select_mode_has_no_handles_and_nothing_to_refuse() {
+        let (document, row) = document_with(row());
+        assert!(specs(&document, &[row], Mode::Select, 5.0).is_empty());
+        assert!(limitation(&document, &[row], Mode::Select).is_none());
+        // It is the mode the editor starts in, so that nothing moves by accident.
+        assert_eq!(Mode::default(), Mode::Select);
+        assert_eq!(super::super::Gizmo::default().mode, Mode::Select);
     }
 
     #[test]

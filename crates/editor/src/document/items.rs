@@ -7,7 +7,7 @@ use sukid_shared::npc::NpcKind;
 use sukid_shared::props::PropKind;
 use sukid_shared::terrain::Terrain;
 
-use super::{Document, Edge, MIN_BLOCK, MIN_ROW, RowEnd, Selection, Turns};
+use super::{Document, Edge, MIN_BLOCK, MIN_ROW, RowEnd, Selection, Size, Turns};
 use crate::footprint::{self, Footprint};
 
 impl Document {
@@ -266,6 +266,48 @@ impl Document {
                 Edge::South => block.z1 = to,
             }
             self.touch_city();
+        }
+    }
+
+    /// Moves something so that its middle is at `at` on the ground plane.
+    pub fn move_to(&mut self, selection: Selection, at: Vec2) {
+        if let Some(here) = self.position(selection) {
+            self.translate(selection, at - Vec2::new(here.x, here.z));
+        }
+    }
+
+    /// How big something is.
+    pub fn size(&self, selection: Selection) -> Size {
+        let Selection::Element(index) = selection else {
+            return Size::Fixed;
+        };
+        match self.map.elements.get(index) {
+            Some(Element::Row(row)) => Size::Length(row.start.distance(row.end)),
+            Some(Element::Rooftops(block)) => Size::Area(Vec2::new(
+                (block.x1 - block.x0).abs(),
+                (block.z1 - block.z0).abs(),
+            )),
+            _ => Size::Fixed,
+        }
+    }
+
+    /// Resizes what can be resized, from its west and north sides or its start: a row keeps its
+    /// direction, a block its corner. What isn't allowed (too short, too small) is ignored, and
+    /// so is a size of the wrong kind.
+    pub fn set_size(&mut self, selection: Selection, size: Size) {
+        let Selection::Element(index) = selection else {
+            return;
+        };
+        match (self.map.elements.get(index).copied(), size) {
+            (Some(Element::Row(row)), Size::Length(length)) => {
+                let direction = (row.end - row.start).normalize_or_zero();
+                self.set_row_end(index, RowEnd::End, row.start + direction * length);
+            }
+            (Some(Element::Rooftops(block)), Size::Area(area)) => {
+                self.set_edge(index, Edge::East, block.x0 + area.x);
+                self.set_edge(index, Edge::South, block.z0 + area.y);
+            }
+            _ => {}
         }
     }
 
@@ -572,6 +614,46 @@ mod tests {
             unreachable!()
         };
         assert_eq!(moved.start, Vec2::new(11.0, -8.0));
+    }
+
+    #[test]
+    fn something_can_be_put_where_its_numbers_say() {
+        let mut doc = document();
+        let prop = doc.add_prop(PropKind::Crate, Vec2::new(5.0, 5.0), 0.0);
+        doc.move_to(prop, Vec2::new(-12.0, 30.0));
+        let at = doc.position(prop).unwrap();
+        assert_eq!((at.x, at.z), (-12.0, 30.0));
+    }
+
+    #[test]
+    fn rows_and_blocks_have_a_size_the_rest_does_not() {
+        let mut doc = document();
+        let row = doc.add_element(Element::Row(Row {
+            start: Vec2::new(0.0, 0.0),
+            end: Vec2::new(20.0, 0.0),
+            facing: Vec2::Y,
+        }));
+        assert_eq!(doc.size(row), Size::Length(20.0));
+        doc.set_size(row, Size::Length(32.0));
+        assert_eq!(doc.size(row), Size::Length(32.0));
+        // Too short to be a row: ignored.
+        doc.set_size(row, Size::Length(1.0));
+        assert_eq!(doc.size(row), Size::Length(32.0));
+        let block = doc.add_element(Element::Rooftops(Rooftops {
+            x0: 0.0,
+            x1: 30.0,
+            z0: 0.0,
+            z1: 20.0,
+        }));
+        assert_eq!(doc.size(block), Size::Area(Vec2::new(30.0, 20.0)));
+        doc.set_size(block, Size::Area(Vec2::new(44.0, 26.0)));
+        assert_eq!(doc.size(block), Size::Area(Vec2::new(44.0, 26.0)));
+        // A size of the wrong kind, and what has none.
+        doc.set_size(block, Size::Length(5.0));
+        assert_eq!(doc.size(block), Size::Area(Vec2::new(44.0, 26.0)));
+        let tree = doc.add_element(Element::Tree(Tree { at: Vec2::ZERO }));
+        assert_eq!(doc.size(tree), Size::Fixed);
+        assert_eq!(doc.size(Selection::Spawn(0)), Size::Fixed);
     }
 
     #[test]

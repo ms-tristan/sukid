@@ -37,6 +37,17 @@ pub enum Edge {
     South,
 }
 
+/// How big something is, and whether that can be changed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Size {
+    /// The game's code decides it: a tree, a barrel, a fountain.
+    Fixed,
+    /// How long a row of houses is, in meters.
+    Length(f32),
+    /// How wide (along `x`) and how deep (along `z`) a block of rooftops is, in meters.
+    Area(Vec2),
+}
+
 /// How something turns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Turns {

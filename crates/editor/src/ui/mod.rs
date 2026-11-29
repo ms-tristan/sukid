@@ -11,6 +11,7 @@ mod inspector;
 mod status;
 mod theme;
 mod toolbar;
+mod transform;
 mod widgets;
 
 use bevy::ecs::system::SystemParam;

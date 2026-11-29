@@ -28,8 +28,18 @@ const REACH_PIXELS: f32 = 96.0;
 /// How close the mouse must be to a handle to take it, in pixels.
 const GRAB_PIXELS: f32 = 14.0;
 
+/// The gizmo group of the handles, drawn over everything: a handle inside a big building must
+/// still be seen, and so grabbed.
+#[derive(Default, Reflect, GizmoConfigGroup)]
+pub struct HandleGizmos;
+
+/// How wide the handles' lines are, in pixels.
+const HANDLE_LINE_WIDTH: f32 = 3.0;
+
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Gizmo>();
+    app.init_gizmo_group::<HandleGizmos>();
+    app.add_systems(Startup, draw_handles_on_top);
     app.add_systems(
         Update,
         (handles, paint::draw)
@@ -38,20 +48,31 @@ pub(super) fn plugin(app: &mut App) {
     );
 }
 
-/// What the handles do.
+/// Makes the handles' lines wide, and visible through whatever is in front of them.
+fn draw_handles_on_top(mut store: ResMut<GizmoConfigStore>) {
+    let (config, _) = store.config_mut::<HandleGizmos>();
+    // The least depth bias there is: in front of everything.
+    config.depth_bias = -1.0;
+    config.line.width = HANDLE_LINE_WIDTH;
+}
+
+/// What the handles do. `Select` has none: it is for looking round and picking things, without
+/// any risk of moving one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     #[default]
+    Select,
     Move,
     Rotate,
     Scale,
 }
 
 impl Mode {
-    pub const ALL: [Self; 3] = [Self::Move, Self::Rotate, Self::Scale];
+    pub const ALL: [Self; 4] = [Self::Select, Self::Move, Self::Rotate, Self::Scale];
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::Select => "Select",
             Self::Move => "Move",
             Self::Rotate => "Rotate",
             Self::Scale => "Scale",
@@ -61,6 +82,7 @@ impl Mode {
     /// The letter of the key that picks it.
     pub fn key(self) -> char {
         match self {
+            Self::Select => 'Q',
             Self::Move => 'W',
             Self::Rotate => 'E',
             Self::Scale => 'R',
@@ -69,6 +91,9 @@ impl Mode {
 
     pub fn hint(self) -> &'static str {
         match self {
+            Self::Select => {
+                "Click to select, Shift+click to add, drag a box round several. Nothing moves."
+            }
             Self::Move => {
                 "Drag the arrows to move along an axis, the square to move freely; props also \
                  have an arrow up."

@@ -348,7 +348,7 @@ the `Map` the server loads (see [Netcode](#netcode)). `F1` lists every control i
 | Click | Select (the list on the right works too; double-click goes there) |
 | `Shift`+click, drag a box | Add or remove one thing, or select everything inside a box (`Shift` adds to the selection) |
 | `Ctrl+A`, `Esc` | Select everything, select nothing |
-| `W` / `E` / `R` | Move / Rotate / Scale handles on the selection |
+| `Q` / `W` / `E` / `R` | Select (the default: nothing moves) / Move / Rotate / Scale handles on the selection |
 | Click a card of the drawer | Arm it: click on the map to place, `Q` `E` turn it, `F` flips a row's street side, `Esc` stops |
 | `2`, then left button held | Paint the terrain: raise, lower, smooth or flatten; `[` `]` resize the brush; `Ctrl`+click picks a height |
 | `Delete`, `Ctrl+D` | Delete, duplicate the selection |

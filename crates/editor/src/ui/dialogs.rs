@@ -411,7 +411,10 @@ const CONTROLS: Controls = &[
                 "Add or remove one  /  select everything inside a box",
             ),
             ("Ctrl+A  /  Esc", "Select everything  /  select nothing"),
-            ("W  /  E  /  R", "Move  /  Rotate  /  Scale handles"),
+            (
+                "Q  /  W  /  E  /  R",
+                "Select (the default: nothing moves)  /  Move  /  Rotate  /  Scale handles",
+            ),
             (
                 "Click a card of the drawer",
                 "Place it: click on the map, Q/E turn, Esc stops",

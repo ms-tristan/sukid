@@ -1,14 +1,14 @@
 //! The right-hand panel: the selection's fields, the terrain brush, the map's settings, its
 //! problems and everything it holds.
 
-use bevy::math::{Vec2, Vec3};
+use bevy::math::Vec2;
 use bevy_egui::egui::{self, RichText};
-use sukid_shared::city::{Awning, CouncilPalace, Element, TownHall};
+use sukid_shared::city::{Awning, Element};
 use sukid_shared::npc::NpcKind;
 use sukid_shared::props::PropKind;
 use sukid_shared::terrain::{DEFAULT_CELL, MAX_SAMPLES};
 
-use super::{Editor, theme, widgets};
+use super::{Editor, theme, transform, widgets};
 use crate::brush::Mode as BrushMode;
 use crate::camera::CameraRequest;
 use crate::document::{Selection, element_label, rest_height};
@@ -97,13 +97,13 @@ fn one(ui: &mut egui::Ui, editor: &mut Editor<'_>, chosen: Selection) {
     widgets::hint(ui, kind_of(chosen));
     ui.add_space(2.0);
 
-    let now = editor.now;
     let gesture = gesture(chosen);
+    transform::show(ui, editor, chosen, gesture);
     let edited = match chosen {
         Selection::Element(i) => element_fields(ui, editor, i, gesture),
-        Selection::Prop(i) => prop_fields(ui, editor, i, gesture, now),
-        Selection::Creature(i) => creature_fields(ui, editor, i, gesture, now),
-        Selection::Spawn(i) => spawn_fields(ui, editor, i, gesture, now),
+        Selection::Prop(i) => prop_fields(ui, editor, i, gesture),
+        Selection::Creature(i) => creature_fields(ui, editor, i, gesture),
+        Selection::Spawn(_) => None,
     };
     if let Some(city) = edited {
         if city {
@@ -211,7 +211,8 @@ fn actions(ui: &mut egui::Ui, editor: &mut Editor<'_>, chosen: Selection) {
     }
 }
 
-/// Fields of an element. Returns `Some(true)` if it changed.
+/// What is particular to an element (its transform is in [`transform`]). Returns `Some(true)` if
+/// it changed.
 fn element_fields(
     ui: &mut egui::Ui,
     editor: &mut Editor<'_>,
@@ -220,6 +221,13 @@ fn element_fields(
 ) -> Option<bool> {
     let original = editor.document.map.elements[index];
     let mut element = original;
+    let particular = matches!(
+        element,
+        Element::Row(_) | Element::Stall(_) | Element::Lantern(_)
+    );
+    if particular {
+        ui.add_space(2.0);
+    }
     widgets::rows(ui, "element", |ui| match &mut element {
         Element::Row(row) => {
             widgets::row(ui, "From", |ui| widgets::ground_point(ui, &mut row.start));
@@ -232,33 +240,7 @@ fn element_fields(
                 flip
             });
         }
-        Element::Rooftops(block) => {
-            widgets::row(ui, "West / east", |ui| {
-                let west = widgets::meters(ui, &mut block.x0, 0.5);
-                west | widgets::meters(ui, &mut block.x1, 0.5)
-            });
-            widgets::row(ui, "North / south", |ui| {
-                let north = widgets::meters(ui, &mut block.z0, 0.5);
-                north | widgets::meters(ui, &mut block.z1, 0.5)
-            });
-        }
-        Element::TownHall(TownHall { x, z }) | Element::CouncilPalace(CouncilPalace { x, z }) => {
-            widgets::row(ui, "Position", |ui| {
-                let mut at = Vec2::new(*x, *z);
-                let changed = widgets::ground_point(ui, &mut at);
-                (*x, *z) = (at.x, at.y);
-                changed
-            });
-        }
-        Element::Fountain(fountain) => {
-            widgets::row(ui, "Position", |ui| {
-                widgets::ground_point(ui, &mut fountain.center)
-            });
-        }
         Element::Stall(stall) => {
-            widgets::row(ui, "Position", |ui| {
-                widgets::ground_point(ui, &mut stall.at)
-            });
             widgets::row(ui, "Awning", |ui| {
                 let red = ui
                     .selectable_value(&mut stall.awning, Awning::Red, "Red")
@@ -268,34 +250,13 @@ fn element_fields(
                     .changed()
             });
         }
-        Element::Bench(bench) => {
-            widgets::row(ui, "Position", |ui| {
-                widgets::ground_point(ui, &mut bench.at)
-            });
-            widgets::row(ui, "Facing", |ui| {
-                let turn = ui.button("Turn a quarter").clicked();
-                if turn {
-                    bench.facing = Vec2::new(-bench.facing.y, bench.facing.x);
-                }
-                turn
-            });
-        }
-        Element::Tree(tree) => {
-            widgets::row(ui, "Position", |ui| widgets::ground_point(ui, &mut tree.at));
-        }
         Element::Lantern(lantern) => {
-            widgets::row(ui, "Position", |ui| {
-                widgets::ground_point(ui, &mut lantern.at)
-            });
             widgets::row(ui, "Light", |ui| {
                 ui.checkbox(&mut lantern.lit, "Lights its surroundings")
                     .changed()
             });
         }
-        _ => {
-            ui.label("Laid out for the town square");
-            ui.end_row();
-        }
+        _ => {}
     });
     (element != original).then(|| {
         editor.document.checkpoint(gesture, editor.now);
@@ -304,27 +265,17 @@ fn element_fields(
     })
 }
 
+/// What is particular to a prop: which one it is, and putting it back on the ground.
 fn prop_fields(
     ui: &mut egui::Ui,
     editor: &mut Editor<'_>,
     index: usize,
     gesture: u64,
-    now: f64,
 ) -> Option<bool> {
     let original = editor.document.map.props[index];
     let mut prop = original;
     widgets::rows(ui, "prop", |ui| {
         widgets::row(ui, "Kind", |ui| prop_kind_box(ui, &mut prop.kind));
-        widgets::row(ui, "Position", |ui| {
-            ui.label("x");
-            let x = widgets::meters(ui, &mut prop.position.x, 0.5);
-            ui.label("z");
-            x | widgets::meters(ui, &mut prop.position.z, 0.5)
-        });
-        widgets::row(ui, "Height", |ui| {
-            widgets::meters(ui, &mut prop.position.y, 0.1)
-        });
-        widgets::row(ui, "Facing", |ui| widgets::angle(ui, &mut prop.yaw));
     });
     if ui
         .button("Drop on the ground")
@@ -335,50 +286,27 @@ fn prop_fields(
         prop.position.y = editor.document.ground(at) + rest_height(prop.kind, prop.yaw);
     }
     (prop != original).then(|| {
-        editor.document.checkpoint(gesture, now);
+        editor.document.checkpoint(gesture, editor.now);
         editor.document.map.props[index] = prop;
         false
     })
 }
 
+/// What is particular to a creature: which one it is.
 fn creature_fields(
     ui: &mut egui::Ui,
     editor: &mut Editor<'_>,
     index: usize,
     gesture: u64,
-    now: f64,
 ) -> Option<bool> {
     let original = editor.document.map.creatures[index];
     let mut creature = original;
     widgets::rows(ui, "creature", |ui| {
         widgets::row(ui, "Kind", |ui| creature_kind_box(ui, &mut creature.kind));
-        widgets::row(ui, "Position", |ui| {
-            widgets::ground_point(ui, &mut creature.at)
-        });
-        widgets::row(ui, "Facing", |ui| widgets::angle(ui, &mut creature.yaw));
     });
     (creature != original).then(|| {
-        editor.document.checkpoint(gesture, now);
+        editor.document.checkpoint(gesture, editor.now);
         editor.document.map.creatures[index] = creature;
-        false
-    })
-}
-
-fn spawn_fields(
-    ui: &mut egui::Ui,
-    editor: &mut Editor<'_>,
-    index: usize,
-    gesture: u64,
-    now: f64,
-) -> Option<bool> {
-    let original = editor.document.map.spawns[index];
-    let mut at = Vec2::new(original.x, original.z);
-    widgets::rows(ui, "spawn", |ui| {
-        widgets::row(ui, "Position", |ui| widgets::ground_point(ui, &mut at));
-    });
-    (at != Vec2::new(original.x, original.z)).then(|| {
-        editor.document.checkpoint(gesture, now);
-        editor.document.map.spawns[index] = Vec3::new(at.x, editor.document.ground(at), at.y);
         false
     })
 }
