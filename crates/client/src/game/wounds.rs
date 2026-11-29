@@ -14,7 +14,7 @@ use crate::audio::{PlaySound, SoundEffect, distance_volume};
 use bevy::math::ops;
 use bevy::prelude::*;
 use core::f32::consts::TAU;
-use sukid_shared::arena;
+use sukid_shared::arena::Arena;
 use sukid_shared::city::rng::Rng;
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::player::{self, GRAVITY};
@@ -202,6 +202,7 @@ fn fly(
     mut droplets: Query<(Entity, &mut Droplet, &mut Transform)>,
     assets: Res<WoundAssets>,
     decals: Res<DecalMesh>,
+    arena: Res<Arena>,
     mut rng: Local<Option<Rng>>,
     mut commands: Commands,
 ) {
@@ -209,13 +210,14 @@ fn fly(
     let rng = rng.get_or_insert_with(|| Rng::new(0x57a1));
     for (entity, mut droplet, mut transform) in &mut droplets {
         droplet.age += dt;
-        let ground = arena::ground(transform.translation + Vec3::Y * 0.05);
+        let ground = arena.ground(transform.translation + Vec3::Y * 0.05);
         if let Some(landed) = step(&mut droplet, &mut transform, ground, dt) {
             commands.entity(entity).despawn();
             if landed && droplet.stains {
                 let size = rng.range(STAIN_SIZE.0, STAIN_SIZE.1);
                 let yaw = rng.range(0.0, TAU);
                 commands.spawn(decals.decal(
+                    &arena,
                     assets.pool.clone(),
                     transform.translation,
                     size,

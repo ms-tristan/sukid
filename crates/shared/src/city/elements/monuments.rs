@@ -3,16 +3,18 @@
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use crate::city::{Paint, Shape};
 
-use super::Element;
+use super::Build;
 use crate::city::builder::CityBuilder;
 
 /// North of the square, the town hall. Its ground floor has a vaulted
 /// passage the north avenue goes through, with arcaded loggias on both sides; above it rise four great storeys,
 /// the last one opening onto the balcony where the statue stands; the stair turrets on the corners lead up to it.
 /// The sizes below mirror the Blender model, for the colliders.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TownHall {
     pub z: f32,
 }
@@ -35,7 +37,7 @@ impl TownHall {
     const STEP_RUN: f32 = 0.5;
 }
 
-impl Element for TownHall {
+impl Build for TownHall {
     fn build(&self, b: &mut CityBuilder) {
         let z = self.z;
         b.prop("town_hall", Transform::from_xyz(0.0, 0.0, z));
@@ -188,11 +190,12 @@ impl TownHall {
 
 /// The Council palace, at the end of the north avenue: a nave, two spired towers and a central spire that
 /// dominate the whole city.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CouncilPalace {
     pub z: f32,
 }
 
-impl Element for CouncilPalace {
+impl Build for CouncilPalace {
     fn build(&self, b: &mut CityBuilder) {
         let g = b.group(Transform::from_xyz(0.0, 0.0, self.z));
         let stone = Paint::Stone;

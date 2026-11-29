@@ -5,6 +5,7 @@ use super::locomotion::{Locomotion, free_ground, ground_near, street};
 use super::senses::{Creature, Crowd, What};
 use super::{Behavior, Goal, Intent, Me};
 use bevy::prelude::*;
+use sukid_shared::arena::Arena;
 use sukid_shared::city::rng::Rng;
 use sukid_shared::npc::{Activity, NpcKind};
 
@@ -51,11 +52,11 @@ impl Behavior for Cat {
         Locomotion::Paws
     }
 
-    fn habitat(rng: &mut Rng) -> Vec3 {
+    fn habitat(_: &Arena, rng: &mut Rng) -> Vec3 {
         street(rng)
     }
 
-    fn think(&mut self, me: &Me, crowd: &Crowd, rng: &mut Rng) -> Intent {
+    fn think(&mut self, me: &Me<'_>, crowd: &Crowd, rng: &mut Rng) -> Intent {
         let asleep = matches!(self, Self::Sleeping { .. });
         if let Some(threat) = fright(me, crowd, asleep) {
             *self = Self::Fleeing {
@@ -142,7 +143,7 @@ fn run_from(me: &Me, threat: &Creature) -> Intent {
     // Blocked, it turns aside rather than pressing against the wall.
     let away = if me.blocked { away.perp() } else { away };
     let ahead = me.feet.xz() + away * RUN_AHEAD;
-    let to = free_ground(ahead).unwrap_or(me.feet + Vec3::new(away.x, 0.0, away.y));
+    let to = free_ground(me.arena, ahead).unwrap_or(me.feet + Vec3::new(away.x, 0.0, away.y));
     Intent::new(
         Activity::Run,
         Goal::Walk {
@@ -159,7 +160,7 @@ fn stroll(me: &Me, rng: &mut Rng) -> Cat {
     } else {
         me.feet
     };
-    match ground_near(around, STROLL.0, STROLL.1, rng) {
+    match ground_near(me.arena, around, STROLL.0, STROLL.1, rng) {
         Some(to) => Cat::Strolling { to },
         None => Cat::Sitting {
             left: rng.range(SIT_TIME.0, SIT_TIME.1),
@@ -174,8 +175,9 @@ mod tests {
 
     const AVENUE: Vec3 = Vec3::new(2.0, 0.0, 110.0);
 
-    fn me(petted: bool) -> Me {
+    fn me(petted: bool) -> Me<'static> {
         Me {
+            arena: crate::town_square(),
             entity: Entity::from_raw_u32(1).unwrap(),
             feet: AVENUE,
             home: AVENUE,

@@ -188,6 +188,7 @@ mod tests {
     use bevy::time::TimeUpdateStrategy;
     use lightyear::prelude::PeerId;
     use sukid_shared::config::TICK_DURATION;
+    use sukid_shared::map::{LoadMap, Map};
     use sukid_shared::npc::{Npc, NpcKind};
     use sukid_shared::props::PropPlugin;
     use sukid_shared::ragdoll::{HumanPart, Remains, Skeleton};
@@ -198,6 +199,8 @@ mod tests {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(TICK_DURATION));
         app.insert_resource(Time::<Fixed>::from_duration(TICK_DURATION));
         app.add_plugins((crate::physics::plugin, PropPlugin, plugin));
+        // Open, flat ground: bodies fall on the floor and nothing else.
+        LoadMap(Map::empty(Vec2::splat(200.0))).apply(app.world_mut());
         app.finish();
         app.cleanup();
         app

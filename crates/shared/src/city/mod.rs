@@ -1,32 +1,33 @@
-//! The town square and the city around it, at real scale (1 unit = 1 meter).
+//! The city a map describes, at real scale (1 unit = 1 meter).
 //!
-//! The square is about 120 × 86 m, with a boulevard around it and four avenues lined with houses.
-//! `CityPlan` (layout) lists the `Element`s; each element builds itself into the `CityBuilder`.
-//! The builder keeps the colliders (`Solid`s) and hands everything visible to a [`Canvas`]:
-//! - the server and the simulation use no canvas, only the colliders (see [`solids`]);
+//! A [`Map`] lists [`Element`]s; each element builds itself into the `CityBuilder`, which keeps
+//! the colliders ([`Solid`]s) and the perches, and hands everything visible to a [`Canvas`]:
+//! - the simulation uses no canvas, only the colliders (see [`crate::arena::Arena`]);
 //! - the client's canvas turns shapes and models into meshes.
 //!
-//! The layout is deterministic (seeded random generator), and the colliders never depend on what
-//! the canvas does, so every machine computes the same city.
+//! The details are random but seeded by the map, and the colliders never depend on what the
+//! canvas does, so every machine computes the same city from the same map.
+//!
+//! The default map is the town square: a square of about 120 × 86 m, with a boulevard around it
+//! and four avenues lined with houses.
 
 mod builder;
 mod elements;
-mod layout;
 pub mod rng;
-
-use std::sync::OnceLock;
 
 use bevy::math::{Vec2, Vec3};
 use bevy::transform::components::Transform;
 
+use crate::map::Map;
 use builder::CityBuilder;
 pub use builder::Solid;
 pub use elements::{
-    DROP_LEDGE_TOP, DROP_TOWER_TOP, GENTLE_RAMP_DEGREES, STEEP_RAMP_DEGREES, TRAINING_WALL_HEIGHTS,
-    gentle_ramp, steep_ramp, training_wall_foot,
+    Awning, Bench, CouncilPalace, DROP_LEDGE_TOP, DROP_TOWER_TOP, Element, Fountain,
+    GENTLE_RAMP_DEGREES, Lantern, Rooftops, Row, STEEP_RAMP_DEGREES, Stall, TRAINING_WALL_HEIGHTS,
+    TownHall, Tree, gentle_ramp, steep_ramp, training_wall_foot,
 };
-use layout::CityPlan;
 
+// The town square's dimensions, which its landmarks are laid out for.
 pub const SQUARE: Vec2 = Vec2::new(120.0, 86.0);
 pub const BOULEVARD: f32 = 20.0;
 pub const AVENUE: f32 = 24.0;
@@ -135,43 +136,28 @@ struct NoCanvas;
 
 impl Canvas for NoCanvas {}
 
-/// Builds the city onto `canvas`, and returns its colliders.
-pub fn build(canvas: &mut dyn Canvas) -> Vec<Solid> {
-    builder(canvas).solids
+/// What a map's city is made of, besides its looks.
+pub struct Frame {
+    pub solids: Vec<Solid>,
+    /// Where birds can land: high edges and rims of the city.
+    pub perches: Vec<Vec3>,
 }
 
-fn builder(canvas: &mut dyn Canvas) -> CityBuilder<'_> {
-    let mut builder = CityBuilder::new(canvas);
-    CityPlan::town_square().run(&mut builder);
-    builder
+/// Builds the city of `map` onto `canvas`, and returns what it is made of.
+pub fn build(map: &Map, canvas: &mut dyn Canvas) -> Frame {
+    let mut builder = CityBuilder::new(canvas, map.seed);
+    for element in &map.elements {
+        element.build(&mut builder);
+    }
+    Frame {
+        solids: builder.solids,
+        perches: builder.perches,
+    }
 }
 
-/// What the city is made of, besides its looks: computed once.
-struct Frame {
-    solids: Vec<Solid>,
-    perches: Vec<Vec3>,
-}
-
-fn frame() -> &'static Frame {
-    static FRAME: OnceLock<Frame> = OnceLock::new();
-    FRAME.get_or_init(|| {
-        let mut canvas = NoCanvas;
-        let builder = builder(&mut canvas);
-        Frame {
-            solids: builder.solids,
-            perches: builder.perches,
-        }
-    })
-}
-
-/// The city's colliders.
-pub fn solids() -> &'static [Solid] {
-    &frame().solids
-}
-
-/// Where birds can land: high edges and rims of the city.
-pub fn perches() -> &'static [Vec3] {
-    &frame().perches
+/// What the city of `map` is made of, without drawing it.
+pub fn frame(map: &Map) -> Frame {
+    build(map, &mut NoCanvas)
 }
 
 #[cfg(test)]
@@ -196,14 +182,15 @@ mod tests {
             .into_iter()
             .flat_map(|width| [false, true].map(|stone| HouseKind { width, stone }))
             .collect();
+        let map = Map::town_square();
         let mut canvas = WithHouses(houses, 0);
-        assert_eq!(build(&mut canvas), solids());
+        assert_eq!(build(&map, &mut canvas).solids, frame(&map).solids);
         assert!(canvas.1 > 200, "only {} models", canvas.1);
     }
 
     #[test]
     fn there_are_perches_all_over_the_city() {
-        let perches = perches();
+        let perches = frame(&Map::town_square()).perches;
         assert!(perches.len() > 50, "{} perches", perches.len());
         assert!(
             perches

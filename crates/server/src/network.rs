@@ -10,6 +10,7 @@ use lightyear::prelude::server::*;
 use lightyear::prelude::*;
 use std::io;
 use sukid_shared::config::{PROTOCOL_ID, TICK_DURATION};
+use sukid_shared::map::Map;
 
 /// How often the server sends replication updates: every 2 ticks (32 Hz).
 ///
@@ -41,7 +42,12 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_systems(PostUpdate, stop_on_exit.before(ConnectionSystems::Send));
 }
 
-fn start(mut commands: Commands, settings: Res<ServerSettings>, mut exit: MessageWriter<AppExit>) {
+fn start(
+    mut commands: Commands,
+    settings: Res<ServerSettings>,
+    map: Res<Map>,
+    mut exit: MessageWriter<AppExit>,
+) {
     // The TCP listener is bound first: it fails fast if the address is unavailable, and resolves
     // port 0 to a concrete port that the game socket then reuses.
     let (addr, listener) = match bind_token_listener(settings.bind) {
@@ -52,7 +58,7 @@ fn start(mut commands: Commands, settings: Res<ServerSettings>, mut exit: Messag
             return;
         }
     };
-    let issuer = TokenIssuer::new(settings.private_key, addr);
+    let issuer = TokenIssuer::new(settings.private_key, addr, map.clone());
     commands.insert_resource(TokenEndpoint(
         IoTaskPool::get().spawn(auth::serve(listener, issuer)),
     ));

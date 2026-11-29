@@ -5,8 +5,8 @@ use super::locomotion::{Locomotion, free_ground, ground_near};
 use super::senses::{Creature, Crowd, What};
 use super::{Behavior, Goal, Intent, Me};
 use bevy::prelude::*;
-use sukid_shared::arena;
-use sukid_shared::city::{self, rng::Rng};
+use sukid_shared::arena::Arena;
+use sukid_shared::city::rng::Rng;
 use sukid_shared::npc::{Activity, NpcKind};
 
 /// How close anything may come before a pigeon on the ground flies off, in meters.
@@ -72,12 +72,12 @@ impl Behavior for Pigeon {
         Locomotion::Wings(None)
     }
 
-    fn habitat(rng: &mut Rng) -> Vec3 {
-        let square = Vec3::Y * arena::ground(Vec3::ZERO);
+    fn habitat(arena: &Arena, rng: &mut Rng) -> Vec3 {
+        let square = Vec3::Y * arena.ground(Vec3::ZERO);
         square + Vec3::new(rng.range(-SQUARE, SQUARE), 0.0, rng.range(-SQUARE, SQUARE))
     }
 
-    fn think(&mut self, me: &Me, crowd: &Crowd, rng: &mut Rng) -> Intent {
+    fn think(&mut self, me: &Me<'_>, crowd: &Crowd, rng: &mut Rng) -> Intent {
         let alarm = match self {
             Self::Grounded { .. } => GROUND_ALARM,
             Self::Perched { .. } => PERCH_ALARM,
@@ -94,7 +94,8 @@ impl Behavior for Pigeon {
             Self::Flying { to } => {
                 if me.feet.distance(*to) < LANDED {
                     // Up on a wall, or on anything that isn't the ground streets are on.
-                    let up_high = free_ground(to.xz()).is_none_or(|ground| to.y > ground.y + 0.3);
+                    let up_high =
+                        free_ground(me.arena, to.xz()).is_none_or(|ground| to.y > ground.y + 0.3);
                     *self = if up_high {
                         Self::Perched {
                             left: rng.range(PERCH_TIME.0, PERCH_TIME.1),
@@ -113,7 +114,7 @@ impl Behavior for Pigeon {
                 *left -= me.dt;
                 if *left <= 0.0 {
                     let around = me.home.lerp(me.feet, 0.5);
-                    if let Some(to) = ground_near(around, 0.0, FEEDING_GROUND, rng) {
+                    if let Some(to) = ground_near(me.arena, around, 0.0, FEEDING_GROUND, rng) {
                         *self = Self::Flying { to };
                     }
                 }
@@ -148,7 +149,7 @@ fn forage(me: &Me, doing: &mut Doing, rng: &mut Rng) -> Intent {
             0 => Doing::Peck {
                 left: rng.range(PECK_TIME.0, PECK_TIME.1),
             },
-            1 => match ground_near(me.feet, 0.5, WANDER, rng) {
+            1 => match ground_near(me.arena, me.feet, 0.5, WANDER, rng) {
                 Some(to) => Doing::Walk { to },
                 None => Doing::Idle { left: 0.5 },
             },
@@ -178,14 +179,14 @@ fn refuge(me: &Me, threat: &Creature, crowd: &Crowd, rng: &mut Rng) -> Vec3 {
     })
     .or_else(|| {
         let ahead = me.feet + Vec3::new(away.x, 0.0, away.y) * REFUGE_DISTANCE.0 * 1.5;
-        ground_near(ahead, 0.0, 4.0, rng)
+        ground_near(me.arena, ahead, 0.0, 4.0, rng)
     })
     .unwrap_or(me.feet + Vec3::Y * 4.0)
 }
 
 /// A free perch at a refuge's distance that `accept` likes, the furthest of a few tries.
 fn perch(me: &Me, crowd: &Crowd, rng: &mut Rng, accept: impl Fn(Vec3) -> bool) -> Option<Vec3> {
-    let perches = city::perches();
+    let perches = me.arena.perches();
     (0..12)
         .filter_map(|_| perches.get(rng.pick(perches.len())).copied())
         .filter(|&perch| {
@@ -205,8 +206,9 @@ mod tests {
     use super::*;
     use crate::npcs::senses::Creature;
 
-    fn me(feet: Vec3) -> Me {
+    fn me(feet: Vec3) -> Me<'static> {
         Me {
+            arena: crate::town_square(),
             entity: Entity::from_raw_u32(1).unwrap(),
             feet,
             home: feet,

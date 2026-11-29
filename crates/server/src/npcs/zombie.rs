@@ -6,6 +6,7 @@ use super::senses::{Creature, Crowd, What};
 use super::{Behavior, Blow, Goal, Intent, Me};
 use bevy::math::ops;
 use bevy::prelude::*;
+use sukid_shared::arena::Arena;
 use sukid_shared::city::{self, rng::Rng};
 use sukid_shared::npc::{Activity, NpcKind};
 
@@ -52,7 +53,7 @@ impl Behavior for Zombie {
     }
 
     /// The far ends of the avenues: they come from outside the town.
-    fn habitat(rng: &mut Rng) -> Vec3 {
+    fn habitat(_: &Arena, rng: &mut Rng) -> Vec3 {
         let end = city::AVENUE_END * 0.92;
         let across = rng.range(-city::AVENUE * 0.35, city::AVENUE * 0.35);
         let along = if rng.chance(0.5) { end } else { -end };
@@ -63,7 +64,7 @@ impl Behavior for Zombie {
         }
     }
 
-    fn think(&mut self, me: &Me, crowd: &Crowd, rng: &mut Rng) -> Intent {
+    fn think(&mut self, me: &Me<'_>, crowd: &Crowd, rng: &mut Rng) -> Intent {
         self.cooldown = (self.cooldown - me.dt).max(0.0);
         let prey = crowd.closest(me.entity, me.feet, |creature| creature.what == What::Player);
         if let Some((target, elapsed)) = &mut self.strike {
@@ -140,7 +141,7 @@ impl Zombie {
         }
         self.idle -= me.dt;
         if self.idle <= 0.0 {
-            self.wander = ground_near(me.feet, WANDER.0, WANDER.1, rng);
+            self.wander = ground_near(me.arena, me.feet, WANDER.0, WANDER.1, rng);
             self.idle = IDLE_TIME.0;
         }
         Intent::default()
@@ -159,8 +160,9 @@ mod tests {
 
     const AVENUE: Vec3 = Vec3::new(2.0, 0.0, 110.0);
 
-    fn me(feet: Vec3) -> Me {
+    fn me(feet: Vec3) -> Me<'static> {
         Me {
+            arena: crate::town_square(),
             entity: Entity::from_raw_u32(1).unwrap(),
             feet,
             home: feet,

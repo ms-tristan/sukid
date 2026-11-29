@@ -8,6 +8,7 @@ use std::time::Duration;
 use sukid_server::{DiscoveryAddr, Population, ServerListenAddr, ServerPlugin, ServerSettings};
 use sukid_shared::config::PROTOCOL_ID;
 use sukid_shared::discovery::{Announce, Probe};
+use sukid_shared::map::Map;
 
 #[test]
 fn server_answers_probes() {
@@ -21,6 +22,8 @@ fn server_answers_probes() {
             discovery: Some("127.0.0.1:0".parse().unwrap()),
             private_key: generate_key(),
             npcs: Population::none(),
+            // Nothing to see: only the network matters here.
+            map: Map::empty(Vec2::splat(10.0)),
         },
     });
     server.finish();

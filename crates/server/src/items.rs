@@ -11,7 +11,7 @@ use bevy::math::ops;
 use bevy::prelude::*;
 use core::f32::consts::TAU;
 use lightyear::prelude::input::native::ActionState;
-use sukid_shared::arena::{self, HALF_EXTENT};
+use sukid_shared::arena::Arena;
 use sukid_shared::inventory::{Carried, Inventory, SelectedSlot};
 use sukid_shared::life::Life;
 use sukid_shared::pickups::Supply;
@@ -125,6 +125,7 @@ fn pick_up_items(
 }
 
 fn throw_items(
+    arena: Res<Arena>,
     mut players: Query<(
         &JustPressed,
         &ActionState<PlayerInput>,
@@ -150,13 +151,13 @@ fn throw_items(
         };
         let direction = input.0.aim().direction();
         let eye = player::eye_position(feet.0, *stance);
-        let from = throw_origin(eye, direction);
+        let from = throw_origin(&arena, eye, direction);
         commands.spawn((
             PropSpawn {
                 orientation: input.0.aim().heading().to_quat(),
                 velocity: motion.velocity + direction * THROW_SPEED,
                 angular_velocity: input.0.aim().heading().to_quat() * Vec3::NEG_X * THROW_SPIN,
-                ..item_spawn(carried, from)
+                ..item_spawn(&arena, carried, from)
             }
             .bundle(),
             Loaded(carried.loaded),
@@ -165,8 +166,9 @@ fn throw_items(
 }
 
 /// Where a thrown item appears: in front of the player, but not inside a wall.
-fn throw_origin(eye: Vec3, direction: Vec3) -> Vec3 {
-    let distance = arena::raycast(eye, direction, THROW_DISTANCE + THROW_CLEARANCE)
+fn throw_origin(arena: &Arena, eye: Vec3, direction: Vec3) -> Vec3 {
+    let distance = arena
+        .raycast(eye, direction, THROW_DISTANCE + THROW_CLEARANCE)
         .map_or(THROW_DISTANCE, |wall| (wall - THROW_CLEARANCE).max(0.0));
     eye + direction * distance - Vec3::Y * THROW_DROP
 }
@@ -179,16 +181,22 @@ pub(crate) fn hit_impulse(impulse: f32, mass: f32) -> f32 {
 /// Players drop everything they carry when they leave.
 fn drop_items_of_leaving_players(
     trigger: On<Remove<Inventory>>,
+    arena: Res<Arena>,
     players: Query<(&Inventory, &Position)>,
     mut commands: Commands,
 ) {
     if let Ok((inventory, feet)) = players.get(trigger.entity) {
-        scatter_items(&mut commands, inventory, feet.0);
+        scatter_items(&mut commands, &arena, inventory, feet.0);
     }
 }
 
 /// Puts the items of `inventory` back in the world, spread around feet at `feet`.
-pub(crate) fn scatter_items(commands: &mut Commands, inventory: &Inventory, feet: Vec3) {
+pub(crate) fn scatter_items(
+    commands: &mut Commands,
+    arena: &Arena,
+    inventory: &Inventory,
+    feet: Vec3,
+) {
     let count = inventory.items().count().max(1) as f32;
     for (index, carried) in inventory.items().enumerate() {
         let (sin, cos) = ops::sin_cos(index as f32 / count * TAU);
@@ -197,7 +205,7 @@ pub(crate) fn scatter_items(commands: &mut Commands, inventory: &Inventory, feet
         commands.spawn((
             PropSpawn {
                 velocity: outwards * SCATTER_SPEED,
-                ..item_spawn(carried, from)
+                ..item_spawn(arena, carried, from)
             }
             .bundle(),
             Loaded(carried.loaded),
@@ -206,16 +214,16 @@ pub(crate) fn scatter_items(commands: &mut Commands, inventory: &Inventory, feet
 }
 
 /// An item appearing around `position`, inside the city and above the ground.
-fn item_spawn(carried: Carried, position: Vec3) -> PropSpawn {
+fn item_spawn(arena: &Arena, carried: Carried, position: Vec3) -> PropSpawn {
     let kind = PropKind::Item(carried.item);
     let radius = kind.definition().shape.bounding_radius();
-    let limit = HALF_EXTENT - Vec2::splat(radius);
+    let limit = arena.half_extent() - Vec2::splat(radius);
     let position = Vec3::new(
         position.x.clamp(-limit.x, limit.x),
         position.y,
         position.z.clamp(-limit.y, limit.y),
     );
-    let lowest = arena::ground(position) + radius;
+    let lowest = arena.ground(position) + radius;
     PropSpawn::new(kind, position.with_y(position.y.max(lowest)))
 }
 
@@ -239,10 +247,11 @@ mod tests {
     #[test]
     fn items_appear_inside_the_city() {
         for item in ItemKind::ALL {
-            let spawn = item_spawn(item.into(), Vec3::new(1e3, -5.0, -1e3));
+            let arena = crate::town_square();
+            let spawn = item_spawn(arena, item.into(), Vec3::new(1e3, -5.0, -1e3));
             let radius = spawn.kind.definition().shape.bounding_radius();
-            assert!(spawn.position.x + radius <= HALF_EXTENT.x);
-            assert!(spawn.position.z - radius >= -HALF_EXTENT.y);
+            assert!(spawn.position.x + radius <= arena.half_extent().x);
+            assert!(spawn.position.z - radius >= -arena.half_extent().y);
             assert!(spawn.position.y >= radius);
         }
     }
@@ -250,7 +259,8 @@ mod tests {
     #[test]
     fn items_are_not_thrown_into_walls() {
         let throw_length = |eye: Vec3, direction: Vec3| {
-            (throw_origin(eye, direction) + Vec3::Y * THROW_DROP).distance(eye)
+            (throw_origin(crate::town_square(), eye, direction) + Vec3::Y * THROW_DROP)
+                .distance(eye)
         };
         // In the open.
         let open = throw_length(Vec3::new(0.0, 1.6, 0.0), Vec3::NEG_Z);

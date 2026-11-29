@@ -7886,6 +7886,7 @@ dependencies = [
  "futures-lite",
  "lightyear",
  "postcard",
+ "ron",
  "serde",
  "thiserror 2.0.21",
 ]

@@ -34,6 +34,7 @@ use bevy::prelude::*;
 use lightyear::prelude::*;
 use locomotion::{Footing, Locomotion};
 use senses::Crowd;
+use sukid_shared::arena::Arena;
 use sukid_shared::city::rng::Rng;
 use sukid_shared::life::Life;
 use sukid_shared::npc::{Activity, Npc, NpcKind, Pats};
@@ -86,15 +87,17 @@ pub(crate) trait Behavior: Component<Mutability = Mutable> + Default {
 
     /// Somewhere it could appear: the population checks the place is free and out of players'
     /// sight before spawning it there.
-    fn habitat(rng: &mut Rng) -> Vec3;
+    fn habitat(arena: &Arena, rng: &mut Rng) -> Vec3;
 
     /// What it does during this tick, given what it perceives.
-    fn think(&mut self, me: &Me, crowd: &Crowd, rng: &mut Rng) -> Intent;
+    fn think(&mut self, me: &Me<'_>, crowd: &Crowd, rng: &mut Rng) -> Intent;
 }
 
 /// What a creature knows about itself.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Me {
+pub(crate) struct Me<'a> {
+    /// The world it lives in.
+    pub arena: &'a Arena,
     pub entity: Entity,
     pub feet: Vec3,
     /// Where it appeared: it doesn't stray far from there.
@@ -165,7 +168,7 @@ struct Brains(HashMap<NpcKind, Brain>);
 struct Brain {
     /// Inserts the behavior's components on a new creature, at its feet.
     insert: fn(&mut EntityCommands, Vec3),
-    habitat: fn(&mut Rng) -> Vec3,
+    habitat: fn(&Arena, &mut Rng) -> Vec3,
 }
 
 /// Registers the behavior of a kind of creature.
@@ -192,6 +195,7 @@ impl AddBehavior for App {
 /// Lets the creatures of a kind decide what they do. The dead do nothing: they're a body now.
 fn think<B: Behavior>(
     time: Res<Time<Fixed>>,
+    arena: Res<Arena>,
     crowd: Res<Crowd>,
     mut creatures: Query<(
         Entity,
@@ -214,6 +218,7 @@ fn think<B: Behavior>(
             continue;
         }
         let me = Me {
+            arena: &arena,
             entity,
             feet: feet.0,
             home: mind.home,

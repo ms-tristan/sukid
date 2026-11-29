@@ -16,7 +16,7 @@ use sukid_client::connection::{ConnectionStatus, JoinServer, LeaveServer, Server
 use sukid_client::discovery::{DiscoveryTargets, LanServers};
 use sukid_server::{DiscoveryAddr, Population, ServerListenAddr, ServerPlugin, ServerSettings};
 use sukid_shared::aim::Aim;
-use sukid_shared::arena;
+use sukid_shared::arena::Arena;
 use sukid_shared::chat::{ChatChannel, ChatLine, SendChat};
 use sukid_shared::city::{DROP_TOWER_TOP, TRAINING_WALL_HEIGHTS, training_wall_foot};
 use sukid_shared::emotes::{Emote, EmoteKind, PlayEmote};
@@ -24,6 +24,7 @@ use sukid_shared::explosions::Explosion;
 use sukid_shared::inventory::{HotbarSlot, Inventory, SLOT_COUNT, SelectedSlot};
 use sukid_shared::items::{AmmoKind, ItemKind, LastUse, UseKind};
 use sukid_shared::life::{DeathCause, Life};
+use sukid_shared::map::Map;
 use sukid_shared::names::PlayerName;
 use sukid_shared::npc::{Activity, Npc, NpcKind, Pats};
 use sukid_shared::pickups::PickupKind;
@@ -107,6 +108,7 @@ impl Harness {
                 discovery,
                 private_key: generate_key(),
                 npcs,
+                map: Map::town_square(),
             },
         });
         server.finish();
@@ -118,6 +120,11 @@ impl Harness {
             port,
             clients: Vec::new(),
         }
+    }
+
+    /// The server's arena: what the rules collide with.
+    fn arena(&self) -> &Arena {
+        self.server.world().resource::<Arena>()
     }
 
     fn add_client(&mut self) -> usize {
@@ -250,7 +257,7 @@ impl Harness {
 
     /// Moves a player on the server, onto the ground, and waits for its client to know.
     fn teleport(&mut self, client: usize, peer: PeerId, position: Vec3) {
-        let position = position.with_y(arena::ground(position));
+        let position = position.with_y(self.arena().ground(position));
         let (entity, _) = self.server_player(peer).unwrap();
         self.server
             .world_mut()
@@ -409,7 +416,7 @@ impl Harness {
 
     /// Moves a creature on the server, onto the ground.
     fn place(&mut self, creature: Entity, position: Vec3) -> Vec3 {
-        let position = position.with_y(arena::ground(position));
+        let position = position.with_y(self.arena().ground(position));
         let world = self.server.world_mut();
         world.entity_mut(creature).get_mut::<Position>().unwrap().0 = position;
         position
@@ -480,6 +487,15 @@ fn players_join_move_see_each_other_and_cannot_drive_others() {
         h.client_player(a, peer_a)
             .is_some_and(|(_, _, predicted)| predicted)
     });
+
+    // A got the server's map with its token, and simulates the same arena.
+    assert_eq!(
+        harness.clients[a].world().get_resource::<Map>(),
+        Some(harness.server.world().resource::<Map>())
+    );
+    let client_arena = harness.clients[a].world().resource::<Arena>();
+    let probe = Vec3::new(23.0, 0.15, 0.0);
+    assert_eq!(client_arena.clamp(probe), harness.arena().clamp(probe));
 
     // Health is spawned full on the server and replicated to the client.
     assert_eq!(harness.server_health(peer_a), Some(MAX_HEALTH));
@@ -1039,7 +1055,7 @@ fn heavy_props_block_players_as_predicted() {
     assert!(furthest < position.z, "predicted up to {furthest}");
     let (_, stopped) = harness.server_player(peer_a).unwrap();
     assert!(stopped.z < position.z - RADIUS, "{stopped}");
-    assert_eq!(stopped.y, arena::ground(stopped));
+    assert_eq!(stopped.y, harness.arena().ground(stopped));
     harness.run_until("A's prediction to match the server", |h| {
         h.client_player(a, peer_a)
             .is_some_and(|(_, predicted, _)| predicted.distance(stopped) < 0.02)
@@ -1084,7 +1100,7 @@ fn players_are_hurt_die_and_come_back() {
     harness.teleport(a, peer_a, Vec3::new(20.0, 0.0, -20.0));
     harness.teleport(b, peer_b, target);
     let damage = ItemKind::Pistol.definition().usage.damage;
-    let chest = target.with_y(arena::ground(target) + 1.0);
+    let chest = target.with_y(harness.arena().ground(target) + 1.0);
     let aim = harness.aiming_at(a, peer_a, chest);
     harness.press(a, aim, Actions::USE);
     harness.run_until("everyone to see B hurt", |h| {
@@ -1140,7 +1156,10 @@ fn players_are_hurt_die_and_come_back() {
     });
     let (_, spawn) = harness.server_player(peer_a).unwrap();
     assert!(
-        arena::spawn_points().any(|point| point.distance(spawn) < 0.01),
+        harness
+            .arena()
+            .spawn_points()
+            .any(|point| point.distance(spawn) < 0.01),
         "came back at {spawn}"
     );
     harness.run_until("A's prediction to be at the spawn point", |h| {
@@ -1242,7 +1261,7 @@ fn players_have_names_and_talk_emote_and_speak() {
     assert!(harness.voices(a).is_empty(), "A heard itself");
 
     // Out of earshot, B hears nothing.
-    let side = Vec3::X * arena::HALF_EXTENT.x * 0.8;
+    let side = Vec3::X * harness.arena().half_extent().x * 0.8;
     harness.teleport(a, peer_a, -side);
     harness.teleport(b, peer_b, side);
     assert!(2.0 * side.length() > VOICE_RANGE);

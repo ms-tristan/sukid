@@ -7,7 +7,7 @@
 
 use bevy::prelude::*;
 
-use super::Element;
+use super::Build;
 use crate::city::Paint;
 use crate::city::builder::{CityBuilder, Group};
 
@@ -37,7 +37,7 @@ pub const DROP_LEDGE_TOP: Vec3 = Vec3::new(-47.5, LEDGE_SIZE.y, -18.5);
 
 pub struct DropTower;
 
-impl Element for DropTower {
+impl Build for DropTower {
     fn build(&self, b: &mut CityBuilder) {
         let g = Group::WORLD;
         let mut mark = MARK_EVERY;
@@ -104,7 +104,7 @@ impl Element for DropTower {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::arena;
+    use crate::arena::town_square;
     use crate::life::{LETHAL_FALL_SPEED, SAFE_FALL_SPEED};
     use crate::player::{GRAVITY, PlayerState, WALK_SPEED, step};
     use crate::protocol::{PlayerInput, Position};
@@ -127,7 +127,7 @@ mod tests {
         let walk = PlayerInput::from_direction(Vec2::NEG_Y);
         let distance = state.position.z - DROP_TOWER_TOP.z;
         for _ in 0..(distance / WALK_SPEED * 64.0) as usize {
-            state = step(walk, state, core::iter::empty(), 1.0 / 64.0);
+            state = step(walk, state, town_square(), core::iter::empty(), 1.0 / 64.0);
         }
         assert!(
             (state.position.y - DROP_TOWER_TOP.y).abs() < 1e-3,
@@ -137,11 +137,17 @@ mod tests {
 
     #[test]
     fn the_ledge_and_the_platform_are_ground() {
-        assert_eq!(arena::ground(DROP_LEDGE_TOP + Vec3::Y), DROP_LEDGE_TOP.y);
-        assert_eq!(arena::ground(DROP_TOWER_TOP + Vec3::Y), DROP_TOWER_TOP.y);
+        assert_eq!(
+            town_square().ground(DROP_LEDGE_TOP + Vec3::Y),
+            DROP_LEDGE_TOP.y
+        );
+        assert_eq!(
+            town_square().ground(DROP_TOWER_TOP + Vec3::Y),
+            DROP_TOWER_TOP.y
+        );
         // And the pads below are free.
         let pad = DROP_LEDGE_TOP.with_x(DROP_LEDGE_TOP.x + LEDGE_SIZE.x / 2.0 + 1.0);
         let feet = pad.with_y(0.15);
-        assert_eq!(arena::clamp(feet), feet);
+        assert_eq!(town_square().clamp(feet), feet);
     }
 }

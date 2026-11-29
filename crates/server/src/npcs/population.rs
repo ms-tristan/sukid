@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use core::f32::consts::PI;
 use core::str::FromStr;
 use lightyear::prelude::{LocalTimeline, Tick};
+use sukid_shared::arena::Arena;
 use sukid_shared::city::rng::Rng;
 use sukid_shared::config::TICK_RATE_HZ;
 use sukid_shared::life::Life;
@@ -104,6 +105,7 @@ fn take_census(
     timeline: Res<LocalTimeline>,
     settings: Res<ServerSettings>,
     brains: Res<Brains>,
+    arena: Res<Arena>,
     creatures: Query<(&Npc, &Life)>,
     players: Query<&Position, With<PlayerId>>,
     mut census: Local<Census>,
@@ -139,7 +141,7 @@ fn take_census(
             continue;
         };
         for _ in 0..missing {
-            let Some(feet) = place(brain.habitat, &players, &mut rng) else {
+            let Some(feet) = place(&arena, brain.habitat, &players, &mut rng) else {
                 continue;
             };
             let variants = kind.definition().variants.max(1);
@@ -161,7 +163,8 @@ fn take_census(
 
 /// A free place in the creature's habitat, as far from players as possible.
 fn place(
-    habitat: fn(&mut Rng) -> Vec3,
+    arena: &Arena,
+    habitat: fn(&Arena, &mut Rng) -> Vec3,
     players: &Query<&Position, With<PlayerId>>,
     rng: &mut Rng,
 ) -> Option<Vec3> {
@@ -173,7 +176,7 @@ fn place(
     };
     let mut best: Option<(Vec3, f32)> = None;
     for _ in 0..TRIES {
-        let Some(feet) = free_ground(habitat(rng).xz()) else {
+        let Some(feet) = free_ground(arena, habitat(arena, rng).xz()) else {
             continue;
         };
         let distance = nearest_player(feet);

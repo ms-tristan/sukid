@@ -9,7 +9,7 @@ use crate::settings::Settings;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
-use sukid_shared::arena;
+use sukid_shared::arena::Arena;
 
 /// The disc is drawn this far above the ground, against z-fighting.
 const LIFT: f32 = 0.03;
@@ -62,6 +62,7 @@ pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         PostUpdate,
         follow_owners
+            .run_if(resource_exists::<Arena>)
             .after(PresentationSystems::SyncTransforms)
             .before(TransformSystems::Propagate),
     );
@@ -81,6 +82,7 @@ fn cast_shadow(add: On<Add<BlobShadow>>, assets: Res<ShadowAssets>, mut commands
 
 fn follow_owners(
     settings: Res<Settings>,
+    arena: Res<Arena>,
     owners: Query<(&BlobShadow, &Transform), Without<ShadowOf>>,
     mut shadows: Query<(&ShadowOf, &mut Transform, &mut Visibility)>,
 ) {
@@ -91,7 +93,7 @@ fn follow_owners(
         let size = settings
             .video
             .shadows
-            .then(|| shadow_size(shadow.radius, owner.translation))
+            .then(|| shadow_size(&arena, shadow.radius, owner.translation))
             .flatten();
         let Some((ground, diameter)) = size else {
             visibility.set_if_neq(Visibility::Hidden);
@@ -105,8 +107,8 @@ fn follow_owners(
 
 /// The height of the ground under an entity at `position`, and the diameter of its shadow there;
 /// none if it's too high above the ground.
-fn shadow_size(radius: f32, position: Vec3) -> Option<(f32, f32)> {
-    let ground = arena::ground(position + Vec3::Y * 0.05);
+fn shadow_size(arena: &Arena, radius: f32, position: Vec3) -> Option<(f32, f32)> {
+    let ground = arena.ground(position + Vec3::Y * 0.05);
     let height = position.y - ground;
     (height < MAX_HEIGHT).then(|| {
         let shrink = 1.0 - (height.max(0.0) / MAX_HEIGHT) * 0.7;
@@ -120,11 +122,12 @@ mod tests {
 
     #[test]
     fn shadows_shrink_with_height_then_vanish() {
+        let arena = Arena::new(&sukid_shared::map::Map::empty(Vec2::splat(100.0)));
         let open_ground = Vec3::new(0.0, 0.0, 0.0);
-        let (_, on_ground) = shadow_size(0.5, open_ground).unwrap();
-        let (_, jumping) = shadow_size(0.5, open_ground + Vec3::Y * 2.0).unwrap();
+        let (_, on_ground) = shadow_size(&arena, 0.5, open_ground).unwrap();
+        let (_, jumping) = shadow_size(&arena, 0.5, open_ground + Vec3::Y * 2.0).unwrap();
         assert!((on_ground - 1.0).abs() < 1e-2);
         assert!(jumping < on_ground);
-        assert!(shadow_size(0.5, open_ground + Vec3::Y * 20.0).is_none());
+        assert!(shadow_size(&arena, 0.5, open_ground + Vec3::Y * 20.0).is_none());
     }
 }

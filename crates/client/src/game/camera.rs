@@ -15,7 +15,7 @@ use bevy::math::ops;
 use bevy::prelude::*;
 use bevy::render::view::{DebandDither, Tonemapping};
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
-use sukid_shared::arena;
+use sukid_shared::arena::Arena;
 use sukid_shared::life::Life;
 use sukid_shared::props::PropKind;
 use sukid_shared::ragdoll::Corpse;
@@ -133,7 +133,9 @@ pub(super) fn plugin(app: &mut App) {
     );
     app.add_systems(
         PostUpdate,
-        follow_local_player.in_set(PresentationSystems::Camera),
+        follow_local_player
+            .run_if(resource_exists::<Arena>)
+            .in_set(PresentationSystems::Camera),
     );
     app.add_systems(
         Update,
@@ -219,6 +221,7 @@ const BODY_FOCUS_HEIGHT: f32 = 1.2;
 
 fn follow_local_player(
     time: Res<Time>,
+    arena: Res<Arena>,
     mut shake: ResMut<CameraShake>,
     camera: Single<(&OrbitCamera, &mut Transform)>,
     player: Query<(&Transform, &BodyHeight, &Life), (LocalPlayer, Without<OrbitCamera>)>,
@@ -233,12 +236,12 @@ fn follow_local_player(
             }) =>
         {
             let at = pelvis.translation;
-            (at.with_y(arena::ground(at)), BODY_FOCUS_HEIGHT)
+            (at.with_y(arena.ground(at)), BODY_FOCUS_HEIGHT)
         }
         Ok((player, height, _)) => (player.translation, height.0),
         Err(_) => (Vec3::ZERO, sukid_shared::player::HEIGHT),
     };
-    *transform = orbit.transform(feet, height, arena::ground(feet));
+    *transform = orbit.transform(feet, height, arena.ground(feet));
     transform.translation += shake.advance(time.delta_secs());
 }
 

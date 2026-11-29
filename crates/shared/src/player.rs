@@ -4,6 +4,7 @@
 //! inputs, so this module must stay deterministic: fixed timestep, no randomness, no local state.
 
 use crate::aim::Aiming;
+use crate::arena::Arena;
 use crate::life::Life;
 use crate::obstacles::{self, CONTACT_MARGIN, Obstacle};
 use crate::props::{Grabbed, PlayerContact, PropKind};
@@ -11,7 +12,7 @@ use crate::protocol::{
     Actions, Climb, Heading, HorizontalVelocity, JumpTiming, Orientation, PlayerId, PlayerInput,
     Position, Stance, Traversal, VerticalVelocity,
 };
-use crate::{arena, climb, slide};
+use crate::{climb, slide};
 use avian3d::prelude::Collider;
 use bevy::prelude::*;
 use lightyear::prelude::PeerId;
@@ -64,7 +65,8 @@ impl Plugin for PlayerMovementPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             FixedUpdate,
-            (move_players, update_aiming).in_set(PlayerMovementSystems),
+            (move_players.run_if(resource_exists::<Arena>), update_aiming)
+                .in_set(PlayerMovementSystems),
         );
     }
 }
@@ -111,6 +113,7 @@ pub fn eye_position(feet: Vec3, stance: Stance) -> Vec3 {
 /// the correction is smoothed like any other. Props at rest are at the same place on both sides.
 fn move_players(
     time: Res<Time<Fixed>>,
+    arena: Res<Arena>,
     mut players: Query<
         (
             &PlayerId,
@@ -160,7 +163,7 @@ fn move_players(
             jump: *jump,
         };
         let obstacles = blocking_props(props.iter(), state.position.0, Some(id.0));
-        let next = step(input.0, state, obstacles, time.delta_secs());
+        let next = step(input.0, state, &arena, obstacles, time.delta_secs());
         // Only write actual changes: unchanged components are not re-sent over the network.
         position.set_if_neq(next.position);
         heading.set_if_neq(next.heading);
@@ -223,11 +226,12 @@ fn update_aiming(mut players: Query<(&ActionState<PlayerInput>, &mut Aiming, Opt
 /// - Players turn to face where they move. While they aim or use something, they face where they
 ///   aim at once: they never shoot or swing behind their back. Sliding, they face the slide, unless
 ///   they aim behind it.
-/// - The city (see [`arena`]) and heavy props (`obstacles`) stop players, who can stand on them,
+/// - The city (see [`Arena`]) and heavy props (`obstacles`) stop players, who can stand on them,
 ///   and walk up and down ramps and steps.
 pub fn step<'a>(
     input: PlayerInput,
     state: PlayerState,
+    arena: &Arena,
     obstacles: impl Iterator<Item = Obstacle<'a>> + Clone,
     dt: f32,
 ) -> PlayerState {
@@ -237,21 +241,21 @@ pub fn step<'a>(
     let actions = input.actions();
     let direction = input.direction();
     let on_ground = |feet: Vec3, stance| {
-        feet.y <= arena::ground(feet) || obstacles::supports(obstacles.clone(), feet, stance)
+        feet.y <= arena.ground(feet) || obstacles::supports(obstacles.clone(), feet, stance)
     };
     let grounded = state.vertical_velocity.0 <= 0.0 && on_ground(state.position.0, state.stance);
     let held = actions.contains(Actions::JUMP);
     let jumps = state.jump.jumps(held, grounded);
     if held
         && climb::can_grab(grounded, state.vertical_velocity.0)
-        && let Some(climb) = climb::find(state.position.0, direction, obstacles.clone())
+        && let Some(climb) = climb::find(arena, state.position.0, direction, obstacles.clone())
     {
         return climbing(input, state, climb, dt);
     }
 
     let slide = (grounded && !jumps)
         .then(|| {
-            let normal = ground_normal(state.position.0, state.stance, obstacles.clone());
+            let normal = ground_normal(arena, state.position.0, state.stance, obstacles.clone());
             let velocity = state.horizontal_velocity.0;
             // A slide lasts while crouch is held: letting it go stands up, running if run is held.
             let started = match state.stance {
@@ -289,13 +293,13 @@ pub fn step<'a>(
     };
     let mut vertical_velocity = state.jump.cut(held, jumps, vertical_velocity);
     let target = state.position.0 + Vec3::new(velocity.x, vertical_velocity, velocity.y) * dt;
-    let moved = arena::clamp(target);
+    let moved = arena.clamp(target);
     let pushed = obstacles::push_out(obstacles.clone(), moved, stance);
     // Obstacles may have pushed the player into a wall or the ground.
     let mut position = if pushed == moved {
         moved
     } else {
-        arena::clamp(pushed)
+        arena.clamp(pushed)
     };
 
     if vertical_velocity > 0.0 {
@@ -304,7 +308,7 @@ pub fn step<'a>(
             vertical_velocity = -GRAVITY * dt;
         }
     } else {
-        let ground = arena::ground(position);
+        let ground = arena.ground(position);
         // The walls of an obstacle aren't exactly vertical to floating-point numbers: sliding along
         // one must not lift the player off the ground.
         let touches = position.y < ground + CONTACT_MARGIN;
@@ -392,24 +396,26 @@ fn turn(input: PlayerInput, heading: Heading, towards: Vec2, dt: f32) -> Heading
 /// Which way the ground under a player at `feet` faces: a ramp of the city, a heavy prop, or the
 /// floor.
 fn ground_normal<'a>(
+    arena: &Arena,
     feet: Vec3,
     stance: Stance,
     obstacles: impl Iterator<Item = Obstacle<'a>>,
 ) -> Vec3 {
-    let city = arena::ground(feet);
+    let city = arena.ground(feet);
     // On a prop above the city's ground, the prop is what the player stands on.
     if feet.y > city + CONTACT_MARGIN
         && let Some(normal) = obstacles::ground_normal(obstacles, feet, stance)
     {
         return normal;
     }
-    arena::ground_normal(feet)
+    arena.ground_normal(feet)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::aim::Aim;
+    use crate::arena::town_square;
     use crate::city::{self, TRAINING_WALL_HEIGHTS};
     use crate::config::TICK_DURATION;
     use crate::jump;
@@ -418,7 +424,7 @@ mod tests {
 
     /// Advances a player by a tick, without any prop around.
     fn tick(input: PlayerInput, state: PlayerState) -> PlayerState {
-        step(input, state, core::iter::empty(), DT)
+        step(input, state, town_square(), core::iter::empty(), DT)
     }
 
     /// Open, flat ground: the south avenue, beside the tree at the edge of the square.
@@ -469,7 +475,13 @@ mod tests {
         ticks: usize,
     ) -> PlayerState {
         for _ in 0..ticks {
-            state = step(input, state, crates.iter().map(TestCrate::obstacle), DT);
+            state = step(
+                input,
+                state,
+                town_square(),
+                crates.iter().map(TestCrate::obstacle),
+                DT,
+            );
         }
         state
     }
@@ -894,7 +906,7 @@ mod tests {
     /// Ticks along a ramp from `start` (on it, or at its top), towards `direction`.
     fn on_ramp(at: Vec3) -> PlayerState {
         PlayerState {
-            position: Position(at.with_y(arena::ground(at))),
+            position: Position(at.with_y(town_square().ground(at))),
             ..default()
         }
     }
@@ -907,7 +919,7 @@ mod tests {
         while state.position.x > foot.x {
             state = tick(walk, state);
             assert!(state.is_grounded(), "{state:?}");
-            assert_eq!(state.position.y, arena::ground(state.position.0));
+            assert_eq!(state.position.y, town_square().ground(state.position.0));
         }
     }
 

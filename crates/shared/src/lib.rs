@@ -8,6 +8,8 @@
 //! - [`props`]: the physical objects of the world. Only the server simulates them. Some are
 //!   [`pickups`]; red barrels go off in [`explosions`].
 //! - [`npc`]: the creatures of the city (pigeons, cats, zombies). Only the server simulates them.
+//! - [`map`]: what the world is made of, as data: the [`city`] and the props lying around. Its
+//!   [`arena`] is what the rules collide with.
 //! - [`life`] and [`ragdoll`]: damage, deaths, and the bodies the dead leave.
 //! - [`names`], [`chat`], [`emotes`] and [`voice`]: how players call themselves and talk to each
 //!   other.
@@ -30,6 +32,7 @@ pub mod inventory;
 pub mod items;
 pub mod jump;
 pub mod life;
+pub mod map;
 pub mod names;
 pub mod npc;
 pub mod obstacles;
@@ -50,6 +53,7 @@ impl Plugin for SharedPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             protocol::ProtocolPlugin,
+            map::MapPlugin,
             props::PropPlugin,
             items::ItemPlugin,
             player::PlayerMovementPlugin,

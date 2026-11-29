@@ -5,7 +5,7 @@
 use super::render::RetroMaterial;
 use crate::AppState;
 use bevy::prelude::*;
-use sukid_shared::arena;
+use sukid_shared::arena::Arena;
 
 /// At most this many marks: the oldest go first.
 const MAX_DECALS: usize = 64;
@@ -45,13 +45,14 @@ impl DecalMesh {
     /// `lifetime` seconds.
     pub fn decal(
         &self,
+        arena: &Arena,
         material: Handle<RetroMaterial>,
         at: Vec3,
         size: f32,
         yaw: f32,
         lifetime: f32,
     ) -> impl Bundle {
-        let on_ground = at.with_y(arena::ground(at + Vec3::Y * 0.05) + LIFT);
+        let on_ground = at.with_y(arena.ground(at + Vec3::Y * 0.05) + LIFT);
         (
             Name::new("Decal"),
             Decal {

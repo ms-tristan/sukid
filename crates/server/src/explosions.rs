@@ -12,7 +12,7 @@ use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use lightyear::prelude::server::ClientOf;
 use lightyear::prelude::{Connected, LocalTimeline, MessageSender, Tick};
-use sukid_shared::arena;
+use sukid_shared::arena::Arena;
 use sukid_shared::explosions::{
     BLAST_IMPULSE, CHAIN_DELAY, CHAIN_TICKS_PER_METER, EventChannel, Explosion, blast_falloff,
 };
@@ -39,6 +39,7 @@ pub(crate) struct Fuses(Vec<(Entity, Tick)>);
 /// and the wounds of [`crate::combat`], which orders it.
 pub(crate) fn detonate(
     timeline: Res<LocalTimeline>,
+    arena: Res<Arena>,
     mut requests: MessageReader<Detonate>,
     mut fuses: ResMut<Fuses>,
     mut props: Query<(Entity, &PropKind, &Position, Forces)>,
@@ -73,7 +74,7 @@ pub(crate) fn detonate(
             let offset = position.0 - at;
             let distance = offset.length();
             let strength = blast_falloff(distance);
-            if gone.contains(&prop) || strength <= 0.0 || !in_the_open(at, position.0) {
+            if gone.contains(&prop) || strength <= 0.0 || !in_the_open(&arena, at, position.0) {
                 continue;
             }
             if kind.explodes() {
@@ -91,13 +92,15 @@ pub(crate) fn detonate(
 }
 
 /// Whether nothing of the city stands between a blast at `at` and `point`.
-pub(crate) fn in_the_open(at: Vec3, point: Vec3) -> bool {
+pub(crate) fn in_the_open(arena: &Arena, at: Vec3, point: Vec3) -> bool {
     let offset = point - at;
     let distance = offset.length();
     let Some(direction) = offset.try_normalize() else {
         return true;
     };
-    arena::raycast(at, direction, distance).is_none_or(|wall| wall >= distance - 1e-3)
+    arena
+        .raycast(at, direction, distance)
+        .is_none_or(|wall| wall >= distance - 1e-3)
 }
 
 #[cfg(test)]
@@ -107,14 +110,15 @@ mod tests {
     #[test]
     fn walls_shelter_from_blasts() {
         // In the middle of the square, nothing is in the way.
+        let arena = crate::town_square();
         let at = Vec3::new(0.0, 0.5, 0.0);
-        assert!(in_the_open(at, Vec3::new(3.0, 1.0, 1.0)));
-        assert!(in_the_open(at, at));
+        assert!(in_the_open(arena, at, Vec3::new(3.0, 1.0, 1.0)));
+        assert!(in_the_open(arena, at, at));
         // The eastern fountain's rim stands between them.
         let before = Vec3::new(21.5, 1.5, 0.0);
         let behind = Vec3::new(24.0, 1.5, 0.0);
-        assert!(!in_the_open(before, behind));
+        assert!(!in_the_open(arena, before, behind));
         // Out of range anyway, but never through the ground.
-        assert!(!in_the_open(at, Vec3::new(0.0, -2.0, 0.0)));
+        assert!(!in_the_open(arena, at, Vec3::new(0.0, -2.0, 0.0)));
     }
 }

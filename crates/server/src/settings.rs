@@ -2,6 +2,7 @@ use crate::npcs::Population;
 use bevy::prelude::*;
 use core::net::SocketAddr;
 use lightyear::netcode::{Key, PRIVATE_KEY_BYTES, generate_key};
+use sukid_shared::map::Map;
 
 /// Environment variable holding the netcode private key, as 64 hexadecimal characters.
 pub const PRIVATE_KEY_ENV: &str = "SUKID_PRIVATE_KEY";
@@ -23,6 +24,8 @@ pub struct ServerSettings {
     pub private_key: Key,
     /// How many creatures of each kind live in the city.
     pub npcs: Population,
+    /// The map the server runs, and sends to every client.
+    pub map: Map,
 }
 
 impl ServerSettings {
@@ -99,6 +102,7 @@ mod tests {
             discovery: None,
             private_key: [0xab; PRIVATE_KEY_BYTES],
             npcs: Population::none(),
+            map: Map::empty(Vec2::splat(10.0)),
         };
         assert!(!format!("{settings:?}").contains("171"));
     }

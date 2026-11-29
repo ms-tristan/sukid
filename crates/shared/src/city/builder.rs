@@ -64,9 +64,9 @@ pub struct CityBuilder<'a> {
 }
 
 impl<'a> CityBuilder<'a> {
-    pub fn new(canvas: &'a mut dyn Canvas) -> Self {
+    pub fn new(canvas: &'a mut dyn Canvas, seed: u64) -> Self {
         Self {
-            rng: Rng::new(0xA0E1),
+            rng: Rng::new(seed),
             canvas,
             groups: vec![Transform::IDENTITY],
             solids: Vec::new(),

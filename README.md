@@ -328,6 +328,7 @@ blender -b --factory-startup --python tools/blender/traversal_clips.py -- \
 | `--name` | `SUKID_NAME` | `Sukid server` | Name shown in clients' LAN server list (32 bytes at most) |
 | `--no-lan` | `SUKID_NO_LAN` | off | Don't answer LAN discovery probes |
 | `--npcs` | `SUKID_NPCS` | 18 pigeons, 6 cats, 4 zombies | Creatures of the city, changing the default: `kind=count` pairs, such as `zombie=0,cat=10` |
+| `--map` | `SUKID_MAP` | the town square | A map file (RON, see `crates/shared/maps/`): clients receive it when they join |
 | — | `SUKID_PRIVATE_KEY` | random per process | 64 hex characters, shared with a token backend |
 
 The server needs **UDP and TCP on the same port**: TCP is only used to hand out connect tokens.
@@ -443,16 +444,20 @@ crates/
 │   ├── npc.rs        kinds of creatures (body, health, looks), what they do, finding them on a line
 │   ├── life.rs       alive or dead, causes of death, how much falls and impacts hurt
 │   ├── ragdoll/      the parts and joints of the bodies the dead leave: human, cat, pigeon
-│   ├── arena.rs      size and boundaries of the play area
+│   ├── map.rs        the map as data (RON): the city's elements, spawn points, limits, props;
+│   │                 loading it, and keeping the arena in step with it
+│   ├── arena.rs      the map as the rules see it (a resource): obstacles, ground, limits, the
+│   │                 collider stopping props and shots, spawn points, perches
 │   ├── names.rs      player names, and the characters the interface can show
 │   ├── chat.rs       chat messages and lines, cleaning them
 │   ├── emotes.rs     kinds of emotes, what interrupts them
 │   ├── voice.rs      voice packets, PS-ADPCM codec
 │   ├── discovery.rs  LAN discovery packets (probe and announce), their wire format
-│   ├── city/         the town square and its streets (the drop tower, the training yard):
-│   │                 layout, elements, their colliders (boxes, cylinders, blocks, ramps) and
-│   │                 the perches of birds
-│   └── auth.rs       connect-token handshake (wire format)
+│   ├── city/         the elements a map lists (houses, monuments, street furniture, the drop
+│   │                 tower, the training yard), building them into colliders (boxes,
+│   │                 cylinders, blocks, ramps), perches of birds and what a canvas draws
+│   ├── auth.rs       connect-token handshake (wire format)
+│   └── maps/         map files: town_square.ron, the default, built into both binaries
 ├── server/     headless, authoritative server
 │   ├── network.rs    netcode server, token endpoint, links, graceful shutdown
 │   ├── netcode_log.rs  why connections fail, reported at a bounded rate
@@ -469,7 +474,7 @@ crates/
 │   ├── npcs/         creatures: senses, behaviors (pigeon, cat, zombie), locomotion, population,
 │   │                 petting
 │   ├── ragdolls.rs   the bodies of the dead: jointed props, put to sleep once still
-│   ├── level.rs      which props the city contains
+│   ├── level.rs      spawns the props the map lists
 │   ├── chat.rs       relays chat lines, announces arrivals and departures
 │   ├── emotes.rs     starts and ends emotes
 │   ├── voice.rs      forwards voices to the players within earshot
@@ -526,6 +531,9 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   ordered), and voice packets (unreliable). The server sends chat lines to everyone, replicates
   emotes (`Emote`) like any state, and forwards each voice packet to the players within 40 m. A
   name travels in the connect token and is replicated once (`PlayerName`).
+- **One map on both sides.** The server loads the map and sends it with the connect token, so the
+  client builds the same arena (`Arena`, from the `Map` resource) before its first tick, whatever
+  files it has. The city is deterministic: elements in order, random details seeded by the map.
 - **Authoritative server.** The server applies inputs and replicates `Position`, `Heading`,
   `VerticalVelocity`, `HorizontalVelocity`, `Stance`, `Traversal` and `JumpTiming` at 32 Hz, as
   well as health, inventories and props.
@@ -616,7 +624,8 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   needs supplies; it alone decides what a blast reaches. The interpolation delay a client reports for lag
   compensation is capped at 250 ms. An item is only picked up once, even when two players go
   for it on the same tick.
-- **Bounded handshake.** The token endpoint caps message sizes, concurrent handshakes (64, of
+- **Bounded handshake.** The token endpoint caps message sizes (4 KiB requests; the client takes
+  responses up to 64 KiB, for the map, and refuses a broken map), concurrent handshakes (64, of
   which one IPv4 address or IPv6 /64 may hold 8) and their duration. Lightyear bounds how far
   input ticks may be from the server's.
 - **Strangers don't pile up.** Any datagram from a new address makes Lightyear create a link: the
@@ -650,7 +659,7 @@ Before going to production:
   `PROTOCOL_REVISION` in `config.rs` if the change is incompatible.
 - **New actions:** add fields to `PlayerInput`. Keep them compact and validate them on the server.
 - **New props:** add a `PropKind` and its `PropDefinition` in `props.rs`, its model in
-  `game/models.rs`, and place it in the server's `level.rs`.
+  `game/models.rs`, and place it in the map (`props` in `maps/town_square.ron`).
 - **New creatures:** add an `NpcKind` and its `NpcDefinition` in `npc.rs` (and a skeleton in
   `ragdoll/` if none fits), implement `Behavior` for its state of mind in the server's `npcs/` and
   register it with `add_behavior`, then give it a look on the client: shapes in
@@ -659,7 +668,12 @@ Before going to production:
   `Magazine`, and its places for the hands and its muzzle in `game/held_items.rs`). Its icon is
   rendered from its model: only choose how it's turned, in `game/item_icons.rs`.
 - **New supplies:** a `PickupKind` and what it gives in `pickups.rs`, its model, and its place in
-  `level.rs`: it comes back after being taken (`restock.rs`).
+  the map: it comes back after being taken (`restock.rs`).
+- **Maps:** a map is a RON file listing elements, spawn points, limits and props (`map.rs`); an
+  editor changes the `Map` resource and the arena, the server's city body and the client's scenery
+  follow. New kinds of scenery are an `Element` variant in `city/elements/`, built by the
+  `CityBuilder`: colliders and perches never depend on the canvas. The elements and props travel
+  in the token response, so changing them changes the wire format (`PROTOCOL_REVISION`).
 - **Predicted physics:** [`lightyear_avian3d`](https://github.com/cBournhonesque/lightyear/tree/main/examples/avian_3d)
   integrates Avian with prediction and rollback, at the cost of simulating it on every client.
 - **Interest management:** Lightyear's rooms and visibility only replicate relevant entities.

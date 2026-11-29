@@ -22,11 +22,12 @@ use core::f32::consts::PI;
 use core::time::Duration;
 use lightyear::prelude::{Controlled, FrameInterpolate, PeerId, Predicted};
 use std::collections::VecDeque;
+use sukid_shared::arena::Arena;
 use sukid_shared::config::TICK_DURATION;
 use sukid_shared::life::Life;
+use sukid_shared::player;
 use sukid_shared::protocol::{Heading, PlayerId, Position, Stance, Traversal, VerticalVelocity};
 use sukid_shared::ragdoll::{Corpse, Remains};
-use sukid_shared::{arena, player};
 
 const CHARACTER_MODEL: &str = "models/characters/character.glb";
 /// The bones of the character's right arm, from the shoulder to the hand that holds items.
@@ -334,7 +335,7 @@ pub(super) fn plugin(app: &mut App) {
         (
             spawn_visuals,
             enable_frame_interpolation,
-            animate,
+            animate.run_if(resource_exists::<Arena>),
             hide_the_dead,
         ),
     );
@@ -586,6 +587,7 @@ fn zombie_color(zone: &str, variant: u8) -> Color {
 /// Idle, walk, run or jump, standing or crouching, slide or climb, from how the player moves.
 fn animate(
     time: Res<Time>,
+    arena: Res<Arena>,
     character: Res<CharacterAssets>,
     clips: Res<Assets<AnimationClip>>,
     mut players: Query<(
@@ -619,7 +621,7 @@ fn animate(
 
         // Players also stand on props, which aren't part of the ground.
         let on_ground =
-            vertical_velocity.0 == 0.0 || position.y <= arena::ground(position) + GROUND_MARGIN;
+            vertical_velocity.0 == 0.0 || position.y <= arena.ground(position) + GROUND_MARGIN;
         let Footing {
             grounded,
             jump_started,
