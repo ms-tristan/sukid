@@ -405,6 +405,10 @@ const CONTROLS: Controls = &[
             ),
             ("2", "Sculpt the terrain; [ and ] resize the brush"),
             (
+                "Ctrl+C  /  Ctrl+V",
+                "Copy  /  paste the selection, a little aside each time",
+            ),
+            (
                 "Delete  /  Ctrl+D",
                 "Delete  /  duplicate the selection (a group moves and turns together)",
             ),

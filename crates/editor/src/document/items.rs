@@ -8,7 +8,7 @@ use sukid_shared::npc::NpcKind;
 use sukid_shared::props::PropKind;
 use sukid_shared::terrain::Terrain;
 
-use super::{Document, Edge, MIN_BLOCK, MIN_ROW, RowEnd, Selection, Size, Turns};
+use super::{Copied, Document, Edge, MIN_BLOCK, MIN_ROW, RowEnd, Selection, Size, Turns};
 use crate::footprint::{self, Footprint};
 
 impl Document {
@@ -338,39 +338,45 @@ impl Document {
         true
     }
 
-    /// A copy of something, a little aside. Returns the copy.
-    pub fn duplicate(&mut self, selection: Selection) -> Option<Selection> {
-        let aside = Vec2::new(3.0, 3.0);
-        let copy = match selection {
+    /// What a thing is made of, to put another like it on the map later. `None` for what there is
+    /// only one of: the landmarks are laid out in one place.
+    pub fn copy_of(&self, selection: Selection) -> Option<Copied> {
+        Some(match selection {
             Selection::Element(i) => {
                 let element = *self.map.elements.get(i)?;
-                // The landmarks are laid out in one place: there's no second one.
                 footprint::of(&element)?;
+                Copied::Element(element)
+            }
+            Selection::Prop(i) => Copied::Prop(*self.map.props.get(i)?),
+            Selection::Creature(i) => Copied::Creature(*self.map.creatures.get(i)?),
+            Selection::Spawn(i) => Copied::Spawn(*self.map.spawns.get(i)?),
+        })
+    }
+
+    /// Puts a copy on the map, where it was taken from. Returns it.
+    pub fn paste_one(&mut self, copied: Copied) -> Selection {
+        match copied {
+            Copied::Element(element) => {
                 self.map.elements.push(element);
                 self.touch_city();
                 Selection::Element(self.map.elements.len() - 1)
             }
-            Selection::Prop(i) => {
-                let prop = *self.map.props.get(i)?;
+            Copied::Prop(prop) => {
                 self.map.props.push(prop);
                 self.touch_objects();
                 Selection::Prop(self.map.props.len() - 1)
             }
-            Selection::Creature(i) => {
-                let creature = *self.map.creatures.get(i)?;
+            Copied::Creature(creature) => {
                 self.map.creatures.push(creature);
                 self.touch_objects();
                 Selection::Creature(self.map.creatures.len() - 1)
             }
-            Selection::Spawn(i) => {
-                let spawn = *self.map.spawns.get(i)?;
+            Copied::Spawn(spawn) => {
                 self.map.spawns.push(spawn);
                 self.touch_objects();
                 Selection::Spawn(self.map.spawns.len() - 1)
             }
-        };
-        self.translate(copy, aside);
-        Some(copy)
+        }
     }
 
     // Adding to the map.
@@ -668,10 +674,10 @@ mod tests {
         assert!(!doc.remove(Selection::Spawn(0)));
         let second = doc.add_spawn(Vec2::new(10.0, 10.0));
         assert!(doc.remove(second));
-        assert_eq!(doc.duplicate(Selection::Element(0)), None);
+        assert_eq!(doc.copy_of(Selection::Element(0)), None);
         let tree = doc.add_element(Element::Tree(Tree { at: Vec2::ZERO }));
-        let copy = doc.duplicate(tree).unwrap();
-        assert_ne!(doc.position(tree), doc.position(copy));
+        let copy = doc.paste_one(doc.copy_of(tree).unwrap());
+        assert_eq!(doc.position(tree), doc.position(copy));
     }
 
     #[test]

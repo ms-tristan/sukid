@@ -5,7 +5,7 @@
 
 use bevy::math::{Quat, Vec2, Vec3, Vec3Swizzles};
 
-use super::{Document, Selection};
+use super::{Copied, Document, Selection};
 
 impl Document {
     /// Everything that has a place on the map, which is everything but the landmarks.
@@ -146,12 +146,19 @@ impl Document {
         items.into_iter().filter(|&item| self.remove(item)).count()
     }
 
-    /// Copies all of them, a little aside. Returns the copies.
-    pub fn duplicate_many(&mut self, items: &[Selection]) -> Vec<Selection> {
+    /// What the things are made of, to paste them later: what there is only one of is left out.
+    pub fn copy_many(&self, items: &[Selection]) -> Vec<Copied> {
         items
             .iter()
-            .filter_map(|&item| self.duplicate(item))
+            .filter_map(|&item| self.copy_of(item))
             .collect()
+    }
+
+    /// Puts copies on the map, all moved by `aside` together. Returns them.
+    pub fn paste_many(&mut self, copied: &[Copied], aside: Vec2) -> Vec<Selection> {
+        let pasted: Vec<Selection> = copied.iter().map(|&one| self.paste_one(one)).collect();
+        self.translate_many(&pasted, aside);
+        pasted
     }
 }
 
@@ -258,10 +265,16 @@ mod tests {
     fn duplicating_a_group_copies_what_can_be_copied() {
         let mut doc = document();
         let prop = doc.add_prop(PropKind::Crate, Vec2::ZERO, 0.0);
-        let copies = doc.duplicate_many(&[prop, Selection::Element(0), prop]);
+        let copied = doc.copy_many(&[prop, Selection::Element(0), prop]);
         // The ground can't be copied; the prop can, twice.
-        assert_eq!(copies.len(), 2);
+        assert_eq!(copied.len(), 2);
+        let pasted = doc.paste_many(&copied, Vec2::new(3.0, 0.0));
+        assert_eq!(pasted.len(), 2);
         assert_eq!(doc.map.props.len(), 3);
+        assert_eq!(doc.map.props[1].position.x, 3.0);
+        // Copies are made of what they were, so they survive what happens to the original.
+        doc.remove_many(&[prop]);
+        assert_eq!(doc.paste_many(&copied, Vec2::ZERO).len(), 2);
     }
 
     /// The `x` and `z` of a position, to compare whole numbers.

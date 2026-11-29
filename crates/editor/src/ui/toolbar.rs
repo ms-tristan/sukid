@@ -8,7 +8,10 @@ use super::dialogs::{Dialog, Then};
 use super::{Editor, Panels, inspector, theme, widgets};
 use crate::camera::CameraRequest;
 use crate::gizmo::{Mode, limitation};
-use crate::interaction::{delete_selection, duplicate_selection, redo_selection, undo_selection};
+use crate::interaction::{
+    copy_selection, delete_selection, duplicate_selection, paste_selection, redo_selection,
+    undo_selection,
+};
 use crate::state::Tool;
 use crate::validate::Severity;
 
@@ -122,6 +125,22 @@ fn edit_menu(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
     let some = !editor.selected.is_empty();
     if item(ui, "Select all", "Ctrl+A", true) {
         editor.selected.replace(editor.document.everything());
+    }
+    if item(ui, "Copy", "Ctrl+C", some) {
+        copy_selection(
+            editor.document,
+            editor.selected,
+            editor.clipboard,
+            editor.status,
+        );
+    }
+    if item(ui, "Paste", "Ctrl+V", !editor.clipboard.is_empty()) {
+        paste_selection(
+            editor.document,
+            editor.selected,
+            editor.clipboard,
+            editor.status,
+        );
     }
     if item(ui, "Duplicate", "Ctrl+D", some) {
         duplicate_selection(editor.document, editor.selected, editor.status);

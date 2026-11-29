@@ -44,6 +44,7 @@ impl Plugin for EditorPlugin {
         app.insert_resource(self.document.map.clone());
         app.insert_resource(self.document.clone());
         app.insert_resource(state::Tool::Select)
+            .init_resource::<document::Clipboard>()
             .init_resource::<state::Selected>()
             .init_resource::<state::Grid>()
             .init_resource::<state::Cursor>()

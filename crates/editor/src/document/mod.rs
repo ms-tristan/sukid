@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use bevy::ecs::resource::Resource;
 use bevy::math::{Vec2, Vec3};
 use sukid_shared::city::Element;
-use sukid_shared::map::{Map, MapError};
+use sukid_shared::map::{Creature, Map, MapError, Placement};
 use sukid_shared::terrain::Terrain;
 
 /// How many changes can be undone.
@@ -64,6 +64,45 @@ pub enum Selection {
     Prop(usize),
     Creature(usize),
     Spawn(usize),
+}
+
+/// A thing taken off the map by value, to put another like it on it: unlike a [`Selection`] it
+/// doesn't depend on where the thing is in the lists, so it stays good after any change.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Copied {
+    Element(Element),
+    Prop(Placement),
+    Creature(Creature),
+    Spawn(Vec3),
+}
+
+/// What was copied, and how many times it was pasted since: each paste lands a step further, so
+/// that pasting again doesn't hide the last copy.
+#[derive(Resource, Default, Debug)]
+pub struct Clipboard {
+    copied: Vec<Copied>,
+    pastes: u32,
+}
+
+impl Clipboard {
+    /// How far a paste lands from where the things were, in meters, along each ground axis.
+    pub const STEP: f32 = 3.0;
+
+    /// Keeps these copies, for the pastes to come.
+    pub fn set(&mut self, copied: Vec<Copied>) {
+        self.copied = copied;
+        self.pastes = 0;
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.copied.is_empty()
+    }
+
+    /// What to paste, and how far from the originals. Each call moves the next paste further.
+    pub fn next_paste(&mut self) -> (&[Copied], Vec2) {
+        self.pastes += 1;
+        (&self.copied, Vec2::splat(Self::STEP * self.pastes as f32))
+    }
 }
 
 impl Selection {
@@ -275,6 +314,20 @@ mod tests {
 
     fn document() -> Document {
         Document::blank(Vec2::splat(100.0), true)
+    }
+
+    #[test]
+    fn each_paste_lands_a_step_further() {
+        let mut clipboard = Clipboard::default();
+        assert!(clipboard.is_empty());
+        clipboard.set(vec![Copied::Spawn(Vec3::ZERO)]);
+        let first = clipboard.next_paste().1;
+        let second = clipboard.next_paste().1;
+        assert_eq!(second, first * 2.0);
+        assert!(first.x > 0.0, "a paste never lands on the original");
+        // Copying again starts over.
+        clipboard.set(vec![Copied::Spawn(Vec3::ONE)]);
+        assert_eq!(clipboard.next_paste().1, first);
     }
 
     #[test]

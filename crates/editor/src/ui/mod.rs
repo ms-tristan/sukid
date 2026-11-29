@@ -24,7 +24,7 @@ use sukid_client::scene::{Air, Thumbnails};
 
 use crate::camera::CameraRequest;
 use crate::catalog::Category;
-use crate::document::Document;
+use crate::document::{Clipboard, Document};
 use crate::files;
 use crate::gizmo::Gizmo;
 use crate::interaction::{Interaction, letter};
@@ -79,6 +79,7 @@ impl Panels {
 #[derive(SystemParam)]
 struct Resources<'w> {
     selected: ResMut<'w, Selected>,
+    clipboard: ResMut<'w, Clipboard>,
     tool: ResMut<'w, Tool>,
     grid: ResMut<'w, Grid>,
     brush: ResMut<'w, BrushSettings>,
@@ -94,6 +95,7 @@ struct Resources<'w> {
 struct Editor<'a> {
     document: &'a mut Document,
     selected: &'a mut Selected,
+    clipboard: &'a mut Clipboard,
     tool: &'a mut Tool,
     grid: &'a mut Grid,
     brush: &'a mut BrushSettings,
@@ -156,6 +158,7 @@ fn draw(
 
     let Resources {
         mut selected,
+        mut clipboard,
         mut tool,
         mut grid,
         mut brush,
@@ -169,6 +172,7 @@ fn draw(
     let mut editor = Editor {
         document: &mut document,
         selected: &mut selected,
+        clipboard: &mut clipboard,
         tool: &mut tool,
         grid: &mut grid,
         brush: &mut brush,

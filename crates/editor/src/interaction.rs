@@ -8,7 +8,7 @@ use bevy::window::PrimaryWindow;
 use crate::brush::Brush;
 use crate::camera::{CameraRequest, EditorCamera};
 use crate::catalog::{Entry, Gesture};
-use crate::document::{Document, Selection};
+use crate::document::{Clipboard, Document, Selection};
 use crate::document::{MIN_BLOCK, MIN_ROW};
 use crate::gizmo::{Gizmo, Mode};
 use crate::picking::{ground_hit, inside_box, pick};
@@ -436,6 +436,7 @@ fn shortcuts(
     mut turn: ResMut<Turn>,
     mut gizmo: ResMut<Gizmo>,
     mut status: ResMut<Status>,
+    mut clipboard: ResMut<Clipboard>,
     mut brush_settings: ResMut<BrushSettings>,
     mut requests: MessageWriter<CameraRequest>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -454,7 +455,13 @@ fn shortcuts(
     // Whatever is gone from the document can't stay selected.
     selected.retain_valid(&document);
     if keys.modifiers.ctrl {
-        control_keys(&keys, &mut document, &mut selected, &mut status);
+        control_keys(
+            &keys,
+            &mut document,
+            &mut selected,
+            &mut clipboard,
+            &mut status,
+        );
         return;
     }
 
@@ -479,11 +486,12 @@ fn shortcuts(
     }
 }
 
-/// Undo, redo, duplicate and select all.
+/// Undo, redo, duplicate, copy, paste and select all.
 fn control_keys(
     keys: &Keys<'_>,
     document: &mut Document,
     selected: &mut Selected,
+    clipboard: &mut Clipboard,
     status: &mut Status,
 ) {
     let shift = keys.modifiers.shift;
@@ -496,6 +504,10 @@ fn control_keys(
         status.say(format!("{} things selected", selected.len()));
     } else if keys.letter('d') && !selected.is_empty() {
         duplicate_selection(document, selected, status);
+    } else if keys.letter('c') && !selected.is_empty() {
+        copy_selection(document, selected, clipboard, status);
+    } else if keys.letter('v') {
+        paste_selection(document, selected, clipboard, status);
     }
 }
 
@@ -529,11 +541,56 @@ pub(crate) fn duplicate_selection(
     status: &mut Status,
 ) {
     document.checkpoint_now();
-    let copies = document.duplicate_many(selected.items());
-    if copies.is_empty() {
+    let copied = document.copy_many(selected.items());
+    if copied.is_empty() {
         status.complain("There is only one of it: it can't be copied");
     } else {
-        selected.replace(copies);
+        selected.replace(document.paste_many(&copied, Vec2::splat(Clipboard::STEP)));
+    }
+}
+
+/// Remembers what is selected, for [`paste_selection`]. The landmarks are left out: there is only
+/// one of each.
+pub(crate) fn copy_selection(
+    document: &Document,
+    selected: &Selected,
+    clipboard: &mut Clipboard,
+    status: &mut Status,
+) {
+    let copied = document.copy_many(selected.items());
+    if copied.is_empty() {
+        status.complain("There is only one of it: it can't be copied");
+        return;
+    }
+    status.say(format!("{} copied", things(copied.len())));
+    clipboard.set(copied);
+}
+
+/// Puts what was copied on the map, a little aside (a bit further each time, so that copies don't
+/// pile up), and selects it.
+pub(crate) fn paste_selection(
+    document: &mut Document,
+    selected: &mut Selected,
+    clipboard: &mut Clipboard,
+    status: &mut Status,
+) {
+    if clipboard.is_empty() {
+        status.complain("Nothing copied yet: select something and press Ctrl+C");
+        return;
+    }
+    document.checkpoint_now();
+    let (copied, aside) = clipboard.next_paste();
+    let pasted = document.paste_many(copied, aside);
+    status.say(format!("{} pasted", things(pasted.len())));
+    selected.replace(pasted);
+}
+
+/// "1 thing", "3 things".
+fn things(count: usize) -> String {
+    if count == 1 {
+        "1 thing".to_owned()
+    } else {
+        format!("{count} things")
     }
 }
 

@@ -352,6 +352,7 @@ the `Map` the server loads (see [Netcode](#netcode)). `F1` lists every control i
 | Click a card of the drawer | Arm it: click on the map to place, `Q` `E` turn it, `F` flips a row's street side, `Esc` stops |
 | `2`, then left button held | Paint the terrain: raise, lower, smooth or flatten; `[` `]` resize the brush; `Ctrl`+click picks a height |
 | `Delete`, `Ctrl+D` | Delete, duplicate the selection |
+| `Ctrl+C`, `Ctrl+V` | Copy, paste the selection (each paste lands a step further aside) |
 | `Ctrl+Z`, `Ctrl+Y` (or `Ctrl+Shift+Z`) | Undo, redo |
 | `Ctrl+N`, `Ctrl+O`, `Ctrl+S` (`Shift` to choose a file) | New, open, save |
 
