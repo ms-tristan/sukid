@@ -14,7 +14,8 @@
 Sukid is built with [Bevy](https://bevyengine.org) 0.20, [Lightyear](https://github.com/cBournhonesque/lightyear)
 0.31 and [Avian](https://github.com/avianphysics/avian) 0.8. Players choose a name and join a server
 from the main menu, then share an arena where they move around, drag physical props, pick up and use
-items, and talk: text chat, emotes and proximity voice. Pigeons, cats and zombies live in the city.
+items (clubs and guns), blow up barrels, and talk: text chat, emotes and proximity voice. Pigeons,
+cats and zombies live in the city.
 
 ## Contents
 
@@ -38,8 +39,11 @@ items, and talk: text chat, emotes and proximity voice. Pigeons, cats and zombie
   and climb heavy ones. Strength is limited: the steel block can't be moved by hand.
 - **Items and inventory.** A five-slot hotbar, items to pick up, throw and use, with predicted
   cooldowns and animations.
-- **Damage and death.** Items hurt players (shots are lag-compensated), so do long falls and heavy
-  props falling on them. Whoever is hurt bleeds, with a wet thud: a hit never goes unnoticed. The dead leave a ragdoll that stays in the world as a prop, see their
+- **Guns and supplies.** A pistol and an automatic rifle, fed from magazines and reloaded from the
+  rounds carried (both predicted), with a muzzle flash, a bullet's trail and smoke out of the
+  barrel. Boxes of rounds and first aid kits lie around, and come back after being taken.
+- **Damage and death.** Items hurt players (shots are lag-compensated), so do long falls, heavy
+  props falling on them, and red barrels, which go off when shot and set each other off. Whoever is hurt bleeds, with a wet thud: a hit never goes unnoticed. The dead leave a ragdoll that stays in the world as a prop, see their
   death on a fading screen, and come back at a spawn point after five seconds.
 - **Slides and climbs.** Crouching while running slides on, feet first, with a low hitbox; steep
   ramps slide players down on their own. Jumping towards a wall within reach climbs onto it, also
@@ -47,13 +51,16 @@ items, and talk: text chat, emotes and proximity voice. Pigeons, cats and zombie
 - **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
   close; cats stroll, sit and nap, run from running players, and can be petted; zombies shamble
   after the closest player and hit it. They're hurt like players, and leave a ragdoll too.
-- **Animated character.** Idle, walk, run, jump, crouch, slide and climb clips; items sit in the
-  hand, and the arm aims, raises, swings and reaches over the clips.
-- **Names, chat, emotes and voice.** Names float above heads (nobody's health does). A text
+- **Animated character.** Idle, walk, run, jump, crouch, slide and climb clips, with footsteps
+  where the feet land; items sit in the hand, and the arm aims, raises, swings and reaches over the
+  clips. Guns are held in both hands, and reloaded by the other one.
+- **Names, chat, emotes and voice.** Names float above heads (nobody's health does), and a list of
+  the players, with their latency, shows while Tab is held. A text
   chat, five emotes (wave, cheer, point, shrug, dance) and push-to-talk proximity voice: a voice
   comes from the speaker's mouth, fades with the distance, and moves its head.
-- **LAN discovery.** The main menu lists the servers of the local network, with their name and
-  player count: click one to join it, no address to type. See [Playing](#playing).
+- **LAN discovery.** The main menu's *Local network* section lists the servers of the local
+  network, with their name and player count: click one to join it, no address to type; *Direct
+  connect* takes an address. See [Playing](#playing).
 - **PS2-era look and sound.** 448-line picture, per-vertex lighting, small palettized textures,
   low-poly models, ADPCM-crunched sounds and a chunky console-style interface.
   See [Look and sound](#look-and-sound).
@@ -89,11 +96,11 @@ Then, from the repository root:
 
 ```sh
 cargo run -p sukid_server     # listens on 0.0.0.0:7777
-cargo run -p sukid_client     # opens the menu: enter your name, the address and port, then Join
+cargo run -p sukid_client     # opens the menu: enter your name, then pick a server or type its address
 ```
 
 Start several clients to see each other (on the same network, the server shows up in the menu's
-*Local network* list). The first build compiles Bevy and takes a few minutes.
+*Local network* section). The first build compiles Bevy and takes a few minutes.
 
 ## Playing
 
@@ -108,7 +115,8 @@ button.
 | Climb onto a wall | Move towards it and jump |
 | Look | Mouse |
 | Aim: face the crosshair, raise what you hold, zoom in | Hold right click |
-| Use the held item | Left click |
+| Use the held item (fire a gun) | Left click |
+| Reload the gun in hand | <kbd>R</kbd> |
 | Drag a prop, with empty hands | Hold left click |
 | Pet a cat, with empty hands | Left click it |
 | Pick up the item aimed at / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
@@ -116,13 +124,16 @@ button.
 | Chat: open the line, send it / close it | <kbd>T</kbd>, then <kbd>Enter</kbd> / <kbd>Esc</kbd> |
 | Emotes: open the list, play one | <kbd>G</kbd>, then <kbd>1</kbd> to <kbd>5</kbd> |
 | Talk to the players around | Hold <kbd>V</kbd> |
+| See the list of players | Hold <kbd>Tab</kbd> |
 | Pause (resume, settings, or leave the server) | <kbd>Esc</kbd> |
 
-The main menu's **Local network** list shows the servers that answer on the local network, with
-their name and players. It refreshes every 2 s while the menu is open, and a server that stops
-answering disappears after 6 s. Clicking one fills the address and port and joins. Servers of
-another version are greyed out and can't be joined. Typing the address and port still works, for
-servers elsewhere than on the LAN.
+The main menu finds servers in two sections, under your name: **Local network** lists the servers
+that answer on the local network, with their name and players (it scrolls when they don't fit). It
+refreshes every 2 s while the menu is open, and a server that stops answering disappears after 6 s.
+Clicking one fills the address and port and joins. Servers of another version are greyed out and
+can't be joined. **Direct connect** takes an address and a port, for servers elsewhere than on the
+LAN. <kbd>Page Up</kbd>/<kbd>Page Down</kbd> switch section, and <kbd>Esc</kbd> gives up a
+connection in progress.
 
 Keys are physical: they stay at the same place on every keyboard, and are named after a US layout
 (on an AZERTY keyboard, <kbd>WASD</kbd> is ZQSD and <kbd>Z</kbd> is the key labelled W).
@@ -140,7 +151,21 @@ Hands are empty when the selected slot is. Players lift light props easily, stru
 only drag heavy crates, and can't move the steel block. Heavy props block players and can be
 climbed on.
 
-The bat, the hammer and the blaster hurt players (25, 45 and 20 health points). Falls of more than
+The bat, the hammer, the pistol and the rifle hurt players (25, 45, 20 and 14 health points).
+
+The pistol fires once per press (12 rounds a magazine), the rifle as long as the trigger is held
+(30 rounds, about ten a second). The rounds for each are carried apart, up to 96 and 240: the
+counter in the top right corner shows those in the magazine and those carried. <kbd>R</kbd>
+reloads, and so does pulling the trigger of an empty gun; the rounds go in at the end of the reload
+(1.1 s for the pistol, 1.6 s for the rifle), if the gun is still in hand. An empty gun with nothing
+to reload it clicks. A gun keeps the rounds left in it when it's thrown or dropped, and a new one
+comes loaded. **Ammunition** boxes (24 pistol and 60 rifle rounds) and **first aid** kits (50
+health points) are picked up like items, but only by who needs them; they come back 30 s after
+being taken, once nobody stands there.
+
+Red **barrels** go off when shot. A blast reaches 6 m: it kills within about a meter, hurts less
+and less further away, throws the props around, and sets off the barrels it reaches a moment later.
+A wall between it and a player shelters it. Barrels come back like supplies. Falls of more than
 about 4.7 m hurt, from about 10 m they kill; a heavy crate or a steel block falling on a player
 kills it too. To try them, climb the **drop tower** on the west of the square: a red step marks
 every 3 m, the 12 m platform is deadly, and its props can be pushed onto whoever stands on the dark
@@ -200,6 +225,8 @@ The default layout follows most third-person and shooting games. Buttons are lis
 | Previous / next hotbar slot | Tap LB / RB | Tap L1 / R1 | Tap L / R |
 | Item wheel: point with the right stick, release to take | Hold LB | Hold L1 | Hold L |
 | Emotes: open the list (also closes it) | D-pad right | D-pad right | D-pad right |
+| Reload the gun in hand | D-pad left | D-pad left | D-pad left |
+| See the list of players | Hold View | Hold Share | Hold − |
 | Talk to the players around | Hold RS | Hold R3 | Hold RS |
 | Pause or resume | Menu | Start | + |
 | Menus: move the focus, adjust values (hold to repeat) | D-pad or left stick | D-pad or left stick | D-pad or left stick |
@@ -213,7 +240,7 @@ keyboard and mouse*), after asking to confirm.
 With a gamepad, crouching is always a toggle (players always respawn standing) and a run ends when
 you stop; running stands you up, jumping doesn't, and standing up from a slide runs on (the *Hold or toggle* settings are for the
 keyboard). A button still held when a menu closes does nothing in game until pressed again. The
-sticks, Start and Select can't be rebound. While a binding waits for a button, Start (or Escape)
+sticks, Start and Select (which shows the players) can't be rebound. While a binding waits for a button, Start (or Escape)
 cancels, keeping the previous one, and Select (or Delete) unbinds it. Giving an action a button
 another one uses asks for confirmation, then swaps the two: the other action gets the previous one
 (none if the slot was unbound). On screen, Start is `☰`, Select is `▭` (PlayStation) or `⧉` (Xbox),
@@ -222,7 +249,8 @@ address) needs a keyboard.
 
 *Settings → Gameplay* sets how fast the right stick turns the camera (*Stick sensitivity*) and the
 dead zone of both sticks (*Stick dead zone*, 20 % by default: raise it if a stick drifts). While it's
-what you use, the gamepad vibrates when you get hurt, die or fire the blaster (*Gamepad vibration*,
+what you use, the gamepad vibrates when you get hurt, die, fire a gun or a blast goes off nearby
+(*Gamepad vibration*,
 0 % turns it off).
 
 ## Look and sound
@@ -253,11 +281,19 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
 - **Petting** is the "pet the cat" meme: at each pat, a cartoon hand (a sprite) comes down on the
   cat's head, which squashes and widens under it over the GIF's ten 20 ms frames.
 - **Sound** is 22 kHz, passed through the console's 4-bit ADPCM compression, with a touch of street
-  reverb on the world's sounds; other players' sounds are panned from where they are, and the
+  reverb on the world's sounds; footsteps play where the feet land in the walk and run clips; other players' sounds are panned from where they are, and the
   city's ambience loops in the background. Props knock, clank or thud when they hit something:
   the client hears it from how they move (`game/impact_sounds.rs`), the server sends nothing more.
   Creatures are heard the same way, from what they do: pigeons coo and clatter off, cats meow,
   hiss and purr under pats, zombies groan, drag their feet and snarl as they strike.
+- **Gunfire and explosions.** Effects of the time, in `game/effects.rs`: sprites turned to the
+  camera that fade in steps (muzzle flashes, smoke out of the barrel, fire, sparks), a pale trail
+  racing from the muzzle to what was hit, a puff of dust there, debris and a scorch mark. Guns are
+  synthesized like the rest: the crack, the blast and the slapback of the street; a blast shakes
+  the camera.
+- **Interface in game.** The ammunition counter bounces when a shot or a reload changes it, blinks
+  red when the gun is empty, and counts picked-up rounds into the total; the list of players is a
+  framed panel like the menus'.
 - **Wounds.** A player or a creature whose health drops bleeds: drops of blood (feathers from a
   pigeon) spurt away from the camera, stain the ground for half a minute, and a wet thud is heard.
   The client sees it from the replicated `Health` (`game/wounds.rs`).
@@ -400,8 +436,10 @@ crates/
 │   ├── obstacles.rs  collisions of players with heavy props, part of the movement rules
 │   ├── aim.rs        where players aim, as sent in inputs
 │   ├── props.rs      kinds of props (shape, weight...), and finding the one aimed at
-│   ├── items.rs      kinds of items, using them
-│   ├── inventory.rs  hotbar slots and what they contain
+│   ├── items.rs      kinds of items, using them: guns' magazines, reloads
+│   ├── pickups.rs    supplies lying around: ammunition and first aid
+│   ├── explosions.rs blasts of the red barrels: reach, damage, the message telling clients
+│   ├── inventory.rs  hotbar slots and what they contain, rounds carried
 │   ├── npc.rs        kinds of creatures (body, health, looks), what they do, finding them on a line
 │   ├── life.rs       alive or dead, causes of death, how much falls and impacts hurt
 │   ├── ragdoll/      the parts and joints of the bodies the dead leave: human, cat, pigeon
@@ -419,12 +457,15 @@ crates/
 │   ├── network.rs    netcode server, token endpoint, links, graceful shutdown
 │   ├── netcode_log.rs  why connections fail, reported at a bounded rate
 │   ├── auth.rs       connect-token issuer
-│   ├── players.rs    spawns players, authorizes inputs
+│   ├── players.rs    spawns players, authorizes inputs, measures their latencies
 │   ├── physics.rs    physics simulation of the props
 │   ├── props.rs      spawns props, players pushing them
 │   ├── grabs.rs      players dragging props
-│   ├── items.rs      picking up and throwing items
-│   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, deaths and respawns
+│   ├── items.rs      picking up and throwing items, taking supplies
+│   ├── explosions.rs barrels going off, one setting off the next, props blown away
+│   ├── restock.rs    supplies and barrels used up come back where they were
+│   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, blasts, first aid,
+│   │                 deaths and respawns
 │   ├── npcs/         creatures: senses, behaviors (pigeon, cat, zombie), locomotion, population,
 │   │                 petting
 │   ├── ragdolls.rs   the bodies of the dead: jointed props, put to sleep once still
@@ -437,7 +478,7 @@ crates/
 │   └── settings.rs   configuration, private key
 └── client/     game client
     ├── connection.rs connection lifecycle (token request, connect, disconnect)
-    ├── menu.rs       main menu, with the list of LAN servers
+    ├── menu.rs       main menu: the name, then the local network or a direct connection
     ├── host_help.rs  the LAN panel's "?": how to host a game, per system
     ├── menu_prompts.rs   with a gamepad, the bar saying which buttons do what in the menus
     ├── gamepad.rs    gamepads, with gamepad/: pad styles and button names, which device is in
@@ -451,14 +492,15 @@ crates/
     ├── ui.rs         palette, widgets and keyboard navigation (Bevy's headless widgets)
     ├── screen.rs     the 448-line picture, colour filter, composite-video pass, death and hurt
     ├── game/         city, players, creatures (npcs/: looks, posed parts, zombies, sounds,
-    │                 petting), props and held items (posed arms), bodies of the dead, wounds,
-    │                 death screen, camera, aiming, input, HUD, item wheel, vibrations, hands
+    │                 petting), props and held items (posed arms, reloads), bodies of the dead,
+    │                 wounds, effects (gunfire, explosions), decals, death screen, camera, aiming,
+    │                 input, HUD, ammunition counter, player list, item wheel, vibrations, hands
     │                 holding ledges (grips), rendering (render, textures, atmosphere, coronas,
     │                 blob shadows), impact sounds, name tags, chat, emotes and gestures, voice
     │                 (microphone, playback)
     └── assets/
-        ├── textures/   world textures, fur and feathers, the petting hand, blood, generated by
-        │               tools/generate_textures.py
+        ├── textures/   world textures, fur and feathers, the petting hand, blood, smoke, flashes,
+        │               scorch marks, generated by tools/generate_textures.py
         ├── sounds/     WAV sounds and ambience, generated by tools/generate_sounds.py
         ├── models/     glTF models (the character is lightened by tools/blender/lowpoly_character.py,
         │               its crouching clips made by tools/blender/crouch_clips.py, its slide and
@@ -505,8 +547,16 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   A heavy prop blocks players as part of `player::step`, which clients predict: they agree with the
   server unless the prop is moving. Light props never slow players down, so they can't cause
   mispredictions.
-- **Items.** Selecting a slot and using an item (cooldown, animation, sound) are predicted; what the
-  use does to the world, picking up and throwing are decided by the server.
+- **Items.** Selecting a slot and using an item (cooldown, animation, sound) are predicted, and so
+  are the rounds a gun spends and its reloads: the magazine and the rounds carried are part of the
+  predicted `Inventory`, and `Trigger` remembers whether the trigger was let go, for a rollback to
+  replay presses (a pistol fires once per press). What the use does to the world, picking up,
+  throwing and taking supplies are decided by the server.
+- **Explosions.** The server decides when a barrel goes off and what the blast does, and tells every
+  client where it happened (`Explosion`, reliable but unordered, on its own channel) for them to
+  show and hear it. The rest is replicated as usual: the barrel gone, props flying, health lost.
+- **Latencies.** The server writes how long each client's messages take to come back (`Latency`),
+  every 2 s, for the list of players.
 - **Aiming.** The crosshair belongs to the client's camera. Inputs only carry the direction from the
   player's eyes to what is under it (a prop, a player or the city), and the server looks for a
   target along it, within reach. While aiming or using something, players face their aim at once
@@ -548,7 +598,8 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   server registers `authorize_controlled_targets`, so inputs for entities the sender doesn't own are
   dropped (covered by the end-to-end test).
 - **Inputs can't cheat.** Inputs are quantized integers (no NaN/infinity), decoded to at most unit
-  length; inputs with unknown button bits or hotbar slots are rejected; jumps only start from the
+  length; inputs with unknown hotbar slots are rejected (every bit of the buttons byte is an
+  action); jumps only start from the
   floor or a prop; climbs only onto a ledge the server finds within reach, and slides only from
   the speed the server simulated; and the server clamps positions to the arena: no speed hack, no
   flying, no teleport.
@@ -561,7 +612,8 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   blocks, from the living, to those within earshot. Each client's chat lines, emotes and voice
   packets are rate-limited (`allowance.rs`).
 - **Actions are checked by the server.** It finds what players aim at (and pet) itself, and enforces reach,
-  strength, cooldowns, inventory sizes and damage. The interpolation delay a client reports for lag
+  strength, cooldowns, inventory sizes and damage, the rounds in magazines and carried, and who
+  needs supplies; it alone decides what a blast reaches. The interpolation delay a client reports for lag
   compensation is capped at 250 ms. An item is only picked up once, even when two players go
   for it on the same tick.
 - **Bounded handshake.** The token endpoint caps message sizes, concurrent handshakes (64, of
@@ -603,8 +655,11 @@ Before going to production:
   `ragdoll/` if none fits), implement `Behavior` for its state of mind in the server's `npcs/` and
   register it with `add_behavior`, then give it a look on the client: shapes in
   `game/npcs/looks.rs` and a posture in `game/npcs/motion.rs`, or an `Outfit` of the character.
-- **New items:** likewise, with an `ItemKind` and its `ItemDefinition` in `items.rs`. Its icon is
+- **New items:** likewise, with an `ItemKind` and its `ItemDefinition` in `items.rs` (a gun has a
+  `Magazine`, and its places for the hands and its muzzle in `game/held_items.rs`). Its icon is
   rendered from its model: only choose how it's turned, in `game/item_icons.rs`.
+- **New supplies:** a `PickupKind` and what it gives in `pickups.rs`, its model, and its place in
+  `level.rs`: it comes back after being taken (`restock.rs`).
 - **Predicted physics:** [`lightyear_avian3d`](https://github.com/cBournhonesque/lightyear/tree/main/examples/avian_3d)
   integrates Avian with prediction and rollback, at the cost of simulating it on every client.
 - **Interest management:** Lightyear's rooms and visibility only replicate relevant entities.

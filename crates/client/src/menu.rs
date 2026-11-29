@@ -1,37 +1,84 @@
 //! The main menu: choose a name and a server, and join it.
+//!
+//! Servers are found in one of two sections, side by side as tabs: the local network, where they
+//! answer on their own (see [`crate::discovery`]), and a direct connection, by address and port.
+//! Settings and Quit are below them: they're about the game, not one server.
 
 use crate::AppState;
 use crate::connection::{ConnectionStatus, JoinServer, LeaveServer, ServerAddress};
 use crate::discovery::{LanServer, LanServers};
-use crate::host_help;
+use crate::host_help::{self, HostHelp};
 use crate::settings::{SaveSettings, Settings};
 use crate::settings_menu::{self, CoveredBySettings, SettingsMenu};
 use crate::ui::{self, palette};
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::tab_navigation::{TabGroup, TabIndex};
-use bevy::input_focus::{AutoFocus, FocusedInput};
+use bevy::input_focus::{AutoFocus, FocusCause, FocusedInput, InputFocus, InputFocusVisible};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::text::{EditableText, EditableTextFilter};
 use bevy::ui::InteractionDisabled;
-use bevy::ui_widgets::{Activate, Button, observe};
+use bevy::ui_widgets::{Activate, Button, SelectedTab, ValueChange, observe};
 use sukid_shared::names::{MAX_NAME_CHARS, PlayerName};
 
 /// Longest possible DNS name.
 const MAX_HOST_LEN: usize = 253;
+/// The height of a section, whatever it shows: the menu doesn't change size when switching, and
+/// the list of servers scrolls in it.
+const SECTION_HEIGHT: f32 = 140.0;
 
 pub(crate) fn plugin(app: &mut App) {
-    app.init_resource::<FormError>();
+    app.init_resource::<FormError>()
+        .init_resource::<CurrentSection>();
     app.add_systems(
         OnEnter(AppState::Menu),
         (spawn_menu, focus_first_field).chain(),
     );
     app.add_systems(
         Update,
-        (update_status_text, update_join_button, update_lan_list).run_if(in_state(AppState::Menu)),
+        (
+            update_status_text,
+            update_join_button,
+            update_lan_list,
+            show_section,
+            (switch_section, cancel_on_escape).run_if(in_state(SettingsMenu::Closed)),
+        )
+            .run_if(in_state(AppState::Menu)),
     );
     app.add_observer(submit);
 }
+
+/// A way of finding a server.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Section {
+    /// The servers answering on the local network.
+    #[default]
+    LocalNetwork,
+    /// A server reached by its address.
+    Direct,
+}
+
+impl Section {
+    const ALL: [Self; 2] = [Self::LocalNetwork, Self::Direct];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::LocalNetwork => "Local network",
+            Self::Direct => "Direct connect",
+        }
+    }
+}
+
+/// The section shown, kept while the game runs so that the menu reopens where it was left.
+#[derive(Resource, Default, PartialEq)]
+struct CurrentSection(Section);
+
+#[derive(Component, Clone, Copy)]
+struct SectionTab(Section);
+
+/// What a section shows, hidden while another one is chosen.
+#[derive(Component, Clone, Copy)]
+struct SectionContent(Section);
 
 #[derive(Component)]
 struct NameInput;
@@ -64,79 +111,221 @@ fn spawn_menu(
     mut commands: Commands,
     server: Res<ServerAddress>,
     settings: Res<Settings>,
+    section: Res<CurrentSection>,
     mut form_error: ResMut<FormError>,
 ) {
     form_error.0 = None;
+    let screen = commands
+        .spawn((
+            DespawnOnExit(AppState::Menu),
+            ui::screen(),
+            BackgroundColor(palette::BACKGROUND),
+            TabGroup::new(0),
+            CoveredBySettings,
+            observe(submit_on_enter),
+        ))
+        .id();
+    let panel = commands
+        .spawn((
+            ChildOf(screen),
+            ui::panel(),
+            children![
+                ui::title("SUKID"),
+                ui::caption("Your name"),
+                (
+                    ui::text_input(&settings.name, MAX_NAME_CHARS),
+                    EditableTextFilter::new(PlayerName::allows),
+                    NameInput,
+                ),
+            ],
+        ))
+        .id();
+    let tabs = commands
+        .spawn((ChildOf(panel), ui::tab_list(), observe(on_section_selected)))
+        .id();
+    for candidate in Section::ALL {
+        let tab = commands
+            .spawn((
+                ChildOf(tabs),
+                ui::tab(candidate.label()),
+                SectionTab(candidate),
+            ))
+            .id();
+        if candidate == section.0 {
+            commands.entity(tabs).insert(SelectedTab(Some(tab)));
+        }
+    }
     commands.spawn((
-        DespawnOnExit(AppState::Menu),
-        Node {
-            column_gap: px(16),
-            ..ui::screen()
-        },
-        BackgroundColor(palette::BACKGROUND),
-        TabGroup::new(0),
-        CoveredBySettings,
-        observe(submit_on_enter),
+        ChildOf(panel),
+        SectionContent(Section::LocalNetwork),
+        section_node(),
         children![
             (
-                ui::panel(),
+                Node {
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
                 children![
-                    ui::title("SUKID"),
-                    ui::caption("Your name"),
-                    (
-                        ui::text_input(&settings.name, MAX_NAME_CHARS),
-                        EditableTextFilter::new(PlayerName::allows),
-                        NameInput,
-                    ),
-                    ui::caption("Server address"),
-                    (
-                        ui::text_input(&server.host, MAX_HOST_LEN),
-                        EditableTextFilter::new(|c| !c.is_whitespace() && !c.is_control()),
-                        HostInput,
-                    ),
-                    ui::caption("Port"),
-                    (
-                        ui::text_input(&server.port.to_string(), 5),
-                        EditableTextFilter::new(|c| c.is_ascii_digit()),
-                        PortInput,
-                    ),
-                    (ui::button("Join"), JoinButton, observe(on_join_button)),
-                    (ui::caption(""), StatusText),
-                    (
-                        ui::secondary_button("Settings"),
-                        observe(
-                            |_: On<Activate>, next_state: ResMut<NextState<SettingsMenu>>| {
-                                settings_menu::open(next_state);
-                            }
-                        ),
-                    ),
-                    (
-                        ui::secondary_button("Quit"),
-                        observe(|_: On<Activate>, mut exit: MessageWriter<AppExit>| {
-                            exit.write(AppExit::Success);
-                        }),
-                    ),
+                    ui::caption("Servers on your local network"),
+                    host_help::help_button(),
                 ],
             ),
             (
-                ui::panel(),
-                children![
-                    ui::title("LAN"),
-                    ui::caption("Servers on your local network"),
-                    (
-                        LanList,
-                        Node {
-                            flex_direction: FlexDirection::Column,
-                            row_gap: px(4),
-                            ..default()
-                        },
-                    ),
-                    // Last, so that it's drawn over the title.
-                    host_help::help_button(),
-                ],
-            )
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    flex_grow: 1.0,
+                    // Lets the list scroll rather than push the menu.
+                    min_height: px(0),
+                    border: px(2).all(),
+                    ..default()
+                },
+                ui::sunken(palette::FIELD),
+                children![(LanList, ui::scroll_area())],
+            ),
         ],
     ));
+    commands.spawn((
+        ChildOf(panel),
+        SectionContent(Section::Direct),
+        section_node(),
+        children![
+            ui::caption("Server address"),
+            (
+                ui::text_input(&server.host, MAX_HOST_LEN),
+                EditableTextFilter::new(|c| !c.is_whitespace() && !c.is_control()),
+                HostInput,
+            ),
+            ui::caption("Port"),
+            (
+                ui::text_input(&server.port.to_string(), 5),
+                EditableTextFilter::new(|c| c.is_ascii_digit()),
+                PortInput,
+            ),
+            (ui::button("Join"), JoinButton, observe(on_join_button)),
+        ],
+    ));
+    commands.spawn((
+        ChildOf(panel),
+        children![
+            (ui::caption(""), StatusText),
+            (
+                ui::secondary_button("Settings"),
+                observe(
+                    |_: On<Activate>, next_state: ResMut<NextState<SettingsMenu>>| {
+                        settings_menu::open(next_state);
+                    }
+                ),
+            ),
+            (
+                ui::secondary_button("Quit"),
+                observe(|_: On<Activate>, mut exit: MessageWriter<AppExit>| {
+                    exit.write(AppExit::Success);
+                }),
+            ),
+        ],
+        Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: px(5),
+            ..default()
+        },
+    ));
+}
+
+/// The box of a section: as tall as any other.
+fn section_node() -> Node {
+    Node {
+        flex_direction: FlexDirection::Column,
+        row_gap: px(5),
+        height: px(SECTION_HEIGHT),
+        ..default()
+    }
+}
+
+/// A tab was chosen, with the mouse, Enter, or the arrows.
+fn on_section_selected(
+    change: On<ValueChange<Option<Entity>>>,
+    tabs: Query<&SectionTab>,
+    mut section: ResMut<CurrentSection>,
+    mut commands: Commands,
+) {
+    let Some(tab) = change.value else {
+        return;
+    };
+    let Ok(&SectionTab(selected)) = tabs.get(tab) else {
+        return;
+    };
+    commands
+        .entity(change.source)
+        .insert(SelectedTab(Some(tab)));
+    section.set_if_neq(CurrentSection(selected));
+}
+
+/// Shows the chosen section and hides the other: hidden widgets take no focus.
+fn show_section(
+    section: Res<CurrentSection>,
+    mut contents: Query<(Ref<SectionContent>, &mut Node, &mut Visibility)>,
+) {
+    for (content, mut node, mut visibility) in &mut contents {
+        if !section.is_changed() && !content.is_added() {
+            continue;
+        }
+        let shown = content.0 == section.0;
+        let (display, wanted) = if shown {
+            (Display::Flex, Visibility::Inherited)
+        } else {
+            (Display::None, Visibility::Hidden)
+        };
+        node.display = display;
+        visibility.set_if_neq(wanted);
+    }
+}
+
+/// Page Up and Page Down (the shoulder buttons of a gamepad) go to the other section, as in the
+/// settings.
+fn switch_section(
+    keys: Res<ButtonInput<KeyCode>>,
+    help: Query<(), With<HostHelp>>,
+    tabs: Query<(Entity, &SectionTab, &ChildOf)>,
+    section: Res<CurrentSection>,
+    mut focus: ResMut<InputFocus>,
+    mut visible: ResMut<InputFocusVisible>,
+    mut commands: Commands,
+) {
+    let step = isize::from(keys.just_pressed(KeyCode::PageDown))
+        - isize::from(keys.just_pressed(KeyCode::PageUp));
+    if step == 0 || !help.is_empty() {
+        return;
+    }
+    let count = Section::ALL.len() as isize;
+    let current = Section::ALL
+        .iter()
+        .position(|candidate| *candidate == section.0)
+        .unwrap_or_default() as isize;
+    let wanted = Section::ALL[(current + step).rem_euclid(count) as usize];
+    let Some((tab, _, list)) = tabs.iter().find(|(_, tab, _)| tab.0 == wanted) else {
+        return;
+    };
+    // As if the tab had been clicked; the focus follows, as what had it may be hidden now.
+    commands.trigger(ValueChange {
+        source: list.parent(),
+        value: Some(tab),
+        is_final: true,
+    });
+    focus.set(tab, FocusCause::Navigated);
+    visible.0 = true;
+}
+
+/// Escape (or the gamepad's back button) gives up joining.
+fn cancel_on_escape(
+    keys: Res<ButtonInput<KeyCode>>,
+    status: Res<ConnectionStatus>,
+    help: Query<(), With<HostHelp>>,
+    mut commands: Commands,
+) {
+    if keys.just_pressed(KeyCode::Escape) && status.is_active() && help.is_empty() {
+        commands.trigger(LeaveServer);
+    }
 }
 
 /// Fills the LAN panel with one row per server, when the list changes (or the menu opens).
@@ -232,17 +421,24 @@ fn lan_row(server: &LanServer) -> impl Bundle {
     )
 }
 
-/// The first time, the name is what's missing; then, the server most likely changes.
+/// The first time, the name is what's missing; then, the server most likely changes: its address,
+/// or which one of the local network.
 fn focus_first_field(
     settings: Res<Settings>,
+    section: Res<CurrentSection>,
     name: Single<Entity, With<NameInput>>,
     host: Single<Entity, With<HostInput>>,
+    tabs: Query<(Entity, &SectionTab)>,
     mut commands: Commands,
 ) {
-    let field = if settings.name.is_empty() {
-        *name
-    } else {
-        *host
+    let tab = tabs
+        .iter()
+        .find(|(_, tab)| tab.0 == section.0)
+        .map(|(tab, _)| tab);
+    let field = match (settings.name.is_empty(), section.0, tab) {
+        (true, ..) => *name,
+        (false, Section::Direct, _) | (false, _, None) => *host,
+        (false, Section::LocalNetwork, Some(tab)) => tab,
     };
     commands.entity(field).insert(AutoFocus);
 }

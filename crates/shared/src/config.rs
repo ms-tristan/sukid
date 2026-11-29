@@ -23,8 +23,9 @@ pub const DISCOVERY_PORT: u16 = DEFAULT_PORT + 1;
 /// Revision of the network protocol. Bump it whenever the wire format or the replicated components
 /// change incompatibly (2: run, jump and crouch; 3: health, props, items and inventories; 4: aiming,
 /// damage, deaths and bodies; 5: names, chat, emotes and voice; 6: slides, climbs and jump timing;
-/// 7: pigeons, cats and zombies, their bodies, and petting).
-const PROTOCOL_REVISION: u32 = 7;
+/// 7: pigeons, cats and zombies, their bodies, and petting; 8: rounds, reloads, rifles, supplies,
+/// explosions and latencies).
+const PROTOCOL_REVISION: u32 = 8;
 
 /// Identifies this version of the network protocol.
 ///

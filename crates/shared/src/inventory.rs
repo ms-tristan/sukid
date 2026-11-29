@@ -1,6 +1,7 @@
-//! What players carry: a hotbar of a few slots, one of which is in their hands.
+//! What players carry: a hotbar of a few slots, one of which is in their hands, and the rounds
+//! for their guns.
 
-use crate::items::ItemKind;
+use crate::items::{AmmoKind, ItemKind};
 use crate::protocol::PlayerInput;
 use bevy::prelude::*;
 use lightyear::prelude::input::native::ActionState;
@@ -70,15 +71,63 @@ impl From<HotbarSlot> for u8 {
 #[error("unknown hotbar slot {0}")]
 pub struct UnknownSlot(u8);
 
-/// The items a player carries.
+/// The items a player carries, and the rounds for its guns.
 #[derive(Component, Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq, Reflect)]
 pub struct Inventory {
-    slots: [Option<ItemKind>; SLOT_COUNT],
+    slots: [Option<Carried>; SLOT_COUNT],
+    ammunition: Ammunition,
+}
+
+/// An item in a slot.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Reflect)]
+pub struct Carried {
+    pub item: ItemKind,
+    /// The rounds in its magazine: always 0 for what has none.
+    pub loaded: u8,
+}
+
+impl Carried {
+    /// An item with `loaded` rounds in it, at most what its magazine holds.
+    pub fn new(item: ItemKind, loaded: u8) -> Self {
+        let capacity = item.magazine().map_or(0, |magazine| magazine.capacity);
+        Self {
+            item,
+            loaded: loaded.min(capacity),
+        }
+    }
+}
+
+/// A new item: a gun comes with a full magazine.
+impl From<ItemKind> for Carried {
+    fn from(item: ItemKind) -> Self {
+        Self::new(item, u8::MAX)
+    }
+}
+
+/// The rounds a player carries for its guns, besides those in their magazines: up to
+/// [`AmmoKind::max_carried`] of each kind.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
+pub struct Ammunition([u16; AmmoKind::ALL.len()]);
+
+impl Ammunition {
+    pub fn rounds(&self, kind: AmmoKind) -> u16 {
+        self.0[kind as usize]
+    }
+
+    /// How many more of `kind` can be carried.
+    pub fn room(&self, kind: AmmoKind) -> u16 {
+        kind.max_carried().saturating_sub(self.rounds(kind))
+    }
 }
 
 impl Inventory {
     /// The item in a slot, if any.
     pub fn get(&self, slot: HotbarSlot) -> Option<ItemKind> {
+        self.carried(slot).map(|carried| carried.item)
+    }
+
+    /// The item in a slot and its rounds, if any.
+    pub fn carried(&self, slot: HotbarSlot) -> Option<Carried> {
         self.slots.get(slot.index()).copied().flatten()
     }
 
@@ -91,22 +140,56 @@ impl Inventory {
     }
 
     /// Adds an item (see [`Inventory::free_slot`]). Returns whether there was room for it.
-    pub fn insert(&mut self, item: ItemKind, selected: HotbarSlot) -> bool {
+    pub fn insert(&mut self, item: impl Into<Carried>, selected: HotbarSlot) -> bool {
         let Some(slot) = self.free_slot(selected) else {
             return false;
         };
-        self.slots[slot.index()] = Some(item);
+        self.slots[slot.index()] = Some(item.into());
         true
     }
 
-    /// Removes and returns the item of a slot.
-    pub fn take(&mut self, slot: HotbarSlot) -> Option<ItemKind> {
+    /// Removes and returns the item of a slot, with its rounds.
+    pub fn take(&mut self, slot: HotbarSlot) -> Option<Carried> {
         self.slots.get_mut(slot.index()).and_then(Option::take)
     }
 
     /// Every carried item.
-    pub fn items(&self) -> impl Iterator<Item = ItemKind> {
+    pub fn items(&self) -> impl Iterator<Item = Carried> {
         self.slots.iter().copied().flatten()
+    }
+
+    pub fn ammunition(&self) -> &Ammunition {
+        &self.ammunition
+    }
+
+    /// Adds up to `rounds` of `kind`, as many as there is room for. Returns how many were added.
+    pub fn restock(&mut self, kind: AmmoKind, rounds: u16) -> u16 {
+        let added = rounds.min(self.ammunition.room(kind));
+        self.ammunition.0[kind as usize] += added;
+        added
+    }
+
+    /// Spends a round of the gun in a slot, if it has one.
+    pub(crate) fn fire(&mut self, slot: HotbarSlot) {
+        if let Some(Some(carried)) = self.slots.get_mut(slot.index()) {
+            carried.loaded = carried.loaded.saturating_sub(1);
+        }
+    }
+
+    /// Fills the magazine of the gun in a slot from the rounds carried, as far as they go.
+    pub(crate) fn reload(&mut self, slot: HotbarSlot) {
+        let Some(Some(carried)) = self.slots.get_mut(slot.index()) else {
+            return;
+        };
+        let Some(magazine) = carried.item.magazine() else {
+            return;
+        };
+        let carried_rounds = &mut self.ammunition.0[magazine.ammo as usize];
+        let wanted = u16::from(magazine.capacity.saturating_sub(carried.loaded));
+        let moved = wanted.min(*carried_rounds);
+        *carried_rounds -= moved;
+        // At most the capacity, which fits in a byte.
+        carried.loaded += moved as u8;
     }
 }
 
@@ -175,7 +258,7 @@ mod tests {
     fn full_inventories_refuse_items() {
         let mut inventory = Inventory::default();
         for _ in 0..SLOT_COUNT {
-            assert!(inventory.insert(ItemKind::Blaster, slot(0)));
+            assert!(inventory.insert(ItemKind::Pistol, slot(0)));
         }
         let full = inventory.clone();
         assert_eq!(inventory.free_slot(slot(0)), None);
@@ -187,8 +270,44 @@ mod tests {
     fn taking_an_item_empties_its_slot() {
         let mut inventory = Inventory::default();
         inventory.insert(ItemKind::Bat, slot(1));
-        assert_eq!(inventory.take(slot(1)), Some(ItemKind::Bat));
+        assert_eq!(
+            inventory.take(slot(1)).map(|carried| carried.item),
+            Some(ItemKind::Bat)
+        );
         assert_eq!(inventory.take(slot(1)), None);
         assert_eq!(inventory, Inventory::default());
+    }
+
+    #[test]
+    fn new_guns_are_loaded_and_rounds_are_bounded() {
+        let pistol = Carried::from(ItemKind::Pistol);
+        assert_eq!(pistol.loaded, 12);
+        assert_eq!(Carried::from(ItemKind::Bat).loaded, 0);
+        assert_eq!(Carried::new(ItemKind::Rifle, 200).loaded, 30);
+        let mut inventory = Inventory::default();
+        assert_eq!(inventory.restock(AmmoKind::Rifle, 100), 100);
+        let max = AmmoKind::Rifle.max_carried();
+        assert_eq!(inventory.restock(AmmoKind::Rifle, u16::MAX), max - 100);
+        assert_eq!(inventory.ammunition().rounds(AmmoKind::Rifle), max);
+        assert_eq!(inventory.ammunition().room(AmmoKind::Rifle), 0);
+        assert_eq!(inventory.ammunition().rounds(AmmoKind::Pistol), 0);
+    }
+
+    #[test]
+    fn reloading_fills_the_magazine_as_far_as_the_rounds_go() {
+        let mut inventory = Inventory::default();
+        inventory.insert(Carried::new(ItemKind::Pistol, 2), slot(0));
+        inventory.restock(AmmoKind::Pistol, 4);
+        inventory.reload(slot(0));
+        assert_eq!(inventory.carried(slot(0)).unwrap().loaded, 6);
+        assert_eq!(inventory.ammunition().rounds(AmmoKind::Pistol), 0);
+        inventory.restock(AmmoKind::Pistol, 40);
+        inventory.reload(slot(0));
+        assert_eq!(inventory.carried(slot(0)).unwrap().loaded, 12);
+        assert_eq!(inventory.ammunition().rounds(AmmoKind::Pistol), 34);
+        for _ in 0..20 {
+            inventory.fire(slot(0));
+        }
+        assert_eq!(inventory.carried(slot(0)).unwrap().loaded, 0);
     }
 }

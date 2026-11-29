@@ -13,6 +13,7 @@ mod chat;
 mod combat;
 mod discovery;
 mod emotes;
+mod explosions;
 mod grabs;
 mod items;
 mod level;
@@ -23,6 +24,7 @@ mod physics;
 mod players;
 mod props;
 mod ragdolls;
+mod restock;
 mod settings;
 mod voice;
 
@@ -62,6 +64,8 @@ impl Plugin for ServerPlugin {
             ragdolls::plugin,
             npcs::plugin,
             netcode_log::plugin,
+            explosions::plugin,
+            restock::plugin,
         ))
         .add_plugins((
             allowance::plugin,

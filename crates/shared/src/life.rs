@@ -58,6 +58,8 @@ pub enum DeathCause {
     Killed { by: PeerId, item: ItemKind },
     /// A creature attacked it.
     Attacked(NpcKind),
+    /// It was caught in an explosion (see [`crate::explosions`]).
+    Exploded,
 }
 
 impl Life {

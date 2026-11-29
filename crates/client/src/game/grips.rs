@@ -114,8 +114,14 @@ fn grip_ledges(
 }
 
 /// Bends an arm, posed by its clip, towards its wrist reaching `target` (in the space of the
-/// player), by `weight`.
-fn reach(arm: &mut Arm, bones: &ArmBones, target: Vec3, pole: Vec3, weight: f32) -> Option<()> {
+/// player), by `weight`. Its elbow bends towards `pole`.
+pub(super) fn reach(
+    arm: &mut Arm,
+    bones: &ArmBones,
+    target: Vec3,
+    pole: Vec3,
+    weight: f32,
+) -> Option<()> {
     let shoulder = arm.compose(&bones.chain)?;
     let local = |arm: &Arm, bone| arm.transforms.get(bone).ok().copied();
     let upper_arm = shoulder.mul_transform(local(arm, bones.upper_arm)?);

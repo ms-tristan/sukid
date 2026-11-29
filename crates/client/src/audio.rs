@@ -21,7 +21,7 @@ use core::time::Duration;
 
 /// At most this many sounds play at once: extra requests are dropped, so that a burst of events
 /// can't pile up hundreds of audio entities.
-const MAX_CONCURRENT_SOUNDS: usize = 24;
+const MAX_CONCURRENT_SOUNDS: usize = 32;
 
 /// Sounds that are still around after this delay are despawned. Ours last well under a second;
 /// this only matters when no audio device is available, as Bevy then never finishes playback.
@@ -66,7 +66,18 @@ pub(crate) enum SoundEffect {
     /// Another slot of the hotbar was selected.
     Select,
     Swing,
-    Shot,
+    PistolShot,
+    RifleShot,
+    /// A gun was reloaded.
+    Reload,
+    /// The trigger of an empty gun was pulled.
+    Empty,
+    /// A barrel went off.
+    Explosion,
+    /// Rounds were picked up.
+    AmmoPickUp,
+    /// A first aid kit was used.
+    FirstAid,
     /// A wooden prop hit something.
     ImpactWood,
     /// A metal prop hit something.
@@ -90,7 +101,7 @@ pub(crate) enum SoundEffect {
 }
 
 impl SoundEffect {
-    const ALL: [Self; 26] = [
+    const ALL: [Self; 32] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -104,7 +115,13 @@ impl SoundEffect {
         Self::Throw,
         Self::Select,
         Self::Swing,
-        Self::Shot,
+        Self::PistolShot,
+        Self::RifleShot,
+        Self::Reload,
+        Self::Empty,
+        Self::Explosion,
+        Self::AmmoPickUp,
+        Self::FirstAid,
         Self::ImpactWood,
         Self::ImpactMetal,
         Self::ImpactSoft,
@@ -135,7 +152,13 @@ impl SoundEffect {
             Self::Throw => "sounds/item_throw.wav",
             Self::Select => "sounds/item_select.wav",
             Self::Swing => "sounds/item_swing.wav",
-            Self::Shot => "sounds/item_shot.wav",
+            Self::PistolShot => "sounds/pistol_shot.wav",
+            Self::RifleShot => "sounds/rifle_shot.wav",
+            Self::Reload => "sounds/gun_reload.wav",
+            Self::Empty => "sounds/gun_empty.wav",
+            Self::Explosion => "sounds/explosion.wav",
+            Self::AmmoPickUp => "sounds/ammo_pick_up.wav",
+            Self::FirstAid => "sounds/first_aid.wav",
             Self::ImpactWood => "sounds/impact_wood.wav",
             Self::ImpactMetal => "sounds/impact_metal.wav",
             Self::ImpactSoft => "sounds/impact_soft.wav",
@@ -163,7 +186,13 @@ impl SoundEffect {
             | Self::Throw
             | Self::Select
             | Self::Swing
-            | Self::Shot
+            | Self::PistolShot
+            | Self::RifleShot
+            | Self::Reload
+            | Self::Empty
+            | Self::Explosion
+            | Self::AmmoPickUp
+            | Self::FirstAid
             | Self::ImpactWood
             | Self::ImpactMetal
             | Self::ImpactSoft
@@ -417,12 +446,12 @@ mod tests {
 
     #[test]
     fn positioned_sounds_keep_their_position() {
-        let sound = PlaySound::new(SoundEffect::Shot)
+        let sound = PlaySound::new(SoundEffect::PistolShot)
             .with_volume(0.5)
             .at(Vec3::X);
         assert_eq!(sound.position, Some(Vec3::X));
         assert_eq!(sound.volume, 0.5);
-        assert_eq!(PlaySound::new(SoundEffect::Shot).position, None);
+        assert_eq!(PlaySound::new(SoundEffect::PistolShot).position, None);
     }
 
     #[test]

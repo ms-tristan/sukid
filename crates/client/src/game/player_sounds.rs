@@ -1,38 +1,35 @@
 //! Sounds of the local player's movement: footsteps, jumps, landings, slides and climbs.
 //!
-//! They follow the predicted state, so they play as soon as the player acts instead of a round
-//! trip later. When a rollback corrects that state, a sound may rarely be added or skipped.
+//! Footsteps follow the clip the legs play: one plays each time a foot lands in it, so the steps
+//! keep the clip's pace, walking, running or crouching, forwards or backwards. The rest follows
+//! the predicted state, so it plays as soon as the player acts instead of a round trip later. When
+//! a rollback corrects that state, a sound may rarely be added or skipped.
 
-use super::players::LocalPlayer;
+use super::players::{CharacterAssets, Clip, LocalPlayer, Motion, Rig};
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect};
 use bevy::prelude::*;
-use sukid_shared::protocol::{Position, Stance, Traversal, VerticalVelocity};
+use sukid_shared::protocol::{Stance, Traversal, VerticalVelocity};
 
-/// Ground distance between two footsteps, in meters. Running covers it faster, so steps come
-/// quicker on their own.
-const STRIDE: f32 = 2.2;
 /// Crouching players step quietly.
 const CROUCHED_STEP_VOLUME: f32 = 0.45;
-/// A larger move in a single frame is a correction or a respawn, not walking.
-const MAX_FRAME_DISTANCE: f32 = 1.0;
 /// Successive footsteps cycle through these playback speeds, so that they don't sound identical.
 const FOOTSTEP_SPEEDS: [f32; 4] = [1.0, 0.93, 1.06, 0.97];
 
 /// What the last frame's movement looked like, to detect what changed.
-#[derive(Component, Debug)]
+#[derive(Component, Debug, Default)]
 struct MovementSounds {
-    last_position: Vec3,
     airborne: bool,
     sliding: bool,
     climbing: bool,
-    distance_since_step: f32,
+    /// The walking clip the legs played, and how far along its cycle (0 to 1).
+    gait: Option<(Clip, f32)>,
     steps: usize,
 }
 
 pub(super) fn plugin(app: &mut App) {
-    // In `Update`, `Position` holds the simulated value (frame interpolation only writes the
-    // displayed one later, in `PostUpdate`).
+    // After the clips advanced, which happens in `PostUpdate`: this frame's steps are heard on the
+    // next one, as they're seen.
     app.add_systems(
         Update,
         (track_local_player, play_movement_sounds)
@@ -41,43 +38,60 @@ pub(super) fn plugin(app: &mut App) {
     );
 }
 
+/// Where the feet land in each walking clip, as shares of its cycle: read from the height of the
+/// character's toes along the clips (`tools/blender` made the crouched walk from the walk).
+fn footfalls(clip: Clip) -> &'static [f32] {
+    match clip {
+        Clip::Walk => &[0.32, 0.82],
+        Clip::Run => &[0.36, 0.86],
+        Clip::CrouchWalk => &[0.31, 0.81],
+        _ => &[],
+    }
+}
+
+/// Whether a cycle going from `from` to `to` (shares of it, `forwards` or not) went past `mark`,
+/// across its end too.
+fn passes(from: f32, to: f32, forwards: bool, mark: f32) -> bool {
+    let (start, end) = if forwards { (from, to) } else { (to, from) };
+    if start <= end {
+        start < mark && mark <= end
+    } else {
+        // Around the end of the cycle.
+        mark > start || mark <= end
+    }
+}
+
 fn track_local_player(
-    players: Query<(Entity, &Position), (LocalPlayer, Without<MovementSounds>)>,
+    players: Query<Entity, (LocalPlayer, Without<MovementSounds>)>,
     mut commands: Commands,
 ) {
-    for (player, position) in &players {
-        commands.entity(player).insert(MovementSounds {
-            last_position: position.0,
-            airborne: false,
-            sliding: false,
-            climbing: false,
-            // The first step comes half a stride after starting to walk.
-            distance_since_step: STRIDE / 2.0,
-            steps: 0,
-        });
+    for player in &players {
+        commands.entity(player).insert(MovementSounds::default());
     }
 }
 
 fn play_movement_sounds(
     mut players: Query<
         (
-            &Position,
             &VerticalVelocity,
             &Stance,
             &Traversal,
+            &Motion,
+            Option<&Rig>,
             &mut MovementSounds,
         ),
         LocalPlayer,
     >,
+    animation_players: Query<&AnimationPlayer>,
+    character: Res<CharacterAssets>,
+    clips: Res<Assets<AnimationClip>>,
     mut commands: Commands,
 ) {
-    for (position, vertical_velocity, stance, traversal, mut sounds) in &mut players {
+    for (vertical_velocity, stance, traversal, motion, rig, mut sounds) in &mut players {
         // Players also walk on top of props: they're only in the air while rising or falling.
         let airborne = vertical_velocity.0 != 0.0;
         let climbing = matches!(traversal, Traversal::Climb(_));
         let sliding = *stance == Stance::Sliding;
-        let moved = position.0 - sounds.last_position;
-        sounds.last_position = position.0;
         match (sounds.airborne, airborne) {
             (false, true) if vertical_velocity.0 > 0.0 => {
                 commands.trigger(PlaySound::new(SoundEffect::Jump));
@@ -85,7 +99,6 @@ fn play_movement_sounds(
             // Catching a ledge stops a fall too, but it's no landing.
             (true, false) if !climbing => {
                 commands.trigger(PlaySound::new(SoundEffect::Land));
-                sounds.distance_since_step = STRIDE / 2.0;
             }
             _ => {}
         }
@@ -98,20 +111,36 @@ fn play_movement_sounds(
         sounds.airborne = airborne;
         sounds.climbing = climbing;
         sounds.sliding = sliding;
-        // No steps in the air, up a wall, or on one's back.
-        if airborne || climbing || sliding {
-            sounds.distance_since_step = STRIDE / 2.0;
+
+        // Where the legs are in their cycle: no steps in the air, up a wall, or on one's back.
+        let clip = motion.clip();
+        let gait = (!airborne && !climbing && !sliding)
+            .then(|| {
+                let rig = animation_players.get(rig?.0).ok()?;
+                let active = rig.animation(character.node(clip)?)?;
+                let length = clips.get(character.clip(clip)?)?.duration();
+                (length > 0.0).then(|| (active.seek_time() / length, active.speed() >= 0.0))
+            })
+            .flatten();
+        let last = sounds.gait.take();
+        let Some((cycle, forwards)) = gait else {
             continue;
-        }
-        let ground_distance = Vec2::new(moved.x, moved.z).length();
-        if ground_distance < MAX_FRAME_DISTANCE {
-            sounds.distance_since_step += ground_distance;
-        }
-        if sounds.distance_since_step >= STRIDE {
-            sounds.distance_since_step -= STRIDE;
-            let volume = match stance {
-                Stance::Standing => 1.0,
-                Stance::Crouching | Stance::Sliding => CROUCHED_STEP_VOLUME,
+        };
+        sounds.gait = Some((clip, cycle));
+        // A clip that just started is no step: its feet were already down.
+        let Some((last_clip, last_cycle)) = last.filter(|(last_clip, _)| *last_clip == clip) else {
+            continue;
+        };
+        let _ = last_clip;
+        let steps = footfalls(clip)
+            .iter()
+            .filter(|mark| passes(last_cycle, cycle, forwards, **mark))
+            .count();
+        for _ in 0..steps.min(1) {
+            let volume = if clip == Clip::CrouchWalk {
+                CROUCHED_STEP_VOLUME
+            } else {
+                1.0
             };
             let speed = FOOTSTEP_SPEEDS[sounds.steps % FOOTSTEP_SPEEDS.len()];
             sounds.steps += 1;
@@ -121,5 +150,34 @@ fn play_movement_sounds(
                     .with_speed(speed),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steps_are_heard_where_the_feet_land_in_the_cycle() {
+        assert!(passes(0.3, 0.34, true, 0.32));
+        assert!(!passes(0.33, 0.4, true, 0.32));
+        // Across the end of the cycle.
+        assert!(passes(0.9, 0.05, true, 0.95));
+        assert!(passes(0.9, 0.05, true, 0.02));
+        assert!(!passes(0.9, 0.05, true, 0.5));
+        // Walking backwards plays the cycle the other way.
+        assert!(passes(0.34, 0.3, false, 0.32));
+        assert!(passes(0.05, 0.9, false, 0.95));
+        assert!(!passes(0.3, 0.34, false, 0.32));
+    }
+
+    #[test]
+    fn each_walking_clip_lands_both_feet_once_per_cycle() {
+        for clip in [Clip::Walk, Clip::Run, Clip::CrouchWalk] {
+            let marks = footfalls(clip);
+            assert_eq!(marks.len(), 2, "{clip:?}");
+            assert!((marks[1] - marks[0] - 0.5).abs() < 0.05, "{clip:?}");
+        }
+        assert!(footfalls(Clip::Idle).is_empty());
     }
 }

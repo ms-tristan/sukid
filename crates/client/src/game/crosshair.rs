@@ -10,6 +10,9 @@ use crate::ui::{self, palette};
 use bevy::picking::Pickable;
 use bevy::prelude::*;
 use sukid_shared::inventory::{Inventory, SelectedSlot};
+use sukid_shared::items::AmmoKind;
+use sukid_shared::pickups::Supply;
+use sukid_shared::protocol::Health;
 
 const SIZE: f32 = 4.0;
 /// How far on the right of the crosshair the prompt is, in pixels: the player is on its left.
@@ -80,7 +83,7 @@ fn update(
     settings: Res<Settings>,
     device: Res<ActiveGamepad>,
     wheel: Res<ItemWheel>,
-    player: Query<(&Inventory, &SelectedSlot), LocalPlayer>,
+    player: Query<(&Inventory, &SelectedSlot, &Health), LocalPlayer>,
     mut crosshair: Single<&mut BackgroundColor, With<Crosshair>>,
     mut prompt: Single<&mut ui::GlyphText, With<Prompt>>,
 ) {
@@ -102,18 +105,34 @@ fn update(
     }
 }
 
-/// What the player can do with its hands.
+/// What the player can do with its hands, and what it can take.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Hands {
     are_empty: bool,
     inventory_is_full: bool,
+    /// Whether it can carry more rounds of some kind.
+    has_room_for_rounds: bool,
+    is_wounded: bool,
 }
 
 impl Hands {
-    fn of((inventory, selected): (&Inventory, &SelectedSlot)) -> Self {
+    fn of((inventory, selected, health): (&Inventory, &SelectedSlot, &Health)) -> Self {
         Self {
             are_empty: inventory.get(selected.0).is_none(),
             inventory_is_full: inventory.free_slot(selected.0).is_none(),
+            has_room_for_rounds: AmmoKind::ALL
+                .into_iter()
+                .any(|kind| inventory.ammunition().room(kind) > 0),
+            is_wounded: !health.is_full(),
+        }
+    }
+
+    /// Whether the player would take these supplies: the server only gives them to who needs
+    /// them.
+    fn needs(&self, supply: Supply) -> bool {
+        match supply {
+            Supply::Rounds(_) => self.has_room_for_rounds,
+            Supply::Health(_) => self.is_wounded,
         }
     }
 }
@@ -134,14 +153,24 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
     };
     let definition = hit.kind.definition();
     let mut lines = vec![format!("{} ({} kg)", definition.label, definition.mass)];
+    let pick_up = || {
+        format!(
+            "[{}] Pick up",
+            settings.bindings.label(Action::PickUp, device)
+        )
+    };
+    if let Some(pickup) = hit.kind.pickup() {
+        lines.push(match pickup.supply() {
+            supply if hands.needs(supply) => pick_up(),
+            Supply::Rounds(_) => "Ammunition full".to_owned(),
+            Supply::Health(_) => "Health full".to_owned(),
+        });
+    }
     if hit.kind.item().is_some() {
         lines.push(if hands.inventory_is_full {
             "Inventory full".to_owned()
         } else {
-            format!(
-                "[{}] Pick up",
-                settings.bindings.label(Action::PickUp, device)
-            )
+            pick_up()
         });
     }
     if hands.are_empty {
@@ -168,6 +197,7 @@ mod tests {
         let hands = Hands {
             are_empty,
             inventory_is_full,
+            ..default()
         };
         describe(Target::Prop(hit), hands, &Settings::default(), None)
     }
@@ -185,6 +215,23 @@ mod tests {
             "Bat (1.5 kg)\n[E] Pick up\n[Left click] Hold to drag"
         );
         assert_eq!(prompt(bat, false, true), "Bat (1.5 kg)\nInventory full");
+        // Supplies are only for who needs them.
+        let kit = PropKind::Pickup(sukid_shared::pickups::PickupKind::FirstAid);
+        let hit = PropHit {
+            entity: Entity::PLACEHOLDER,
+            kind: kit,
+            distance: 1.0,
+        };
+        let wounded = Hands {
+            is_wounded: true,
+            ..default()
+        };
+        let take = |hands| describe(Target::Prop(hit), hands, &Settings::default(), None);
+        assert_eq!(take(wounded), "First aid kit (1.5 kg)\n[E] Pick up");
+        assert_eq!(
+            take(Hands::default()),
+            "First aid kit (1.5 kg)\nHealth full"
+        );
         let cat = Target::Creature(sukid_shared::npc::NpcHit {
             entity: Entity::PLACEHOLDER,
             npc: sukid_shared::npc::Npc {
@@ -195,7 +242,7 @@ mod tests {
         });
         let empty = Hands {
             are_empty: true,
-            inventory_is_full: false,
+            ..default()
         };
         assert_eq!(
             describe(cat, empty, &Settings::default(), None),

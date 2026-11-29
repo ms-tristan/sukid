@@ -2,6 +2,7 @@
 //! and how players talk: names above heads, chat, emotes and voice.
 
 mod aiming;
+mod ammo_counter;
 pub(crate) mod atmosphere;
 mod blob_shadows;
 mod camera;
@@ -11,6 +12,8 @@ mod coronas;
 mod corpses;
 mod crosshair;
 mod death;
+mod decals;
+mod effects;
 mod emotes;
 mod gestures;
 mod grips;
@@ -24,6 +27,7 @@ mod item_wheel;
 mod models;
 mod name_tags;
 mod npcs;
+mod player_list;
 mod player_sounds;
 mod players;
 mod props;
@@ -100,9 +104,12 @@ pub(crate) fn plugin(app: &mut App) {
         hotbar::plugin,
         player_sounds::plugin,
     ))
+    .add_plugins((ammo_counter::plugin, player_list::plugin))
     .add_plugins((
         coronas::plugin,
         blob_shadows::plugin,
+        decals::plugin,
+        effects::plugin,
         impact_sounds::plugin,
         corpses::plugin,
         death::plugin,

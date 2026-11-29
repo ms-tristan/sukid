@@ -5,7 +5,8 @@
 //! - [`player`], [`jump`], [`slide`], [`climb`], [`obstacles`], [`items`], [`inventory`] and [`arena`]: the
 //!   deterministic gameplay rules. The server runs them to simulate the authoritative world, and each client runs the exact
 //!   same code to predict its own player.
-//! - [`props`]: the physical objects of the world. Only the server simulates them.
+//! - [`props`]: the physical objects of the world. Only the server simulates them. Some are
+//!   [`pickups`]; red barrels go off in [`explosions`].
 //! - [`npc`]: the creatures of the city (pigeons, cats, zombies). Only the server simulates them.
 //! - [`life`] and [`ragdoll`]: damage, deaths, and the bodies the dead leave.
 //! - [`names`], [`chat`], [`emotes`] and [`voice`]: how players call themselves and talk to each
@@ -24,6 +25,7 @@ pub mod climb;
 pub mod config;
 pub mod discovery;
 pub mod emotes;
+pub mod explosions;
 pub mod inventory;
 pub mod items;
 pub mod jump;
@@ -31,6 +33,7 @@ pub mod life;
 pub mod names;
 pub mod npc;
 pub mod obstacles;
+pub mod pickups;
 pub mod player;
 pub mod props;
 pub mod protocol;

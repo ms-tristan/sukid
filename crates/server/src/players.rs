@@ -4,6 +4,8 @@ use crate::combat::{PoseHistory, Vitals};
 use crate::emotes::Gesturing;
 use crate::npcs::NpcSystems;
 use bevy::prelude::*;
+use bevy::time::common_conditions::on_timer;
+use core::time::Duration;
 use lightyear::netcode::TokenUserData;
 use lightyear::prelude::input::native::{ActionState, NativeStateSequence};
 use lightyear::prelude::server::input::{InputValidationAppExt, authorize_controlled_targets};
@@ -13,13 +15,13 @@ use sukid_shared::aim::Aiming;
 use sukid_shared::arena;
 use sukid_shared::emotes::Emote;
 use sukid_shared::inventory::{Inventory, SelectedSlot};
-use sukid_shared::items::LastUse;
+use sukid_shared::items::{LastUse, Trigger};
 use sukid_shared::life::Life;
 use sukid_shared::names::PlayerName;
 use sukid_shared::player::PlayerMovementSystems;
 use sukid_shared::protocol::{
-    Actions, Heading, Health, HorizontalVelocity, JumpTiming, PlayerId, PlayerInput, Position,
-    Stance, Traversal, VerticalVelocity,
+    Actions, Heading, Health, HorizontalVelocity, JumpTiming, Latency, PlayerId, PlayerInput,
+    Position, Stance, Traversal, VerticalVelocity,
 };
 
 /// The system set where players act on the world, once they moved.
@@ -43,7 +45,12 @@ pub(crate) fn plugin(app: &mut App) {
             .after(NpcSystems)
             .before(PlayerActionSystems),
     );
+    app.add_systems(Update, measure_latencies.run_if(on_timer(LATENCY_INTERVAL)));
 }
+
+/// How often the latencies of the players are measured for their list: seldom, as they're sent
+/// to everyone.
+const LATENCY_INTERVAL: Duration = Duration::from_secs(2);
 
 /// The buttons a player pressed on this tick: actions that happen once per press react to these.
 #[derive(Component, Clone, Copy, Debug, Default)]
@@ -98,6 +105,19 @@ fn measure_motion(time: Res<Time<Fixed>>, mut players: Query<(&Position, &mut Mo
     }
 }
 
+/// Writes how long each client's messages take to come back, from what Lightyear measures.
+fn measure_latencies(
+    links: Query<&PingManager, With<ClientOf>>,
+    mut players: Query<(&ControlledBy, &mut Latency)>,
+) {
+    for (controller, mut latency) in &mut players {
+        if let Ok(ping) = links.get(controller.owner) {
+            let millis = u16::try_from(ping.rtt().as_millis()).unwrap_or(u16::MAX);
+            latency.set_if_neq(Latency(millis));
+        }
+    }
+}
+
 /// Spawns the player of a client once netcode has authenticated it.
 fn spawn_player(
     trigger: On<Add<Connected>>,
@@ -134,8 +154,10 @@ fn spawn_player(
                 Inventory::default(),
                 SelectedSlot::default(),
                 LastUse::default(),
+                Trigger::default(),
                 Aiming::default(),
                 Emote::default(),
+                Latency::default(),
             ),
             (
                 JustPressed::default(),

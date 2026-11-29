@@ -145,7 +145,7 @@ impl Outfit {
 
 /// How fast a player moves on the ground, measured from its displayed position.
 #[derive(Component, Default)]
-struct Motion {
+pub(super) struct Motion {
     last: Option<Vec3>,
     /// The `(frame duration, distance)` of the last frames, spanning about [`SPEED_WINDOW`].
     recent: VecDeque<(f32, f32)>,
@@ -164,6 +164,11 @@ struct Motion {
 }
 
 impl Motion {
+    /// The clip the player's body plays.
+    pub fn clip(&self) -> Clip {
+        self.clip
+    }
+
     /// Records a frame and returns the speed over the last [`SPEED_WINDOW`] seconds.
     fn observe(&mut self, dt: f32, moved: f32) -> f32 {
         self.recent.push_back((dt, moved));
@@ -347,14 +352,19 @@ pub(super) struct CharacterAssets {
     gltf: Handle<Gltf>,
     graph: Handle<AnimationGraph>,
     nodes: Vec<AnimationNodeIndex>,
-    /// The climb's clip, which plays over the duration of each climb.
-    climb: Handle<AnimationClip>,
+    /// The clips, in the order of [`Clip`].
+    clips: Vec<Handle<AnimationClip>>,
 }
 
 impl CharacterAssets {
     /// The node of a clip in the graph, once the model is loaded.
     pub fn node(&self, clip: Clip) -> Option<AnimationNodeIndex> {
         self.nodes.get(clip as usize).copied()
+    }
+
+    /// The asset of a clip, once the model is loaded.
+    pub fn clip(&self, clip: Clip) -> Option<&Handle<AnimationClip>> {
+        self.clips.get(clip as usize)
     }
 }
 
@@ -364,7 +374,7 @@ fn load_character(mut commands: Commands, assets: Res<AssetServer>) {
         gltf: assets.load(CHARACTER_MODEL),
         graph: default(),
         nodes: Vec::new(),
-        climb: default(),
+        clips: Vec::new(),
     });
 }
 
@@ -431,7 +441,7 @@ fn setup_character(
             .all(|name| gltf.named_animations.contains_key(*name))
     {
         let clips = CLIPS.map(|name| gltf.named_animations[name].clone());
-        character.climb = clips[Clip::Climb as usize].clone();
+        character.clips = clips.to_vec();
         let (graph, nodes) = AnimationGraph::from_clips(clips);
         character.graph = graphs.add(graph);
         character.nodes = nodes;
@@ -638,8 +648,9 @@ fn animate(
             if new_climb || !animation_player.is_playing_animation(node) {
                 // The clip lasts as long as the climb, from where the climb is (others see it
                 // arrive a little late, and a climb may follow another one at once).
-                let length = clips
-                    .get(&character.climb)
+                let length = character
+                    .clip(Clip::Climb)
+                    .and_then(|climb| clips.get(climb))
                     .map_or(1.0, |clip| clip.duration());
                 let seconds = f32::from(climb.duration()) * TICK_DURATION.as_secs_f32();
                 let active = transitions.play(&mut animation_player, node, clip.blend());

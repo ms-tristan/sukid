@@ -9,7 +9,9 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::math::Isometry3d;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use core::f32::consts::FRAC_PI_2;
 use sukid_shared::items::ItemKind;
+use sukid_shared::pickups::PickupKind;
 use sukid_shared::props::{PropKind, PropShape};
 
 /// What a part is made of: a texture (if any) tinted by a color.
@@ -43,7 +45,11 @@ const RED: Look = Look::textured(Color::srgb(0.95, 0.38, 0.30), Texture::Planks)
 const ORANGE: Look = Look::flat(Color::srgb(0.95, 0.5, 0.15));
 const GREEN: Look = Look::textured(Color::srgb(0.55, 0.75, 0.55), Texture::Planks);
 const YELLOW: Look = Look::flat(Color::srgb(0.9, 0.72, 0.15));
-const CYAN: Look = Look::flat(Color::srgb(0.35, 0.9, 1.0));
+/// Blued steel: the metal of guns.
+const GUNMETAL: Look = Look::textured(Color::srgb(0.3, 0.31, 0.34), Texture::Iron);
+const OLIVE: Look = Look::textured(Color::srgb(0.42, 0.48, 0.3), Texture::Iron);
+const WHITE: Look = Look::flat(Color::srgb(0.9, 0.89, 0.85));
+const CROSS: Look = Look::flat(Color::srgb(0.8, 0.1, 0.08));
 
 /// A shape of a model, centered on `center` and turned by `rotation`, in the local space of the
 /// prop.
@@ -256,29 +262,83 @@ fn parts(kind: PropKind) -> Vec<Part> {
             Part::cuboid(Vec3::new(0.36, 0.18, 0.18), Vec3::Y * 0.41, STEEL),
             Part::cuboid(Vec3::new(0.06, 0.19, 0.19), Vec3::Y * 0.41, DARK_STEEL),
         ],
-        PropKind::Item(ItemKind::Blaster) => vec![
+        // Its barrel along `-Z`, its grip below, at the back: where the hands go is in
+        // `held_items` (`gun`).
+        PropKind::Item(ItemKind::Pistol) => vec![
+            // The slide, and the frame under it.
             Part::cuboid(
-                Vec3::new(0.1, 0.13, 0.5),
-                Vec3::new(0.0, 0.07, -0.03),
-                DARK_STEEL,
+                Vec3::new(0.032, 0.036, 0.23),
+                Vec3::new(0.0, 0.05, -0.005),
+                GUNMETAL,
             ),
             Part::cuboid(
-                Vec3::new(0.08, 0.2, 0.11),
-                Vec3::new(0.0, -0.05, 0.15),
+                Vec3::new(0.028, 0.024, 0.17),
+                Vec3::new(0.0, 0.022, -0.02),
+                GUNMETAL,
+            ),
+            Part::cuboid(
+                Vec3::new(0.03, 0.1, 0.045),
+                Vec3::new(0.0, -0.035, 0.075),
+                DARK_WOOD,
+            )
+            .rotated(Quat::from_rotation_x(-0.25)),
+            // The trigger guard.
+            Part::cuboid(
+                Vec3::new(0.01, 0.008, 0.05),
+                Vec3::new(0.0, -0.006, 0.025),
+                GUNMETAL,
+            ),
+        ],
+        PropKind::Item(ItemKind::Rifle) => vec![
+            // The receiver, its sight, and the barrel out of the handguard.
+            Part::cuboid(
+                Vec3::new(0.05, 0.08, 0.34),
+                Vec3::new(0.0, 0.03, 0.0),
+                GUNMETAL,
+            ),
+            Part::cuboid(
+                Vec3::new(0.016, 0.03, 0.08),
+                Vec3::new(0.0, 0.085, 0.04),
+                GUNMETAL,
+            ),
+            Part::cylinder(0.012, 0.28, Vec3::new(0.0, 0.045, -0.31), GUNMETAL)
+                .rotated(Quat::from_rotation_x(FRAC_PI_2)),
+            Part::cuboid(
+                Vec3::new(0.046, 0.052, 0.2),
+                Vec3::new(0.0, 0.035, -0.25),
+                DARK_WOOD,
+            ),
+            // The stock, the grip, and the curved magazine.
+            Part::cuboid(
+                Vec3::new(0.04, 0.09, 0.22),
+                Vec3::new(0.0, 0.0, 0.34),
                 DARK_WOOD,
             ),
             Part::cuboid(
-                Vec3::new(0.11, 0.04, 0.3),
-                Vec3::new(0.0, 0.08, -0.05),
-                CYAN,
+                Vec3::new(0.034, 0.09, 0.04),
+                Vec3::new(0.0, -0.05, 0.1),
+                DARK_WOOD,
             )
-            .finish(Finish::Glowing),
+            .rotated(Quat::from_rotation_x(-0.3)),
             Part::cuboid(
-                Vec3::new(0.06, 0.06, 0.04),
-                Vec3::new(0.0, 0.07, -0.29),
-                CYAN,
+                Vec3::new(0.03, 0.12, 0.05),
+                Vec3::new(0.0, -0.06, -0.05),
+                GUNMETAL,
             )
-            .finish(Finish::Glowing),
+            .rotated(Quat::from_rotation_x(0.25)),
+        ],
+        // A metal ammunition box, with its handle and a yellow band.
+        PropKind::Pickup(PickupKind::Ammo) => vec![
+            Part::whole(kind, OLIVE),
+            Part::cuboid(Vec3::new(0.43, 0.04, 0.29), Vec3::Y * 0.07, YELLOW),
+            Part::cuboid(Vec3::new(0.16, 0.025, 0.04), Vec3::Y * 0.12, DARK_STEEL),
+        ],
+        // A white case with red crosses.
+        PropKind::Pickup(PickupKind::FirstAid) => vec![
+            Part::whole(kind, WHITE),
+            Part::cuboid(Vec3::new(0.2, 0.01, 0.06), Vec3::Y * 0.07, CROSS),
+            Part::cuboid(Vec3::new(0.06, 0.01, 0.2), Vec3::Y * 0.07, CROSS),
+            Part::cuboid(Vec3::new(0.41, 0.03, 0.31), Vec3::ZERO, CROSS),
         ],
     }
 }

@@ -6,12 +6,16 @@
 //! - Falls: landing too fast.
 //! - Props: one coming at a player too fast, as a heavy crate falling on its head.
 //! - Creatures: a zombie's blow ([`Strike`]).
+//! - Explosions: a red barrel going off ([`Blast`], see [`crate::explosions`]). A shot sets one off.
+//!
+//! First aid ([`Heal`]) gives health back: whatever changes health goes through here.
 //!
 //! Creatures are hurt by items and props too, and judged the same way: clients show them in the
 //! past as well. Whoever's health runs out leaves a body (see [`crate::ragdolls`]); a player also
 //! leaves its items where it died, and comes back at a spawn point a few seconds later. Everything
 //! here is decided by the server alone: clients only see the replicated [`Health`] and [`Life`].
 
+use crate::explosions::{self, Detonate, in_the_open};
 use crate::items::{hit_impulse, scatter_items};
 use crate::players::{Motion, PlayerActionSystems, spawn_point};
 use crate::ragdolls::Fallen;
@@ -20,8 +24,9 @@ use bevy::prelude::*;
 use lightyear::prelude::{ControlledBy, InterpolationDelay, LocalTimeline, Tick};
 use std::collections::VecDeque;
 use sukid_shared::arena;
+use sukid_shared::explosions::{BLAST_IMPULSE, blast_damage, blast_falloff};
 use sukid_shared::inventory::Inventory;
-use sukid_shared::items::LastUse;
+use sukid_shared::items::{LastUse, UseKind, UseStyle};
 use sukid_shared::life::{Death, DeathCause, Life, fall_damage, impact_damage};
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::obstacles::{self, BodyContact, Obstacle};
@@ -43,13 +48,19 @@ const IMPACT_MARGIN: f32 = 0.08;
 const IMPACT_COOLDOWN: u32 = 32;
 
 pub(crate) fn plugin(app: &mut App) {
-    app.add_message::<Strike>();
+    app.add_message::<Strike>()
+        .add_message::<Blast>()
+        .add_message::<Heal>();
     app.add_systems(
         FixedUpdate,
         (
             record_poses,
+            heal,
             hit_with_items,
+            // The barrels shot go off at once.
+            explosions::detonate,
             hit_by_creatures,
+            hurt_by_blasts,
             hurt_by_falls,
             hurt_by_props,
             kill,
@@ -71,6 +82,19 @@ pub(crate) struct Strike {
     pub damage: f32,
     /// How hard it pushes, in newton-seconds.
     pub impulse: f32,
+}
+
+/// A blast at `at`, hurting whoever it reaches (see [`crate::explosions`]).
+#[derive(Message, Clone, Copy, Debug)]
+pub(crate) struct Blast {
+    pub at: Vec3,
+}
+
+/// Health given back to a player, by first aid (see [`crate::items`]).
+#[derive(Message, Clone, Copy, Debug)]
+pub(crate) struct Heal {
+    pub target: Entity,
+    pub amount: f32,
 }
 
 /// The server-side state of a player's or a creature's wounds.
@@ -141,6 +165,11 @@ impl Hitbox {
             Self::Npc(kind) => kind.definition().body.height,
         }
     }
+
+    /// The middle of the body, standing at `feet`.
+    fn center(self, feet: Vec3) -> Vec3 {
+        feet + Vec3::Y * self.height() / 2.0
+    }
 }
 
 /// Where a player or a creature was on the last ticks, to judge shots against where others saw it.
@@ -198,10 +227,14 @@ fn hit_with_items(
     mut victims: Query<(&mut Health, &mut Vitals)>,
     caster: PropCaster,
     mut bodies: Query<Forces>,
+    mut detonations: MessageWriter<Detonate>,
 ) {
     let now = timeline.tick();
     for (shooter, id, last_use, feet, stance, life, controller) in &shooters {
-        let Some(item_use) = last_use.0.filter(|last| last.tick == now) else {
+        let Some(item_use) = last_use
+            .0
+            .filter(|last| last.tick == now && last.kind == UseKind::Use)
+        else {
             continue;
         };
         if !life.is_alive() {
@@ -246,6 +279,9 @@ fn hit_with_items(
                     });
                 }
             }
+            (_, Some(hit)) if usage.style == UseStyle::Shot && hit.kind.explodes() => {
+                detonations.write(Detonate(hit.entity));
+            }
             (_, Some(hit)) => {
                 if let Ok(mut forces) = bodies.get_mut(hit.entity) {
                     let impulse = hit_impulse(usage.impulse, hit.kind.definition().mass);
@@ -283,6 +319,50 @@ fn hit_by_creatures(
             cause: DeathCause::Attacked(npc.kind),
             push: Some((chest, (direction + Vec3::Y * 0.2) * strike.impulse)),
         });
+    }
+}
+
+/// Blasts hurt whoever they reach, through nothing of the city, and blow their bodies away.
+fn hurt_by_blasts(
+    mut blasts: MessageReader<Blast>,
+    mut bodies: Query<(
+        &Position,
+        Option<&Stance>,
+        Option<&Npc>,
+        &Life,
+        &mut Health,
+        &mut Vitals,
+    )>,
+) {
+    for blast in blasts.read() {
+        for (feet, stance, npc, life, mut health, mut vitals) in &mut bodies {
+            let Some(hitbox) = Hitbox::of(stance, npc) else {
+                continue;
+            };
+            let center = hitbox.center(feet.0);
+            let distance = center.distance(blast.at);
+            let damage = blast_damage(distance);
+            if !life.is_alive() || damage <= 0.0 || !in_the_open(blast.at, center) {
+                continue;
+            }
+            health.damage(damage);
+            let away = (center - blast.at).normalize_or(Vec3::Y) + Vec3::Y * 0.5;
+            vitals.last_hit = Some(Hit {
+                cause: DeathCause::Exploded,
+                push: Some((center, away * BLAST_IMPULSE * blast_falloff(distance))),
+            });
+        }
+    }
+}
+
+/// First aid gives the living their health back.
+fn heal(mut heals: MessageReader<Heal>, mut bodies: Query<(&Life, &mut Health)>) {
+    for heal in heals.read() {
+        if let Ok((life, mut health)) = bodies.get_mut(heal.target)
+            && life.is_alive()
+        {
+            health.heal(heal.amount);
+        }
     }
 }
 

@@ -89,6 +89,36 @@ def bursts(duration, rate, length, smoothing, seed):
     return mix(*tracks, offsets=offsets)
 
 
+def lowpass(samples, smoothing):
+    """A one-pole low-pass filter: `smoothing` close to 1 keeps only the low end."""
+    out, low = [], 0.0
+    for sample in samples:
+        low = smoothing * low + (1.0 - smoothing) * sample
+        out.append(low)
+    return out
+
+
+def scaled(samples, gain):
+    return [sample * gain for sample in samples]
+
+
+def gunshot(crack, body_hz, body_decay, action_at, slap, seed):
+    """A gunshot in a street: the supersonic crack (a very short burst of bright noise), the blast
+    of the powder (dark noise and a falling thump), the click of the action cycling, and the
+    slapback of the walls around (a darker, later copy of the blast)."""
+    blast = mix(
+        noise(0.012, 0.0025, crack, 0.05, seed=seed),
+        noise(0.22, body_decay, 1.0, 0.86, seed=seed + 1),
+        sweep(body_hz, body_hz * 0.32, 0.2, decay=body_decay, amplitude=0.9, shape=0.4),
+    )
+    action = mix(
+        sweep(2600, 2300, 0.012, decay=0.003, amplitude=0.18),
+        noise(0.01, 0.003, 0.12, 0.3, seed=seed + 2),
+    )
+    echo = scaled(lowpass(blast, 0.7), 0.3)
+    return mix(blast, action, echo, offsets=[0.0, action_at, slap])
+
+
 def mix(*tracks, offsets=None):
     offsets = offsets or [0.0] * len(tracks)
     length = max(int(offset * SAMPLE_RATE) + len(track) for track, offset in zip(tracks, offsets))
@@ -262,10 +292,72 @@ def main():
         reverb(mix(noise(0.26, 0.08, 1.0, 0.88, seed=6), sweep(160, 90, 0.2, decay=0.08, amplitude=0.4)), 0.15),
         peak=0.5,
     )
+    # Guns: a pistol's sharp report, a rifle's heavier crack, both with the street's echo.
+    write("pistol_shot.wav", reverb(gunshot(1.0, 190, 0.035, 0.045, 0.11, seed=40), 0.32, seconds=0.8), peak=0.6)
+    write("rifle_shot.wav", reverb(gunshot(1.3, 150, 0.03, 0.03, 0.09, seed=44), 0.3, seconds=0.6), peak=0.62)
+    # A reload, as long as a pistol's (the rifle's plays it slower): the magazine released and
+    # slid out, the new one slapped in, the slide racked.
     write(
-        "item_shot.wav",
-        reverb(mix(sweep(1400, 180, 0.18, decay=0.06, shape=0.5), noise(0.12, 0.02, 0.8, 0.4, seed=7)), 0.3),
+        "gun_reload.wav",
+        reverb(
+            mix(
+                sweep(1900, 1700, 0.014, decay=0.004, amplitude=0.6),
+                noise(0.12, None, 0.25, 0.65, seed=48),
+                sweep(950, 720, 0.04, decay=0.012),
+                noise(0.025, 0.006, 0.8, 0.35, seed=49),
+                sweep(2300, 1500, 0.025, decay=0.006, amplitude=0.7),
+                noise(0.05, None, 0.3, 0.55, seed=50),
+                sweep(2100, 1400, 0.03, decay=0.008, amplitude=0.8),
+                offsets=[0.04, 0.07, 0.5, 0.5, 0.82, 0.84, 0.92],
+            ),
+            0.08,
+            seconds=0.3,
+        ),
         peak=0.45,
+    )
+    # The trigger of an empty gun: a dry click.
+    write("gun_empty.wav", mix(sweep(3000, 2600, 0.01, decay=0.002), noise(0.008, 0.002, 0.5, 0.2, seed=51)), peak=0.35)
+    # A barrel going off: the crack of the blast, its deep boom rolling between the houses, and
+    # the debris raining down.
+    write(
+        "explosion.wav",
+        reverb(
+            mix(
+                noise(0.03, 0.008, 1.0, 0.2, seed=52),
+                noise(1.6, 0.4, 1.0, 0.97, seed=53),
+                sweep(80, 28, 1.3, decay=0.35, amplitude=1.0, shape=0.5),
+                scaled(lowpass(bursts(0.9, 14, 0.03, 0.4, seed=54), 0.3), 0.35),
+                offsets=[0.0, 0.0, 0.0, 0.35],
+            ),
+            0.35,
+            seconds=1.4,
+        ),
+        peak=0.85,
+    )
+    # Supplies, the player's own business: no echo. Rounds rattling in their box, then a bandage
+    # torn open with a soft chime.
+    write(
+        "ammo_pick_up.wav",
+        mix(
+            sweep(3400, 3300, 0.03, decay=0.008, amplitude=0.5),
+            sweep(4100, 4000, 0.03, decay=0.008, amplitude=0.4),
+            sweep(3700, 3600, 0.03, decay=0.008, amplitude=0.45),
+            sweep(4400, 4300, 0.03, decay=0.008, amplitude=0.35),
+            sweep(170, 95, 0.09, decay=0.025),
+            noise(0.05, 0.015, 0.5, 0.6, seed=55),
+            offsets=[0.0, 0.04, 0.09, 0.13, 0.16, 0.16],
+        ),
+        peak=0.45,
+    )
+    write(
+        "first_aid.wav",
+        mix(
+            bursts(0.22, 40, 0.012, 0.3, seed=56),
+            sweep(660, 660, 0.12, decay=0.05, amplitude=0.5),
+            sweep(990, 990, 0.2, decay=0.08, amplitude=0.5),
+            offsets=[0.0, 0.2, 0.28],
+        ),
+        peak=0.4,
     )
     # Props hitting something: a hollow wooden knock, a ringing metal clank, a soft thud.
     write(
