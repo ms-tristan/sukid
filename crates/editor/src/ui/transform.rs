@@ -108,6 +108,19 @@ fn size(ui: &mut egui::Ui, editor: &mut Editor<'_>, selection: Selection, gestur
             widgets::row(ui, "Length", |ui| widgets::meters(ui, &mut length, 0.5));
             Size::Length(length)
         }
+        Size::Uniform(mut scale) => {
+            widgets::row(ui, "Scale", |ui| {
+                ui.add(
+                    egui::DragValue::new(&mut scale)
+                        .speed(0.02)
+                        .range(0.05..=50.0)
+                        .fixed_decimals(2)
+                        .prefix("x "),
+                )
+                .changed()
+            });
+            Size::Uniform(scale)
+        }
         Size::Area(mut area) => {
             widgets::row(ui, "Width x depth", |ui| {
                 let width = widgets::meters(ui, &mut area.x, 0.5);

@@ -118,11 +118,14 @@ impl Document {
                     let Some(element) = self.map.elements.get_mut(i) else {
                         continue;
                     };
-                    let Some(middle) = footprint::of(element).map(|f| f.center()) else {
+                    let Some(before) = footprint::of(element).map(|f| f.center()) else {
                         continue;
                     };
-                    translate_element(element, orbit(middle) - middle);
+                    // It turns on the spot, which may move its middle; then its middle goes
+                    // where it orbits to.
                     rotate_element(element, angle);
+                    let after = footprint::of(element).map_or(before, |f| f.center());
+                    translate_element(element, orbit(before) - after);
                     elements = true;
                 }
             }

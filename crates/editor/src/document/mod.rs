@@ -5,11 +5,13 @@
 //! whole, which takes a moment; props, creatures and spawn points are cheap.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use bevy::ecs::resource::Resource;
 use bevy::math::{Vec2, Vec3};
 use sukid_shared::city::Element;
-use sukid_shared::map::{Creature, Map, MapError, Placement};
+use sukid_shared::map::{Creature, Map, Placement};
+use sukid_shared::pack::{Asset, MapPack, PackError};
 use sukid_shared::terrain::Terrain;
 
 /// How many changes can be undone.
@@ -46,6 +48,8 @@ pub enum Size {
     Length(f32),
     /// How wide (along `x`) and how deep (along `z`) a block of rooftops is, in meters.
     Area(Vec2),
+    /// How many times bigger than its file an imported model is: all its sides together.
+    Uniform(f32),
 }
 
 /// How something turns.
@@ -112,16 +116,22 @@ impl Selection {
     }
 }
 
+/// The map and its assets, as they were: what undo goes back to.
+type Snapshot = (Map, Arc<Vec<Asset>>);
+
 #[derive(Resource, Clone)]
 /// The map being edited, with what it takes to edit it: where it is saved, what to undo, and what
 /// the editor has yet to draw again.
 pub struct Document {
     pub map: Map,
+    /// What the map brings along (models, textures), shared with the snapshots of the history:
+    /// the files are big, and an edit that doesn't touch them doesn't copy them.
+    pub assets: Arc<Vec<Asset>>,
     /// Where it is saved, once it is.
     pub path: Option<PathBuf>,
-    saved: Map,
-    undo: Vec<Map>,
-    redo: Vec<Map>,
+    saved: Snapshot,
+    undo: Vec<Snapshot>,
+    redo: Vec<Snapshot>,
     /// The city (elements, terrain, seed, limits) changed since it was last drawn.
     pub city_dirty: bool,
     /// Counts the changes to the city.
@@ -133,14 +143,17 @@ pub struct Document {
     gesture: Option<(u64, f64)>,
     /// How many presses of the mouse button were numbered (see [`Self::next_press`]).
     presses: u64,
+    /// The boxes around the models, measured once for the assets they were measured from.
+    bounds: assets::BoundsCache,
 }
 
 impl Document {
     /// A document for a map, saved at `path` if it already is.
     pub fn new(map: Map, path: Option<PathBuf>) -> Self {
         Self {
-            saved: map.clone(),
+            saved: (map.clone(), Arc::default()),
             map,
+            assets: Arc::default(),
             path,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -149,6 +162,7 @@ impl Document {
             objects_version: 1,
             gesture: None,
             presses: 0,
+            bounds: assets::BoundsCache::default(),
         }
     }
 
@@ -169,33 +183,41 @@ impl Document {
         *self = other;
     }
 
-    /// Opens the map file at `path`.
-    pub fn open(path: &Path) -> Result<Self, MapError> {
-        Ok(Self::new(Map::load(path)?, Some(path.to_owned())))
+    /// Opens the map file at `path`: a pack, or a plain RON map.
+    pub fn open(path: &Path) -> Result<Self, PackError> {
+        let MapPack { map, assets } = MapPack::load(path)?;
+        let mut document = Self::new(map, Some(path.to_owned()));
+        document.assets = Arc::new(assets);
+        document.saved.1 = document.assets.clone();
+        Ok(document)
     }
 
-    /// Writes the map to `path`, which becomes the document's.
-    pub fn save(&mut self, path: &Path) -> Result<(), MapError> {
-        self.map.check()?;
-        let text = self.map.to_ron()?;
-        // Written beside, then moved over the old file: a crash while saving can't leave half
-        // a map.
-        let partial = path.with_extension("ron.part");
-        std::fs::write(&partial, text)?;
-        std::fs::rename(&partial, path)?;
+    /// Writes the map and its assets to `path`, which becomes the document's. The file is
+    /// written beside, then moved over the old one: a crash while saving can't leave half a map.
+    pub fn save(&mut self, path: &Path) -> Result<(), PackError> {
+        MapPack {
+            map: self.map.clone(),
+            assets: self.assets.to_vec(),
+        }
+        .save(path)?;
         self.path = Some(path.to_owned());
-        self.saved = self.map.clone();
+        self.saved = (self.map.clone(), self.assets.clone());
         Ok(())
     }
 
-    /// Whether the map differs from what is saved.
+    /// Whether the map or its assets differ from what is saved.
     pub fn is_dirty(&self) -> bool {
-        self.map != self.saved
+        self.map != self.saved.0
+            || !(Arc::ptr_eq(&self.assets, &self.saved.1) || self.assets == self.saved.1)
     }
 
     /// Why the map can't be saved or played, if it can't.
     pub fn problem(&self) -> Option<String> {
-        self.map.check().err().map(|error| error.to_string())
+        let pack = MapPack {
+            map: self.map.clone(),
+            assets: self.assets.to_vec(),
+        };
+        pack.check().err().map(|error| error.to_string())
     }
 
     /// Says that the city (its elements, terrain, seed or limits) changed: it is built again.
@@ -251,7 +273,7 @@ impl Document {
 
     /// Puts the map as it is on the undo history, and forgets what was undone.
     fn push_undo(&mut self) {
-        self.undo.push(self.map.clone());
+        self.undo.push(self.snapshot());
         if self.undo.len() > HISTORY {
             self.undo.remove(0);
         }
@@ -273,7 +295,9 @@ impl Document {
         let Some(before) = self.undo.pop() else {
             return false;
         };
-        self.redo.push(core::mem::replace(&mut self.map, before));
+        let now = self.snapshot();
+        self.restore(before);
+        self.redo.push(now);
         self.gesture = None;
         self.touch_all();
         true
@@ -284,10 +308,22 @@ impl Document {
         let Some(after) = self.redo.pop() else {
             return false;
         };
-        self.undo.push(core::mem::replace(&mut self.map, after));
+        let now = self.snapshot();
+        self.restore(after);
+        self.undo.push(now);
         self.gesture = None;
         self.touch_all();
         true
+    }
+
+    /// The map and the assets as they are.
+    fn snapshot(&self) -> Snapshot {
+        (self.map.clone(), self.assets.clone())
+    }
+
+    fn restore(&mut self, (map, assets): Snapshot) {
+        self.map = map;
+        self.assets = assets;
     }
 
     /// The height of the ground at `p`.
@@ -301,8 +337,11 @@ impl Document {
     }
 }
 
+mod assets;
 mod group;
 mod items;
+
+pub use assets::{MAX_TEXTURE_SIDE, check_png, describe_bounds};
 
 pub use items::{element_label, rest_height};
 

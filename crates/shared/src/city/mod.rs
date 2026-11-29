@@ -29,8 +29,8 @@ use builder::CityBuilder;
 pub use builder::{Solid, turn_by};
 pub use elements::{
     Awning, Bench, CouncilPalace, DROP_LEDGE_TOP, DROP_TOWER_TOP, Element, Fountain,
-    GENTLE_RAMP_DEGREES, Lantern, Rooftops, Row, STEEP_RAMP_DEGREES, Stall, TRAINING_WALL_HEIGHTS,
-    TownHall, Tree, gentle_ramp, steep_ramp, training_wall_foot,
+    GENTLE_RAMP_DEGREES, Imported, Lantern, Rooftops, Row, SCALES, STEEP_RAMP_DEGREES, Stall,
+    TRAINING_WALL_HEIGHTS, TownHall, Tree, gentle_ramp, steep_ramp, training_wall_foot,
 };
 
 // The town square's dimensions, which its landmarks are laid out for.
@@ -115,6 +115,9 @@ pub enum Model {
     House(usize),
     /// A prop or landmark, by name.
     Prop(&'static str),
+    /// A model the map brings (see [`crate::pack`]), by its place among the pack's models, and
+    /// the texture (by its place among the pack's textures) that covers it, if any.
+    Imported { asset: u8, texture: Option<u8> },
 }
 
 /// A house variant: its facade width, and whether it's all stone.
@@ -350,6 +353,41 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn an_imported_model_is_solid_where_it_stands_and_turns_with_its_yaw() {
+        let frame_with = |yaw: f32| {
+            let mut map = Map::empty(Vec2::splat(100.0));
+            let mut model = Imported::new(
+                0,
+                Vec2::new(20.0, 10.0),
+                Vec3::new(-1.0, 0.0, -2.0),
+                Vec3::new(3.0, 5.0, 2.0),
+            );
+            model.yaw = yaw;
+            model.scale = 2.0;
+            map.elements = vec![Element::Imported(model)];
+            frame(&map)
+        };
+        let solids = frame_with(0.0).solids;
+        let [Solid::Block { center, size, yaw }] = solids[..] else {
+            panic!("one box for one model: {solids:?}")
+        };
+        // Twice the size of the box in the file, and its middle twice as far from the origin.
+        assert_eq!(size, Vec3::new(8.0, 10.0, 8.0));
+        assert_eq!(center, Vec3::new(22.0, 5.0, 10.0));
+        assert_eq!(yaw, 0.0);
+        // A quarter turn swings the middle of the box round the origin of the model.
+        let turned = frame_with(core::f32::consts::FRAC_PI_2).solids;
+        let [Solid::Block { center, yaw, .. }] = turned[..] else {
+            panic!()
+        };
+        assert!(
+            (center - Vec3::new(20.0, 5.0, 8.0)).length() < 1e-4,
+            "{center}"
+        );
+        assert!((yaw - core::f32::consts::FRAC_PI_2).abs() < 1e-6);
     }
 
     #[test]

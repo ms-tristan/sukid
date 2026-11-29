@@ -19,7 +19,7 @@ use core::f32::consts::FRAC_PI_2;
 use serde::{Deserialize, Serialize};
 
 use crate::arena::Arena;
-use crate::city::Element;
+use crate::city::{Element, SCALES};
 use crate::items::ItemKind;
 use crate::npc::NpcKind;
 use crate::props::PropKind;
@@ -98,6 +98,8 @@ pub enum MapError {
     NoRoom,
     #[error("the map has a value that isn't a finite number")]
     NotFinite,
+    #[error("an imported model of the map has a size or a scale the game can't use")]
+    BadModel,
 }
 
 impl Map {
@@ -161,6 +163,19 @@ impl Map {
                 .all(|c| c.at.is_finite() && c.yaw.is_finite());
         if !finite {
             return Err(MapError::NotFinite);
+        }
+        for element in &self.elements {
+            if let Element::Imported(model) = element {
+                let sound = model.at.is_finite()
+                    && model.yaw.is_finite()
+                    && model.min.is_finite()
+                    && model.max.is_finite()
+                    && model.min.cmple(model.max).all()
+                    && SCALES.contains(&model.scale);
+                if !sound {
+                    return Err(MapError::BadModel);
+                }
+            }
         }
         Ok(())
     }

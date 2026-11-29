@@ -20,6 +20,7 @@ use lightyear::prelude::client::*;
 use lightyear::prelude::input::native::InputMarker;
 use lightyear::prelude::*;
 use std::io;
+use std::sync::Arc;
 use sukid_shared::auth::{self, DenyReason, HANDSHAKE_TIMEOUT, TokenRequest, TokenResponse};
 use sukid_shared::config::{DEFAULT_PORT, PROTOCOL_ID};
 use sukid_shared::map::LoadMap;
@@ -197,7 +198,7 @@ fn finish_token_request(
         ) {
             Ok(netcode) => {
                 // Before the first tick: what the server simulates, the client predicts.
-                commands.insert_resource(MapAssets(ticket.pack.assets));
+                commands.insert_resource(MapAssets(Arc::new(ticket.pack.assets)));
                 commands.queue(LoadMap(ticket.pack.map));
                 commands
                     .entity(client)

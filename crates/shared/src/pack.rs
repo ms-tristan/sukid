@@ -8,6 +8,7 @@
 
 use std::io::Read;
 use std::path::Path;
+use std::sync::Arc;
 
 use bevy::ecs::resource::Resource;
 use flate2::Compression;
@@ -16,6 +17,7 @@ use flate2::write::DeflateEncoder;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 
+use crate::city::Element;
 use crate::map::{Map, MapError};
 
 /// What a pack starts with: its name and its format version.
@@ -56,9 +58,14 @@ pub struct Asset {
 
 /// The assets of the map being played or edited, where the game and the editor draw them from.
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
-pub struct MapAssets(pub Vec<Asset>);
+pub struct MapAssets(pub Arc<Vec<Asset>>);
 
 impl MapAssets {
+    /// The `n`th asset of a kind: how the map's models and textures are numbered.
+    pub fn nth(&self, kind: AssetKind, n: usize) -> Option<&Asset> {
+        self.0.iter().filter(|asset| asset.kind == kind).nth(n)
+    }
+
     /// The asset called `name`, if it is a `kind`.
     pub fn get(&self, name: &str, kind: AssetKind) -> Option<&Asset> {
         self.0
@@ -100,6 +107,8 @@ pub enum PackError {
     BadName(String),
     #[error("two assets are called `{0}`")]
     Duplicate(String),
+    #[error("the map uses {what} that it doesn't bring")]
+    Missing { what: &'static str },
 }
 
 /// Whether `name` can name an asset.
@@ -126,6 +135,7 @@ impl MapPack {
         if self.assets.len() > MAX_ASSETS {
             return Err(PackError::TooManyAssets);
         }
+        self.check_references()?;
         for (i, asset) in self.assets.iter().enumerate() {
             if !valid_name(&asset.name) {
                 return Err(PackError::BadName(asset.name.clone()));
@@ -136,6 +146,36 @@ impl MapPack {
             {
                 return Err(PackError::Duplicate(asset.name.clone()));
             }
+        }
+        Ok(())
+    }
+
+    /// Whether every model and texture the map points at is in the pack.
+    fn check_references(&self) -> Result<(), PackError> {
+        let count = |kind| {
+            self.assets
+                .iter()
+                .filter(|asset| asset.kind == kind)
+                .count()
+        };
+        let (models, textures) = (count(AssetKind::Model), count(AssetKind::Texture));
+        for element in &self.map.elements {
+            if let Element::Imported(model) = element {
+                if usize::from(model.asset) >= models {
+                    return Err(PackError::Missing { what: "a model" });
+                }
+                if model.texture.is_some_and(|t| usize::from(t) >= textures) {
+                    return Err(PackError::Missing { what: "a texture" });
+                }
+            }
+        }
+        let painted = self
+            .map
+            .terrain
+            .as_ref()
+            .and_then(|t| t.highest_custom_slot());
+        if painted.is_some_and(|slot| usize::from(slot) >= textures) {
+            return Err(PackError::Missing { what: "a texture" });
         }
         Ok(())
     }
@@ -253,6 +293,35 @@ mod tests {
         }
         bomb.extend(encoder.finish().unwrap());
         assert!(matches!(MapPack::from_bytes(&bomb), Err(PackError::TooBig)));
+    }
+
+    #[test]
+    fn a_map_can_only_use_what_its_pack_brings() {
+        use crate::city::{Element, Imported};
+        use crate::terrain::{Surface, Terrain};
+        use bevy::math::Vec3;
+        let mut pack = MapPack::of(Map::empty(Vec2::splat(10.0)));
+        pack.map.elements.push(Element::Imported(Imported::new(
+            0,
+            Vec2::ZERO,
+            Vec3::ZERO,
+            Vec3::ONE,
+        )));
+        assert!(matches!(pack.check(), Err(PackError::Missing { .. })));
+        pack.assets.push(Asset {
+            name: "rock.glb".into(),
+            kind: AssetKind::Model,
+            bytes: vec![1],
+        });
+        assert!(pack.check().is_ok());
+        // The ground painted with a texture needs the texture.
+        let mut terrain = Terrain::flat(4.0, 4, 4).unwrap();
+        terrain.set_surface(0, 0, Surface::Custom(0));
+        pack.map.terrain = Some(terrain);
+        assert!(matches!(pack.check(), Err(PackError::Missing { .. })));
+        pack.assets.push(texture("moss.png", 10));
+        assert!(pack.check().is_ok());
+        assert_eq!(pack.assets.len(), 2);
     }
 
     #[test]

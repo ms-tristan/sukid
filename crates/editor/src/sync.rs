@@ -2,9 +2,11 @@
 //! follows the `Map` resource), and the props, creatures and ghost of what is being placed.
 
 use bevy::prelude::*;
+use std::sync::Arc;
 use sukid_client::scene::Looks;
 use sukid_shared::map::Map;
 use sukid_shared::npc::{Npc, NpcKind};
+use sukid_shared::pack::MapAssets;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::Heading;
 
@@ -27,6 +29,7 @@ pub(super) fn plugin(app: &mut App) {
 fn sync_city(
     mut document: ResMut<Document>,
     mut map: ResMut<Map>,
+    mut assets: ResMut<MapAssets>,
     mouse: Res<ButtonInput<MouseButton>>,
     time: Res<Time<Real>>,
     mut last: Local<f64>,
@@ -42,6 +45,10 @@ fn sync_city(
     *last = now;
     document.city_dirty = false;
     map.clone_from(&document.map);
+    // The files are shared, not copied: the game draws from the very ones the document holds.
+    if !Arc::ptr_eq(&assets.0, &document.assets) {
+        assets.0 = document.assets.clone();
+    }
 }
 
 /// What is on screen for the document's props and creatures, in the order of the document's lists.

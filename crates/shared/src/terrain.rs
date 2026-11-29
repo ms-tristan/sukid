@@ -47,20 +47,24 @@ pub enum TerrainError {
 /// What the ground is made of, as painted on one cell of the grid: it decides which texture the
 /// ground is drawn with there. The game draws them; the rules don't care.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-#[repr(u8)]
 pub enum Surface {
     #[default]
-    Grass = 0,
+    Grass,
     Dirt,
     Sand,
     Rock,
     Cobbles,
     Flagstones,
+    /// A texture the map brings: its place among the pack's textures (see [`crate::pack`]).
+    Custom(u8),
 }
 
 impl Surface {
-    /// Every surface, in the order of the editor's palette.
-    pub const ALL: [Self; 6] = [
+    /// How many textures of the pack the ground can be painted with.
+    pub const CUSTOM_SLOTS: u8 = 10;
+
+    /// The surfaces the game has, in the order of the editor's palette.
+    pub const BUILT_IN: [Self; 6] = [
         Self::Grass,
         Self::Dirt,
         Self::Sand,
@@ -78,11 +82,44 @@ impl Surface {
             Self::Rock => "Rock",
             Self::Cobbles => "Cobbles",
             Self::Flagstones => "Flagstones",
+            Self::Custom(_) => "Imported texture",
+        }
+    }
+
+    /// The number a file stores it as: one hexadecimal digit.
+    fn index(self) -> u8 {
+        match self {
+            Self::Grass => 0,
+            Self::Dirt => 1,
+            Self::Sand => 2,
+            Self::Rock => 3,
+            Self::Cobbles => 4,
+            Self::Flagstones => 5,
+            Self::Custom(slot) => 6 + slot,
         }
     }
 
     fn from_index(index: u8) -> Option<Self> {
-        Self::ALL.get(usize::from(index)).copied()
+        match index {
+            0 => Some(Self::Grass),
+            1 => Some(Self::Dirt),
+            2 => Some(Self::Sand),
+            3 => Some(Self::Rock),
+            4 => Some(Self::Cobbles),
+            5 => Some(Self::Flagstones),
+            _ => {
+                let slot = index - 6;
+                (slot < Self::CUSTOM_SLOTS).then_some(Self::Custom(slot))
+            }
+        }
+    }
+
+    /// The pack's texture it is painted with, if it is one the map brings.
+    pub fn custom_slot(self) -> Option<u8> {
+        match self {
+            Self::Custom(slot) => Some(slot),
+            _ => None,
+        }
     }
 }
 
@@ -182,13 +219,21 @@ impl Terrain {
     /// Paints a cell.
     pub fn set_surface(&mut self, column: usize, row: usize, surface: Surface) {
         if column < self.columns - 1 && row < self.rows - 1 {
-            self.surfaces[row * (self.columns - 1) + column] = surface as u8;
+            self.surfaces[row * (self.columns - 1) + column] = surface.index();
         }
     }
 
     /// Where a cell is on the ground plane: its middle.
     pub fn cell_position(&self, column: usize, row: usize) -> Vec2 {
         self.node_position(column, row) + Vec2::splat(self.cell / 2.0)
+    }
+
+    /// The highest slot of the pack's textures that the ground is painted with, if any.
+    pub fn highest_custom_slot(&self) -> Option<u8> {
+        self.surfaces
+            .iter()
+            .filter_map(|&s| Surface::from_index(s)?.custom_slot())
+            .max()
     }
 
     /// What the ground is made of at `p` (beyond the grid, what its edge is made of).

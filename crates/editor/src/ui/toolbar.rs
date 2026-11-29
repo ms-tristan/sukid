@@ -105,6 +105,12 @@ fn file_menu(ui: &mut egui::Ui, editor: &mut Editor<'_>, panels: &mut Panels) {
         save(editor, panels, Save::Choose);
     }
     ui.separator();
+    if item(ui, "Import asset...", "", true) {
+        panels.dialog = Some(Dialog::Import {
+            folder: panels.assets_directory.clone(),
+            picked: None,
+        });
+    }
     if item(ui, "Check the map", "", true) {
         inspector::check_map(editor);
     }

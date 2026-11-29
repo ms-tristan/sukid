@@ -24,6 +24,7 @@ pub fn paint(painter: &Painter, area: Rect, entry: Entry) {
         Category::Scenery => scenery(&pen, entry),
         Category::Landmarks => landmarks(&pen, entry),
         Category::Spawns => spawn(&pen),
+        Category::Imported => imported(&pen, entry),
         // Drawn from their models.
         Category::Props | Category::Items | Category::Supplies | Category::Creatures => {}
     }
@@ -186,6 +187,37 @@ fn landmarks(pen: &Pen<'_>, entry: Entry) {
 }
 
 /// The place players appear.
+/// A model is a box in perspective; a texture, a checkered square.
+fn imported(pen: &Pen<'_>, entry: Entry) {
+    match entry {
+        Entry::Texture(_) => {
+            for (x, y) in [(0, 0), (1, 1), (2, 0), (0, 2), (2, 2)] {
+                let (x, y) = (0.12 + 0.26 * x as f32, 0.12 + 0.26 * y as f32);
+                pen.rect(x, y, x + 0.26, y + 0.26, STONE);
+            }
+            for (x, y) in [(1, 0), (0, 1), (2, 1), (1, 2)] {
+                let (x, y) = (0.12 + 0.26 * x as f32, 0.12 + 0.26 * y as f32);
+                pen.rect(x, y, x + 0.26, y + 0.26, WOOD);
+            }
+        }
+        _ => {
+            pen.rect(0.2, 0.36, 0.62, 0.84, STONE);
+            pen.triangle(
+                [(0.2, 0.36), (0.38, 0.16), (0.8, 0.16)],
+                STONE.gamma_multiply(1.1),
+            );
+            pen.triangle(
+                [(0.62, 0.36), (0.8, 0.16), (0.8, 0.64)],
+                STONE.gamma_multiply(0.7),
+            );
+            pen.triangle(
+                [(0.62, 0.36), (0.8, 0.64), (0.62, 0.84)],
+                STONE.gamma_multiply(0.7),
+            );
+        }
+    }
+}
+
 fn spawn(pen: &Pen<'_>) {
     pen.ellipse(0.5, 0.82, 0.3, 0.1, GLOW.gamma_multiply(0.4));
     pen.ring(0.5, 0.82, 0.22, GLOW);

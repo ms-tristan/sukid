@@ -42,5 +42,5 @@ fn a_map_brings_its_assets_to_the_clients() {
 
     let client = harness.clients[a].world();
     assert_eq!(client.resource::<Map>(), &pack.map);
-    assert_eq!(client.resource::<MapAssets>().0, assets);
+    assert_eq!(*client.resource::<MapAssets>().0, assets);
 }

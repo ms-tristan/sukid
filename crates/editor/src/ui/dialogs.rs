@@ -3,7 +3,7 @@
 
 use bevy::math::Vec2;
 use bevy_egui::egui::{self, Align2, RichText};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use sukid_shared::terrain::DEFAULT_CELL;
 
 use super::{Editor, Panels, inspector, theme, widgets};
@@ -57,6 +57,11 @@ pub enum Dialog {
         /// The file exists: saving needs a second click.
         overwrite: bool,
     },
+    /// Bringing a model or a texture into the map: the folder shown, and the file picked.
+    Import {
+        folder: PathBuf,
+        picked: Option<PathBuf>,
+    },
     /// The map has unsaved changes: save them, drop them, or stay?
     Unsaved(Then),
     /// Not a window: the editor closes.
@@ -87,6 +92,13 @@ pub fn show(ctx: &egui::Context, editor: &mut Editor<'_>, panels: &mut Panels) -
             overwrite,
         } => save_as(ctx, editor, &directory, name, then, overwrite),
         Dialog::Unsaved(then) => unsaved(ctx, editor, then),
+        Dialog::Import { folder, picked } => {
+            let next = import(ctx, editor, folder, picked);
+            if let Some(Dialog::Import { folder, .. }) = &next {
+                panels.assets_directory = folder.clone();
+            }
+            next
+        }
     };
     false
 }
@@ -297,6 +309,76 @@ fn after_replacing(editor: &mut Editor<'_>) {
     inspector::check_map(editor);
 }
 
+/// The dialog that brings a model (`.glb`) or a texture (`.png`) into the map: a list of folders
+/// and files to walk through.
+fn import(
+    ctx: &egui::Context,
+    editor: &mut Editor<'_>,
+    mut folder: PathBuf,
+    mut picked: Option<PathBuf>,
+) -> Option<Dialog> {
+    let mut keep = true;
+    window(ctx, "Import an asset", |ui| {
+        widgets::hint(ui, &folder.display().to_string());
+        egui::ScrollArea::vertical()
+            .max_height(260.0)
+            .show(ui, |ui| {
+                if let Some(parent) = folder.parent().map(Path::to_owned)
+                    && ui.selectable_label(false, "..").clicked()
+                {
+                    folder = parent;
+                    picked = None;
+                }
+                for path in files::folders_in(&folder.clone()) {
+                    let name = path
+                        .file_name()
+                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    if ui.selectable_label(false, format!("{name}/")).clicked() {
+                        folder = path;
+                        picked = None;
+                    }
+                }
+                for path in files::assets_in(&folder) {
+                    let name = path
+                        .file_name()
+                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    let on = picked.as_ref() == Some(&path);
+                    if ui.selectable_label(on, name).clicked() {
+                        picked = Some(path);
+                    }
+                }
+            });
+        widgets::hint(
+            ui,
+            &format!(
+                ".glb models (a few thousand triangles, static objects) and .png textures (at most {0} x {0} pixels, tiling)",
+                crate::document::MAX_TEXTURE_SIDE
+            ),
+        );
+        let enabled = picked.is_some();
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(enabled, egui::Button::new("Import"))
+                .clicked()
+                && let Some(path) = &picked
+            {
+                match editor.document.import_asset(path) {
+                    Ok(name) => {
+                        editor.status.say(format!("Imported {name}"));
+                        keep = false;
+                    }
+                    Err(error) => editor.status.complain(error),
+                }
+            }
+            if ui.button("Cancel").clicked() {
+                keep = false;
+            }
+        });
+    });
+    keep.then_some(Dialog::Import { folder, picked })
+}
+
 /// The question asked before unsaved changes would be lost.
 fn unsaved(ctx: &egui::Context, editor: &mut Editor<'_>, then: Then) -> Option<Dialog> {
     let name = editor
@@ -404,6 +486,10 @@ const CONTROLS: Controls = &[
                 "Place it: click on the map, Q/E turn, Esc stops",
             ),
             ("2", "Sculpt the terrain; [ and ] resize the brush"),
+            (
+                "File > Import asset",
+                "Bring a .glb model or a .png texture into the map (see the Imported tab of the drawer)",
+            ),
             (
                 "Ctrl+C  /  Ctrl+V",
                 "Copy  /  paste the selection, a little aside each time",

@@ -163,6 +163,15 @@ pub fn of(element: &Element) -> Option<Footprint> {
         Element::CouncilPalace(CouncilPalace { x, z, yaw }) => {
             monument(x, z, (CouncilPalace::WIDTH, CouncilPalace::DEPTH), yaw)
         }
+        Element::Imported(model) => {
+            let middle = model.middle();
+            let size = model.size();
+            Footprint::Turned {
+                center: model.at + turn_by(Vec2::new(middle.x, middle.z), model.yaw),
+                half: Vec2::new(size.x, size.z).max(Vec2::splat(0.5)) / 2.0,
+                yaw: model.yaw,
+            }
+        }
         Element::Fountain(fountain) => Footprint::Disc {
             center: fountain.center,
             radius: 7.2,

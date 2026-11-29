@@ -2,8 +2,11 @@
 
 use bevy_egui::egui::{self, Color32, CornerRadius, FontId, Sense, Stroke, StrokeKind};
 use sukid_client::scene::{Subject, Thumbnails};
+use sukid_shared::pack::AssetKind;
+use sukid_shared::terrain::Surface;
 
 use super::{Editor, Panels, icons, theme, widgets};
+use crate::brush::Mode as BrushMode;
 use crate::catalog::{Category, Entry, Gesture};
 use crate::state::{Tool, Turn};
 
@@ -65,20 +68,57 @@ pub fn show(
                         if panels.category.is_some_and(|only| only != category) {
                             continue;
                         }
-                        let entries: Vec<Entry> = Entry::all()
+                        let mut all = Entry::all();
+                        all.extend(imported_entries(editor.document));
+                        let entries: Vec<Entry> = all
                             .into_iter()
                             .filter(|entry| entry.category() == category)
-                            .filter(|entry| entry.label().to_lowercase().contains(&search))
+                            .filter(|&entry| {
+                                label(editor.document, entry)
+                                    .to_lowercase()
+                                    .contains(&search)
+                            })
                             .collect();
-                        if entries.is_empty() {
+                        if entries.is_empty() && category != Category::Imported {
                             continue;
                         }
                         widgets::section(ui, category.label(), |ui| {
+                            if category == Category::Imported && entries.is_empty() {
+                                widgets::hint(
+                                    ui,
+                                    "Nothing yet: File > Import asset... brings in a .glb model or a .png texture.",
+                                );
+                            }
                             grid(ui, &entries, editor, pictures);
                         });
                     }
                 });
         });
+}
+
+/// The cards of what the map brings: one for each of its models and textures.
+fn imported_entries(document: &crate::document::Document) -> Vec<Entry> {
+    let numbered =
+        |kind| (0..document.assets_of(kind).count()).filter_map(|n| u8::try_from(n).ok());
+    numbered(AssetKind::Model)
+        .map(Entry::Model)
+        .chain(numbered(AssetKind::Texture).map(Entry::Texture))
+        .collect()
+}
+
+/// What a card says: the name of the file, for what the map brings.
+fn label(document: &crate::document::Document, entry: Entry) -> String {
+    let named = |kind, n: u8| {
+        document
+            .nth_asset(kind, usize::from(n))
+            .map(|asset| asset.name.clone())
+    };
+    match entry {
+        Entry::Model(n) => named(AssetKind::Model, n),
+        Entry::Texture(n) => named(AssetKind::Texture, n),
+        _ => None,
+    }
+    .unwrap_or_else(|| entry.label())
 }
 
 /// The tabs: all, or one category.
@@ -168,8 +208,9 @@ fn card(
         egui::pos2(rect.min.x + 4.0, rect.min.y + PICTURE + 6.0),
         egui::pos2(rect.max.x - 4.0, rect.max.y - 3.0),
     );
+    let name = label(editor.document, entry);
     let galley = painter.layout(
-        entry.label(),
+        name.clone(),
         FontId::proportional(12.5),
         if on {
             theme::ACCENT
@@ -188,7 +229,7 @@ fn card(
         painter.circle_filled(rect.right_top() + egui::vec2(-9.0, 9.0), 4.5, theme::OK);
     }
 
-    let response = response.on_hover_text(format!("{}\n{}", entry.label(), entry.hint()));
+    let response = response.on_hover_text(format!("{}\n{}", name, entry.hint()));
     if response.clicked() {
         choose(entry, present, editor);
     }
@@ -209,6 +250,23 @@ fn choose(entry: Entry, present: bool, editor: &mut Editor<'_>) {
                 entry.label(),
                 if present { "removed" } else { "added" }
             ));
+        }
+        Gesture::Point if matches!(entry, Entry::Texture(_)) => {
+            let Entry::Texture(n) = entry else { return };
+            if n >= Surface::CUSTOM_SLOTS {
+                editor.status.complain(format!(
+                    "The ground can be painted with {} imported textures at most",
+                    Surface::CUSTOM_SLOTS
+                ));
+                return;
+            }
+            let brush = &mut editor.brush.0;
+            brush.mode = BrushMode::Paint;
+            brush.surface = Surface::Custom(n);
+            *editor.tool = Tool::Terrain;
+            editor
+                .status
+                .say("Painting with it: hold the left button on the terrain");
         }
         Gesture::Point | Gesture::Line | Gesture::Rectangle => {
             *editor.tool = Tool::Place(entry);

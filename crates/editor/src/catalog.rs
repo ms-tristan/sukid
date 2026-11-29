@@ -23,11 +23,13 @@ pub enum Category {
     Supplies,
     Creatures,
     Spawns,
+    /// What the map brings: its models and textures.
+    Imported,
 }
 
 impl Category {
     /// Every tab, in the order of the drawer.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Buildings,
         Self::Scenery,
         Self::Landmarks,
@@ -36,6 +38,7 @@ impl Category {
         Self::Supplies,
         Self::Creatures,
         Self::Spawns,
+        Self::Imported,
     ];
 
     /// What the tab is called.
@@ -49,6 +52,7 @@ impl Category {
             Self::Supplies => "Supplies",
             Self::Creatures => "Creatures",
             Self::Spawns => "Spawns",
+            Self::Imported => "Imported",
         }
     }
 }
@@ -74,7 +78,9 @@ pub enum Entry {
     TownHall,
     CouncilPalace,
     Tree,
-    Lantern { lit: bool },
+    Lantern {
+        lit: bool,
+    },
     Bench,
     Stall(Awning),
     Fountain,
@@ -87,6 +93,10 @@ pub enum Entry {
     Prop(PropKind),
     Creature(NpcKind),
     PlayerSpawn,
+    /// The `n`th model the map brings, placed as a static object.
+    Model(u8),
+    /// The `n`th texture the map brings: it paints the ground, or covers a model.
+    Texture(u8),
 }
 
 impl Entry {
@@ -137,6 +147,7 @@ impl Entry {
             Self::Prop(_) => Category::Props,
             Self::Creature(_) => Category::Creatures,
             Self::PlayerSpawn => Category::Spawns,
+            Self::Model(_) | Self::Texture(_) => Category::Imported,
         }
     }
 
@@ -163,6 +174,8 @@ impl Entry {
             Self::Prop(kind) => kind.definition().label.into(),
             Self::Creature(kind) => kind.definition().label.into(),
             Self::PlayerSpawn => "Player spawn".into(),
+            Self::Model(n) => format!("Model {}", n + 1),
+            Self::Texture(n) => format!("Texture {}", n + 1),
         }
     }
 
@@ -196,6 +209,12 @@ impl Entry {
                 "A creature standing here when the server starts. Q and E turn it as you place it."
             }
             Self::PlayerSpawn => "Where players appear (one is picked at random).",
+            Self::Model(_) => {
+                "A model of the map: a static object, solid from its bounds. Q and E turn it."
+            }
+            Self::Texture(_) => {
+                "A texture of the map: click to paint the ground with it, or choose it for a model."
+            }
         }
     }
 
@@ -225,6 +244,7 @@ impl Entry {
             Category::Supplies => [220, 110, 100],
             Category::Creatures => [190, 130, 200],
             Category::Spawns => [100, 220, 220],
+            Category::Imported => [230, 200, 120],
         }
     }
 

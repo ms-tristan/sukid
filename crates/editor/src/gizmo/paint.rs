@@ -56,7 +56,7 @@ pub(super) fn draw(
                 gizmos.line(at, spec.at, color);
                 gizmos.sphere(Isometry3d::from_translation(spec.at), knob * 1.3, color);
             }
-            Handle::RowEnd(_) | Handle::Edge(_) | Handle::Corner(..) => {
+            Handle::Uniform | Handle::RowEnd(_) | Handle::Edge(_) | Handle::Corner(..) => {
                 let size = Vec3::splat(knob * 1.6);
                 gizmos.cube(Transform::from_translation(spec.at).with_scale(size), color);
             }

@@ -1,7 +1,8 @@
 //! Which handles a selection has in each mode, where they are, and which one the mouse is on.
 
+use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
-use sukid_shared::city::{Element, Rooftops, Row};
+use sukid_shared::city::{Element, Rooftops, Row, turn_by};
 
 use super::{Mode, drag::Grab};
 use crate::document::{Document, Edge, RowEnd, Selection, Turns};
@@ -19,6 +20,8 @@ pub enum Handle {
     Height,
     /// Rotate: round the thing.
     Ring,
+    /// Scale: a model, all of it at once, from its far corner.
+    Uniform,
     /// Scale: an end of a row of houses.
     RowEnd(RowEnd),
     /// Scale: a side of a block of rooftops.
@@ -35,7 +38,7 @@ impl Handle {
             Self::AxisX => Color::srgb(0.95, 0.3, 0.25),
             Self::AxisZ => Color::srgb(0.3, 0.5, 1.0),
             Self::Height | Self::Ring => Color::srgb(0.4, 0.9, 0.35),
-            Self::RowEnd(_) | Self::Edge(_) | Self::Corner(..) => Color::WHITE,
+            Self::Uniform | Self::RowEnd(_) | Self::Edge(_) | Self::Corner(..) => Color::WHITE,
         }
     }
 }
@@ -60,12 +63,9 @@ pub(super) fn specs(document: &Document, items: &[Selection], mode: Mode, arm: f
     }
 }
 
-/// Whether a thing turns when its group does: it has a facing, or it is only a place.
-fn orbits(item: Selection) -> bool {
-    matches!(
-        item,
-        Selection::Prop(_) | Selection::Creature(_) | Selection::Spawn(_)
-    )
+/// Whether a thing turns when its group does: it has a free yaw, or it is only a place.
+fn orbits(document: &Document, item: Selection) -> bool {
+    matches!(item, Selection::Spawn(_)) || document.turns(item) == Some(Turns::Free)
 }
 
 fn group_specs(document: &Document, items: &[Selection], mode: Mode, arm: f32) -> Vec<Spec> {
@@ -84,7 +84,7 @@ fn group_specs(document: &Document, items: &[Selection], mode: Mode, arm: f32) -
             }
         }
         Mode::Rotate => {
-            if items.iter().copied().any(orbits) {
+            if items.iter().any(|&item| orbits(document, item)) {
                 add(Handle::Ring, at + Vec3::NEG_Z * arm * RING);
             }
         }
@@ -121,6 +121,13 @@ fn single_specs(document: &Document, selection: Selection, mode: Mode, arm: f32)
         Mode::Scale => {
             if let Selection::Element(i) = selection {
                 match document.map.elements.get(i) {
+                    Some(Element::Imported(model)) => {
+                        let corner = Vec2::new(model.max.x, model.max.z) * model.scale;
+                        add(
+                            Handle::Uniform,
+                            on_ground(model.at + turn_by(corner, model.yaw)),
+                        );
+                    }
                     Some(Element::Row(Row { start, end, .. })) => {
                         add(Handle::RowEnd(RowEnd::Start), on_ground(*start));
                         add(Handle::RowEnd(RowEnd::End), on_ground(*end));
@@ -196,11 +203,17 @@ pub(super) fn grab(
         press,
         anchor,
         turned_to: 0.0,
+        scaling: None,
     };
     let hit = grab.point_under(document, ray, eye)?;
     grab.offset = spec.at - hit;
     // A group turns from where the handle was taken, not from where it is drawn.
     grab.turned_to = (-(hit.x - anchor.x)).atan2(-(hit.z - anchor.z));
+    if handle == Handle::Uniform
+        && let Some(model) = items.first().and_then(|&item| document.imported(item))
+    {
+        grab.scaling = Some((spec.at.xz(), model.scale));
+    }
     Some(grab)
 }
 
@@ -211,8 +224,8 @@ pub fn limitation(document: &Document, items: &[Selection], mode: Mode) -> Optio
         [single] => single_limitation(document, *single, mode),
         group => match mode {
             Mode::Select | Mode::Move => None,
-            Mode::Rotate => (!group.iter().copied().any(orbits))
-                .then(|| "None of them has a facing to turn: the game decides it".to_owned()),
+            Mode::Rotate => (!group.iter().any(|&item| orbits(document, item)))
+                .then(|| "None of them can turn: rows of houses stay along the axes".to_owned()),
             Mode::Scale => Some(
                 "A group can't be scaled: select a single row of houses or block of rooftops"
                     .to_owned(),
@@ -245,12 +258,12 @@ fn single_limitation(document: &Document, selection: Selection, mode: Mode) -> O
                 Selection::Element(i)
                     if matches!(
                         document.map.elements.get(i),
-                        Some(Element::Row(_) | Element::Rooftops(_))
+                        Some(Element::Row(_) | Element::Rooftops(_) | Element::Imported(_))
                     )
             );
             (!resizable).then(|| {
                 format!(
-                    "{name} has a fixed size: the game's code decides it (rows and rooftops resize)"
+                    "{name} has a fixed size: the game's code decides it (rows, rooftops and imported models resize)"
                 )
             })
         }

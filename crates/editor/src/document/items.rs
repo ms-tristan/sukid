@@ -296,6 +296,7 @@ impl Document {
                 (block.x1 - block.x0).abs(),
                 (block.z1 - block.z0).abs(),
             )),
+            Some(Element::Imported(model)) => Size::Uniform(model.scale),
             _ => Size::Fixed,
         }
     }
@@ -315,6 +316,9 @@ impl Document {
             (Some(Element::Rooftops(block)), Size::Area(area)) => {
                 self.set_edge(index, Edge::East, block.x0 + area.x);
                 self.set_edge(index, Edge::South, block.z0 + area.y);
+            }
+            (Some(Element::Imported(_)), Size::Uniform(scale)) => {
+                self.set_scale(selection, scale);
             }
             _ => {}
         }
@@ -526,6 +530,7 @@ pub fn element_label(element: &Element) -> String {
         Element::Bench(_) => "Bench".into(),
         Element::Tree(_) => "Tree".into(),
         Element::Lantern(_) => "Lantern".into(),
+        Element::Imported(_) => "Imported model".into(),
     }
 }
 
@@ -551,6 +556,7 @@ pub(super) fn translate_element(element: &mut Element, by: Vec2) {
         Element::Bench(bench) => bench.at += by,
         Element::Tree(tree) => tree.at += by,
         Element::Lantern(lantern) => lantern.at += by,
+        Element::Imported(model) => model.at += by,
         _ => {}
     }
 }

@@ -5,6 +5,7 @@ use bevy::math::Vec3Swizzles;
 use bevy_egui::egui::{self, RichText};
 use sukid_shared::city::{Awning, Element};
 use sukid_shared::npc::NpcKind;
+use sukid_shared::pack::AssetKind;
 use sukid_shared::props::PropKind;
 use sukid_shared::terrain::{DEFAULT_CELL, MAX_SAMPLES, Surface};
 
@@ -209,8 +210,21 @@ fn element_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, index: usize, gest
     let mut element = original;
     let particular = matches!(
         element,
-        Element::Row(_) | Element::Stall(_) | Element::Lantern(_)
+        Element::Row(_) | Element::Stall(_) | Element::Lantern(_) | Element::Imported(_)
     );
+    // The names of what the map brings, to choose from.
+    let textures: Vec<String> = editor
+        .document
+        .assets_of(AssetKind::Texture)
+        .map(|asset| asset.name.clone())
+        .collect();
+    let model = match element {
+        Element::Imported(model) => editor
+            .document
+            .nth_asset(AssetKind::Model, usize::from(model.asset))
+            .map(|asset| asset.name.clone()),
+        _ => None,
+    };
     if particular {
         ui.add_space(2.0);
     }
@@ -240,6 +254,34 @@ fn element_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, index: usize, gest
             widgets::row(ui, "Light", |ui| {
                 ui.checkbox(&mut lantern.lit, "Lights its surroundings")
                     .changed()
+            });
+        }
+        Element::Imported(imported) => {
+            widgets::row(ui, "Model", |ui| {
+                ui.label(model.as_deref().unwrap_or("(missing)"));
+                false
+            });
+            widgets::row(ui, "Covered with", |ui| {
+                let shown = imported
+                    .texture
+                    .and_then(|n| textures.get(usize::from(n)))
+                    .map_or("Its own colors", String::as_str);
+                let mut changed = false;
+                egui::ComboBox::from_id_salt("imported-texture")
+                    .selected_text(shown)
+                    .show_ui(ui, |ui| {
+                        changed |= ui
+                            .selectable_value(&mut imported.texture, None, "Its own colors")
+                            .changed();
+                        for (n, name) in textures.iter().enumerate() {
+                            if let Ok(n) = u8::try_from(n) {
+                                changed |= ui
+                                    .selectable_value(&mut imported.texture, Some(n), name)
+                                    .changed();
+                            }
+                        }
+                    });
+                changed
             });
         }
         _ => {}
@@ -357,9 +399,18 @@ fn terrain_brush(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
         }
     });
     if brush.mode == BrushMode::Paint {
+        let textures: Vec<String> = editor
+            .document
+            .assets_of(AssetKind::Texture)
+            .map(|asset| asset.name.clone())
+            .take(usize::from(Surface::CUSTOM_SLOTS))
+            .collect();
         ui.horizontal_wrapped(|ui| {
-            for surface in Surface::ALL {
+            for surface in Surface::BUILT_IN {
                 ui.selectable_value(&mut brush.surface, surface, surface.label());
+            }
+            for (slot, name) in (0..).zip(&textures) {
+                ui.selectable_value(&mut brush.surface, Surface::Custom(slot), name);
             }
         });
         widgets::hint(
@@ -417,7 +468,61 @@ fn map(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
             }
         });
         terrain_section(ui, editor);
+        ui.separator();
+        assets_section(ui, editor);
     });
+}
+
+/// What the map brings along: its models and textures, and how to take them out.
+fn assets_section(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
+    ui.label("Imported assets");
+    if editor.document.assets.is_empty() {
+        widgets::hint(
+            ui,
+            "None: File > Import asset... brings in a model or a texture.",
+        );
+        return;
+    }
+    let total: usize = editor
+        .document
+        .assets
+        .iter()
+        .map(|asset| asset.bytes.len())
+        .sum();
+    widgets::hint(
+        ui,
+        &format!(
+            "{} files, {:.1} MB: every player downloads them (compressed) when joining.",
+            editor.document.assets.len(),
+            total as f32 / 1_000_000.0
+        ),
+    );
+    let mut remove = None;
+    for kind in [AssetKind::Model, AssetKind::Texture] {
+        for (n, asset) in editor.document.assets_of(kind).enumerate() {
+            let used = editor.document.uses_of(kind, n);
+            ui.horizontal(|ui| {
+                ui.label(format!(
+                    "{} ({:.0} kB)",
+                    asset.name,
+                    asset.bytes.len() as f32 / 1000.0
+                ));
+                let button = ui.small_button("Remove").on_hover_text(if used > 0 {
+                    "Still used: take what uses it away first"
+                } else {
+                    "Takes it out of the map"
+                });
+                if button.clicked() {
+                    remove = Some((kind, n));
+                }
+            });
+        }
+    }
+    if let Some((kind, n)) = remove
+        && let Err(error) = editor.document.remove_asset(kind, n)
+    {
+        editor.status.complain(error);
+    }
 }
 
 fn terrain_section(ui: &mut egui::Ui, editor: &mut Editor<'_>) {

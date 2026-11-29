@@ -5,6 +5,7 @@ mod drop_tower;
 mod ground;
 mod horizon;
 mod house;
+mod imported;
 mod monuments;
 mod street_furniture;
 mod training_yard;
@@ -13,6 +14,7 @@ pub use drop_tower::{DROP_LEDGE_TOP, DROP_TOWER_TOP, DropTower};
 pub use ground::{Boundaries, Ground, Plaza};
 pub use horizon::Horizon;
 pub use house::{Rooftops, Row};
+pub use imported::{Imported, SCALES};
 pub use monuments::{CouncilPalace, TownHall};
 pub use street_furniture::{Awning, Bench, Fountain, Lantern, Stall, Tree};
 pub use training_yard::{
@@ -53,6 +55,8 @@ pub enum Element {
     Bench(Bench),
     Tree(Tree),
     Lantern(Lantern),
+    /// A model the map brings.
+    Imported(Imported),
 }
 
 impl Element {
@@ -66,7 +70,8 @@ impl Element {
             | Self::Stall(Stall { at, .. })
             | Self::Bench(Bench { at, .. })
             | Self::Tree(Tree { at, .. })
-            | Self::Lantern(Lantern { at, .. }) => Some(*at),
+            | Self::Lantern(Lantern { at, .. })
+            | Self::Imported(Imported { at, .. }) => Some(*at),
             _ => None,
         }
     }
@@ -87,7 +92,8 @@ impl Element {
             | Self::Fountain(Fountain { yaw, .. })
             | Self::Stall(Stall { yaw, .. })
             | Self::Tree(Tree { yaw, .. })
-            | Self::Lantern(Lantern { yaw, .. }) => Some(yaw),
+            | Self::Lantern(Lantern { yaw, .. })
+            | Self::Imported(Imported { yaw, .. }) => Some(yaw),
             _ => None,
         }
     }
@@ -113,6 +119,7 @@ impl Element {
             Self::Bench(element) => element.build(b),
             Self::Tree(element) => element.build(b),
             Self::Lantern(element) => element.build(b),
+            Self::Imported(element) => element.build(b),
         }
     }
 }

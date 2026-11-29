@@ -224,6 +224,12 @@ impl<'a> CityBuilder<'a> {
         }
     }
 
+    /// Places a model in a group, moved, turned and scaled by `t`.
+    pub fn model_at(&mut self, group: Group, model: Model, t: Transform) {
+        let world = self.world(group, t);
+        self.canvas.model(model, world);
+    }
+
     /// Places a Blender model in a group.
     pub fn model(&mut self, group: Group, model: Model) {
         let world = self.world(group, Transform::IDENTITY);

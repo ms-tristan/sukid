@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 use super::atmosphere::ATMOSPHERE;
 use super::coronas::Corona;
+use super::imported::{Imports, mesh_of};
 use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld, bake_light};
 use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
@@ -17,8 +18,9 @@ use bevy::asset::RenderAssetUsages;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
-use sukid_shared::city::{self, Canvas, HouseKind, Model, PLASTERS, Paint, Shape};
+use sukid_shared::city::{self, Canvas, Element, HouseKind, Model, PLASTERS, Paint, Shape};
 use sukid_shared::map::Map;
+use sukid_shared::pack::{AssetKind, MapAssets};
 use sukid_shared::terrain::{self, Terrain};
 
 const ZONE: f32 = 80.0;
@@ -42,6 +44,7 @@ const PROPS: [(&str, &str); 13] = [
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(Startup, load_models);
+    app.init_resource::<Imports>();
     app.add_systems(
         Update,
         (
@@ -160,7 +163,11 @@ fn build_city(
     gltfs: Res<Assets<Gltf>>,
     gltf_meshes: Res<Assets<GltfMesh>>,
     map: Res<Map>,
+    assets: Option<Res<MapAssets>>,
+    mut imports: ResMut<Imports>,
+    mut images: ResMut<Assets<Image>>,
 ) {
+    let assets = assets.as_deref().cloned().unwrap_or_default();
     let mut canvas = CityCanvas {
         houses: models.houses.iter().map(|(kind, _)| *kind).collect(),
         house_parts: models
@@ -174,10 +181,20 @@ fn build_city(
             .map(|(name, h)| (*name, model_parts(h, &gltfs, &gltf_meshes, &meshes)))
             .collect(),
         palette: Palette::create(&world, &textures, &mut materials),
+        imported: HashMap::new(),
+        custom_ground: HashMap::new(),
         shapes: HashMap::new(),
         batches: HashMap::new(),
         lamps: Vec::new(),
     };
+    let mut bringer = Bringer {
+        assets: &assets,
+        imports: &mut imports,
+        images: &mut images,
+        materials: &mut materials,
+        world: &world,
+    };
+    bringer.prepare(&map, &mut canvas);
     city::build(&map, &mut canvas);
     canvas.finish(&mut commands, &mut meshes);
 }
@@ -292,7 +309,7 @@ impl Palette {
             square: s.prelit(Color::WHITE, Texture::Cobbles),
             ground_inlay: s.prelit(srgb(0.55, 0.55, 0.58), Texture::Flagstones),
             road: s.prelit(Color::WHITE, Texture::Flagstones),
-            ground: terrain::Surface::ALL
+            ground: terrain::Surface::BUILT_IN
                 .map(|surface| match surface {
                     terrain::Surface::Grass => s.prelit(srgb(0.62, 0.74, 0.5), Texture::Foliage),
                     terrain::Surface::Dirt => s.prelit(Color::WHITE, Texture::Dirt),
@@ -300,6 +317,7 @@ impl Palette {
                     terrain::Surface::Rock => s.prelit(srgb(0.78, 0.76, 0.74), Texture::Stone),
                     terrain::Surface::Cobbles => s.prelit(Color::WHITE, Texture::Cobbles),
                     terrain::Surface::Flagstones => s.prelit(Color::WHITE, Texture::Flagstones),
+                    terrain::Surface::Custom(_) => s.prelit(Color::WHITE, Texture::Foliage),
                 })
                 .to_vec(),
             foliage: s.prelit(Color::WHITE, Texture::Foliage),
@@ -573,6 +591,11 @@ struct CityCanvas {
     house_parts: Vec<ModelParts>,
     props: HashMap<&'static str, ModelParts>,
     palette: Palette,
+    /// The models the map brings, by their place among its models and the texture covering them:
+    /// each part with its surface.
+    imported: HashMap<(u8, Option<u8>), Vec<(Surface, Mesh)>>,
+    /// The ground painted with the map's own textures, by slot.
+    custom_ground: HashMap<u8, Surface>,
     /// Each shape is meshed once per size.
     shapes: HashMap<String, Mesh>,
     batches: HashMap<BatchKey, (Surface, Batch)>,
@@ -647,9 +670,21 @@ impl Canvas for CityCanvas {
     }
 
     fn model(&mut self, model: Model, transform: Transform) {
+        if let Model::Imported { asset, texture } = model {
+            for (surface, mesh) in self
+                .imported
+                .get(&(asset, texture))
+                .cloned()
+                .unwrap_or_default()
+            {
+                self.add(surface, &mesh, &transform);
+            }
+            return;
+        }
         let parts = match model {
             Model::House(i) => self.house_parts.get(i),
             Model::Prop(name) => self.props.get(name),
+            Model::Imported { .. } => None,
         };
         for (name, mesh) in parts.cloned().unwrap_or_default() {
             let surface = self.palette.by_name(&name).clone();
@@ -680,7 +715,11 @@ impl Canvas for CityCanvas {
             zones.entry((zone, surface)).or_default().push(triangle);
         }
         for ((zone, painted), triangles) in zones {
-            let surface = self.palette.ground[painted as usize].clone();
+            let surface = match painted.custom_slot() {
+                Some(slot) => self.custom_ground.get(&slot).cloned(),
+                None => self.palette.ground.get(builtin_index(painted)).cloned(),
+            }
+            .unwrap_or_else(|| self.palette.ground[0].clone());
             let key = BatchKey {
                 material: surface.material.id(),
                 zone,
@@ -693,6 +732,14 @@ impl Canvas for CityCanvas {
                 .add_terrain(&vertices, &normals, &triangles, metres);
         }
     }
+}
+
+/// The place of a built-in surface among [`terrain::Surface::BUILT_IN`].
+fn builtin_index(surface: terrain::Surface) -> usize {
+    terrain::Surface::BUILT_IN
+        .iter()
+        .position(|&candidate| candidate == surface)
+        .unwrap_or(0)
 }
 
 fn mesh(shape: Shape) -> Mesh {
@@ -825,6 +872,81 @@ fn prism(width: f32, height: f32, depth: f32) -> Mesh {
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+}
+
+/// Makes what a map brings ready to draw: the models that stand in it, the textures it paints with.
+struct Bringer<'a> {
+    assets: &'a MapAssets,
+    imports: &'a mut Imports,
+    images: &'a mut Assets<Image>,
+    materials: &'a mut Assets<RetroMaterial>,
+    world: &'a RetroWorld,
+}
+
+impl Bringer<'_> {
+    fn prepare(&mut self, map: &Map, canvas: &mut CityCanvas) {
+        for element in &map.elements {
+            let Element::Imported(model) = element else {
+                continue;
+            };
+            let key = (model.asset, model.texture);
+            if canvas.imported.contains_key(&key) {
+                continue;
+            }
+            let covering = model.texture.and_then(|n| self.texture(n, 2.0));
+            let parts = self.model(usize::from(model.asset), covering);
+            canvas.imported.insert(key, parts);
+        }
+        if let Some(painted) = map.terrain.as_ref().and_then(|t| t.highest_custom_slot()) {
+            for slot in 0..=painted {
+                if let Some(surface) = self.texture(slot, 4.0) {
+                    canvas.custom_ground.insert(slot, surface);
+                }
+            }
+        }
+    }
+
+    /// A surface covered with the `n`th texture of the pack.
+    fn texture(&mut self, n: u8, metres: f32) -> Option<Surface> {
+        let bytes = &self.assets.nth(AssetKind::Texture, usize::from(n))?.bytes;
+        let image = self.imports.image(bytes, self.images)?;
+        let material = self
+            .world
+            .material(Color::WHITE, Lighting::Prelit)
+            .with_texture(Some(image));
+        Some(Surface {
+            material: self.materials.add(material),
+            lighting: Lighting::Prelit,
+            metres,
+        })
+    }
+
+    /// The parts of the `n`th model of the pack: in the colors of its file, or all in `covering`.
+    fn model(&mut self, n: usize, covering: Option<Surface>) -> Vec<(Surface, Mesh)> {
+        let Some(asset) = self.assets.nth(AssetKind::Model, n) else {
+            return Vec::new();
+        };
+        let Some(data) = self.imports.model(&asset.bytes) else {
+            return Vec::new();
+        };
+        data.parts
+            .iter()
+            .map(|part| {
+                let surface = covering.clone().unwrap_or_else(|| {
+                    let color =
+                        Color::linear_rgba(part.color.x, part.color.y, part.color.z, part.color.w);
+                    Surface {
+                        material: self
+                            .materials
+                            .add(self.world.material(color, Lighting::Prelit)),
+                        lighting: Lighting::Prelit,
+                        metres: 1.0,
+                    }
+                });
+                (surface, mesh_of(part))
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]

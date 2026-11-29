@@ -47,6 +47,8 @@ struct Panels {
     dialog: Option<Dialog>,
     /// The folder the Open and Save dialogs list.
     directory: PathBuf,
+    /// The folder the import dialog is in.
+    assets_directory: PathBuf,
     /// The controls window is open.
     help: bool,
 }
@@ -58,6 +60,7 @@ impl Default for Panels {
             search: String::new(),
             dialog: None,
             directory: files::maps_directory(),
+            assets_directory: files::home_directory(),
             help: false,
         }
     }

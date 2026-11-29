@@ -35,6 +35,7 @@ pub mod items;
 pub mod jump;
 pub mod life;
 pub mod map;
+pub mod model;
 pub mod names;
 pub mod npc;
 pub mod obstacles;

@@ -35,6 +35,9 @@ pub(super) struct Grab {
     /// For a group being turned: the angle the mouse was at on the last step, so that each step
     /// turns it by what the mouse turned since.
     pub turned_to: f32,
+    /// For a model being scaled: where its handle was on the ground when it was taken, and its
+    /// scale then; the model is scaled as far as the mouse is from its origin, compared to that.
+    pub scaling: Option<(Vec2, f32)>,
 }
 
 impl Grab {
@@ -55,7 +58,7 @@ impl Grab {
                 let towards_eye = Vec3::new(eye.x - self.anchor.x, 0.0, eye.z - self.anchor.z);
                 plane(towards_eye.normalize_or_zero())
             }
-            Handle::RowEnd(_) | Handle::Edge(_) | Handle::Corner(..) => {
+            Handle::Uniform | Handle::RowEnd(_) | Handle::Edge(_) | Handle::Corner(..) => {
                 ground_hit(document.map.terrain.as_ref(), ray)
             }
             Handle::Free | Handle::AxisX | Handle::AxisZ | Handle::Ring => plane(Vec3::Y),
@@ -77,6 +80,8 @@ pub(super) enum Edit {
         to: f32,
     },
     RowEnd(RowEnd, Vec2),
+    /// A model's new scale.
+    Scale(f32),
     Edges([Option<(Edge, f32)>; 2]),
 }
 
@@ -113,6 +118,18 @@ pub(super) fn plan(
             (lift.abs() > 1e-4).then_some(Edit::Lift(lift))
         }
         Handle::Ring => turn(grab, document, hit, at, free_angle),
+        Handle::Uniform => {
+            let (from, scale) = grab.scaling?;
+            let model = document.imported(*grab.items.first()?)?;
+            let reach = from.distance(model.at);
+            if reach < 0.1 {
+                return None;
+            }
+            let new = (scale * target_xz.distance(model.at) / reach).clamp(0.05, 50.0);
+            // Round to a hundredth: a scale is read and typed by people.
+            let new = (new * 100.0).round() / 100.0;
+            ((new - model.scale).abs() > 1e-4).then_some(Edit::Scale(new))
+        }
         Handle::RowEnd(end) => {
             let index = element_index(grab)?;
             document
@@ -229,6 +246,12 @@ impl Edit {
                 let turned = document.rotate_many(items, about, by);
                 format!("Turning {turned} things")
             }
+            Self::Scale(scale) => {
+                if let Some(item) = first {
+                    document.set_scale(item, scale);
+                }
+                format!("Scale {scale:.2}")
+            }
             Self::RowEnd(end, to) => {
                 if let Some(Selection::Element(index)) = first {
                     document.set_row_end(index, end, to);
@@ -273,6 +296,7 @@ mod tests {
             press: 1,
             anchor: document.centroid(items).unwrap(),
             turned_to: 0.0,
+            scaling: None,
         }
     }
 

@@ -7,8 +7,10 @@
 //! computed here once a texture is loaded.
 
 use bevy::asset::AssetEvent;
+use bevy::asset::RenderAssetUsages;
 use bevy::image::{
-    ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor,
+    CompressedImageFormats, ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler,
+    ImageSamplerDescriptor, ImageType,
 };
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
@@ -188,6 +190,30 @@ impl FromWorld for TextureLibrary {
             .collect();
         Self(textures)
     }
+}
+
+/// An image of a map's own, from the bytes of a PNG file: sampled like the game's textures, with
+/// their mip levels. `None` if it is not a PNG, or not one the game can draw.
+pub(super) fn image_from_png(bytes: &[u8]) -> Option<Image> {
+    let mut image = Image::from_buffer(
+        bytes,
+        ImageType::Extension("png"),
+        CompressedImageFormats::NONE,
+        true,
+        ImageSampler::Descriptor(sampler()),
+        RenderAssetUsages::default(),
+    )
+    .ok()?;
+    if !matches!(
+        image.texture_descriptor.format,
+        TextureFormat::Rgba8UnormSrgb | TextureFormat::Rgba8Unorm
+    ) {
+        return None;
+    }
+    let (data, levels) = with_mip_levels(image.data.as_deref()?, image.size());
+    image.data = Some(data);
+    image.texture_descriptor.mip_level_count = levels;
+    Some(image)
 }
 
 /// Repeating, bilinear, nearest mip level.

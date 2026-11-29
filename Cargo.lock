@@ -8088,6 +8088,7 @@ dependencies = [
  "bevy",
  "flate2",
  "futures-lite",
+ "gltf",
  "lightyear",
  "postcard",
  "ron",
