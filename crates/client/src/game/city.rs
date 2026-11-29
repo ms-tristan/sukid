@@ -19,6 +19,7 @@ use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use sukid_shared::city::{self, Canvas, HouseKind, Model, PLASTERS, Paint, Shape};
 use sukid_shared::map::Map;
+use sukid_shared::terrain::Terrain;
 
 const ZONE: f32 = 80.0;
 
@@ -202,6 +203,8 @@ struct Palette {
     square: Surface,
     ground_inlay: Surface,
     road: Surface,
+    /// The relief of the terrain.
+    ground: Surface,
     foliage: Surface,
     bark: Surface,
     iron: Surface,
@@ -289,6 +292,7 @@ impl Palette {
             square: s.prelit(Color::WHITE, Texture::Cobbles),
             ground_inlay: s.prelit(srgb(0.55, 0.55, 0.58), Texture::Flagstones),
             road: s.prelit(Color::WHITE, Texture::Flagstones),
+            ground: s.prelit(srgb(0.62, 0.74, 0.5), Texture::Foliage),
             foliage: s.prelit(Color::WHITE, Texture::Foliage),
             bark: s.prelit(Color::WHITE, Texture::Bark),
             iron: s.prelit(Color::WHITE, Texture::Iron),
@@ -412,6 +416,31 @@ impl Batch {
         }
         self.indices
             .extend(triangles.iter().flatten().map(|index| base + index));
+    }
+
+    /// Adds some triangles of a grid of terrain: the vertices they use, with their normals.
+    /// The texture is projected from above, whatever the slope, so that it doesn't tear where a
+    /// slope meets flat ground.
+    fn add_terrain(
+        &mut self,
+        vertices: &[Vec3],
+        normals: &[Vec3],
+        triangles: &[[u32; 3]],
+        metres: f32,
+    ) {
+        let mut added: HashMap<u32, u32> = HashMap::new();
+        for triangle in triangles {
+            for &vertex in triangle {
+                let index = *added.entry(vertex).or_insert_with(|| {
+                    let (position, normal) = (vertices[vertex as usize], normals[vertex as usize]);
+                    self.positions.push(position.to_array());
+                    self.normals.push(normal.to_array());
+                    self.uvs.push((position.xz() / metres).to_array());
+                    self.positions.len() as u32 - 1
+                });
+                self.indices.push(index);
+            }
+        }
     }
 
     fn into_mesh(self, light: Option<Vec<[f32; 4]>>) -> Mesh {
@@ -621,6 +650,38 @@ impl Canvas for CityCanvas {
 
     fn light(&mut self, transform: Transform, intensity: f32, range: f32) {
         self.lamps.push(Lamp::new(&transform, intensity, range));
+    }
+
+    fn terrain(&mut self, terrain: &Terrain) {
+        let surface = self.palette.ground.clone();
+        let (vertices, triangles) = terrain.mesh();
+        let columns = terrain.columns();
+        let normals: Vec<Vec3> = (0..vertices.len())
+            .map(|i| terrain.smooth_normal(i % columns, i / columns))
+            .collect();
+        // One mesh per zone, as the rest of the scenery, so that the GPU can skip what is off
+        // screen.
+        let mut zones: HashMap<(i32, i32), Vec<[u32; 3]>> = HashMap::new();
+        for triangle in triangles {
+            let middle = triangle.iter().map(|&i| vertices[i as usize]).sum::<Vec3>() / 3.0;
+            let zone = (
+                (middle.x / ZONE).floor() as i32,
+                (middle.z / ZONE).floor() as i32,
+            );
+            zones.entry(zone).or_default().push(triangle);
+        }
+        for (zone, triangles) in zones {
+            let key = BatchKey {
+                material: surface.material.id(),
+                zone,
+            };
+            let metres = surface.metres;
+            self.batches
+                .entry(key)
+                .or_insert_with(|| (surface.clone(), Batch::default()))
+                .1
+                .add_terrain(&vertices, &normals, &triangles, metres);
+        }
     }
 }
 

@@ -6,25 +6,22 @@ use bevy::transform::components::Transform;
 
 use super::rng::Rng;
 use super::{Canvas, HouseKind, Model, Paint, Shape};
+use crate::terrain::Terrain;
 
 /// An obstacle. Those standing on the ground ([`Solid::Box`], [`Solid::Cylinder`]) are too high
-/// to jump over.
+/// to jump over. They stand on `base`, the height of the ground where they were built (0 on flat
+/// ground): they're solid from the lowest ground up.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Solid {
     /// A box on the ground, `half` its half size on the xz plane.
-    Box {
-        center: Vec2,
-        half: Vec2,
-    },
+    Box { center: Vec2, half: Vec2, base: f32 },
     Cylinder {
         center: Vec2,
         radius: f32,
+        base: f32,
     },
     /// A box anywhere in space (the raised square, floors, galleries, steps).
-    Block {
-        center: Vec3,
-        size: Vec3,
-    },
+    Block { center: Vec3, size: Vec3 },
     /// A ramp standing on the ground: a box whose top slopes from `low` to `high` meters up,
     /// rising towards `rises`, a unit vector along `x` or `z`.
     Ramp {
@@ -33,6 +30,7 @@ pub enum Solid {
         low: f32,
         high: f32,
         rises: Vec2,
+        base: f32,
     },
 }
 
@@ -57,6 +55,10 @@ impl Group {
 pub struct CityBuilder<'a> {
     pub rng: Rng,
     canvas: &'a mut dyn Canvas,
+    terrain: Option<&'a Terrain>,
+    /// How high what is being built stands, in meters: the ground under the element (or the house)
+    /// being built, so that it sits on the relief instead of being buried in it or floating.
+    lift: f32,
     groups: Vec<Transform>,
     pub solids: Vec<Solid>,
     /// Where birds land: high edges and rims, in world space.
@@ -64,10 +66,12 @@ pub struct CityBuilder<'a> {
 }
 
 impl<'a> CityBuilder<'a> {
-    pub fn new(canvas: &'a mut dyn Canvas, seed: u64) -> Self {
+    pub fn new(canvas: &'a mut dyn Canvas, seed: u64, terrain: Option<&'a Terrain>) -> Self {
         Self {
             rng: Rng::new(seed),
             canvas,
+            terrain,
+            lift: 0.0,
             groups: vec![Transform::IDENTITY],
             solids: Vec::new(),
             perches: Vec::new(),
@@ -78,6 +82,23 @@ impl<'a> CityBuilder<'a> {
         self.canvas.houses()
     }
 
+    /// What is built from now on stands on the ground at `at` (on flat ground, nothing changes).
+    pub fn stand_on_ground_at(&mut self, at: Vec2) {
+        self.lift = self.terrain.map_or(0.0, |terrain| terrain.height_at(at));
+    }
+
+    /// What is built from now on stands on the lowest ground.
+    pub fn stand_on_the_floor(&mut self) {
+        self.lift = 0.0;
+    }
+
+    /// Draws the relief of the ground, if the map has one.
+    pub fn terrain(&mut self) {
+        if let Some(terrain) = self.terrain {
+            self.canvas.terrain(terrain);
+        }
+    }
+
     /// A group of shapes placed together (a house, a monument).
     pub fn group(&mut self, t: Transform) -> Group {
         self.groups.push(t);
@@ -85,7 +106,9 @@ impl<'a> CityBuilder<'a> {
     }
 
     fn world(&self, group: Group, t: Transform) -> Transform {
-        self.groups[group.0].mul_transform(t)
+        let mut world = self.groups[group.0].mul_transform(t);
+        world.translation.y += self.lift;
+        world
     }
 
     /// A shape outlined in ink.
@@ -161,17 +184,21 @@ impl<'a> CityBuilder<'a> {
     /// A place where a bird can stand, `at` given in `group` coordinates: on a surface the models
     /// draw, as the colliders don't know their tops.
     pub fn perch(&mut self, group: Group, at: Vec3) {
-        let world = self.groups[group.0].transform_point(at);
+        let world = self.groups[group.0].transform_point(at) + Vec3::Y * self.lift;
         self.perches.push(world);
     }
 
     pub fn solid(&mut self, center: Vec2, half: Vec2) {
-        self.solids.push(Solid::Box { center, half });
+        self.solids.push(Solid::Box {
+            center,
+            half,
+            base: self.lift,
+        });
     }
 
     /// A box obstacle anywhere in space, `center` given in `group` coordinates.
     pub fn solid_block(&mut self, group: Group, center: Vec3, size: Vec3) {
-        let world = self.groups[group.0].transform_point(center);
+        let world = self.groups[group.0].transform_point(center) + Vec3::Y * self.lift;
         self.solids.push(Solid::Block {
             center: world,
             size,
@@ -207,12 +234,17 @@ impl<'a> CityBuilder<'a> {
             low,
             high,
             rises,
+            base: self.lift,
         });
     }
 
     /// A round obstacle (fountain basin, tree trunk, lamp post).
     pub fn round_solid(&mut self, center: Vec2, radius: f32) {
-        self.solids.push(Solid::Cylinder { center, radius });
+        self.solids.push(Solid::Cylinder {
+            center,
+            radius,
+            base: self.lift,
+        });
     }
 
     pub fn light(&mut self, group: Group, intensity: f32, range: f32, t: Transform) {

@@ -10,7 +10,7 @@ mod street_furniture;
 mod training_yard;
 
 pub use drop_tower::{DROP_LEDGE_TOP, DROP_TOWER_TOP, DropTower};
-pub use ground::{Boundaries, Ground};
+pub use ground::{Boundaries, Ground, Plaza};
 pub use horizon::Horizon;
 pub use house::{Rooftops, Row};
 pub use monuments::{CouncilPalace, TownHall};
@@ -20,6 +20,7 @@ pub use training_yard::{
     steep_ramp, training_wall_foot,
 };
 
+use bevy::math::Vec2;
 use serde::{Deserialize, Serialize};
 
 use super::builder::CityBuilder;
@@ -35,7 +36,10 @@ trait Build {
 /// the limits) are laid out for the town square: their geometry is still written in code.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Element {
+    /// The ground: the road everywhere, and the relief of the map's terrain.
     Ground,
+    /// The raised square of the town square, with its inlays, and the puddles.
+    Plaza,
     Boundaries,
     Horizon,
     DropTower,
@@ -52,9 +56,30 @@ pub enum Element {
 }
 
 impl Element {
+    /// Where the element stands on the ground plane, if it's built in one place: it is lifted to
+    /// the height of the ground there. Houses and rooftops follow the ground one by one instead.
+    pub fn anchor(&self) -> Option<Vec2> {
+        match self {
+            Self::TownHall(TownHall { z }) | Self::CouncilPalace(CouncilPalace { z }) => {
+                Some(Vec2::new(0.0, *z))
+            }
+            Self::Fountain(Fountain { center: at })
+            | Self::Stall(Stall { at, .. })
+            | Self::Bench(Bench { at, .. })
+            | Self::Tree(Tree { at })
+            | Self::Lantern(Lantern { at, .. }) => Some(*at),
+            _ => None,
+        }
+    }
+
     pub(super) fn build(&self, b: &mut CityBuilder) {
+        match self.anchor() {
+            Some(at) => b.stand_on_ground_at(at),
+            None => b.stand_on_the_floor(),
+        }
         match self {
             Self::Ground => Ground.build(b),
+            Self::Plaza => Plaza.build(b),
             Self::Boundaries => Boundaries.build(b),
             Self::Horizon => Horizon.build(b),
             Self::DropTower => DropTower.build(b),

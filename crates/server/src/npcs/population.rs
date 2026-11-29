@@ -1,5 +1,6 @@
 //! How many creatures live in the city: those missing appear where they live, out of players'
-//! sight, and the dead go once their body has taken their place.
+//! sight, and the dead go once their body has taken their place. The creatures the map places by
+//! hand stand where it says when the server starts, besides the population: nothing replaces them.
 
 use super::locomotion::free_ground;
 use super::{Brains, NpcSpawn};
@@ -12,6 +13,7 @@ use sukid_shared::arena::Arena;
 use sukid_shared::city::rng::Rng;
 use sukid_shared::config::TICK_RATE_HZ;
 use sukid_shared::life::Life;
+use sukid_shared::map::Map;
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::protocol::{Heading, PlayerId, Position};
 
@@ -28,7 +30,40 @@ const TRIES: usize = 24;
 const HANDOVER_TICKS: i32 = TICK_RATE_HZ as i32;
 
 pub(super) fn plugin(app: &mut App) {
+    app.add_systems(Startup, spawn_placed);
     app.add_systems(FixedUpdate, (take_census, despawn_the_dead));
+}
+
+/// A creature the map placed, which the population doesn't count.
+#[derive(Component)]
+struct Placed;
+
+/// Puts the creatures of the map where it says, on free ground.
+fn spawn_placed(map: Res<Map>, arena: Res<Arena>, brains: Res<Brains>, mut commands: Commands) {
+    for (index, creature) in map.creatures.iter().enumerate() {
+        let Some(feet) = free_ground(&arena, creature.at) else {
+            warn!(
+                "The map places a {:?} at {}, which is blocked: none spawned",
+                creature.kind, creature.at
+            );
+            continue;
+        };
+        let seed = (index as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let mut rng = Rng::new(seed);
+        let variants = creature.kind.definition().variants.max(1);
+        let spawn = NpcSpawn {
+            npc: Npc {
+                kind: creature.kind,
+                variant: rng.pick(usize::from(variants)) as u8,
+            },
+            feet,
+            heading: Heading::new(creature.yaw),
+            seed,
+        };
+        if let Some(entity) = spawn.spawn(&brains, &mut commands) {
+            commands.entity(entity).insert(Placed);
+        }
+    }
 }
 
 /// How many creatures of each kind live in the city.
@@ -106,7 +141,7 @@ fn take_census(
     settings: Res<ServerSettings>,
     brains: Res<Brains>,
     arena: Res<Arena>,
-    creatures: Query<(&Npc, &Life)>,
+    creatures: Query<(&Npc, &Life), Without<Placed>>,
     players: Query<&Position, With<PlayerId>>,
     mut census: Local<Census>,
     mut commands: Commands,

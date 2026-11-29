@@ -73,15 +73,20 @@ impl Harness {
     }
 
     pub(crate) fn with_discovery(discovery: Option<std::net::SocketAddr>) -> Self {
-        Self::with(discovery, Population::none())
+        Self::with(discovery, Population::none(), Map::town_square())
+    }
+
+    /// A server running another map, where no creature lives but those the map places.
+    pub(crate) fn with_map(map: Map) -> Self {
+        Self::with(None, Population::none(), map)
     }
 
     /// A server where `npcs` live, nothing else.
     pub(crate) fn with_npcs(npcs: Population) -> Self {
-        Self::with(None, npcs)
+        Self::with(None, npcs, Map::town_square())
     }
 
-    fn with(discovery: Option<std::net::SocketAddr>, npcs: Population) -> Self {
+    fn with(discovery: Option<std::net::SocketAddr>, npcs: Population, map: Map) -> Self {
         let mut server = App::new();
         server.add_plugins((MinimalPlugins, StatesPlugin));
         server.add_plugins(ServerPlugin {
@@ -92,7 +97,7 @@ impl Harness {
                 discovery,
                 private_key: generate_key(),
                 npcs,
-                map: Map::town_square(),
+                map,
             },
         });
         server.finish();

@@ -21,7 +21,9 @@ use serde::{Deserialize, Serialize};
 use crate::arena::Arena;
 use crate::city::Element;
 use crate::items::ItemKind;
+use crate::npc::NpcKind;
 use crate::props::PropKind;
+use crate::terrain::Terrain;
 
 /// The town square, in RON (see [`Map::town_square`]).
 pub const TOWN_SQUARE: &str = include_str!("../maps/town_square.ron");
@@ -40,6 +42,23 @@ pub struct Map {
     pub elements: Vec<Element>,
     /// The props lying around when the server starts.
     pub props: Vec<Placement>,
+    /// The creatures standing around when the server starts, besides the ones it spawns on its
+    /// own (see the server's population).
+    #[serde(default)]
+    pub creatures: Vec<Creature>,
+    /// The relief of the ground. Without one, the ground is flat at height 0.
+    #[serde(default)]
+    pub terrain: Option<Terrain>,
+}
+
+/// A creature of the map, as it stands when the server starts.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Creature {
+    pub kind: NpcKind,
+    /// Where it stands on the ground plane: its feet are on the ground there.
+    pub at: Vec2,
+    /// Which way it faces, around the vertical axis, in radians.
+    pub yaw: f32,
 }
 
 /// A prop of the map, as it lies when the server starts.
@@ -96,6 +115,8 @@ impl Map {
             spawns: vec![Vec3::ZERO],
             elements: Vec::new(),
             props: Vec::new(),
+            creatures: Vec::new(),
+            terrain: None,
         }
     }
 
@@ -133,7 +154,11 @@ impl Map {
             && self
                 .props
                 .iter()
-                .all(|p| p.position.is_finite() && p.yaw.is_finite());
+                .all(|p| p.position.is_finite() && p.yaw.is_finite())
+            && self
+                .creatures
+                .iter()
+                .all(|c| c.at.is_finite() && c.yaw.is_finite());
         if !finite {
             return Err(MapError::NotFinite);
         }
@@ -194,6 +219,54 @@ mod tests {
     }
 
     #[test]
+    fn terrain_and_creatures_round_trip_in_text_and_on_the_wire() {
+        let mut map = Map::empty(Vec2::splat(30.0));
+        let mut terrain = Terrain::covering(map.half_extent, 4.0).unwrap();
+        terrain.set_node(3, 4, 2.5);
+        map.terrain = Some(terrain);
+        map.creatures = vec![Creature {
+            kind: NpcKind::Cat,
+            at: Vec2::new(1.0, -2.0),
+            yaw: 0.5,
+        }];
+        let text = map.to_ron().unwrap();
+        assert_eq!(Map::from_ron(&text).unwrap(), map);
+        let wire = postcard::to_allocvec(&map).unwrap();
+        assert_eq!(postcard::from_bytes::<Map>(&wire).unwrap(), map);
+    }
+
+    #[test]
+    fn old_maps_without_terrain_or_creatures_still_open() {
+        let map = Map::from_ron("(seed: 1, half_extent: (10.0, 10.0), spawns: [(0.0, 0.0, 0.0)], elements: [], props: [])")
+            .unwrap();
+        assert_eq!(map.terrain, None);
+        assert!(map.creatures.is_empty());
+    }
+
+    #[test]
+    fn the_fullest_map_fits_in_a_token_response() {
+        // The town square, on the biggest terrain a map may have, every sample different.
+        let mut map = Map::town_square();
+        let mut terrain = Terrain::covering(map.half_extent, 1.0).unwrap();
+        for row in 0..terrain.rows() {
+            for column in 0..terrain.columns() {
+                terrain.set_node(
+                    column,
+                    row,
+                    ((row * 31 + column * 17) % 4_000) as f32 / 100.0,
+                );
+            }
+        }
+        map.terrain = Some(terrain);
+        let wire = postcard::to_allocvec(&map).unwrap();
+        assert!(
+            wire.len() < crate::auth::MAX_RESPONSE_LEN - 4_096,
+            "{} bytes",
+            wire.len()
+        );
+    }
+
+    #[test]
     fn broken_maps_are_refused() {
         let empty = Map {
             seed: 0,
@@ -201,6 +274,8 @@ mod tests {
             spawns: vec![],
             elements: vec![],
             props: vec![],
+            creatures: vec![],
+            terrain: None,
         };
         assert!(matches!(empty.check(), Err(MapError::NoSpawn)));
         let flat = Map {
@@ -268,6 +343,8 @@ mod tests {
             spawns: vec![Vec3::ZERO],
             elements: vec![],
             props: vec![],
+            creatures: vec![],
+            terrain: None,
         };
         LoadMap(empty).apply(app.world_mut());
         app.update();

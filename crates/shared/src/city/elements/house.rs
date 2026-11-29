@@ -28,6 +28,7 @@ impl Build for House {
             facing,
             width,
         } = *self;
+        b.stand_on_ground_at(foot);
         let half = if facing.x.abs() > 0.5 {
             Vec2::new(HOUSE_DEPTH, width) / 2.0
         } else {
@@ -103,6 +104,7 @@ impl Build for Rooftops {
             while z < self.z1 - 6.0 {
                 let depth = b.rng.range(8.0, 13.0);
                 let height = b.rng.range(9.0, 18.0);
+                b.stand_on_ground_at(Vec2::new(x + width / 2.0, z + depth / 2.0));
                 let g = b.group(Transform::from_xyz(x + width / 2.0, 0.0, z + depth));
                 let wall = Paint::Plaster(b.rng.pick(PLASTERS));
                 b.block(

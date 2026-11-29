@@ -10,6 +10,11 @@
 //!
 //! The default map is the town square: a square of about 120 × 86 m, with a boulevard around it
 //! and four avenues lined with houses.
+//!
+//! On a map with a [`Terrain`](crate::terrain::Terrain), what the elements build stands on the
+//! ground under it: a house, a tree or a monument is lifted to the height of the ground at its
+//! foot (see [`CityBuilder::stand_on_ground_at`]). The landmarks laid out for the town square
+//! (the plaza, the drop tower, the training yard) stay at the lowest ground.
 
 mod builder;
 mod elements;
@@ -19,6 +24,7 @@ use bevy::math::{Vec2, Vec3};
 use bevy::transform::components::Transform;
 
 use crate::map::Map;
+use crate::terrain::Terrain;
 use builder::CityBuilder;
 pub use builder::Solid;
 pub use elements::{
@@ -129,6 +135,8 @@ pub trait Canvas {
     fn model(&mut self, _model: Model, _transform: Transform) {}
     /// A warm lamp.
     fn light(&mut self, _transform: Transform, _intensity: f32, _range: f32) {}
+    /// The relief of the ground, drawn where the flat ground is (see [`Element::Ground`]).
+    fn terrain(&mut self, _terrain: &Terrain) {}
 }
 
 /// Draws nothing: for the colliders alone.
@@ -145,7 +153,7 @@ pub struct Frame {
 
 /// Builds the city of `map` onto `canvas`, and returns what it is made of.
 pub fn build(map: &Map, canvas: &mut dyn Canvas) -> Frame {
-    let mut builder = CityBuilder::new(canvas, map.seed);
+    let mut builder = CityBuilder::new(canvas, map.seed, map.terrain.as_ref());
     for element in &map.elements {
         element.build(&mut builder);
     }

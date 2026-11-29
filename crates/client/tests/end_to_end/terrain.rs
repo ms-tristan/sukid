@@ -1,0 +1,90 @@
+//! A map with relief and creatures of its own: the server and the clients walk on the same
+//! ground, and the creatures the map places stand where it says.
+
+use bevy::prelude::*;
+use core::time::Duration;
+use sukid_shared::arena::Arena;
+use sukid_shared::city::{Element, Tree};
+use sukid_shared::map::{Creature, Map};
+use sukid_shared::npc::NpcKind;
+use sukid_shared::terrain::Terrain;
+
+use crate::harness::Harness;
+
+/// 120 m of open ground, rising 0.1 m per meter towards the east, with a tree on the slope and
+/// a cat standing further up.
+fn slope() -> Map {
+    let mut terrain = Terrain::covering(Vec2::splat(60.0), 4.0).unwrap();
+    for row in 0..terrain.rows() {
+        for column in 0..terrain.columns() {
+            let at = terrain.node_position(column, row);
+            terrain.set_node(column, row, (at.x + 60.0) * 0.1);
+        }
+    }
+    let mut map = Map::empty(Vec2::splat(60.0));
+    map.spawns = vec![Vec3::ZERO];
+    map.elements = vec![
+        Element::Ground,
+        Element::Tree(Tree {
+            at: Vec2::new(30.0, 20.0),
+        }),
+    ];
+    map.creatures = vec![Creature {
+        kind: NpcKind::Cat,
+        at: Vec2::new(10.0, 10.0),
+        yaw: 1.0,
+    }];
+    map.terrain = Some(terrain);
+    map
+}
+
+#[test]
+fn players_walk_uphill_and_the_map_places_creatures() {
+    let map = slope();
+    let mut harness = Harness::with_map(map.clone());
+    let (a, peer) = harness.join();
+
+    // The client got the relief with its token, and simulates the same ground.
+    assert_eq!(harness.clients[a].world().resource::<Map>(), &map);
+    let probes = [Vec3::new(-30.0, 0.0, 5.0), Vec3::new(25.0, 0.0, -9.0)];
+    for probe in probes {
+        let client = harness.clients[a].world().resource::<Arena>().ground(probe);
+        assert_eq!(client, harness.arena().ground(probe));
+        assert!(client > 0.0, "{probe}: {client}");
+    }
+
+    // A appears on the ground, not under it: the spawn point is at the foot of the map's origin.
+    let (_, start) = harness.server_player(peer).unwrap();
+    let ground = harness.arena().ground(start);
+    assert!((ground - 6.0).abs() < 0.05, "{ground}");
+    assert!(start.y >= ground - 1e-3, "{start}");
+
+    // Walking east carries it up the slope, on the ground all the way, the same for both sides.
+    harness.set_input(a, Vec2::X);
+    harness.run_for(Duration::from_secs(2));
+    harness.set_input(a, Vec2::ZERO);
+    harness.run_for(Duration::from_millis(500));
+    let (_, moved) = harness.server_player(peer).unwrap();
+    assert!(moved.x > start.x + 3.0, "{start} -> {moved}");
+    let ground = harness.arena().ground(moved);
+    assert!(
+        (moved.y - ground).abs() < 0.05 && moved.y > start.y + 0.3,
+        "{moved} on ground at {ground}"
+    );
+    harness.run_until("A's prediction to match the server", |h| {
+        h.client_player(a, peer)
+            .is_some_and(|(_, predicted, _)| predicted.distance(moved) < 0.02)
+    });
+
+    // The cat of the map stands where it was placed, on the ground, for everyone to see.
+    for world in [None, Some(a)] {
+        harness.run_until("the cat to show up", |h| {
+            h.creatures(world, NpcKind::Cat).len() == 1
+        });
+        let (_, at) = harness.creatures(world, NpcKind::Cat)[0];
+        let ground = harness.arena().ground(Vec3::new(10.0, 20.0, 10.0));
+        assert!(at.xz().distance(Vec2::new(10.0, 10.0)) < 3.0, "{at}");
+        assert!(at.y >= ground - 0.5 && at.y < ground + 3.0, "{at}");
+    }
+    assert!(harness.creatures(None, NpcKind::Zombie).is_empty());
+}
