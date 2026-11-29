@@ -85,6 +85,9 @@ pub enum Awning {
 pub struct Stall {
     pub at: Vec2,
     pub awning: Awning,
+    /// Quarter turns around `at`, seen from above (see [`CityBuilder::turn`]).
+    #[serde(default)]
+    pub turns: u8,
 }
 
 impl Build for Stall {
@@ -93,6 +96,7 @@ impl Build for Stall {
             Awning::Red => "stall_red",
             Awning::Ochre => "stall_ochre",
         };
+        b.turn(self.turns, self.at);
         b.prop(name, Transform::from_xyz(self.at.x, 0.0, self.at.y));
         // A few barrels and crates behind the stall, never twice the same
         for _ in 0..b.rng.pick(3) + 1 {

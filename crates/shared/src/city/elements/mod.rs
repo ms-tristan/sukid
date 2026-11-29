@@ -60,9 +60,8 @@ impl Element {
     /// the height of the ground there. Houses and rooftops follow the ground one by one instead.
     pub fn anchor(&self) -> Option<Vec2> {
         match self {
-            Self::TownHall(TownHall { x, z }) | Self::CouncilPalace(CouncilPalace { x, z }) => {
-                Some(Vec2::new(*x, *z))
-            }
+            Self::TownHall(TownHall { x, z, .. })
+            | Self::CouncilPalace(CouncilPalace { x, z, .. }) => Some(Vec2::new(*x, *z)),
             Self::Fountain(Fountain { center: at })
             | Self::Stall(Stall { at, .. })
             | Self::Bench(Bench { at, .. })

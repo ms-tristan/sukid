@@ -231,15 +231,27 @@ impl Entry {
     /// quarter turns, for those with a facing.
     pub fn element(self, at: Vec2, turn: u8) -> Option<Element> {
         Some(match self {
-            Self::TownHall => Element::TownHall(TownHall { x: at.x, z: at.y }),
-            Self::CouncilPalace => Element::CouncilPalace(CouncilPalace { x: at.x, z: at.y }),
+            Self::TownHall => Element::TownHall(TownHall {
+                x: at.x,
+                z: at.y,
+                turns: 0,
+            }),
+            Self::CouncilPalace => Element::CouncilPalace(CouncilPalace {
+                x: at.x,
+                z: at.y,
+                turns: 0,
+            }),
             Self::Tree => Element::Tree(Tree { at }),
             Self::Lantern { lit } => Element::Lantern(Lantern { at, lit }),
             Self::Bench => Element::Bench(Bench {
                 at,
                 facing: facing(turn),
             }),
-            Self::Stall(awning) => Element::Stall(Stall { at, awning }),
+            Self::Stall(awning) => Element::Stall(Stall {
+                at,
+                awning,
+                turns: 0,
+            }),
             Self::Fountain => Element::Fountain(Fountain { center: at }),
             _ => return None,
         })

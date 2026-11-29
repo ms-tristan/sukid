@@ -108,6 +108,21 @@ pub fn row(start: Vec2, end: Vec2, facing: Vec2) -> Footprint {
     Footprint::Rect { min, max }
 }
 
+/// The footprint of a monument whose front is at (`x`, `z`) and which extends back from it: it
+/// turns around its middle, so an odd number of quarter turns swaps its sides.
+fn monument(x: f32, z: f32, (width, depth): (f32, f32), turns: u8) -> Footprint {
+    let middle = Vec2::new(x, z - depth / 2.0);
+    let half = if turns % 2 == 1 {
+        Vec2::new(depth, width)
+    } else {
+        Vec2::new(width, depth)
+    } / 2.0;
+    Footprint::Rect {
+        min: middle - half,
+        max: middle + half,
+    }
+}
+
 /// The footprint of an element, if it stands in one place.
 pub fn of(element: &Element) -> Option<Footprint> {
     Some(match *element {
@@ -116,14 +131,12 @@ pub fn of(element: &Element) -> Option<Footprint> {
             min: Vec2::new(x0.min(x1), z0.min(z1)),
             max: Vec2::new(x0.max(x1), z0.max(z1)),
         },
-        Element::TownHall(TownHall { x, z }) => Footprint::Rect {
-            min: Vec2::new(x - TownHall::WIDTH / 2.0, z - TownHall::DEPTH),
-            max: Vec2::new(x + TownHall::WIDTH / 2.0, z),
-        },
-        Element::CouncilPalace(CouncilPalace { x, z }) => Footprint::Rect {
-            min: Vec2::new(x - 50.0, z - 50.0),
-            max: Vec2::new(x + 50.0, z),
-        },
+        Element::TownHall(TownHall { x, z, turns }) => {
+            monument(x, z, (TownHall::WIDTH, TownHall::DEPTH), turns)
+        }
+        Element::CouncilPalace(CouncilPalace { x, z, turns }) => {
+            monument(x, z, (CouncilPalace::WIDTH, CouncilPalace::DEPTH), turns)
+        }
         Element::Fountain(fountain) => Footprint::Disc {
             center: fountain.center,
             radius: 7.2,

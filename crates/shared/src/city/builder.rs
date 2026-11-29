@@ -1,6 +1,8 @@
 //! The city builder: elements add shapes, models, colliders and lights to it. Shapes are placed in
 //! groups (a house, a monument) sharing a transform, then handed to the canvas in world space.
 
+use core::f32::consts::FRAC_PI_2;
+
 use bevy::math::{Quat, Vec2, Vec3};
 use bevy::transform::components::Transform;
 
@@ -62,6 +64,10 @@ pub struct CityBuilder<'a> {
     /// How far along the ground plane what is being built is moved from where it is laid out, in
     /// meters: a monument is laid out at `x = 0`, and its element says where it really stands.
     shift: Vec2,
+    /// How many quarter turns, around the vertical axis, what is being built is turned from where
+    /// it is laid out, and around which point (in the layout's own coordinates, before `shift`).
+    turns: u8,
+    pivot: Vec2,
     groups: Vec<Transform>,
     pub solids: Vec<Solid>,
     /// Where birds land: high edges and rims, in world space.
@@ -76,6 +82,8 @@ impl<'a> CityBuilder<'a> {
             terrain,
             lift: 0.0,
             shift: Vec2::ZERO,
+            turns: 0,
+            pivot: Vec2::ZERO,
             groups: vec![Transform::IDENTITY],
             solids: Vec::new(),
             perches: Vec::new(),
@@ -90,6 +98,7 @@ impl<'a> CityBuilder<'a> {
     pub fn stand_on_ground_at(&mut self, at: Vec2) {
         self.lift = self.terrain.map_or(0.0, |terrain| terrain.height_at(at));
         self.shift = Vec2::ZERO;
+        self.turns = 0;
     }
 
     /// What is built from now on, laid out around the origin of the ground plane, is moved by
@@ -98,10 +107,46 @@ impl<'a> CityBuilder<'a> {
         self.shift = by;
     }
 
+    /// What is built from now on, as laid out, is turned by `turns` quarter turns around `pivot`
+    /// (a point of the layout, before the shift), until the next element. The colliders are boxes
+    /// along the axes: that is why only quarter turns are possible.
+    pub fn turn(&mut self, turns: u8, pivot: Vec2) {
+        self.turns = turns % 4;
+        self.pivot = pivot;
+    }
+
     /// What is built from now on stands on the lowest ground.
     pub fn stand_on_the_floor(&mut self) {
         self.lift = 0.0;
         self.shift = Vec2::ZERO;
+        self.turns = 0;
+    }
+
+    /// A point of the ground plane as laid out, where it ends up once turned.
+    fn turned(&self, p: Vec2) -> Vec2 {
+        let d = p - self.pivot;
+        let d = match self.turns {
+            1 => Vec2::new(d.y, -d.x),
+            2 => -d,
+            3 => Vec2::new(-d.y, d.x),
+            _ => d,
+        };
+        self.pivot + d
+    }
+
+    /// A point in space as laid out, where it ends up once turned.
+    fn turned_point(&self, p: Vec3) -> Vec3 {
+        let flat = self.turned(Vec2::new(p.x, p.z));
+        Vec3::new(flat.x, p.y, flat.y)
+    }
+
+    /// The size of a box on the ground plane, once turned: a quarter turn swaps its sides.
+    fn turned_size(&self, size: Vec2) -> Vec2 {
+        if self.turns % 2 == 1 {
+            Vec2::new(size.y, size.x)
+        } else {
+            size
+        }
     }
 
     /// Draws the relief of the ground, if the map has one.
@@ -119,6 +164,11 @@ impl<'a> CityBuilder<'a> {
 
     fn world(&self, group: Group, t: Transform) -> Transform {
         let mut world = self.groups[group.0].mul_transform(t);
+        if self.turns != 0 {
+            world.translation = self.turned_point(world.translation);
+            world.rotation =
+                Quat::from_rotation_y(FRAC_PI_2 * f32::from(self.turns)) * world.rotation;
+        }
         world.translation += Vec3::new(self.shift.x, self.lift, self.shift.y);
         world
     }
@@ -196,26 +246,27 @@ impl<'a> CityBuilder<'a> {
     /// A place where a bird can stand, `at` given in `group` coordinates: on a surface the models
     /// draw, as the colliders don't know their tops.
     pub fn perch(&mut self, group: Group, at: Vec3) {
-        let world = self.groups[group.0].transform_point(at)
+        let world = self.turned_point(self.groups[group.0].transform_point(at))
             + Vec3::new(self.shift.x, self.lift, self.shift.y);
         self.perches.push(world);
     }
 
     pub fn solid(&mut self, center: Vec2, half: Vec2) {
         self.solids.push(Solid::Box {
-            center: center + self.shift,
-            half,
+            center: self.turned(center) + self.shift,
+            half: self.turned_size(half),
             base: self.lift,
         });
     }
 
     /// A box obstacle anywhere in space, `center` given in `group` coordinates.
     pub fn solid_block(&mut self, group: Group, center: Vec3, size: Vec3) {
-        let world = self.groups[group.0].transform_point(center)
+        let world = self.turned_point(self.groups[group.0].transform_point(center))
             + Vec3::new(self.shift.x, self.lift, self.shift.y);
+        let flat = self.turned_size(Vec2::new(size.x, size.z));
         self.solids.push(Solid::Block {
             center: world,
-            size,
+            size: Vec3::new(flat.x, size.y, flat.y),
         });
     }
 
@@ -230,6 +281,7 @@ impl<'a> CityBuilder<'a> {
             high,
         } = size;
         debug_assert!(rises.x == 0.0 || rises.y == 0.0, "ramps rise along an axis");
+        debug_assert!(self.turns == 0, "a ramp can't be turned with its element");
         let shape = Shape::Ramp {
             length,
             width,
@@ -255,7 +307,7 @@ impl<'a> CityBuilder<'a> {
     /// A round obstacle (fountain basin, tree trunk, lamp post).
     pub fn round_solid(&mut self, center: Vec2, radius: f32) {
         self.solids.push(Solid::Cylinder {
-            center: center + self.shift,
+            center: self.turned(center) + self.shift,
             radius,
             base: self.lift,
         });

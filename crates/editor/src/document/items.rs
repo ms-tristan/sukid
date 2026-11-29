@@ -2,7 +2,7 @@
 //! removing it.
 
 use bevy::math::{Vec2, Vec3, Vec3Swizzles};
-use sukid_shared::city::{Bench, CouncilPalace, Element, Rooftops, Row, TownHall};
+use sukid_shared::city::{Bench, CouncilPalace, Element, Rooftops, Row, Stall, TownHall};
 use sukid_shared::map::{Creature, Placement};
 use sukid_shared::npc::NpcKind;
 use sukid_shared::props::PropKind;
@@ -136,7 +136,11 @@ impl Document {
     pub fn turns(&self, selection: Selection) -> Option<Turns> {
         match selection {
             Selection::Element(i) => match self.map.elements.get(i)? {
-                Element::Row(_) | Element::Bench(_) => Some(Turns::Quarters),
+                Element::Row(_)
+                | Element::Bench(_)
+                | Element::TownHall(_)
+                | Element::CouncilPalace(_)
+                | Element::Stall(_) => Some(Turns::Quarters),
                 _ => None,
             },
             Selection::Prop(_) | Selection::Creature(_) => Some(Turns::Free),
@@ -153,6 +157,12 @@ impl Document {
                 let facing = match self.map.elements.get(i)? {
                     Element::Row(row) => row.facing,
                     Element::Bench(bench) => bench.facing,
+                    // Turned as a prop is: a quarter turn is a quarter of a yaw.
+                    Element::TownHall(TownHall { turns, .. })
+                    | Element::CouncilPalace(CouncilPalace { turns, .. })
+                    | Element::Stall(Stall { turns, .. }) => {
+                        return Some(f32::from(*turns) * core::f32::consts::FRAC_PI_2);
+                    }
                     _ => return None,
                 };
                 // The same angle as a prop facing that way: `-z` is 0.
@@ -535,7 +545,8 @@ fn translate_element(element: &mut Element, by: Vec2) {
             *z0 += by.y;
             *z1 += by.y;
         }
-        Element::TownHall(TownHall { x, z }) | Element::CouncilPalace(CouncilPalace { x, z }) => {
+        Element::TownHall(TownHall { x, z, .. })
+        | Element::CouncilPalace(CouncilPalace { x, z, .. }) => {
             *x += by.x;
             *z += by.y;
         }
@@ -561,6 +572,13 @@ fn rotate_element(element: &mut Element) -> bool {
         }
         Element::Bench(Bench { facing, .. }) => {
             *facing = quarter(*facing);
+            true
+        }
+        // A quarter turn the same way as the others: the yaw goes down by a quarter.
+        Element::TownHall(TownHall { turns, .. })
+        | Element::CouncilPalace(CouncilPalace { turns, .. })
+        | Element::Stall(Stall { turns, .. }) => {
+            *turns = (*turns + 3) % 4;
             true
         }
         _ => false,
@@ -666,6 +684,37 @@ mod tests {
         assert_eq!(doc.map.elements, vec![Element::Horizon]);
         doc.toggle_landmark(Element::Ground);
         assert_eq!(doc.map.elements[0], Element::Ground);
+    }
+
+    #[test]
+    fn a_monument_turns_in_quarters_around_its_middle() {
+        let mut doc = document();
+        let palace = doc.add_element(Element::CouncilPalace(CouncilPalace {
+            x: 0.0,
+            z: -100.0,
+            turns: 0,
+        }));
+        assert_eq!(doc.turns(palace), Some(Turns::Quarters));
+        let middle = doc.position(palace).unwrap();
+        let before = doc.footprint(palace).unwrap();
+        doc.rotate(palace, 0.0);
+        // The same middle, the sides swapped.
+        assert!(doc.position(palace).unwrap().distance(middle) < 1e-4);
+        let Footprint::Rect { min, max } = doc.footprint(palace).unwrap() else {
+            unreachable!()
+        };
+        assert_eq!(max - min, Vec2::new(50.0, 100.0));
+        // One quarter turn is a quarter of a yaw, the same way as for the rows.
+        assert!(
+            (doc.yaw(palace).unwrap() + core::f32::consts::FRAC_PI_2)
+                .rem_euclid(core::f32::consts::TAU)
+                < 1e-4
+                || (doc.yaw(palace).unwrap() - 3.0 * core::f32::consts::FRAC_PI_2).abs() < 1e-4
+        );
+        for _ in 0..3 {
+            doc.rotate(palace, 0.0);
+        }
+        assert_eq!(doc.footprint(palace), Some(before));
     }
 
     #[test]

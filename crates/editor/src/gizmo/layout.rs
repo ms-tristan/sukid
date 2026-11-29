@@ -231,7 +231,13 @@ fn single_limitation(document: &Document, selection: Selection, mode: Mode) -> O
             .then(|| format!("{name} is laid out for the town square: it can't be moved")),
         Mode::Rotate => match document.turns(selection) {
             Some(Turns::Free | Turns::Quarters) => None,
-            None => Some(format!("{name} has no facing to turn: the game decides it")),
+            None => Some(match document.position(selection) {
+                // Nothing to see in turning what is round, or a spot.
+                Some(_) => {
+                    format!("{name} looks the same from every side: turning it changes nothing")
+                }
+                None => format!("{name} is laid out for the town square: it can't be turned"),
+            }),
         },
         Mode::Scale => {
             let resizable = matches!(

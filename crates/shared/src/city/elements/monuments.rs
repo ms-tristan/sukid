@@ -21,6 +21,9 @@ pub struct TownHall {
     #[serde(default)]
     pub x: f32,
     pub z: f32,
+    /// Quarter turns around its middle, seen from above (see [`CityBuilder::turn`]).
+    #[serde(default)]
+    pub turns: u8,
 }
 
 impl TownHall {
@@ -43,8 +46,9 @@ impl TownHall {
 
 impl Build for TownHall {
     fn build(&self, b: &mut CityBuilder) {
-        // Laid out around x = 0.
+        // Laid out around x = 0, turned around its middle.
         b.shift(Vec2::new(self.x, 0.0));
+        b.turn(self.turns, Vec2::new(0.0, self.z - TownHall::DEPTH / 2.0));
         let z = self.z;
         b.prop("town_hall", Transform::from_xyz(0.0, 0.0, z));
         // A statue big enough to be read from the square, sixty metres below
@@ -202,12 +206,25 @@ pub struct CouncilPalace {
     #[serde(default)]
     pub x: f32,
     pub z: f32,
+    /// Quarter turns around its middle, seen from above (see [`CityBuilder::turn`]).
+    #[serde(default)]
+    pub turns: u8,
+}
+
+impl CouncilPalace {
+    /// How wide its nave is along `x`, and how deep along `z`, in meters (before any turn).
+    pub const WIDTH: f32 = 100.0;
+    pub const DEPTH: f32 = 50.0;
 }
 
 impl Build for CouncilPalace {
     fn build(&self, b: &mut CityBuilder) {
-        // Laid out around x = 0.
+        // Laid out around x = 0, turned around its middle.
         b.shift(Vec2::new(self.x, 0.0));
+        b.turn(
+            self.turns,
+            Vec2::new(0.0, self.z - CouncilPalace::DEPTH / 2.0),
+        );
         let g = b.group(Transform::from_xyz(0.0, 0.0, self.z));
         let stone = Paint::Stone;
         let slate = Paint::Slate;

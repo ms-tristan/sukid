@@ -240,8 +240,16 @@ mod tests {
         let frame_at = |x: f32| {
             let mut map = Map::empty(Vec2::splat(400.0));
             map.elements = vec![
-                Element::TownHall(TownHall { x, z: -63.0 }),
-                Element::CouncilPalace(CouncilPalace { x, z: -240.0 }),
+                Element::TownHall(TownHall {
+                    x,
+                    z: -63.0,
+                    turns: 0,
+                }),
+                Element::CouncilPalace(CouncilPalace {
+                    x,
+                    z: -240.0,
+                    turns: 0,
+                }),
             ];
             frame(&map)
         };
@@ -274,15 +282,88 @@ mod tests {
     }
 
     #[test]
+    fn a_turned_monument_has_its_colliders_turned_around_its_middle() {
+        let frame_with = |turns: u8| {
+            let mut map = Map::empty(Vec2::splat(400.0));
+            map.elements = vec![Element::CouncilPalace(CouncilPalace {
+                x: 10.0,
+                z: -240.0,
+                turns,
+            })];
+            frame(&map)
+        };
+        let straight = frame_with(0);
+        let middle = Vec2::new(10.0, -240.0 - CouncilPalace::DEPTH / 2.0);
+        for (turns, turn) in [
+            (1u8, (|d: Vec2| Vec2::new(d.y, -d.x)) as fn(Vec2) -> Vec2),
+            (2, |d| -d),
+            (3, |d| Vec2::new(-d.y, d.x)),
+        ] {
+            let turned = frame_with(turns);
+            assert_eq!(turned.solids.len(), straight.solids.len());
+            for (a, b) in straight.solids.iter().zip(&turned.solids) {
+                let swap = |v: Vec2| {
+                    if turns % 2 == 1 {
+                        Vec2::new(v.y, v.x)
+                    } else {
+                        v
+                    }
+                };
+                match (a, b) {
+                    (
+                        Solid::Block {
+                            center: a,
+                            size: sa,
+                        },
+                        Solid::Block {
+                            center: b,
+                            size: sb,
+                        },
+                    ) => {
+                        let want = middle + turn(Vec2::new(a.x, a.z) - middle);
+                        assert!(want.distance(Vec2::new(b.x, b.z)) < 1e-3, "{a} {b}");
+                        assert_eq!(a.y, b.y);
+                        assert_eq!(swap(Vec2::new(sa.x, sa.z)), Vec2::new(sb.x, sb.z));
+                    }
+                    (
+                        Solid::Box {
+                            center: a,
+                            half: ha,
+                            ..
+                        },
+                        Solid::Box {
+                            center: b,
+                            half: hb,
+                            ..
+                        },
+                    ) => {
+                        assert!((middle + turn(*a - middle)).distance(*b) < 1e-3);
+                        assert_eq!(swap(*ha), *hb);
+                    }
+                    (Solid::Cylinder { center: a, .. }, Solid::Cylinder { center: b, .. }) => {
+                        assert!((middle + turn(*a - middle)).distance(*b) < 1e-3);
+                    }
+                    _ => panic!("{a:?} became {b:?}"),
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_town_square_keeps_its_monuments_in_the_middle() {
         let map = Map::town_square();
+        assert!(map.elements.contains(&Element::TownHall(TownHall {
+            x: 0.0,
+            z: -63.0,
+            turns: 0,
+        })));
         assert!(
             map.elements
-                .contains(&Element::TownHall(TownHall { x: 0.0, z: -63.0 }))
-        );
-        assert!(
-            map.elements
-                .contains(&Element::CouncilPalace(CouncilPalace { x: 0.0, z: -240.0 }))
+                .contains(&Element::CouncilPalace(CouncilPalace {
+                    x: 0.0,
+                    z: -240.0,
+                    turns: 0,
+                }))
         );
     }
 
