@@ -5,7 +5,9 @@
 
 use bevy::math::{Quat, Vec2, Vec3, Vec3Swizzles};
 
-use super::{Copied, Document, Selection};
+use super::items::{rotate_element, translate_element};
+use super::{Copied, Document, Selection, Turns};
+use crate::footprint;
 
 impl Document {
     /// Everything that has a place on the map, which is everything but the landmarks.
@@ -72,8 +74,8 @@ impl Document {
     }
 
     /// Turns what can turn among them by `angle` radians round the point `about` of the ground
-    /// plane: props and creatures turn and move, spawn points only move, what is laid out along the
-    /// axes stays. Returns how many moved.
+    /// plane: everything with a yaw turns and moves, spawn points only move, and the rows of houses
+    /// (laid out along the axes) stay. Returns how many moved.
     pub fn rotate_many(&mut self, items: &[Selection], about: Vec2, angle: f32) -> usize {
         let turn = Quat::from_rotation_y(angle);
         let orbit = |p: Vec2| {
@@ -81,6 +83,7 @@ impl Document {
             about + Vec2::new(offset.x, offset.z)
         };
         let mut moved = 0;
+        let mut elements = false;
         for &item in items {
             match item {
                 Selection::Prop(i) => {
@@ -107,9 +110,26 @@ impl Document {
                     let to = orbit(Vec2::new(spawn.x, spawn.z));
                     self.map.spawns[i] = Vec3::new(to.x, self.ground(to), to.y);
                 }
-                Selection::Element(_) => continue,
+                Selection::Element(i) => {
+                    // The rows of houses stay along the axes: only what has a free yaw turns.
+                    if self.turns(item) != Some(Turns::Free) {
+                        continue;
+                    }
+                    let Some(element) = self.map.elements.get_mut(i) else {
+                        continue;
+                    };
+                    let Some(middle) = footprint::of(element).map(|f| f.center()) else {
+                        continue;
+                    };
+                    translate_element(element, orbit(middle) - middle);
+                    rotate_element(element, angle);
+                    elements = true;
+                }
             }
             moved += 1;
+        }
+        if elements {
+            self.touch_city();
         }
         if moved > 0 {
             self.touch_objects();
@@ -192,6 +212,7 @@ mod tests {
         let prop = doc.add_prop(PropKind::Crate, Vec2::new(1.0, 1.0), 0.0);
         let tree = doc.add_element(Element::Tree(Tree {
             at: Vec2::new(5.0, 5.0),
+            yaw: 0.0,
         }));
         let cat = doc.add_creature(NpcKind::Cat, Vec2::new(8.0, 8.0), 0.0);
         doc.translate_many(&[prop, tree, cat], Vec2::new(2.0, -3.0));
@@ -210,10 +231,20 @@ mod tests {
         let b = doc.add_prop(PropKind::Crate, Vec2::new(20.0, 0.0), 0.0);
         let tree = doc.add_element(Element::Tree(Tree {
             at: Vec2::new(15.0, 5.0),
+            yaw: 0.0,
         }));
         let moved = doc.rotate_many(&[a, b, tree], Vec2::new(15.0, 0.0), core::f32::consts::PI);
-        // Trees have no facing: only the two props.
-        assert_eq!(moved, 2);
+        assert_eq!(moved, 3);
+        // The tree swung to the other side of the point, and turned with it.
+        let Element::Tree(tree) = doc.map.elements[1] else {
+            unreachable!()
+        };
+        assert!(
+            tree.at.distance(Vec2::new(15.0, -5.0)) < 1e-3,
+            "{}",
+            tree.at
+        );
+        assert!((tree.yaw - core::f32::consts::PI).abs() < 1e-5);
         let (first, second) = (doc.map.props[0], doc.map.props[1]);
         assert!((first.position.x - 20.0).abs() < 1e-3 && first.position.z.abs() < 1e-3);
         assert!((second.position.x - 10.0).abs() < 1e-3);

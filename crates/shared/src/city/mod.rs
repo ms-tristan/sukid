@@ -26,7 +26,7 @@ use bevy::transform::components::Transform;
 use crate::map::Map;
 use crate::terrain::Terrain;
 use builder::CityBuilder;
-pub use builder::Solid;
+pub use builder::{Solid, turn_by};
 pub use elements::{
     Awning, Bench, CouncilPalace, DROP_LEDGE_TOP, DROP_TOWER_TOP, Element, Fountain,
     GENTLE_RAMP_DEGREES, Lantern, Rooftops, Row, STEEP_RAMP_DEGREES, Stall, TRAINING_WALL_HEIGHTS,
@@ -199,10 +199,16 @@ mod tests {
     /// A solid moved `dx` meters along `x`.
     fn moved(solid: Solid, dx: f32) -> Solid {
         match solid {
-            Solid::Box { center, half, base } => Solid::Box {
+            Solid::Box {
+                center,
+                half,
+                base,
+                yaw,
+            } => Solid::Box {
                 center: center + Vec2::new(dx, 0.0),
                 half,
                 base,
+                yaw,
             },
             Solid::Cylinder {
                 center,
@@ -213,9 +219,10 @@ mod tests {
                 radius,
                 base,
             },
-            Solid::Block { center, size } => Solid::Block {
+            Solid::Block { center, size, yaw } => Solid::Block {
                 center: center + Vec3::new(dx, 0.0, 0.0),
                 size,
+                yaw,
             },
             Solid::Ramp {
                 center,
@@ -243,12 +250,12 @@ mod tests {
                 Element::TownHall(TownHall {
                     x,
                     z: -63.0,
-                    turns: 0,
+                    yaw: 0.0,
                 }),
                 Element::CouncilPalace(CouncilPalace {
                     x,
                     z: -240.0,
-                    turns: 0,
+                    yaw: 0.0,
                 }),
             ];
             frame(&map)
@@ -283,65 +290,61 @@ mod tests {
 
     #[test]
     fn a_turned_monument_has_its_colliders_turned_around_its_middle() {
-        let frame_with = |turns: u8| {
+        let frame_with = |yaw: f32| {
             let mut map = Map::empty(Vec2::splat(400.0));
             map.elements = vec![Element::CouncilPalace(CouncilPalace {
                 x: 10.0,
                 z: -240.0,
-                turns,
+                yaw,
             })];
             frame(&map)
         };
-        let straight = frame_with(0);
+        let straight = frame_with(0.0);
         let middle = Vec2::new(10.0, -240.0 - CouncilPalace::DEPTH / 2.0);
-        for (turns, turn) in [
-            (1u8, (|d: Vec2| Vec2::new(d.y, -d.x)) as fn(Vec2) -> Vec2),
-            (2, |d| -d),
-            (3, |d| Vec2::new(-d.y, d.x)),
-        ] {
-            let turned = frame_with(turns);
+        // Any angle works, not only quarters.
+        for yaw in [core::f32::consts::FRAC_PI_2, 0.6, -2.0, 3.0] {
+            let turned = frame_with(yaw);
             assert_eq!(turned.solids.len(), straight.solids.len());
+            let near = |want: Vec2, got: Vec2| assert!(want.distance(got) < 1e-3, "{want} {got}");
+            let around = |p: Vec2| middle + turn_by(p - middle, yaw);
             for (a, b) in straight.solids.iter().zip(&turned.solids) {
-                let swap = |v: Vec2| {
-                    if turns % 2 == 1 {
-                        Vec2::new(v.y, v.x)
-                    } else {
-                        v
-                    }
-                };
                 match (a, b) {
                     (
                         Solid::Block {
                             center: a,
                             size: sa,
+                            yaw: ya,
                         },
                         Solid::Block {
                             center: b,
                             size: sb,
+                            yaw: yb,
                         },
                     ) => {
-                        let want = middle + turn(Vec2::new(a.x, a.z) - middle);
-                        assert!(want.distance(Vec2::new(b.x, b.z)) < 1e-3, "{a} {b}");
-                        assert_eq!(a.y, b.y);
-                        assert_eq!(swap(Vec2::new(sa.x, sa.z)), Vec2::new(sb.x, sb.z));
+                        near(around(Vec2::new(a.x, a.z)), Vec2::new(b.x, b.z));
+                        assert_eq!((a.y, sa), (b.y, sb));
+                        assert!((yb - ya - yaw).abs() < 1e-5);
                     }
                     (
                         Solid::Box {
                             center: a,
                             half: ha,
+                            yaw: ya,
                             ..
                         },
                         Solid::Box {
                             center: b,
                             half: hb,
+                            yaw: yb,
                             ..
                         },
                     ) => {
-                        assert!((middle + turn(*a - middle)).distance(*b) < 1e-3);
-                        assert_eq!(swap(*ha), *hb);
+                        near(around(*a), *b);
+                        assert_eq!(ha, hb);
+                        assert!((yb - ya - yaw).abs() < 1e-5);
                     }
                     (Solid::Cylinder { center: a, .. }, Solid::Cylinder { center: b, .. }) => {
-                        assert!((middle + turn(*a - middle)).distance(*b) < 1e-3);
+                        near(around(*a), *b);
                     }
                     _ => panic!("{a:?} became {b:?}"),
                 }
@@ -355,14 +358,14 @@ mod tests {
         assert!(map.elements.contains(&Element::TownHall(TownHall {
             x: 0.0,
             z: -63.0,
-            turns: 0,
+            yaw: 0.0,
         })));
         assert!(
             map.elements
                 .contains(&Element::CouncilPalace(CouncilPalace {
                     x: 0.0,
                     z: -240.0,
-                    turns: 0,
+                    yaw: 0.0,
                 }))
         );
     }

@@ -231,12 +231,12 @@ fn single_limitation(document: &Document, selection: Selection, mode: Mode) -> O
             .then(|| format!("{name} is laid out for the town square: it can't be moved")),
         Mode::Rotate => match document.turns(selection) {
             Some(Turns::Free | Turns::Quarters) => None,
-            None => Some(match document.position(selection) {
-                // Nothing to see in turning what is round, or a spot.
-                Some(_) => {
-                    format!("{name} looks the same from every side: turning it changes nothing")
+            None => Some(match selection {
+                Selection::Spawn(_) => format!("{name} is a point: it has no direction"),
+                _ if document.position(selection).is_some() => {
+                    format!("{name} is an area along the axes: change its size instead")
                 }
-                None => format!("{name} is laid out for the town square: it can't be turned"),
+                _ => format!("{name} is laid out for the town square: it can't be turned"),
             }),
         },
         Mode::Scale => {
@@ -393,13 +393,13 @@ mod tests {
 
     #[test]
     fn what_cannot_change_says_why() {
-        let (document, tree) = document_with(Element::Tree(Tree { at: Vec2::ZERO }));
+        let (document, tree) = document_with(Element::Tree(Tree {
+            at: Vec2::ZERO,
+            yaw: 0.0,
+        }));
         assert!(limitation(&document, &[tree], Mode::Move).is_none());
-        assert!(
-            limitation(&document, &[tree], Mode::Rotate)
-                .unwrap()
-                .contains("Tree")
-        );
+        // A tree turns like anything else placed.
+        assert!(limitation(&document, &[tree], Mode::Rotate).is_none());
         assert!(
             limitation(&document, &[tree], Mode::Scale)
                 .unwrap()
@@ -412,6 +412,18 @@ mod tests {
         assert!(limitation(&document, &[bench], Mode::Rotate).is_none());
         let (document, row) = document_with(row());
         assert!(limitation(&document, &[row], Mode::Scale).is_none());
+        // A block of rooftops is an area along the axes: it is resized, not turned.
+        let (document, roofs) = document_with(Element::Rooftops(Rooftops {
+            x0: 0.0,
+            x1: 20.0,
+            z0: 0.0,
+            z1: 20.0,
+        }));
+        assert!(
+            limitation(&document, &[roofs], Mode::Rotate)
+                .unwrap()
+                .contains("size")
+        );
         // A landmark has no place.
         let (document, ground) = (
             Document::blank(Vec2::splat(50.0), false),

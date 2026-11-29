@@ -1,7 +1,9 @@
 //! Where things stand on the ground plane, to draw their outline and to click on them.
 
 use bevy::math::Vec2;
-use sukid_shared::city::{Bench, CouncilPalace, Element, HOUSE_DEPTH, Rooftops, Row, TownHall};
+use sukid_shared::city::{
+    Bench, CouncilPalace, Element, HOUSE_DEPTH, Rooftops, Row, TownHall, turn_by,
+};
 
 /// The ground an element covers.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -15,13 +17,20 @@ pub enum Footprint {
         min: Vec2,
         max: Vec2,
     },
+    /// A rectangle turned by `yaw` radians around its middle (see [`turn_by`]): a building that
+    /// was turned.
+    Turned {
+        center: Vec2,
+        half: Vec2,
+        yaw: f32,
+    },
 }
 
 impl Footprint {
     /// The middle of it.
     pub fn center(&self) -> Vec2 {
         match *self {
-            Self::Disc { center, .. } => center,
+            Self::Disc { center, .. } | Self::Turned { center, .. } => center,
             Self::Rect { min, max } => (min + max) / 2.0,
         }
     }
@@ -34,6 +43,10 @@ impl Footprint {
                 let outside = (min - p).max(p - max).max(Vec2::ZERO);
                 outside.length()
             }
+            Self::Turned { center, half, yaw } => {
+                let local = turn_by(p - center, -yaw).abs();
+                (local - half).max(Vec2::ZERO).length()
+            }
         }
     }
 
@@ -42,6 +55,7 @@ impl Footprint {
         match *self {
             Self::Disc { radius, .. } => Vec2::splat(2.0 * radius),
             Self::Rect { min, max } => max - min,
+            Self::Turned { half, .. } => 2.0 * half,
         }
     }
 
@@ -50,6 +64,7 @@ impl Footprint {
         match *self {
             Self::Disc { radius, .. } => radius,
             Self::Rect { min, max } => (max - min).length() / 2.0,
+            Self::Turned { half, .. } => half.length(),
         }
     }
 
@@ -61,6 +76,7 @@ impl Footprint {
                 let size = max - min;
                 size.x * size.y
             }
+            Self::Turned { half, .. } => 4.0 * half.x * half.y,
         }
     }
 
@@ -74,6 +90,11 @@ impl Footprint {
             Self::Rect { min, max } => Self::Rect {
                 min: min - Vec2::splat(by),
                 max: max + Vec2::splat(by),
+            },
+            Self::Turned { center, half, yaw } => Self::Turned {
+                center,
+                half: half + Vec2::splat(by),
+                yaw,
             },
         }
     }
@@ -94,6 +115,16 @@ impl Footprint {
                 Vec2::new(min.x, max.y),
                 min,
             ],
+            Self::Turned { center, half, yaw } => {
+                let corner = |x: f32, z: f32| center + turn_by(Vec2::new(x, z) * half, yaw);
+                vec![
+                    corner(-1.0, -1.0),
+                    corner(1.0, -1.0),
+                    corner(1.0, 1.0),
+                    corner(-1.0, 1.0),
+                    corner(-1.0, -1.0),
+                ]
+            }
         }
     }
 }
@@ -109,17 +140,12 @@ pub fn row(start: Vec2, end: Vec2, facing: Vec2) -> Footprint {
 }
 
 /// The footprint of a monument whose front is at (`x`, `z`) and which extends back from it: it
-/// turns around its middle, so an odd number of quarter turns swaps its sides.
-fn monument(x: f32, z: f32, (width, depth): (f32, f32), turns: u8) -> Footprint {
-    let middle = Vec2::new(x, z - depth / 2.0);
-    let half = if turns % 2 == 1 {
-        Vec2::new(depth, width)
-    } else {
-        Vec2::new(width, depth)
-    } / 2.0;
-    Footprint::Rect {
-        min: middle - half,
-        max: middle + half,
+/// turns around its middle.
+fn monument(x: f32, z: f32, (width, depth): (f32, f32), yaw: f32) -> Footprint {
+    Footprint::Turned {
+        center: Vec2::new(x, z - depth / 2.0),
+        half: Vec2::new(width, depth) / 2.0,
+        yaw,
     }
 }
 
@@ -131,11 +157,11 @@ pub fn of(element: &Element) -> Option<Footprint> {
             min: Vec2::new(x0.min(x1), z0.min(z1)),
             max: Vec2::new(x0.max(x1), z0.max(z1)),
         },
-        Element::TownHall(TownHall { x, z, turns }) => {
-            monument(x, z, (TownHall::WIDTH, TownHall::DEPTH), turns)
+        Element::TownHall(TownHall { x, z, yaw }) => {
+            monument(x, z, (TownHall::WIDTH, TownHall::DEPTH), yaw)
         }
-        Element::CouncilPalace(CouncilPalace { x, z, turns }) => {
-            monument(x, z, (CouncilPalace::WIDTH, CouncilPalace::DEPTH), turns)
+        Element::CouncilPalace(CouncilPalace { x, z, yaw }) => {
+            monument(x, z, (CouncilPalace::WIDTH, CouncilPalace::DEPTH), yaw)
         }
         Element::Fountain(fountain) => Footprint::Disc {
             center: fountain.center,

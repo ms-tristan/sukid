@@ -2,7 +2,7 @@
 //! removing it.
 
 use bevy::math::{Vec2, Vec3, Vec3Swizzles};
-use sukid_shared::city::{Bench, CouncilPalace, Element, Rooftops, Row, Stall, TownHall};
+use sukid_shared::city::{Bench, CouncilPalace, Element, Rooftops, Row, TownHall, turn_by};
 use sukid_shared::map::{Creature, Placement};
 use sukid_shared::npc::NpcKind;
 use sukid_shared::props::PropKind;
@@ -105,13 +105,13 @@ impl Document {
         }
     }
 
-    /// Turns something: a quarter turn for what is laid out along the axes, `angle` radians for
-    /// the rest.
+    /// Turns something: by `angle` radians, or by a quarter turn for what is laid out along the
+    /// axes (see [`Turns`]).
     pub fn rotate(&mut self, selection: Selection, angle: f32) {
         match selection {
             Selection::Element(i) => {
                 if let Some(element) = self.map.elements.get_mut(i)
-                    && rotate_element(element)
+                    && rotate_element(element, angle)
                 {
                     self.touch_city();
                 }
@@ -136,12 +136,10 @@ impl Document {
     pub fn turns(&self, selection: Selection) -> Option<Turns> {
         match selection {
             Selection::Element(i) => match self.map.elements.get(i)? {
-                Element::Row(_)
-                | Element::Bench(_)
-                | Element::TownHall(_)
-                | Element::CouncilPalace(_)
-                | Element::Stall(_) => Some(Turns::Quarters),
-                _ => None,
+                // Houses are lined up along the axes.
+                Element::Row(_) => Some(Turns::Quarters),
+                Element::Bench(_) => Some(Turns::Free),
+                element => element.yaw().map(|_| Turns::Free),
             },
             Selection::Prop(_) | Selection::Creature(_) => Some(Turns::Free),
             Selection::Spawn(_) => None,
@@ -157,13 +155,7 @@ impl Document {
                 let facing = match self.map.elements.get(i)? {
                     Element::Row(row) => row.facing,
                     Element::Bench(bench) => bench.facing,
-                    // Turned as a prop is: a quarter turn is a quarter of a yaw.
-                    Element::TownHall(TownHall { turns, .. })
-                    | Element::CouncilPalace(CouncilPalace { turns, .. })
-                    | Element::Stall(Stall { turns, .. }) => {
-                        return Some(f32::from(*turns) * core::f32::consts::FRAC_PI_2);
-                    }
-                    _ => return None,
+                    element => return element.yaw(),
                 };
                 // The same angle as a prop facing that way: `-z` is 0.
                 Some((-facing.x).atan2(-facing.y))
@@ -192,6 +184,10 @@ impl Document {
                 let Some(now) = self.yaw(selection) else {
                     return;
                 };
+                if let Some(Turns::Free) = self.turns(selection) {
+                    self.rotate(selection, yaw - now);
+                    return;
+                }
                 let quarters = ((yaw - now) / core::f32::consts::FRAC_PI_2).round() as i32;
                 // A quarter turn here is a negative one in yaw.
                 for _ in 0..(-quarters).rem_euclid(4) {
@@ -533,7 +529,7 @@ pub fn element_label(element: &Element) -> String {
     }
 }
 
-fn translate_element(element: &mut Element, by: Vec2) {
+pub(super) fn translate_element(element: &mut Element, by: Vec2) {
     match element {
         Element::Row(Row { start, end, .. }) => {
             *start += by;
@@ -559,8 +555,9 @@ fn translate_element(element: &mut Element, by: Vec2) {
     }
 }
 
-/// A quarter turn on the spot, for what has a facing. Returns whether there was one.
-fn rotate_element(element: &mut Element) -> bool {
+/// Turns an element on the spot by `angle` radians, or by a quarter for a row of houses. Returns
+/// whether it can turn.
+pub(super) fn rotate_element(element: &mut Element, angle: f32) -> bool {
     let quarter = Vec2::perp;
     match element {
         Element::Row(Row { start, end, facing }) => {
@@ -571,17 +568,16 @@ fn rotate_element(element: &mut Element) -> bool {
             true
         }
         Element::Bench(Bench { facing, .. }) => {
-            *facing = quarter(*facing);
+            *facing = turn_by(*facing, angle);
             true
         }
-        // A quarter turn the same way as the others: the yaw goes down by a quarter.
-        Element::TownHall(TownHall { turns, .. })
-        | Element::CouncilPalace(CouncilPalace { turns, .. })
-        | Element::Stall(Stall { turns, .. }) => {
-            *turns = (*turns + 3) % 4;
-            true
-        }
-        _ => false,
+        element => match element.yaw_mut() {
+            Some(yaw) => {
+                *yaw += angle;
+                true
+            }
+            None => false,
+        },
     }
 }
 
@@ -668,7 +664,10 @@ mod tests {
         // A size of the wrong kind, and what has none.
         doc.set_size(block, Size::Length(5.0));
         assert_eq!(doc.size(block), Size::Area(Vec2::new(44.0, 26.0)));
-        let tree = doc.add_element(Element::Tree(Tree { at: Vec2::ZERO }));
+        let tree = doc.add_element(Element::Tree(Tree {
+            at: Vec2::ZERO,
+            yaw: 0.0,
+        }));
         assert_eq!(doc.size(tree), Size::Fixed);
         assert_eq!(doc.size(Selection::Spawn(0)), Size::Fixed);
     }
@@ -687,34 +686,36 @@ mod tests {
     }
 
     #[test]
-    fn a_monument_turns_in_quarters_around_its_middle() {
+    fn everything_placed_turns_by_any_angle_around_its_middle() {
         let mut doc = document();
         let palace = doc.add_element(Element::CouncilPalace(CouncilPalace {
             x: 0.0,
             z: -100.0,
-            turns: 0,
+            yaw: 0.0,
         }));
-        assert_eq!(doc.turns(palace), Some(Turns::Quarters));
-        let middle = doc.position(palace).unwrap();
-        let before = doc.footprint(palace).unwrap();
-        doc.rotate(palace, 0.0);
-        // The same middle, the sides swapped.
-        assert!(doc.position(palace).unwrap().distance(middle) < 1e-4);
-        let Footprint::Rect { min, max } = doc.footprint(palace).unwrap() else {
-            unreachable!()
-        };
-        assert_eq!(max - min, Vec2::new(50.0, 100.0));
-        // One quarter turn is a quarter of a yaw, the same way as for the rows.
-        assert!(
-            (doc.yaw(palace).unwrap() + core::f32::consts::FRAC_PI_2)
-                .rem_euclid(core::f32::consts::TAU)
-                < 1e-4
-                || (doc.yaw(palace).unwrap() - 3.0 * core::f32::consts::FRAC_PI_2).abs() < 1e-4
-        );
-        for _ in 0..3 {
-            doc.rotate(palace, 0.0);
+        let tree = doc.add_element(Element::Tree(Tree {
+            at: Vec2::new(5.0, 5.0),
+            yaw: 0.0,
+        }));
+        let bench = doc.add_element(Element::Bench(Bench {
+            at: Vec2::new(8.0, 8.0),
+            facing: Vec2::Y,
+        }));
+        for thing in [palace, tree, bench] {
+            assert_eq!(doc.turns(thing), Some(Turns::Free));
+            let middle = doc.position(thing).unwrap();
+            let before = doc.yaw(thing).unwrap();
+            doc.set_yaw(thing, before + 0.7);
+            // The same middle, turned by the angle asked for.
+            assert!(doc.position(thing).unwrap().distance(middle) < 1e-4);
+            let turned = doc.yaw(thing).unwrap() - before;
+            assert!((turned - 0.7).abs() < 1e-4, "{turned}");
         }
-        assert_eq!(doc.footprint(palace), Some(before));
+        let Some(Footprint::Turned { half, yaw, .. }) = doc.footprint(palace) else {
+            panic!("a turned building has a turned footprint")
+        };
+        assert_eq!(half, Vec2::new(50.0, 25.0));
+        assert!((yaw - 0.7).abs() < 1e-4);
     }
 
     #[test]
@@ -724,7 +725,10 @@ mod tests {
         let second = doc.add_spawn(Vec2::new(10.0, 10.0));
         assert!(doc.remove(second));
         assert_eq!(doc.copy_of(Selection::Element(0)), None);
-        let tree = doc.add_element(Element::Tree(Tree { at: Vec2::ZERO }));
+        let tree = doc.add_element(Element::Tree(Tree {
+            at: Vec2::ZERO,
+            yaw: 0.0,
+        }));
         let copy = doc.paste_one(doc.copy_of(tree).unwrap());
         assert_eq!(doc.position(tree), doc.position(copy));
     }

@@ -361,7 +361,7 @@ fn place(
                 Entry::Prop(kind) => document.add_prop(kind, at, turn.yaw),
                 Entry::Creature(kind) => document.add_creature(kind, at, turn.yaw),
                 Entry::PlayerSpawn => document.add_spawn(at),
-                _ => match entry.element(at, turn.quarter) {
+                _ => match entry.element(at, turn.yaw) {
                     Some(element) => document.add_element(element),
                     None => return,
                 },

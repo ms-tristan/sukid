@@ -366,9 +366,10 @@ Things worth knowing:
   drags them all; delete, duplicate and *Drop the props on the ground* act on all of them. A group
   can't be scaled.
 - **Move, Rotate, Scale** show handles only where they mean something. Props and creatures turn
-  freely; benches, rows of houses, stalls and the two monuments turn by quarters (the colliders
-  are boxes along the axes, and a monument turns around its middle); what is round has nothing to
-  turn. Only rows of
+  freely, and so does every element placed in one spot (monuments, stalls, fountains, trees,
+  lanterns, benches): its model and its colliders turn together around its middle, whatever the
+  angle. Rows of houses turn by quarters (houses are lined up along the axes), and blocks of
+  rooftops are resized instead. Only rows of
   houses and blocks of rooftops resize: the size of everything else (a tree, a barrel, a fountain)
   is decided by the game's code, and the editor says so instead of doing nothing.
 - **Terrain** is a grid of heights (at most 16,384 samples: it travels with the map in the connect

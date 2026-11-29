@@ -17,10 +17,14 @@ const FOUNTAIN_RIMS: [(f32, f32, usize); 2] = [(2.4, 4.72, 6), (7.1, 1.04, 10)];
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Tree {
     pub at: Vec2,
+    /// How far it is turned around its middle, in radians (see [`CityBuilder::turn`]).
+    #[serde(default)]
+    pub yaw: f32,
 }
 
 impl Build for Tree {
     fn build(&self, b: &mut CityBuilder) {
+        b.turn(self.yaw, self.at);
         let variant = ["tree_0", "tree_1", "tree_2"][b.rng.pick(3)];
         let t = Transform::from_xyz(self.at.x, 0.0, self.at.y)
             .with_rotation(Quat::from_rotation_y(b.rng.range(0.0, TAU)))
@@ -35,10 +39,14 @@ impl Build for Tree {
 pub struct Lantern {
     pub at: Vec2,
     pub lit: bool,
+    /// How far it is turned around its middle, in radians (see [`CityBuilder::turn`]).
+    #[serde(default)]
+    pub yaw: f32,
 }
 
 impl Build for Lantern {
     fn build(&self, b: &mut CityBuilder) {
+        b.turn(self.yaw, self.at);
         let g = b.prop("lantern", Transform::from_xyz(self.at.x, 0.0, self.at.y));
         b.round_solid(self.at, 0.35);
         // On the lamp's cap, beside its finial.
@@ -53,10 +61,14 @@ impl Build for Lantern {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Fountain {
     pub center: Vec2,
+    /// How far it is turned around its middle, in radians (see [`CityBuilder::turn`]).
+    #[serde(default)]
+    pub yaw: f32,
 }
 
 impl Build for Fountain {
     fn build(&self, b: &mut CityBuilder) {
+        b.turn(self.yaw, self.center);
         let g = b.prop(
             "fountain",
             Transform::from_xyz(self.center.x, 0.0, self.center.y),
@@ -85,9 +97,9 @@ pub enum Awning {
 pub struct Stall {
     pub at: Vec2,
     pub awning: Awning,
-    /// Quarter turns around `at`, seen from above (see [`CityBuilder::turn`]).
+    /// How far it is turned around `at`, in radians (see [`CityBuilder::turn`]).
     #[serde(default)]
-    pub turns: u8,
+    pub yaw: f32,
 }
 
 impl Build for Stall {
@@ -96,7 +108,7 @@ impl Build for Stall {
             Awning::Red => "stall_red",
             Awning::Ochre => "stall_ochre",
         };
-        b.turn(self.turns, self.at);
+        b.turn(self.yaw, self.at);
         b.prop(name, Transform::from_xyz(self.at.x, 0.0, self.at.y));
         // A few barrels and crates behind the stall, never twice the same
         for _ in 0..b.rng.pick(3) + 1 {

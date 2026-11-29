@@ -241,9 +241,7 @@ impl StreetSide {
 /// How what is being placed is turned, by `Q` and `E`.
 #[derive(Resource, Default, Debug)]
 pub struct Turn {
-    /// Quarter turns, for what is laid out along the axes.
-    pub quarter: u8,
-    /// Radians, for the rest.
+    /// How far it is turned, in radians.
     pub yaw: f32,
     /// Which side of its street a row of houses faces, flipped by `F`.
     pub street: StreetSide,
@@ -253,10 +251,8 @@ impl Turn {
     /// The step of a free turn, in radians.
     const STEP: f32 = core::f32::consts::PI / 12.0;
 
-    /// Turns by `steps` of [`Self::STEP`] (and as many quarters, for what is laid out along the
-    /// axes): positive is clockwise seen from above.
+    /// Turns by `steps` of [`Self::STEP`]: positive is clockwise seen from above.
     pub fn rotate(&mut self, steps: i32) {
-        self.quarter = (i32::from(self.quarter) + steps).rem_euclid(4) as u8;
         self.yaw = (self.yaw + steps as f32 * Self::STEP).rem_euclid(core::f32::consts::TAU);
     }
 }

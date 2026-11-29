@@ -1,8 +1,6 @@
 //! The city builder: elements add shapes, models, colliders and lights to it. Shapes are placed in
 //! groups (a house, a monument) sharing a transform, then handed to the canvas in world space.
 
-use core::f32::consts::FRAC_PI_2;
-
 use bevy::math::{Quat, Vec2, Vec3};
 use bevy::transform::components::Transform;
 
@@ -16,14 +14,25 @@ use crate::terrain::Terrain;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Solid {
     /// A box on the ground, `half` its half size on the xz plane.
-    Box { center: Vec2, half: Vec2, base: f32 },
+    Box {
+        center: Vec2,
+        half: Vec2,
+        base: f32,
+        /// How it is turned around the vertical axis, in radians (0 along the axes).
+        yaw: f32,
+    },
     Cylinder {
         center: Vec2,
         radius: f32,
         base: f32,
     },
     /// A box anywhere in space (the raised square, floors, galleries, steps).
-    Block { center: Vec3, size: Vec3 },
+    Block {
+        center: Vec3,
+        size: Vec3,
+        /// How it is turned around the vertical axis, in radians (0 along the axes).
+        yaw: f32,
+    },
     /// A ramp standing on the ground: a box whose top slopes from `low` to `high` meters up,
     /// rising towards `rises`, a unit vector along `x` or `z`.
     Ramp {
@@ -64,9 +73,9 @@ pub struct CityBuilder<'a> {
     /// How far along the ground plane what is being built is moved from where it is laid out, in
     /// meters: a monument is laid out at `x = 0`, and its element says where it really stands.
     shift: Vec2,
-    /// How many quarter turns, around the vertical axis, what is being built is turned from where
-    /// it is laid out, and around which point (in the layout's own coordinates, before `shift`).
-    turns: u8,
+    /// How far, around the vertical axis, what is being built is turned from where it is laid
+    /// out (radians), and around which point (in the layout's own coordinates, before `shift`).
+    yaw: f32,
     pivot: Vec2,
     groups: Vec<Transform>,
     pub solids: Vec<Solid>,
@@ -82,7 +91,7 @@ impl<'a> CityBuilder<'a> {
             terrain,
             lift: 0.0,
             shift: Vec2::ZERO,
-            turns: 0,
+            yaw: 0.0,
             pivot: Vec2::ZERO,
             groups: vec![Transform::IDENTITY],
             solids: Vec::new(),
@@ -98,7 +107,7 @@ impl<'a> CityBuilder<'a> {
     pub fn stand_on_ground_at(&mut self, at: Vec2) {
         self.lift = self.terrain.map_or(0.0, |terrain| terrain.height_at(at));
         self.shift = Vec2::ZERO;
-        self.turns = 0;
+        self.yaw = 0.0;
     }
 
     /// What is built from now on, laid out around the origin of the ground plane, is moved by
@@ -107,11 +116,10 @@ impl<'a> CityBuilder<'a> {
         self.shift = by;
     }
 
-    /// What is built from now on, as laid out, is turned by `turns` quarter turns around `pivot`
-    /// (a point of the layout, before the shift), until the next element. The colliders are boxes
-    /// along the axes: that is why only quarter turns are possible.
-    pub fn turn(&mut self, turns: u8, pivot: Vec2) {
-        self.turns = turns % 4;
+    /// What is built from now on, as laid out, is turned by `yaw` radians around `pivot` (a point
+    /// of the layout, before the shift), until the next element.
+    pub fn turn(&mut self, yaw: f32, pivot: Vec2) {
+        self.yaw = yaw;
         self.pivot = pivot;
     }
 
@@ -119,34 +127,21 @@ impl<'a> CityBuilder<'a> {
     pub fn stand_on_the_floor(&mut self) {
         self.lift = 0.0;
         self.shift = Vec2::ZERO;
-        self.turns = 0;
+        self.yaw = 0.0;
     }
 
     /// A point of the ground plane as laid out, where it ends up once turned.
     fn turned(&self, p: Vec2) -> Vec2 {
-        let d = p - self.pivot;
-        let d = match self.turns {
-            1 => Vec2::new(d.y, -d.x),
-            2 => -d,
-            3 => Vec2::new(-d.y, d.x),
-            _ => d,
-        };
-        self.pivot + d
+        if self.yaw == 0.0 {
+            return p;
+        }
+        self.pivot + turn_by(p - self.pivot, self.yaw)
     }
 
     /// A point in space as laid out, where it ends up once turned.
     fn turned_point(&self, p: Vec3) -> Vec3 {
         let flat = self.turned(Vec2::new(p.x, p.z));
         Vec3::new(flat.x, p.y, flat.y)
-    }
-
-    /// The size of a box on the ground plane, once turned: a quarter turn swaps its sides.
-    fn turned_size(&self, size: Vec2) -> Vec2 {
-        if self.turns % 2 == 1 {
-            Vec2::new(size.y, size.x)
-        } else {
-            size
-        }
     }
 
     /// Draws the relief of the ground, if the map has one.
@@ -164,10 +159,9 @@ impl<'a> CityBuilder<'a> {
 
     fn world(&self, group: Group, t: Transform) -> Transform {
         let mut world = self.groups[group.0].mul_transform(t);
-        if self.turns != 0 {
+        if self.yaw != 0.0 {
             world.translation = self.turned_point(world.translation);
-            world.rotation =
-                Quat::from_rotation_y(FRAC_PI_2 * f32::from(self.turns)) * world.rotation;
+            world.rotation = Quat::from_rotation_y(self.yaw) * world.rotation;
         }
         world.translation += Vec3::new(self.shift.x, self.lift, self.shift.y);
         world
@@ -254,8 +248,9 @@ impl<'a> CityBuilder<'a> {
     pub fn solid(&mut self, center: Vec2, half: Vec2) {
         self.solids.push(Solid::Box {
             center: self.turned(center) + self.shift,
-            half: self.turned_size(half),
+            half,
             base: self.lift,
+            yaw: self.yaw,
         });
     }
 
@@ -263,10 +258,10 @@ impl<'a> CityBuilder<'a> {
     pub fn solid_block(&mut self, group: Group, center: Vec3, size: Vec3) {
         let world = self.turned_point(self.groups[group.0].transform_point(center))
             + Vec3::new(self.shift.x, self.lift, self.shift.y);
-        let flat = self.turned_size(Vec2::new(size.x, size.z));
         self.solids.push(Solid::Block {
             center: world,
-            size: Vec3::new(flat.x, size.y, flat.y),
+            size,
+            yaw: self.yaw,
         });
     }
 
@@ -281,7 +276,7 @@ impl<'a> CityBuilder<'a> {
             high,
         } = size;
         debug_assert!(rises.x == 0.0 || rises.y == 0.0, "ramps rise along an axis");
-        debug_assert!(self.turns == 0, "a ramp can't be turned with its element");
+        debug_assert!(self.yaw == 0.0, "a ramp can't be turned with its element");
         let shape = Shape::Ramp {
             length,
             width,
@@ -317,4 +312,11 @@ impl<'a> CityBuilder<'a> {
         let world = self.world(group, t);
         self.canvas.light(world, intensity, range);
     }
+}
+
+/// A vector of the ground plane (x, z) turned by `yaw` radians around the vertical axis, the way
+/// `Quat::from_rotation_y(yaw)` turns it.
+pub fn turn_by(v: Vec2, yaw: f32) -> Vec2 {
+    let (sin, cos) = yaw.sin_cos();
+    Vec2::new(v.x * cos + v.y * sin, -v.x * sin + v.y * cos)
 }

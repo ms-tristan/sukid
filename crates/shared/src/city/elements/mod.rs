@@ -62,11 +62,32 @@ impl Element {
         match self {
             Self::TownHall(TownHall { x, z, .. })
             | Self::CouncilPalace(CouncilPalace { x, z, .. }) => Some(Vec2::new(*x, *z)),
-            Self::Fountain(Fountain { center: at })
+            Self::Fountain(Fountain { center: at, .. })
             | Self::Stall(Stall { at, .. })
             | Self::Bench(Bench { at, .. })
-            | Self::Tree(Tree { at })
+            | Self::Tree(Tree { at, .. })
             | Self::Lantern(Lantern { at, .. }) => Some(*at),
+            _ => None,
+        }
+    }
+
+    /// How far an element is turned around its middle, in radians, if it has a yaw of its own:
+    /// everything placed in one place does. Rows, benches and blocks of rooftops are turned
+    /// through their own geometry instead.
+    pub fn yaw(&self) -> Option<f32> {
+        let mut copy = *self;
+        copy.yaw_mut().map(|yaw| *yaw)
+    }
+
+    /// The same, to change it.
+    pub fn yaw_mut(&mut self) -> Option<&mut f32> {
+        match self {
+            Self::TownHall(TownHall { yaw, .. })
+            | Self::CouncilPalace(CouncilPalace { yaw, .. })
+            | Self::Fountain(Fountain { yaw, .. })
+            | Self::Stall(Stall { yaw, .. })
+            | Self::Tree(Tree { yaw, .. })
+            | Self::Lantern(Lantern { yaw, .. }) => Some(yaw),
             _ => None,
         }
     }

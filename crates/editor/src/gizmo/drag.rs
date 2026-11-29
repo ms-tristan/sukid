@@ -425,25 +425,24 @@ mod tests {
     }
 
     #[test]
-    fn a_bench_only_turns_by_quarters() {
+    fn a_bench_turns_by_any_angle() {
         let mut document = Document::blank(Vec2::splat(100.0), false);
         let bench = document.add_element(Element::Bench(sukid_shared::city::Bench {
             at: Vec2::ZERO,
             facing: Vec2::Y,
         }));
         let grab = grab(Handle::Ring, bench, &document, 5.0);
-        // A little: nothing. Past the half-way: a quarter.
-        let little = Vec3::new(-1.0, 0.0, 4.0);
-        assert_eq!(plan(&grab, &document, little, &whole_meters(), false), None);
-        let much = Vec3::new(-4.0, 0.0, 1.0);
-        let Some(edit) = plan(&grab, &document, much, &whole_meters(), false) else {
+        // The mouse is off to one side, and the bench follows it.
+        let aside = Vec3::new(-4.0, 0.0, 1.0);
+        let Some(edit) = plan(&grab, &document, aside, &whole_meters(), false) else {
             panic!("nothing")
         };
         edit.apply(&mut document, &[bench]);
         let Element::Bench(turned) = document.map.elements[1] else {
             unreachable!()
         };
-        assert_eq!(turned.facing, Vec2::NEG_X);
+        assert!(turned.facing.distance(Vec2::Y) > 0.5, "{}", turned.facing);
+        assert!((turned.facing.length() - 1.0).abs() < 1e-4);
     }
 
     #[test]
@@ -604,6 +603,7 @@ mod tests {
         }));
         let tree = document.add_element(Element::Tree(sukid_shared::city::Tree {
             at: Vec2::new(5.0, 5.0),
+            yaw: 0.0,
         }));
         let grab = group_grab(Handle::RowEnd(RowEnd::End), &[row, tree], &document, 5.0);
         assert_eq!(

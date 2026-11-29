@@ -5,6 +5,7 @@
 //! its card to the drawer, as long as it is listed here.
 
 use bevy::math::Vec2;
+use sukid_shared::city::turn_by;
 use sukid_shared::city::{
     Awning, Bench, CouncilPalace, Element, Fountain, Lantern, Stall, TownHall, Tree,
 };
@@ -227,32 +228,27 @@ impl Entry {
         }
     }
 
-    /// The element a click at `at` builds, for the entries placed with one click. `turn` counts
-    /// quarter turns, for those with a facing.
-    pub fn element(self, at: Vec2, turn: u8) -> Option<Element> {
+    /// The element a click at `at` builds, for the entries placed with one click, turned by `yaw`.
+    pub fn element(self, at: Vec2, yaw: f32) -> Option<Element> {
         Some(match self {
             Self::TownHall => Element::TownHall(TownHall {
                 x: at.x,
                 z: at.y,
-                turns: 0,
+                yaw,
             }),
             Self::CouncilPalace => Element::CouncilPalace(CouncilPalace {
                 x: at.x,
                 z: at.y,
-                turns: 0,
+                yaw,
             }),
-            Self::Tree => Element::Tree(Tree { at }),
-            Self::Lantern { lit } => Element::Lantern(Lantern { at, lit }),
+            Self::Tree => Element::Tree(Tree { at, yaw }),
+            Self::Lantern { lit } => Element::Lantern(Lantern { at, lit, yaw }),
             Self::Bench => Element::Bench(Bench {
                 at,
-                facing: facing(turn),
+                facing: facing(yaw),
             }),
-            Self::Stall(awning) => Element::Stall(Stall {
-                at,
-                awning,
-                turns: 0,
-            }),
-            Self::Fountain => Element::Fountain(Fountain { center: at }),
+            Self::Stall(awning) => Element::Stall(Stall { at, awning, yaw }),
+            Self::Fountain => Element::Fountain(Fountain { center: at, yaw }),
             _ => return None,
         })
     }
@@ -271,9 +267,9 @@ impl Entry {
     }
 }
 
-/// The direction on the ground plane after `turn` quarter turns from `+z`.
-pub fn facing(turn: u8) -> Vec2 {
-    [Vec2::Y, Vec2::X, Vec2::NEG_Y, Vec2::NEG_X][usize::from(turn % 4)]
+/// The direction on the ground plane after turning by `yaw` from `+z`.
+pub fn facing(yaw: f32) -> Vec2 {
+    turn_by(Vec2::Y, yaw)
 }
 
 #[cfg(test)]
@@ -306,7 +302,7 @@ mod tests {
         for entry in Entry::all() {
             match entry.gesture() {
                 Gesture::Point => assert_eq!(
-                    entry.element(at, 0).is_some(),
+                    entry.element(at, 0.0).is_some(),
                     !matches!(
                         entry,
                         Entry::Prop(_) | Entry::Creature(_) | Entry::PlayerSpawn
@@ -314,16 +310,17 @@ mod tests {
                     "{entry:?}"
                 ),
                 Gesture::Landmark => assert!(entry.landmark().is_some(), "{entry:?}"),
-                Gesture::Line | Gesture::Rectangle => assert!(entry.element(at, 0).is_none()),
+                Gesture::Line | Gesture::Rectangle => assert!(entry.element(at, 0.0).is_none()),
             }
         }
     }
 
     #[test]
-    fn facings_turn_a_quarter_at_a_time() {
-        assert_eq!(facing(0), Vec2::Y);
-        assert_eq!(facing(1), Vec2::X);
-        assert_eq!(facing(4), Vec2::Y);
-        assert_eq!(facing(6), Vec2::NEG_Y);
+    fn facings_turn_by_any_angle() {
+        let close = |a: Vec2, b: Vec2| assert!(a.distance(b) < 1e-5, "{a} {b}");
+        close(facing(0.0), Vec2::Y);
+        close(facing(core::f32::consts::FRAC_PI_2), Vec2::X);
+        close(facing(core::f32::consts::PI), Vec2::NEG_Y);
+        close(facing(core::f32::consts::FRAC_PI_4), Vec2::ONE.normalize());
     }
 }

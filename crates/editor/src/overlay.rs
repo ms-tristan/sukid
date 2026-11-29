@@ -211,7 +211,7 @@ fn preview(
     match entry.gesture() {
         Gesture::Point => {
             let footprint = entry
-                .element(here, turn.quarter)
+                .element(here, turn.yaw)
                 .and_then(|element| footprint::of(&element));
             if let Some(footprint) = footprint {
                 gizmos.linestrip(outline(document, &footprint, 0.3), GHOST);

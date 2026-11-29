@@ -8,7 +8,7 @@
 //! They're also turned into a single collision [`Arena::collider`], which stops props, aims and
 //! shots.
 
-use crate::city::{self, Solid};
+use crate::city::{self, Solid, turn_by};
 use crate::map::Map;
 use crate::player;
 use crate::terrain::Terrain;
@@ -36,6 +36,8 @@ enum Footprint {
     Box {
         center: Vec2,
         half: Vec2,
+        /// Turned around the vertical axis by this many radians (see [`turn_by`]).
+        yaw: f32,
     },
     Cylinder {
         center: Vec2,
@@ -63,9 +65,16 @@ impl From<Solid> for Obstacle {
             gradient: Vec2::ZERO,
         };
         match solid {
-            Solid::Box { center, half, base } => {
-                flat(Footprint::Box { center, half }, 0.0, base + OBSTACLE_HEIGHT)
-            }
+            Solid::Box {
+                center,
+                half,
+                base,
+                yaw,
+            } => flat(
+                Footprint::Box { center, half, yaw },
+                0.0,
+                base + OBSTACLE_HEIGHT,
+            ),
             Solid::Cylinder {
                 center,
                 radius,
@@ -75,10 +84,11 @@ impl From<Solid> for Obstacle {
                 0.0,
                 base + OBSTACLE_HEIGHT,
             ),
-            Solid::Block { center, size } => flat(
+            Solid::Block { center, size, yaw } => flat(
                 Footprint::Box {
                     center: Vec2::new(center.x, center.z),
                     half: Vec2::new(size.x, size.z) / 2.0,
+                    yaw,
                 },
                 center.y - size.y / 2.0,
                 center.y + size.y / 2.0,
@@ -91,7 +101,11 @@ impl From<Solid> for Obstacle {
                 rises,
                 base,
             } => Self {
-                footprint: Footprint::Box { center, half },
+                footprint: Footprint::Box {
+                    center,
+                    half,
+                    yaw: 0.0,
+                },
                 bottom: 0.0,
                 top: base + (low + high) / 2.0,
                 gradient: rises * (high - low) / (2.0 * half.dot(rises.abs())),
@@ -110,7 +124,9 @@ impl Footprint {
     /// The point of the footprint closest to `p`.
     fn closest(&self, p: Vec2) -> Vec2 {
         match *self {
-            Footprint::Box { center, half } => center + (p - center).clamp(-half, half),
+            Footprint::Box { center, half, yaw } => {
+                center + turn_by(turn_by(p - center, -yaw).clamp(-half, half), yaw)
+            }
             Footprint::Cylinder { center, radius } => {
                 center + (p - center).clamp_length_max(radius)
             }
@@ -143,7 +159,9 @@ impl Obstacle {
     /// Whether the point `p` is on its footprint.
     fn contains(&self, p: Vec2) -> bool {
         match self.footprint {
-            Footprint::Box { center, half } => (p - center).abs().cmple(half).all(),
+            Footprint::Box { center, half, yaw } => {
+                turn_by(p - center, -yaw).abs().cmple(half).all()
+            }
             Footprint::Cylinder { center, radius } => p.distance(center) <= radius,
         }
     }
@@ -163,24 +181,26 @@ impl Obstacle {
                     center + Vec2::new(min, 0.0)
                 }
             }
-            Footprint::Box { center, half } => {
-                let offset = p - center;
+            Footprint::Box { center, half, yaw } => {
+                // In the box's own axes, where it is aligned.
+                let offset = turn_by(p - center, -yaw);
                 let closest = offset.clamp(-half, half);
                 let outside = offset - closest;
                 let distance = outside.length();
-                if distance >= radius {
-                    p
+                let pushed = if distance >= radius {
+                    return p;
                 } else if distance > 1e-6 {
-                    center + closest + outside / distance * radius
+                    closest + outside / distance * radius
                 } else {
                     // The center is inside the box: leave by the nearest side.
                     let depth = half - offset.abs();
                     if depth.x < depth.y {
-                        Vec2::new(center.x + offset.x.signum() * (half.x + radius), p.y)
+                        Vec2::new(offset.x.signum() * (half.x + radius), offset.y)
                     } else {
-                        Vec2::new(p.x, center.y + offset.y.signum() * (half.y + radius))
+                        Vec2::new(offset.x, offset.y.signum() * (half.y + radius))
                     }
-                }
+                };
+                center + turn_by(pushed, yaw)
             }
         }
     }
@@ -390,22 +410,28 @@ fn collider(solids: &[Solid], half_extent: Vec2) -> Collider {
     });
     let boundaries = core::iter::once(ground)
         .chain(limits)
-        .map(|(center, size)| (center, Collider::cuboid(size.x, size.y, size.z)));
+        .map(|(center, size)| (center, 0.0, Collider::cuboid(size.x, size.y, size.z)));
     let shapes = boundaries
         .chain(solids.iter().copied().map(solid_collider))
-        .map(|(center, collider)| (center, Quat::IDENTITY, collider))
+        .map(|(center, yaw, collider)| (center, Quat::from_rotation_y(yaw), collider))
         .collect();
     Collider::compound(shapes)
 }
 
 /// Where a city collider is centered, and its collision shape.
-fn solid_collider(solid: Solid) -> (Vec3, Collider) {
+fn solid_collider(solid: Solid) -> (Vec3, f32, Collider) {
     // From the lowest ground up to `base` plus the barrier.
     let standing =
         |center: Vec2, base: f32| Vec3::new(center.x, (base + BARRIER_HEIGHT) / 2.0, center.y);
     match solid {
-        Solid::Box { center, half, base } => (
+        Solid::Box {
+            center,
+            half,
+            base,
+            yaw,
+        } => (
             standing(center, base),
+            yaw,
             Collider::cuboid(2.0 * half.x, base + BARRIER_HEIGHT, 2.0 * half.y),
         ),
         Solid::Cylinder {
@@ -414,9 +440,12 @@ fn solid_collider(solid: Solid) -> (Vec3, Collider) {
             base,
         } => (
             standing(center, base),
+            0.0,
             Collider::cylinder(radius, base + BARRIER_HEIGHT),
         ),
-        Solid::Block { center, size } => (center, Collider::cuboid(size.x, size.y, size.z)),
+        Solid::Block { center, size, yaw } => {
+            (center, yaw, Collider::cuboid(size.x, size.y, size.z))
+        }
         Solid::Ramp {
             center,
             half,
@@ -444,7 +473,7 @@ fn solid_collider(solid: Solid) -> (Vec3, Collider) {
             // A box of eight points always has a hull; the box around it is as good otherwise.
             let wedge = Collider::convex_hull(&points)
                 .unwrap_or_else(|| Collider::cuboid(2.0 * half.x, base + high, 2.0 * half.y));
-            (center, wedge)
+            (center, 0.0, wedge)
         }
     }
 }
@@ -453,6 +482,28 @@ fn solid_collider(solid: Solid) -> (Vec3, Collider) {
 mod tests {
     use super::*;
     use crate::city::Element;
+
+    #[test]
+    fn a_turned_box_blocks_where_it_stands_not_where_its_corners_would() {
+        // A long box (10 x 2 m) turned by an eighth of a turn: its end lies on the diagonal.
+        let yaw = core::f32::consts::FRAC_PI_4;
+        let obstacle = Obstacle::from(Solid::Box {
+            center: Vec2::ZERO,
+            half: Vec2::new(5.0, 1.0),
+            base: 0.0,
+            yaw,
+        });
+        let along = turn_by(Vec2::X, yaw);
+        // On its axis, 4 m from the middle, it is inside; the same point on the world's x axis is not.
+        assert!(obstacle.contains(along * 4.0));
+        assert!(!obstacle.contains(Vec2::X * 4.0));
+        // Pushed out sideways, a player ends up one radius from the long side.
+        let side = turn_by(Vec2::Y, yaw);
+        let pushed = obstacle.push_out(side * 0.5, 0.4);
+        assert!((pushed.dot(side) - 1.4).abs() < 1e-4, "{pushed}");
+        // Along the box, it didn't move.
+        assert!((pushed.dot(along) - 0.0).abs() < 1e-4);
+    }
 
     #[test]
     fn players_are_pushed_out_of_obstacles() {
@@ -586,6 +637,7 @@ mod tests {
             Element::Ground,
             Element::Tree(Tree {
                 at: Vec2::new(20.0, 8.0),
+                yaw: 0.0,
             }),
             Element::Row(Row {
                 start: Vec2::new(-30.0, -40.0),
