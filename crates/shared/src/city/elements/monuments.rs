@@ -16,6 +16,10 @@ use crate::city::builder::CityBuilder;
 /// The sizes below mirror the Blender model, for the colliders.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TownHall {
+    /// Where the middle of its passage is along `x`: 0, the middle of the town square, unless the
+    /// map says otherwise.
+    #[serde(default)]
+    pub x: f32,
     pub z: f32,
 }
 
@@ -39,6 +43,8 @@ impl TownHall {
 
 impl Build for TownHall {
     fn build(&self, b: &mut CityBuilder) {
+        // Laid out around x = 0.
+        b.shift(Vec2::new(self.x, 0.0));
         let z = self.z;
         b.prop("town_hall", Transform::from_xyz(0.0, 0.0, z));
         // A statue big enough to be read from the square, sixty metres below
@@ -192,11 +198,16 @@ impl TownHall {
 /// dominate the whole city.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CouncilPalace {
+    /// Where the middle of its nave is along `x`: 0 unless the map says otherwise.
+    #[serde(default)]
+    pub x: f32,
     pub z: f32,
 }
 
 impl Build for CouncilPalace {
     fn build(&self, b: &mut CityBuilder) {
+        // Laid out around x = 0.
+        b.shift(Vec2::new(self.x, 0.0));
         let g = b.group(Transform::from_xyz(0.0, 0.0, self.z));
         let stone = Paint::Stone;
         let slate = Paint::Slate;

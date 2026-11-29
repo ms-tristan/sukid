@@ -494,7 +494,8 @@ fn translate_element(element: &mut Element, by: Vec2) {
             *z0 += by.y;
             *z1 += by.y;
         }
-        Element::TownHall(TownHall { z }) | Element::CouncilPalace(CouncilPalace { z }) => {
+        Element::TownHall(TownHall { x, z }) | Element::CouncilPalace(CouncilPalace { x, z }) => {
+            *x += by.x;
             *z += by.y;
         }
         Element::Fountain(fountain) => fountain.center += by,

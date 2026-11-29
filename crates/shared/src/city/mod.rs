@@ -196,6 +196,96 @@ mod tests {
         assert!(canvas.1 > 200, "only {} models", canvas.1);
     }
 
+    /// A solid moved `dx` meters along `x`.
+    fn moved(solid: Solid, dx: f32) -> Solid {
+        match solid {
+            Solid::Box { center, half, base } => Solid::Box {
+                center: center + Vec2::new(dx, 0.0),
+                half,
+                base,
+            },
+            Solid::Cylinder {
+                center,
+                radius,
+                base,
+            } => Solid::Cylinder {
+                center: center + Vec2::new(dx, 0.0),
+                radius,
+                base,
+            },
+            Solid::Block { center, size } => Solid::Block {
+                center: center + Vec3::new(dx, 0.0, 0.0),
+                size,
+            },
+            Solid::Ramp {
+                center,
+                half,
+                low,
+                high,
+                rises,
+                base,
+            } => Solid::Ramp {
+                center: center + Vec2::new(dx, 0.0),
+                half,
+                low,
+                high,
+                rises,
+                base,
+            },
+        }
+    }
+
+    #[test]
+    fn a_monument_stands_where_its_element_says_along_x_too() {
+        let frame_at = |x: f32| {
+            let mut map = Map::empty(Vec2::splat(400.0));
+            map.elements = vec![
+                Element::TownHall(TownHall { x, z: -63.0 }),
+                Element::CouncilPalace(CouncilPalace { x, z: -240.0 }),
+            ];
+            frame(&map)
+        };
+        let (home, away) = (frame_at(0.0), frame_at(75.0));
+        assert!(home.solids.len() > 20);
+        assert_eq!(home.solids.len(), away.solids.len());
+        // Every collider and perch is the same, 75 m along: the whole monument moved.
+        let close = |a: Vec3, b: Vec3| a.distance(b) < 1e-3;
+        for (a, b) in home.solids.iter().zip(&away.solids) {
+            let expected = moved(*a, 75.0);
+            assert_eq!(
+                core::mem::discriminant(&expected),
+                core::mem::discriminant(b)
+            );
+            let (want, got) = (format!("{expected:?}"), format!("{b:?}"));
+            // The same numbers, to float noise: compare what is printed to the centimeter.
+            let round = |text: &str| {
+                text.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+                    .filter_map(|n| n.parse::<f32>().ok())
+                    .map(|n| (n * 100.0).round() as i64)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(round(&want), round(&got), "{a:?}");
+        }
+        for (a, b) in home.perches.iter().zip(&away.perches) {
+            assert!(close(*a + Vec3::X * 75.0, *b), "{a} {b}");
+        }
+        // And what stands on `x` 0 is unchanged by the existence of the shift.
+        assert_eq!(frame_at(0.0).solids, home.solids);
+    }
+
+    #[test]
+    fn the_town_square_keeps_its_monuments_in_the_middle() {
+        let map = Map::town_square();
+        assert!(
+            map.elements
+                .contains(&Element::TownHall(TownHall { x: 0.0, z: -63.0 }))
+        );
+        assert!(
+            map.elements
+                .contains(&Element::CouncilPalace(CouncilPalace { x: 0.0, z: -240.0 }))
+        );
+    }
+
     #[test]
     fn there_are_perches_all_over_the_city() {
         let perches = frame(&Map::town_square()).perches;

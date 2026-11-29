@@ -59,6 +59,9 @@ pub struct CityBuilder<'a> {
     /// How high what is being built stands, in meters: the ground under the element (or the house)
     /// being built, so that it sits on the relief instead of being buried in it or floating.
     lift: f32,
+    /// How far along the ground plane what is being built is moved from where it is laid out, in
+    /// meters: a monument is laid out at `x = 0`, and its element says where it really stands.
+    shift: Vec2,
     groups: Vec<Transform>,
     pub solids: Vec<Solid>,
     /// Where birds land: high edges and rims, in world space.
@@ -72,6 +75,7 @@ impl<'a> CityBuilder<'a> {
             canvas,
             terrain,
             lift: 0.0,
+            shift: Vec2::ZERO,
             groups: vec![Transform::IDENTITY],
             solids: Vec::new(),
             perches: Vec::new(),
@@ -85,11 +89,19 @@ impl<'a> CityBuilder<'a> {
     /// What is built from now on stands on the ground at `at` (on flat ground, nothing changes).
     pub fn stand_on_ground_at(&mut self, at: Vec2) {
         self.lift = self.terrain.map_or(0.0, |terrain| terrain.height_at(at));
+        self.shift = Vec2::ZERO;
+    }
+
+    /// What is built from now on, laid out around the origin of the ground plane, is moved by
+    /// `by` (until the next element, which starts unmoved).
+    pub fn shift(&mut self, by: Vec2) {
+        self.shift = by;
     }
 
     /// What is built from now on stands on the lowest ground.
     pub fn stand_on_the_floor(&mut self) {
         self.lift = 0.0;
+        self.shift = Vec2::ZERO;
     }
 
     /// Draws the relief of the ground, if the map has one.
@@ -107,7 +119,7 @@ impl<'a> CityBuilder<'a> {
 
     fn world(&self, group: Group, t: Transform) -> Transform {
         let mut world = self.groups[group.0].mul_transform(t);
-        world.translation.y += self.lift;
+        world.translation += Vec3::new(self.shift.x, self.lift, self.shift.y);
         world
     }
 
@@ -184,13 +196,14 @@ impl<'a> CityBuilder<'a> {
     /// A place where a bird can stand, `at` given in `group` coordinates: on a surface the models
     /// draw, as the colliders don't know their tops.
     pub fn perch(&mut self, group: Group, at: Vec3) {
-        let world = self.groups[group.0].transform_point(at) + Vec3::Y * self.lift;
+        let world = self.groups[group.0].transform_point(at)
+            + Vec3::new(self.shift.x, self.lift, self.shift.y);
         self.perches.push(world);
     }
 
     pub fn solid(&mut self, center: Vec2, half: Vec2) {
         self.solids.push(Solid::Box {
-            center,
+            center: center + self.shift,
             half,
             base: self.lift,
         });
@@ -198,7 +211,8 @@ impl<'a> CityBuilder<'a> {
 
     /// A box obstacle anywhere in space, `center` given in `group` coordinates.
     pub fn solid_block(&mut self, group: Group, center: Vec3, size: Vec3) {
-        let world = self.groups[group.0].transform_point(center) + Vec3::Y * self.lift;
+        let world = self.groups[group.0].transform_point(center)
+            + Vec3::new(self.shift.x, self.lift, self.shift.y);
         self.solids.push(Solid::Block {
             center: world,
             size,
@@ -229,7 +243,7 @@ impl<'a> CityBuilder<'a> {
         let along = rises.abs();
         let half = (along * length + along.perp().abs() * width) / 2.0;
         self.solids.push(Solid::Ramp {
-            center,
+            center: center + self.shift,
             half,
             low,
             high,
@@ -241,7 +255,7 @@ impl<'a> CityBuilder<'a> {
     /// A round obstacle (fountain basin, tree trunk, lamp post).
     pub fn round_solid(&mut self, center: Vec2, radius: f32) {
         self.solids.push(Solid::Cylinder {
-            center,
+            center: center + self.shift,
             radius,
             base: self.lift,
         });

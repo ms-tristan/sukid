@@ -114,13 +114,13 @@ pub fn of(element: &Element) -> Option<Footprint> {
             min: Vec2::new(x0.min(x1), z0.min(z1)),
             max: Vec2::new(x0.max(x1), z0.max(z1)),
         },
-        Element::TownHall(TownHall { z }) => Footprint::Rect {
-            min: Vec2::new(-TownHall::WIDTH / 2.0, z - TownHall::DEPTH),
-            max: Vec2::new(TownHall::WIDTH / 2.0, z),
+        Element::TownHall(TownHall { x, z }) => Footprint::Rect {
+            min: Vec2::new(x - TownHall::WIDTH / 2.0, z - TownHall::DEPTH),
+            max: Vec2::new(x + TownHall::WIDTH / 2.0, z),
         },
-        Element::CouncilPalace(CouncilPalace { z }) => Footprint::Rect {
-            min: Vec2::new(-50.0, z - 50.0),
-            max: Vec2::new(50.0, z),
+        Element::CouncilPalace(CouncilPalace { x, z }) => Footprint::Rect {
+            min: Vec2::new(x - 50.0, z - 50.0),
+            max: Vec2::new(x + 50.0, z),
         },
         Element::Fountain(fountain) => Footprint::Disc {
             center: fountain.center,

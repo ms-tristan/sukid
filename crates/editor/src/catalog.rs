@@ -168,8 +168,8 @@ impl Entry {
                 "Houses side by side along one street. Click both ends; F flips the side."
             }
             Self::Rooftops => "The plain roofs of a block of the city. Click two opposite corners.",
-            Self::TownHall => "The great hall with its passage. Its position is along z only.",
-            Self::CouncilPalace => "The palace with its spires. Its position is along z only.",
+            Self::TownHall => "The great hall with its passage. Click where its front stands.",
+            Self::CouncilPalace => "The palace with its spires. Click where its front stands.",
             Self::Tree => "A town tree, sized at random.",
             Self::Lantern { lit: true } => "A street lamp that really lights its surroundings.",
             Self::Lantern { lit: false } => {
@@ -224,8 +224,8 @@ impl Entry {
     /// quarter turns, for those with a facing.
     pub fn element(self, at: Vec2, turn: u8) -> Option<Element> {
         Some(match self {
-            Self::TownHall => Element::TownHall(TownHall { z: at.y }),
-            Self::CouncilPalace => Element::CouncilPalace(CouncilPalace { z: at.y }),
+            Self::TownHall => Element::TownHall(TownHall { x: at.x, z: at.y }),
+            Self::CouncilPalace => Element::CouncilPalace(CouncilPalace { x: at.x, z: at.y }),
             Self::Tree => Element::Tree(Tree { at }),
             Self::Lantern { lit } => Element::Lantern(Lantern { at, lit }),
             Self::Bench => Element::Bench(Bench {

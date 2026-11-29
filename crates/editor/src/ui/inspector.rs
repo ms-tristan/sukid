@@ -3,7 +3,7 @@
 
 use bevy::math::{Vec2, Vec3};
 use bevy_egui::egui::{self, RichText};
-use sukid_shared::city::{Awning, Element};
+use sukid_shared::city::{Awning, CouncilPalace, Element, TownHall};
 use sukid_shared::npc::NpcKind;
 use sukid_shared::props::PropKind;
 use sukid_shared::terrain::{DEFAULT_CELL, MAX_SAMPLES};
@@ -242,11 +242,13 @@ fn element_fields(
                 north | widgets::meters(ui, &mut block.z1, 0.5)
             });
         }
-        Element::TownHall(hall) => {
-            widgets::row(ui, "z", |ui| widgets::meters(ui, &mut hall.z, 0.5));
-        }
-        Element::CouncilPalace(palace) => {
-            widgets::row(ui, "z", |ui| widgets::meters(ui, &mut palace.z, 0.5));
+        Element::TownHall(TownHall { x, z }) | Element::CouncilPalace(CouncilPalace { x, z }) => {
+            widgets::row(ui, "Position", |ui| {
+                let mut at = Vec2::new(*x, *z);
+                let changed = widgets::ground_point(ui, &mut at);
+                (*x, *z) = (at.x, at.y);
+                changed
+            });
         }
         Element::Fountain(fountain) => {
             widgets::row(ui, "Position", |ui| {
