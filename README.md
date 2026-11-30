@@ -341,6 +341,7 @@ the `Map` the server loads (see [Netcode](#netcode)). `F1` lists every control i
 | Input | Action |
 | --- | --- |
 | Middle button drag (or `Alt` + left) | Orbit around the point under the mouse; with `Shift`, pan |
+| `Space` + left button drag | Look around, as the right button does (for a pad without one) |
 | Wheel | Zoom towards the mouse |
 | Right button held + `W` `A` `S` `D` | Fly (`Q` down, `E` up, `Shift` faster, wheel: speed) |
 | Arrow keys | Pan along the ground |
@@ -368,12 +369,19 @@ Things worth knowing:
 - **Move, Rotate, Scale** show handles only where they mean something. Props and creatures turn
   freely, and so does every element placed in one spot (monuments, stalls, fountains, trees,
   lanterns, benches): its model and its colliders turn together around its middle, whatever the
-  angle. Rows of houses turn by quarters (houses are lined up along the axes), and blocks of
-  rooftops are resized instead. Only rows of
-  houses and blocks of rooftops resize: the size of everything else (a tree, a barrel, a fountain)
-  is decided by the game's code, and the editor says so instead of doing nothing.
-- **Terrain** is a grid of heights (at most 16,384 samples: it travels with the map in the connect
-  token's response). Buildings, trees and lamps stand on the ground under their foot: select one
+  angle, and scales as a whole (a handle at its east edge, or the Transform panel) from 0.05 to 50
+  times. Rows of houses turn by quarters (houses are lined up along the axes) and resize by their
+  ends; blocks of rooftops resize by their edges. Props and creatures keep the size the game's
+  physics gives them, and the editor says so instead of doing nothing.
+- **Imported assets.** *File > Import asset* brings a `.glb` model or a `.png` texture (at most
+  512 x 512) into the map. A model is a static object: solid from the box measured at import, drawn
+  with the colors of its file (or covered with an imported texture). A texture paints the ground
+  (the *Paint* terrain brush, ten at most) or covers a model. The drawer's *Imported* tab lists them;
+  the Map section removes the ones nothing uses. A map is saved as a `.sukmap` pack: its RON and
+  its assets, deflated. The server sends the pack after the connect token, so assets can be big
+  (at most 48 MiB packed).
+- **Terrain** is a grid of heights (at most 16,384 samples) and, for each cell, what it is painted
+  with (grass, dirt, sand, rock, cobbles, flagstones, or an imported texture). Buildings, trees and lamps stand on the ground under their foot: select one
   and use *Level the ground under it* first. After sculpting, *Drop props on the ground* rests the
   props on the new relief. The landmarks laid out for the town square (plaza, drop tower, training
   yard) stay at the lowest ground.
@@ -398,7 +406,7 @@ Things worth knowing:
 | `--name` | `SUKID_NAME` | `Sukid server` | Name shown in clients' LAN server list (32 bytes at most) |
 | `--no-lan` | `SUKID_NO_LAN` | off | Don't answer LAN discovery probes |
 | `--npcs` | `SUKID_NPCS` | 18 pigeons, 6 cats, 4 zombies | Creatures of the city, changing the default: `kind=count` pairs, such as `zombie=0,cat=10` |
-| `--map` | `SUKID_MAP` | the town square | A map file (RON, see `crates/shared/maps/`): clients receive it when they join |
+| `--map` | `SUKID_MAP` | the town square | A map file (`.sukmap` pack, or RON: see `crates/shared/maps/`): clients receive it when they join |
 | — | `SUKID_PRIVATE_KEY` | random per process | 64 hex characters, shared with a token backend |
 
 The server needs **UDP and TCP on the same port**: TCP is only used to hand out connect tokens.
@@ -517,7 +525,9 @@ crates/
 │   ├── ragdoll/      the parts and joints of the bodies the dead leave: human, cat, pigeon
 │   ├── map.rs        the map as data (RON): the city's elements, spawn points, limits, props,
 │   │                 creatures, terrain; loading it, and keeping the arena in step with it
-│   ├── terrain.rs    the relief: a grid of heights (centimeters), sampled by the rules
+│   ├── terrain.rs    the relief: a grid of heights (centimeters) and what each cell is painted with
+│   ├── pack.rs       the map file: the RON map and its assets, deflated (`.sukmap`)
+│   ├── model.rs      reads the `.glb` models a map brings (triangles, colors, bounds)
 │   ├── arena.rs      the map as the rules see it (a resource): obstacles, ground (flat or the
 │   │                 terrain), limits, the colliders stopping props and shots, spawn points,
 │   │                 perches

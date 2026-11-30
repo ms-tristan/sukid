@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::Build;
+use super::{Build, one};
 use crate::city::Model;
 use crate::city::builder::CityBuilder;
 
@@ -19,7 +19,7 @@ pub struct Imported {
     /// How far it is turned around its origin, in radians.
     #[serde(default)]
     pub yaw: f32,
-    /// How many times bigger than in its file it is.
+    /// How many times bigger than in its file it is (see [`super::SCALES`]).
     #[serde(default = "one")]
     pub scale: f32,
     /// The box around the model as its file lays it out, in meters (before `scale`).
@@ -30,13 +30,6 @@ pub struct Imported {
     #[serde(default)]
     pub texture: Option<u8>,
 }
-
-fn one() -> f32 {
-    1.0
-}
-
-/// The biggest and smallest `scale` of an imported model.
-pub const SCALES: core::ops::RangeInclusive<f32> = 0.05..=50.0;
 
 impl Imported {
     /// An imported model of a pack, with the box around it, at `at`.
@@ -66,7 +59,7 @@ impl Imported {
 
 impl Build for Imported {
     fn build(&self, b: &mut CityBuilder) {
-        b.turn(self.yaw, self.at);
+        b.place(self.yaw, self.scale, self.at);
         let g = b.group(Transform::from_xyz(self.at.x, 0.0, self.at.y));
         b.model_at(
             g,
@@ -74,11 +67,11 @@ impl Build for Imported {
                 asset: self.asset,
                 texture: self.texture,
             },
-            Transform::from_scale(Vec3::splat(self.scale)),
+            Transform::IDENTITY,
         );
-        let size = self.size();
+        let size = self.max - self.min;
         if size.min_element() > 0.0 {
-            b.solid_block(g, self.middle(), size);
+            b.solid_block(g, (self.max + self.min) / 2.0, size);
         }
     }
 }

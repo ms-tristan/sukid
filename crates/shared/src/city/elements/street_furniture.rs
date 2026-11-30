@@ -5,7 +5,7 @@ use std::f32::consts::TAU;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::Build;
+use super::{Build, one};
 use crate::city::builder::CityBuilder;
 
 /// How high the cap of a street lamp is (lantern.glb).
@@ -20,11 +20,14 @@ pub struct Tree {
     /// How far it is turned around its middle, in radians (see [`CityBuilder::turn`]).
     #[serde(default)]
     pub yaw: f32,
+    /// How many times bigger than it is laid out (see [`SCALES`]).
+    #[serde(default = "one")]
+    pub scale: f32,
 }
 
 impl Build for Tree {
     fn build(&self, b: &mut CityBuilder) {
-        b.turn(self.yaw, self.at);
+        b.place(self.yaw, self.scale, self.at);
         let variant = ["tree_0", "tree_1", "tree_2"][b.rng.pick(3)];
         let t = Transform::from_xyz(self.at.x, 0.0, self.at.y)
             .with_rotation(Quat::from_rotation_y(b.rng.range(0.0, TAU)))
@@ -42,11 +45,14 @@ pub struct Lantern {
     /// How far it is turned around its middle, in radians (see [`CityBuilder::turn`]).
     #[serde(default)]
     pub yaw: f32,
+    /// How many times bigger than it is laid out (see [`SCALES`]).
+    #[serde(default = "one")]
+    pub scale: f32,
 }
 
 impl Build for Lantern {
     fn build(&self, b: &mut CityBuilder) {
-        b.turn(self.yaw, self.at);
+        b.place(self.yaw, self.scale, self.at);
         let g = b.prop("lantern", Transform::from_xyz(self.at.x, 0.0, self.at.y));
         b.round_solid(self.at, 0.35);
         // On the lamp's cap, beside its finial.
@@ -64,11 +70,14 @@ pub struct Fountain {
     /// How far it is turned around its middle, in radians (see [`CityBuilder::turn`]).
     #[serde(default)]
     pub yaw: f32,
+    /// How many times bigger than it is laid out (see [`SCALES`]).
+    #[serde(default = "one")]
+    pub scale: f32,
 }
 
 impl Build for Fountain {
     fn build(&self, b: &mut CityBuilder) {
-        b.turn(self.yaw, self.center);
+        b.place(self.yaw, self.scale, self.center);
         let g = b.prop(
             "fountain",
             Transform::from_xyz(self.center.x, 0.0, self.center.y),
@@ -100,6 +109,9 @@ pub struct Stall {
     /// How far it is turned around `at`, in radians (see [`CityBuilder::turn`]).
     #[serde(default)]
     pub yaw: f32,
+    /// How many times bigger than it is laid out (see [`SCALES`]).
+    #[serde(default = "one")]
+    pub scale: f32,
 }
 
 impl Build for Stall {
@@ -108,7 +120,7 @@ impl Build for Stall {
             Awning::Red => "stall_red",
             Awning::Ochre => "stall_ochre",
         };
-        b.turn(self.yaw, self.at);
+        b.place(self.yaw, self.scale, self.at);
         b.prop(name, Transform::from_xyz(self.at.x, 0.0, self.at.y));
         // A few barrels and crates behind the stall, never twice the same
         for _ in 0..b.rng.pick(3) + 1 {
@@ -129,10 +141,14 @@ impl Build for Stall {
 pub struct Bench {
     pub at: Vec2,
     pub facing: Vec2,
+    /// How many times bigger than it is laid out (see [`SCALES`]).
+    #[serde(default = "one")]
+    pub scale: f32,
 }
 
 impl Build for Bench {
     fn build(&self, b: &mut CityBuilder) {
+        b.place(0.0, self.scale, self.at);
         let t = Transform::from_xyz(self.at.x, 0.15, self.at.y)
             .with_rotation(Quat::from_rotation_y(self.facing.x.atan2(self.facing.y)));
         b.prop("bench", t);

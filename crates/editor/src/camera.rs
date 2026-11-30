@@ -3,8 +3,9 @@
 //! | Input | Action |
 //! | --- | --- |
 //! | Right mouse button held | look around; `W` `A` `S` `D` fly, `Q` `E` down and up |
+//! | `Space` + left button | look around, as with the right one (a pad has no right button) |
 //! | Middle mouse button (or `Alt` + left) | orbit around the point under the mouse |
-//! | `Shift` + middle mouse button | pan |
+//! | `Shift` + middle mouse button (or `Alt` + `Shift` + left) | pan |
 //! | `Shift` while flying | faster |
 //! | Wheel | zoom towards the point under the mouse (the fly speed while looking) |
 //! | Arrow keys | pan along the ground |
@@ -358,13 +359,29 @@ fn start_drag(state: &mut EditorCamera, input: &Input<'_>, distance: f32, target
             kind,
         })
     } else if input.modifiers.alt && input.pressed_just(MouseButton::Left) {
+        // The same as the middle button, for a pad that has only one.
+        let kind = if input.modifiers.shift {
+            Kind::Pan { distance }
+        } else {
+            orbit
+        };
         Some(Drag {
             button: MouseButton::Left,
-            kind: orbit,
+            kind,
+        })
+    } else if looks_with_left(input) && input.pressed_just(MouseButton::Left) {
+        Some(Drag {
+            button: MouseButton::Left,
+            kind: Kind::Look,
         })
     } else {
         state.motion
     };
+}
+
+/// Space held: the left button looks round, as the right one does (for a pad without one).
+fn looks_with_left(input: &Input<'_>) -> bool {
+    !input.typing && input.keys.pressed(KeyCode::Space)
 }
 
 /// The cursor is held still and hidden while the mouse moves the view.

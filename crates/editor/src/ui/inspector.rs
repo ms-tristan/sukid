@@ -7,7 +7,7 @@ use sukid_shared::city::{Awning, Element};
 use sukid_shared::npc::NpcKind;
 use sukid_shared::pack::AssetKind;
 use sukid_shared::props::PropKind;
-use sukid_shared::terrain::{DEFAULT_CELL, MAX_SAMPLES, Surface};
+use sukid_shared::terrain::{DEFAULT_CELL, Surface};
 
 use super::{Editor, theme, transform, widgets};
 use crate::brush::Mode as BrushMode;
@@ -81,11 +81,6 @@ fn selection(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
     match items.as_slice() {
         [] => {
             ui.heading("Nothing selected");
-            widgets::hint(
-                ui,
-                "Click something on the map, drag a box round several, or pick them in the \
-                 list below.",
-            );
         }
         [single] if editor.document.contains(*single) => one(ui, editor, *single),
         [_] => {}
@@ -117,10 +112,6 @@ fn one(ui: &mut egui::Ui, editor: &mut Editor<'_>, chosen: Selection) {
 fn many(ui: &mut egui::Ui, editor: &mut Editor<'_>, items: &[Selection]) {
     ui.heading(format!("{} things selected", items.len()));
     widgets::hint(ui, &breakdown(items));
-    widgets::hint(
-        ui,
-        "They move and turn together. Shift+click adds or removes one; Esc selects nothing.",
-    );
     limitation_hints(ui, editor, items);
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
@@ -424,18 +415,12 @@ fn terrain_brush(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
             "Ctrl+click on the map picks the height under the mouse.",
         );
     }
-    widgets::hint(
-        ui,
-        "[ and ] resize the brush. Hold the left mouse button to paint.",
-    );
 }
 
 fn add_terrain(editor: &mut Editor<'_>) {
     editor.document.checkpoint_now();
     match editor.document.add_terrain(DEFAULT_CELL) {
-        Ok(()) => editor
-            .status
-            .say("Terrain added: pick the Terrain tool (2) to shape it"),
+        Ok(()) => {}
         Err(error) => editor.status.complain(error.to_string()),
     }
 }
@@ -477,10 +462,7 @@ fn map(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
 fn assets_section(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
     ui.label("Imported assets");
     if editor.document.assets.is_empty() {
-        widgets::hint(
-            ui,
-            "None: File > Import asset... brings in a model or a texture.",
-        );
+        widgets::hint(ui, "None");
         return;
     }
     let total: usize = editor
@@ -492,7 +474,7 @@ fn assets_section(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
     widgets::hint(
         ui,
         &format!(
-            "{} files, {:.1} MB: every player downloads them (compressed) when joining.",
+            "{} files, {:.1} MB",
             editor.document.assets.len(),
             total as f32 / 1_000_000.0
         ),
@@ -541,7 +523,6 @@ fn terrain_section(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
         terrain.cell(),
         terrain.highest()
     ));
-    widgets::hint(ui, &format!("At most {MAX_SAMPLES} samples per map."));
     ui.horizontal_wrapped(|ui| {
         if ui
             .button("Drop props on the ground")
@@ -569,11 +550,7 @@ fn problems(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
             check_map(editor);
         }
         if !editor.problems.checked {
-            widgets::hint(ui, "Not checked yet: saving checks it too.");
             return;
-        }
-        if editor.problems.list.is_empty() {
-            ui.label(RichText::new("Nothing wrong found.").color(theme::OK));
         }
         let mut go_to = None;
         for problem in &editor.problems.list {
@@ -603,10 +580,6 @@ fn problems(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
 
 fn outliner(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
     widgets::section(ui, "Everything on the map", |ui| {
-        widgets::hint(
-            ui,
-            "Click to select, Shift+click to add, double-click to go there.",
-        );
         let counts = (
             editor.document.map.elements.len(),
             editor.document.map.props.len(),

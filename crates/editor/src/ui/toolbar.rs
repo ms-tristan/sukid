@@ -291,7 +291,7 @@ fn problems_badge(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
         .filter(|problem| problem.severity == Severity::Error)
         .count();
     let (text, color) = match (editor.problems.list.len(), errors) {
-        (0, _) => ("Map is sound".to_owned(), theme::OK),
+        (0, _) => return,
         (n, 0) => (format!("{n} to look at"), theme::WARNING),
         (n, _) => (format!("{n} problems"), theme::ERROR),
     };

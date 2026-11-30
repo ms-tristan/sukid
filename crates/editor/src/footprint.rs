@@ -2,7 +2,8 @@
 
 use bevy::math::Vec2;
 use sukid_shared::city::{
-    Bench, CouncilPalace, Element, HOUSE_DEPTH, Rooftops, Row, TownHall, turn_by,
+    Bench, CouncilPalace, Element, Fountain, HOUSE_DEPTH, Lantern, Rooftops, Row, Stall, TownHall,
+    Tree, turn_by,
 };
 
 /// The ground an element covers.
@@ -141,11 +142,19 @@ pub fn row(start: Vec2, end: Vec2, facing: Vec2) -> Footprint {
 
 /// The footprint of a monument whose front is at (`x`, `z`) and which extends back from it: it
 /// turns around its middle.
-fn monument(x: f32, z: f32, (width, depth): (f32, f32), yaw: f32) -> Footprint {
+fn monument(x: f32, z: f32, (width, depth): (f32, f32), yaw: f32, scale: f32) -> Footprint {
     Footprint::Turned {
         center: Vec2::new(x, z - depth / 2.0),
-        half: Vec2::new(width, depth) / 2.0,
+        half: Vec2::new(width, depth) * scale / 2.0,
         yaw,
+    }
+}
+
+/// The footprint of something round of `radius` meters, made `scale` times bigger.
+fn disc(center: Vec2, radius: f32, scale: f32) -> Footprint {
+    Footprint::Disc {
+        center,
+        radius: radius * scale,
     }
 }
 
@@ -157,12 +166,16 @@ pub fn of(element: &Element) -> Option<Footprint> {
             min: Vec2::new(x0.min(x1), z0.min(z1)),
             max: Vec2::new(x0.max(x1), z0.max(z1)),
         },
-        Element::TownHall(TownHall { x, z, yaw }) => {
-            monument(x, z, (TownHall::WIDTH, TownHall::DEPTH), yaw)
+        Element::TownHall(TownHall { x, z, yaw, scale }) => {
+            monument(x, z, (TownHall::WIDTH, TownHall::DEPTH), yaw, scale)
         }
-        Element::CouncilPalace(CouncilPalace { x, z, yaw }) => {
-            monument(x, z, (CouncilPalace::WIDTH, CouncilPalace::DEPTH), yaw)
-        }
+        Element::CouncilPalace(CouncilPalace { x, z, yaw, scale }) => monument(
+            x,
+            z,
+            (CouncilPalace::WIDTH, CouncilPalace::DEPTH),
+            yaw,
+            scale,
+        ),
         Element::Imported(model) => {
             let middle = model.middle();
             let size = model.size();
@@ -172,26 +185,11 @@ pub fn of(element: &Element) -> Option<Footprint> {
                 yaw: model.yaw,
             }
         }
-        Element::Fountain(fountain) => Footprint::Disc {
-            center: fountain.center,
-            radius: 7.2,
-        },
-        Element::Stall(stall) => Footprint::Disc {
-            center: stall.at,
-            radius: 2.2,
-        },
-        Element::Bench(Bench { at, .. }) => Footprint::Disc {
-            center: at,
-            radius: 1.4,
-        },
-        Element::Tree(tree) => Footprint::Disc {
-            center: tree.at,
-            radius: 0.8,
-        },
-        Element::Lantern(lantern) => Footprint::Disc {
-            center: lantern.at,
-            radius: 0.6,
-        },
+        Element::Fountain(Fountain { center, scale, .. }) => disc(center, 7.2, scale),
+        Element::Stall(Stall { at, scale, .. }) => disc(at, 2.2, scale),
+        Element::Bench(Bench { at, scale, .. }) => disc(at, 1.4, scale),
+        Element::Tree(Tree { at, scale, .. }) => disc(at, 0.8, scale),
+        Element::Lantern(Lantern { at, scale, .. }) => disc(at, 0.6, scale),
         Element::Ground
         | Element::Plaza
         | Element::Boundaries

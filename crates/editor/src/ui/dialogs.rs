@@ -351,7 +351,7 @@ fn import(
         widgets::hint(
             ui,
             &format!(
-                ".glb models (a few thousand triangles, static objects) and .png textures (at most {0} x {0} pixels, tiling)",
+                ".glb models and .png textures (at most {0} x {0} pixels)",
                 crate::document::MAX_TEXTURE_SIDE
             ),
         );
@@ -455,7 +455,14 @@ const CONTROLS: Controls = &[
                 "Orbit around the point under the mouse",
             ),
             ("Shift + middle button drag", "Pan"),
-            ("Alt + left button drag", "Orbit (no middle button)"),
+            (
+                "Alt + left button drag",
+                "Orbit (no middle button); with Shift, pan",
+            ),
+            (
+                "Space + left button drag",
+                "Look around, as the right button does (WASD fly)",
+            ),
             ("Wheel", "Zoom towards the mouse"),
             (
                 "Right button held + W A S D",

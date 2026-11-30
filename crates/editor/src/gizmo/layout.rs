@@ -2,7 +2,7 @@
 
 use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
-use sukid_shared::city::{Element, Rooftops, Row, turn_by};
+use sukid_shared::city::{Element, Rooftops, Row};
 
 use super::{Mode, drag::Grab};
 use crate::document::{Document, Edge, RowEnd, Selection, Turns};
@@ -119,15 +119,15 @@ fn single_specs(document: &Document, selection: Selection, mode: Mode, arm: f32)
             }
         }
         Mode::Scale => {
+            // Everything placed in one spot scales as a whole, by a handle at its east edge.
+            if document.scale(selection).is_some()
+                && let Some(footprint) = document.footprint(selection)
+            {
+                let east = footprint.center() + Vec2::X * footprint.radius();
+                add(Handle::Uniform, on_ground(east));
+            }
             if let Selection::Element(i) = selection {
                 match document.map.elements.get(i) {
-                    Some(Element::Imported(model)) => {
-                        let corner = Vec2::new(model.max.x, model.max.z) * model.scale;
-                        add(
-                            Handle::Uniform,
-                            on_ground(model.at + turn_by(corner, model.yaw)),
-                        );
-                    }
                     Some(Element::Row(Row { start, end, .. })) => {
                         add(Handle::RowEnd(RowEnd::Start), on_ground(*start));
                         add(Handle::RowEnd(RowEnd::End), on_ground(*end));
@@ -210,9 +210,9 @@ pub(super) fn grab(
     // A group turns from where the handle was taken, not from where it is drawn.
     grab.turned_to = (-(hit.x - anchor.x)).atan2(-(hit.z - anchor.z));
     if handle == Handle::Uniform
-        && let Some(model) = items.first().and_then(|&item| document.imported(item))
+        && let Some(scale) = items.first().and_then(|&item| document.scale(item))
     {
-        grab.scaling = Some((spec.at.xz(), model.scale));
+        grab.scaling = Some((spec.at.xz(), scale));
     }
     Some(grab)
 }
@@ -253,18 +253,18 @@ fn single_limitation(document: &Document, selection: Selection, mode: Mode) -> O
             }),
         },
         Mode::Scale => {
-            let resizable = matches!(
-                selection,
-                Selection::Element(i)
-                    if matches!(
-                        document.map.elements.get(i),
-                        Some(Element::Row(_) | Element::Rooftops(_) | Element::Imported(_))
-                    )
-            );
-            (!resizable).then(|| {
-                format!(
-                    "{name} has a fixed size: the game's code decides it (rows, rooftops and imported models resize)"
-                )
+            let resizable = document.scale(selection).is_some()
+                || matches!(
+                    selection,
+                    Selection::Element(i)
+                        if matches!(
+                            document.map.elements.get(i),
+                            Some(Element::Row(_) | Element::Rooftops(_))
+                        )
+                );
+            (!resizable).then(|| match selection {
+                Selection::Spawn(_) => format!("{name} is a point: it has no size"),
+                _ => format!("{name} can't be resized: its size is part of the game's physics"),
             })
         }
     }
@@ -409,18 +409,22 @@ mod tests {
         let (document, tree) = document_with(Element::Tree(Tree {
             at: Vec2::ZERO,
             yaw: 0.0,
+            scale: 1.0,
         }));
         assert!(limitation(&document, &[tree], Mode::Move).is_none());
         // A tree turns like anything else placed.
         assert!(limitation(&document, &[tree], Mode::Rotate).is_none());
+        // Nor does a tree have a size of its own: it scales like anything else placed.
+        assert!(limitation(&document, &[tree], Mode::Scale).is_none());
         assert!(
-            limitation(&document, &[tree], Mode::Scale)
+            limitation(&document, &[Selection::Spawn(0)], Mode::Scale)
                 .unwrap()
-                .contains("fixed size")
+                .contains("point")
         );
         let (document, bench) = document_with(Element::Bench(Bench {
             at: Vec2::ZERO,
             facing: Vec2::Y,
+            scale: 1.0,
         }));
         assert!(limitation(&document, &[bench], Mode::Rotate).is_none());
         let (document, row) = document_with(row());

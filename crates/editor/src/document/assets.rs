@@ -230,19 +230,33 @@ impl Document {
         }
     }
 
-    /// Scales an imported model (within the limits the game accepts). Returns whether it changed.
+    /// How many times bigger than it is laid out something is, if it can be scaled.
+    pub fn scale(&self, selection: Selection) -> Option<f32> {
+        match selection {
+            Selection::Element(i) => self.map.elements.get(i)?.scale(),
+            _ => None,
+        }
+    }
+
+    /// Scales what can be (within the limits the game accepts), around its middle. Returns
+    /// whether it changed.
     pub fn set_scale(&mut self, selection: Selection, scale: f32) -> bool {
         let Selection::Element(i) = selection else {
             return false;
         };
-        let Some(Element::Imported(model)) = self.map.elements.get_mut(i) else {
+        let Some(current) = self
+            .map
+            .elements
+            .get_mut(i)
+            .and_then(|element| element.scale_mut())
+        else {
             return false;
         };
         let scale = scale.clamp(*SCALES.start(), *SCALES.end());
-        if scale == model.scale {
+        if scale == *current {
             return false;
         }
-        model.scale = scale;
+        *current = scale;
         self.touch_city();
         true
     }

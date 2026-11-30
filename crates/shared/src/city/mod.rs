@@ -254,11 +254,13 @@ mod tests {
                     x,
                     z: -63.0,
                     yaw: 0.0,
+                    scale: 1.0,
                 }),
                 Element::CouncilPalace(CouncilPalace {
                     x,
                     z: -240.0,
                     yaw: 0.0,
+                    scale: 1.0,
                 }),
             ];
             frame(&map)
@@ -299,6 +301,7 @@ mod tests {
                 x: 10.0,
                 z: -240.0,
                 yaw,
+                scale: 1.0,
             })];
             frame(&map)
         };
@@ -391,12 +394,66 @@ mod tests {
     }
 
     #[test]
+    fn a_scaled_element_has_its_colliders_scaled_around_its_middle() {
+        let frame_with = |scale: f32| {
+            let mut map = Map::empty(Vec2::splat(400.0));
+            map.elements = vec![
+                Element::CouncilPalace(CouncilPalace {
+                    x: 10.0,
+                    z: -240.0,
+                    yaw: 0.0,
+                    scale,
+                }),
+                Element::Tree(Tree {
+                    at: Vec2::new(5.0, 5.0),
+                    yaw: 0.0,
+                    scale,
+                }),
+            ];
+            frame(&map)
+        };
+        let (small, big) = (frame_with(1.0).solids, frame_with(2.0).solids);
+        assert_eq!(small.len(), big.len());
+        let middle = Vec3::new(10.0, 0.0, -240.0 - CouncilPalace::DEPTH / 2.0);
+        for (a, b) in small.iter().zip(&big) {
+            match (a, b) {
+                (
+                    Solid::Block {
+                        center: a,
+                        size: sa,
+                        ..
+                    },
+                    Solid::Block {
+                        center: b,
+                        size: sb,
+                        ..
+                    },
+                ) => {
+                    assert!((*sb - *sa * 2.0).length() < 1e-3);
+                    assert!(
+                        (*b - (middle + (*a - middle) * 2.0)).length() < 1e-3,
+                        "{a} {b}"
+                    );
+                }
+                (Solid::Cylinder { radius: a, .. }, Solid::Cylinder { radius: b, .. }) => {
+                    assert!((b - a * 2.0).abs() < 1e-4);
+                }
+                (Solid::Box { half: a, .. }, Solid::Box { half: b, .. }) => {
+                    assert!((*b - *a * 2.0).length() < 1e-4);
+                }
+                _ => panic!("{a:?} became {b:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn the_town_square_keeps_its_monuments_in_the_middle() {
         let map = Map::town_square();
         assert!(map.elements.contains(&Element::TownHall(TownHall {
             x: 0.0,
             z: -63.0,
             yaw: 0.0,
+            scale: 1.0,
         })));
         assert!(
             map.elements
@@ -404,6 +461,7 @@ mod tests {
                     x: 0.0,
                     z: -240.0,
                     yaw: 0.0,
+                    scale: 1.0,
                 }))
         );
     }

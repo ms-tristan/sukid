@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::city::{Paint, Shape};
 
-use super::Build;
+use super::{Build, one};
 use crate::city::builder::CityBuilder;
 
 /// North of the square, the town hall. Its ground floor has a vaulted
@@ -24,6 +24,9 @@ pub struct TownHall {
     /// How far it is turned around its middle, in radians (see [`CityBuilder::turn`]).
     #[serde(default)]
     pub yaw: f32,
+    /// How many times bigger than it is laid out (see [`SCALES`]).
+    #[serde(default = "one")]
+    pub scale: f32,
 }
 
 impl TownHall {
@@ -48,7 +51,11 @@ impl Build for TownHall {
     fn build(&self, b: &mut CityBuilder) {
         // Laid out around x = 0, turned around its middle.
         b.shift(Vec2::new(self.x, 0.0));
-        b.turn(self.yaw, Vec2::new(0.0, self.z - TownHall::DEPTH / 2.0));
+        b.place(
+            self.yaw,
+            self.scale,
+            Vec2::new(0.0, self.z - TownHall::DEPTH / 2.0),
+        );
         let z = self.z;
         b.prop("town_hall", Transform::from_xyz(0.0, 0.0, z));
         // A statue big enough to be read from the square, sixty metres below
@@ -209,6 +216,9 @@ pub struct CouncilPalace {
     /// How far it is turned around its middle, in radians (see [`CityBuilder::turn`]).
     #[serde(default)]
     pub yaw: f32,
+    /// How many times bigger than it is laid out (see [`SCALES`]).
+    #[serde(default = "one")]
+    pub scale: f32,
 }
 
 impl CouncilPalace {
@@ -221,8 +231,9 @@ impl Build for CouncilPalace {
     fn build(&self, b: &mut CityBuilder) {
         // Laid out around x = 0, turned around its middle.
         b.shift(Vec2::new(self.x, 0.0));
-        b.turn(
+        b.place(
             self.yaw,
+            self.scale,
             Vec2::new(0.0, self.z - CouncilPalace::DEPTH / 2.0),
         );
         let g = b.group(Transform::from_xyz(0.0, 0.0, self.z));

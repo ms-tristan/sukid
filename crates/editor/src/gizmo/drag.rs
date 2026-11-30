@@ -120,15 +120,16 @@ pub(super) fn plan(
         Handle::Ring => turn(grab, document, hit, at, free_angle),
         Handle::Uniform => {
             let (from, scale) = grab.scaling?;
-            let model = document.imported(*grab.items.first()?)?;
-            let reach = from.distance(model.at);
+            let item = *grab.items.first()?;
+            let origin = document.position(item)?.xz();
+            let reach = from.distance(origin);
             if reach < 0.1 {
                 return None;
             }
-            let new = (scale * target_xz.distance(model.at) / reach).clamp(0.05, 50.0);
+            let new = (scale * target_xz.distance(origin) / reach).clamp(0.05, 50.0);
             // Round to a hundredth: a scale is read and typed by people.
             let new = (new * 100.0).round() / 100.0;
-            ((new - model.scale).abs() > 1e-4).then_some(Edit::Scale(new))
+            ((new - document.scale(item)?).abs() > 1e-4).then_some(Edit::Scale(new))
         }
         Handle::RowEnd(end) => {
             let index = element_index(grab)?;
@@ -454,6 +455,7 @@ mod tests {
         let bench = document.add_element(Element::Bench(sukid_shared::city::Bench {
             at: Vec2::ZERO,
             facing: Vec2::Y,
+            scale: 1.0,
         }));
         let grab = grab(Handle::Ring, bench, &document, 5.0);
         // The mouse is off to one side, and the bench follows it.
@@ -628,6 +630,7 @@ mod tests {
         let tree = document.add_element(Element::Tree(sukid_shared::city::Tree {
             at: Vec2::new(5.0, 5.0),
             yaw: 0.0,
+            scale: 1.0,
         }));
         let grab = group_grab(Handle::RowEnd(RowEnd::End), &[row, tree], &document, 5.0);
         assert_eq!(

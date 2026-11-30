@@ -14,7 +14,7 @@ pub use drop_tower::{DROP_LEDGE_TOP, DROP_TOWER_TOP, DropTower};
 pub use ground::{Boundaries, Ground, Plaza};
 pub use horizon::Horizon;
 pub use house::{Rooftops, Row};
-pub use imported::{Imported, SCALES};
+pub use imported::Imported;
 pub use monuments::{CouncilPalace, TownHall};
 pub use street_furniture::{Awning, Bench, Fountain, Lantern, Stall, Tree};
 pub use training_yard::{
@@ -26,6 +26,14 @@ use bevy::math::Vec2;
 use serde::{Deserialize, Serialize};
 
 use super::builder::CityBuilder;
+
+/// How many times bigger than it is laid out an element may be made, at most and at least.
+pub const SCALES: core::ops::RangeInclusive<f32> = 0.05..=50.0;
+
+/// The scale of an element that doesn't say (the files written before it existed).
+fn one() -> f32 {
+    1.0
+}
 
 /// How an element adds itself to the city.
 trait Build {
@@ -94,6 +102,28 @@ impl Element {
             | Self::Tree(Tree { yaw, .. })
             | Self::Lantern(Lantern { yaw, .. })
             | Self::Imported(Imported { yaw, .. }) => Some(yaw),
+            _ => None,
+        }
+    }
+
+    /// How many times bigger than it is laid out an element is made, if it can be: everything
+    /// placed in one spot can. Rows and blocks of rooftops are resized through their own geometry.
+    pub fn scale(&self) -> Option<f32> {
+        let mut copy = *self;
+        copy.scale_mut().map(|scale| *scale)
+    }
+
+    /// The same, to change it.
+    pub fn scale_mut(&mut self) -> Option<&mut f32> {
+        match self {
+            Self::TownHall(TownHall { scale, .. })
+            | Self::CouncilPalace(CouncilPalace { scale, .. })
+            | Self::Fountain(Fountain { scale, .. })
+            | Self::Stall(Stall { scale, .. })
+            | Self::Bench(Bench { scale, .. })
+            | Self::Tree(Tree { scale, .. })
+            | Self::Lantern(Lantern { scale, .. })
+            | Self::Imported(Imported { scale, .. }) => Some(scale),
             _ => None,
         }
     }

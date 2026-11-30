@@ -216,6 +216,7 @@ mod tests {
         let tree = doc.add_element(Element::Tree(Tree {
             at: Vec2::new(5.0, 5.0),
             yaw: 0.0,
+            scale: 1.0,
         }));
         let cat = doc.add_creature(NpcKind::Cat, Vec2::new(8.0, 8.0), 0.0);
         doc.translate_many(&[prop, tree, cat], Vec2::new(2.0, -3.0));
@@ -235,6 +236,7 @@ mod tests {
         let tree = doc.add_element(Element::Tree(Tree {
             at: Vec2::new(15.0, 5.0),
             yaw: 0.0,
+            scale: 1.0,
         }));
         let moved = doc.rotate_many(&[a, b, tree], Vec2::new(15.0, 0.0), core::f32::consts::PI);
         assert_eq!(moved, 3);

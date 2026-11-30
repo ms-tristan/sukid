@@ -151,7 +151,10 @@ fn interact(
     let (camera, camera_transform, orbit) = *camera;
     // A click that moves the camera (right button, or Alt with the left) isn't for the tools.
     let modifiers = Modifiers::read(&keys);
-    let moving_camera = orbit.is_moving() || mouse.pressed(MouseButton::Right) || modifiers.alt;
+    // The keys that make the left button move the camera too.
+    let space = keys.pressed(KeyCode::Space) && !ui.typing;
+    let moving_camera =
+        orbit.is_moving() || mouse.pressed(MouseButton::Right) || modifiers.alt || space;
     let pressed = mouse.just_pressed(MouseButton::Left) && !ui.over_ui && !moving_camera;
     let held = mouse.pressed(MouseButton::Left);
     if !held {
@@ -516,7 +519,6 @@ fn control_keys(
         redo_selection(document, selected, status);
     } else if keys.letter('a') {
         selected.replace(document.everything());
-        status.say(format!("{} things selected", selected.len()));
     } else if keys.letter('d') && !selected.is_empty() {
         duplicate_selection(document, selected, status);
     } else if keys.letter('c') && !selected.is_empty() {

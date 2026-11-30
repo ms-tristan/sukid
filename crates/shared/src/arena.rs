@@ -638,6 +638,7 @@ mod tests {
             Element::Tree(Tree {
                 at: Vec2::new(20.0, 8.0),
                 yaw: 0.0,
+                scale: 1.0,
             }),
             Element::Row(Row {
                 start: Vec2::new(-30.0, -40.0),

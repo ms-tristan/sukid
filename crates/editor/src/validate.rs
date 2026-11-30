@@ -151,6 +151,7 @@ mod tests {
         map.elements.push(Element::Tree(Tree {
             at: Vec2::new(20.0, 20.0),
             yaw: 0.0,
+            scale: 1.0,
         }));
         map.creatures.push(sukid_shared::map::Creature {
             kind: NpcKind::Cat,

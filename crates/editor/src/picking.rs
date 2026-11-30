@@ -178,6 +178,7 @@ mod tests {
         let tree = document.add_element(Element::Tree(Tree {
             at: Vec2::new(5.0, 5.0),
             yaw: 0.0,
+            scale: 1.0,
         }));
         let crate_ = document.add_prop(PropKind::Crate, Vec2::new(5.0, 5.0), 0.0);
         let ray = down(5.0, 5.0);
@@ -199,6 +200,7 @@ mod tests {
         let tree = document.add_element(Element::Tree(Tree {
             at: Vec2::new(6.0, 8.0),
             yaw: 0.0,
+            scale: 1.0,
         }));
         // A view from above: the screen is the ground plane, in decimeters.
         let project = |p: Vec3| Some(Vec2::new(p.x, p.z) * 10.0);
@@ -230,6 +232,7 @@ mod tests {
         let tree = document.add_element(Element::Tree(Tree {
             at: Vec2::new(10.0, 10.0),
             yaw: 0.0,
+            scale: 1.0,
         }));
         let ray = down(10.0, 10.0);
         assert_eq!(pick(&document, ray, ground_hit(None, ray)), Some(tree));

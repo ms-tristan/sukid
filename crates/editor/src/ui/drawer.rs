@@ -84,10 +84,7 @@ pub fn show(
                         }
                         widgets::section(ui, category.label(), |ui| {
                             if category == Category::Imported && entries.is_empty() {
-                                widgets::hint(
-                                    ui,
-                                    "Nothing yet: File > Import asset... brings in a .glb model or a .png texture.",
-                                );
+                                widgets::hint(ui, "File > Import asset...");
                             }
                             grid(ui, &entries, editor, pictures);
                         });
@@ -264,9 +261,6 @@ fn choose(entry: Entry, present: bool, editor: &mut Editor<'_>) {
             brush.mode = BrushMode::Paint;
             brush.surface = Surface::Custom(n);
             *editor.tool = Tool::Terrain;
-            editor
-                .status
-                .say("Painting with it: hold the left button on the terrain");
         }
         Gesture::Point | Gesture::Line | Gesture::Rectangle => {
             *editor.tool = Tool::Place(entry);

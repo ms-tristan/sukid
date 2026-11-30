@@ -30,6 +30,7 @@ fn slope() -> Map {
         Element::Tree(Tree {
             at: Vec2::new(30.0, 20.0),
             yaw: 0.0,
+            scale: 1.0,
         }),
     ];
     map.creatures = vec![Creature {

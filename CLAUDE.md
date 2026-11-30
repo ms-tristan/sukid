@@ -24,7 +24,7 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
 ```sh
 cargo run -p sukid_server                     # 0.0.0.0:7777, UDP game + TCP tokens
 cargo run -p sukid_client                     # menu; `-- --connect` joins 127.0.0.1:7777
-cargo run -p sukid_editor                     # map editor; `-- <map.ron>` opens a map
+cargo run -p sukid_editor                     # map editor; `-- <map>` opens a .sukmap or .ron map
 cargo test --workspace                        # unit + end-to-end (real sockets on localhost)
 cargo test -p sukid_client --test end_to_end  # end-to-end only
 cargo clippy --workspace --all-targets -- -D warnings
@@ -65,7 +65,7 @@ README).
 - **No `unsafe`** (`unsafe_code = "forbid"` in the workspace lints).
 - **MSRV is `rust-version` in `Cargo.toml` (1.97.1)**: CI checks it, don't use newer std APIs.
 - **The terrain is part of the map.** `Map::terrain` is a grid of heights (cm, never below the old
-  flat floor at 0, at most `MAX_SAMPLES`: the map travels in the connect token's 64 KiB response).
+  flat floor at 0, at most `MAX_SAMPLES`; each cell also says what it is painted with).
   Only `Arena` reads it for the rules (`floor`, `ground`, `ground_normal`, `surface_below`), and
   its triangles are the collision shape (`Arena::relief`, a body of its own: a compound can't hold
   a mesh) and the drawn mesh, so they can't disagree. What the city builds stands on the ground
@@ -74,8 +74,9 @@ README).
 - **The map is data, not a global.** `Map` (RON, `crates/shared/maps/`) is a resource; `LoadMap`
   inserts it with the `Arena` built from it, and editing it rebuilds the arena (and the server's
   city body, the client's scenery). Rules take `&Arena` / `Res<Arena>`; tests use
-  `Map::empty` when the city doesn't matter. The server sends its map with the connect token: the
-  client never loads its own.
+  `Map::empty` when the city doesn't matter. The server sends its map as a `MapPack` (`pack.rs`: the
+  RON plus the assets it brings, deflated) right after the connect token, as a blob: the client
+  never loads its own.
 - **The editor is an interface, not a rules engine.** A new kind of prop, item, creature or element
   gets its card in `crates/editor/src/catalog.rs` (and a pictogram in `ui/icons.rs` if it isn't a
   prop or a creature), and an element its `footprint.rs` entry. What can't be moved, turned or

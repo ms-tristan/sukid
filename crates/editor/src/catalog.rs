@@ -255,20 +255,41 @@ impl Entry {
                 x: at.x,
                 z: at.y,
                 yaw,
+                scale: 1.0,
             }),
             Self::CouncilPalace => Element::CouncilPalace(CouncilPalace {
                 x: at.x,
                 z: at.y,
                 yaw,
+                scale: 1.0,
             }),
-            Self::Tree => Element::Tree(Tree { at, yaw }),
-            Self::Lantern { lit } => Element::Lantern(Lantern { at, lit, yaw }),
+            Self::Tree => Element::Tree(Tree {
+                at,
+                yaw,
+                scale: 1.0,
+            }),
+            Self::Lantern { lit } => Element::Lantern(Lantern {
+                at,
+                lit,
+                yaw,
+                scale: 1.0,
+            }),
             Self::Bench => Element::Bench(Bench {
                 at,
                 facing: facing(yaw),
+                scale: 1.0,
             }),
-            Self::Stall(awning) => Element::Stall(Stall { at, awning, yaw }),
-            Self::Fountain => Element::Fountain(Fountain { center: at, yaw }),
+            Self::Stall(awning) => Element::Stall(Stall {
+                at,
+                awning,
+                yaw,
+                scale: 1.0,
+            }),
+            Self::Fountain => Element::Fountain(Fountain {
+                center: at,
+                yaw,
+                scale: 1.0,
+            }),
             _ => return None,
         })
     }

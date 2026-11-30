@@ -296,8 +296,8 @@ impl Document {
                 (block.x1 - block.x0).abs(),
                 (block.z1 - block.z0).abs(),
             )),
-            Some(Element::Imported(model)) => Size::Uniform(model.scale),
-            _ => Size::Fixed,
+            Some(element) => element.scale().map_or(Size::Fixed, Size::Uniform),
+            None => Size::Fixed,
         }
     }
 
@@ -317,7 +317,7 @@ impl Document {
                 self.set_edge(index, Edge::East, block.x0 + area.x);
                 self.set_edge(index, Edge::South, block.z0 + area.y);
             }
-            (Some(Element::Imported(_)), Size::Uniform(scale)) => {
+            (Some(_), Size::Uniform(scale)) => {
                 self.set_scale(selection, scale);
             }
             _ => {}
@@ -673,8 +673,14 @@ mod tests {
         let tree = doc.add_element(Element::Tree(Tree {
             at: Vec2::ZERO,
             yaw: 0.0,
+            scale: 1.0,
         }));
-        assert_eq!(doc.size(tree), Size::Fixed);
+        // Everything placed in one spot scales as a whole; a spawn point has no size.
+        assert_eq!(doc.size(tree), Size::Uniform(1.0));
+        doc.set_size(tree, Size::Uniform(2.5));
+        assert_eq!(doc.size(tree), Size::Uniform(2.5));
+        doc.set_size(tree, Size::Uniform(1_000.0));
+        assert_eq!(doc.size(tree), Size::Uniform(50.0));
         assert_eq!(doc.size(Selection::Spawn(0)), Size::Fixed);
     }
 
@@ -698,14 +704,17 @@ mod tests {
             x: 0.0,
             z: -100.0,
             yaw: 0.0,
+            scale: 1.0,
         }));
         let tree = doc.add_element(Element::Tree(Tree {
             at: Vec2::new(5.0, 5.0),
             yaw: 0.0,
+            scale: 1.0,
         }));
         let bench = doc.add_element(Element::Bench(Bench {
             at: Vec2::new(8.0, 8.0),
             facing: Vec2::Y,
+            scale: 1.0,
         }));
         for thing in [palace, tree, bench] {
             assert_eq!(doc.turns(thing), Some(Turns::Free));
@@ -734,6 +743,7 @@ mod tests {
         let tree = doc.add_element(Element::Tree(Tree {
             at: Vec2::ZERO,
             yaw: 0.0,
+            scale: 1.0,
         }));
         let copy = doc.paste_one(doc.copy_of(tree).unwrap());
         assert_eq!(doc.position(tree), doc.position(copy));
