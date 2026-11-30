@@ -15,12 +15,10 @@ use crate::city::builder::CityBuilder;
 /// the last one opening onto the balcony where the statue stands; the stair turrets on the corners lead up to it.
 /// The sizes below mirror the Blender model, for the colliders.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(from = "MonumentFile<TownHall>")]
 pub struct TownHall {
-    /// Where the middle of its passage is along `x`: 0, the middle of the town square, unless the
-    /// map says otherwise.
-    #[serde(default)]
-    pub x: f32,
-    pub z: f32,
+    /// Where the middle of its front stands on the ground plane.
+    pub at: Vec2,
     /// How far it is turned around its middle, in radians (see [`CityBuilder::turn`]).
     #[serde(default)]
     pub yaw: f32,
@@ -50,13 +48,13 @@ impl TownHall {
 impl Build for TownHall {
     fn build(&self, b: &mut CityBuilder) {
         // Laid out around x = 0, turned around its middle.
-        b.shift(Vec2::new(self.x, 0.0));
+        b.shift(Vec2::new(self.at.x, 0.0));
         b.place(
             self.yaw,
             self.scale,
-            Vec2::new(0.0, self.z - TownHall::DEPTH / 2.0),
+            Vec2::new(0.0, self.at.y - TownHall::DEPTH / 2.0),
         );
-        let z = self.z;
+        let z = self.at.y;
         b.prop("town_hall", Transform::from_xyz(0.0, 0.0, z));
         // A statue big enough to be read from the square, sixty metres below
         b.prop(
@@ -94,7 +92,7 @@ impl TownHall {
     /// The great hall on the last storey: its floor, walls, galleries and
     /// staircases are walkable, and a few lights hang inside. Sizes mirror the Blender model.
     fn great_hall(&self, b: &mut CityBuilder) {
-        let g = b.group(Transform::from_xyz(0.0, 0.0, self.z));
+        let g = b.group(Transform::from_xyz(0.0, 0.0, self.at.y));
         let (w, d, h) = (Self::WIDTH, Self::DEPTH, Self::HALL_HEIGHT);
         let (floor, wall) = (Self::HALL_FLOOR, Self::WALL);
         let mid = floor + h / 2.0;
@@ -208,11 +206,10 @@ impl TownHall {
 /// The Council palace, at the end of the north avenue: a nave, two spired towers and a central spire that
 /// dominate the whole city.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(from = "MonumentFile<CouncilPalace>")]
 pub struct CouncilPalace {
-    /// Where the middle of its nave is along `x`: 0 unless the map says otherwise.
-    #[serde(default)]
-    pub x: f32,
-    pub z: f32,
+    /// Where the middle of its front stands on the ground plane.
+    pub at: Vec2,
     /// How far it is turned around its middle, in radians (see [`CityBuilder::turn`]).
     #[serde(default)]
     pub yaw: f32,
@@ -230,13 +227,13 @@ impl CouncilPalace {
 impl Build for CouncilPalace {
     fn build(&self, b: &mut CityBuilder) {
         // Laid out around x = 0, turned around its middle.
-        b.shift(Vec2::new(self.x, 0.0));
+        b.shift(Vec2::new(self.at.x, 0.0));
         b.place(
             self.yaw,
             self.scale,
-            Vec2::new(0.0, self.z - CouncilPalace::DEPTH / 2.0),
+            Vec2::new(0.0, self.at.y - CouncilPalace::DEPTH / 2.0),
         );
-        let g = b.group(Transform::from_xyz(0.0, 0.0, self.z));
+        let g = b.group(Transform::from_xyz(0.0, 0.0, self.at.y));
         let stone = Paint::Stone;
         let slate = Paint::Slate;
         // The nave and its roof
@@ -380,5 +377,47 @@ impl Build for CouncilPalace {
             Transform::from_xyz(0.0, 65.0 + 36.0, -30.0)
                 .with_rotation(Quat::from_rotation_y(TAU / 16.0)),
         );
+    }
+}
+
+/// A monument as the files write it: placed by `at`, or as they did before (`x` and `z`).
+#[derive(Deserialize)]
+struct MonumentFile<T> {
+    at: Option<Vec2>,
+    #[serde(default)]
+    x: f32,
+    z: Option<f32>,
+    #[serde(default)]
+    yaw: f32,
+    #[serde(default = "one")]
+    scale: f32,
+    #[serde(skip)]
+    _monument: core::marker::PhantomData<T>,
+}
+
+impl<T> MonumentFile<T> {
+    fn place(&self) -> Vec2 {
+        self.at
+            .unwrap_or_else(|| Vec2::new(self.x, self.z.unwrap_or(0.0)))
+    }
+}
+
+impl From<MonumentFile<TownHall>> for TownHall {
+    fn from(file: MonumentFile<TownHall>) -> Self {
+        Self {
+            at: file.place(),
+            yaw: file.yaw,
+            scale: file.scale,
+        }
+    }
+}
+
+impl From<MonumentFile<CouncilPalace>> for CouncilPalace {
+    fn from(file: MonumentFile<CouncilPalace>) -> Self {
+        Self {
+            at: file.place(),
+            yaw: file.yaw,
+            scale: file.scale,
+        }
     }
 }

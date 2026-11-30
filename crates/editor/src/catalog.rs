@@ -5,7 +5,6 @@
 //! its card to the drawer, as long as it is listed here.
 
 use bevy::math::Vec2;
-use sukid_shared::city::turn_by;
 use sukid_shared::city::{
     Awning, Bench, CouncilPalace, Element, Fountain, Lantern, Stall, TownHall, Tree,
 };
@@ -252,14 +251,12 @@ impl Entry {
     pub fn element(self, at: Vec2, yaw: f32) -> Option<Element> {
         Some(match self {
             Self::TownHall => Element::TownHall(TownHall {
-                x: at.x,
-                z: at.y,
+                at,
                 yaw,
                 scale: 1.0,
             }),
             Self::CouncilPalace => Element::CouncilPalace(CouncilPalace {
-                x: at.x,
-                z: at.y,
+                at,
                 yaw,
                 scale: 1.0,
             }),
@@ -276,7 +273,7 @@ impl Entry {
             }),
             Self::Bench => Element::Bench(Bench {
                 at,
-                facing: facing(yaw),
+                yaw,
                 scale: 1.0,
             }),
             Self::Stall(awning) => Element::Stall(Stall {
@@ -286,7 +283,7 @@ impl Entry {
                 scale: 1.0,
             }),
             Self::Fountain => Element::Fountain(Fountain {
-                center: at,
+                at,
                 yaw,
                 scale: 1.0,
             }),
@@ -306,11 +303,6 @@ impl Entry {
             _ => None,
         }
     }
-}
-
-/// The direction on the ground plane after turning by `yaw` from `+z`.
-pub fn facing(yaw: f32) -> Vec2 {
-    turn_by(Vec2::Y, yaw)
 }
 
 #[cfg(test)]
@@ -354,14 +346,5 @@ mod tests {
                 Gesture::Line | Gesture::Rectangle => assert!(entry.element(at, 0.0).is_none()),
             }
         }
-    }
-
-    #[test]
-    fn facings_turn_by_any_angle() {
-        let close = |a: Vec2, b: Vec2| assert!(a.distance(b) < 1e-5, "{a} {b}");
-        close(facing(0.0), Vec2::Y);
-        close(facing(core::f32::consts::FRAC_PI_2), Vec2::X);
-        close(facing(core::f32::consts::PI), Vec2::NEG_Y);
-        close(facing(core::f32::consts::FRAC_PI_4), Vec2::ONE.normalize());
     }
 }

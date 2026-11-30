@@ -352,6 +352,24 @@ mod tests {
     }
 
     #[test]
+    fn elements_written_before_they_shared_their_fields_still_open() {
+        use crate::city::Element;
+        let old = "#![enable(unwrap_variant_newtypes)]
+            (seed: 1, half_extent: (100.0, 100.0), spawns: [(0.0, 0.0, 0.0)], props: [],
+            elements: [TownHall(x: 3.0, z: -63.0), CouncilPalace(z: -240.0),
+                       Fountain(center: (30.0, 0.0)), Bench(at: (1.0, 2.0), facing: (1.0, 0.0))])";
+        let map = Map::from_ron(old).unwrap();
+        let poses: Vec<_> = map.elements.iter().map(|e| e.pose().unwrap()).collect();
+        assert_eq!(poses[0].ground_position(), Vec2::new(3.0, -63.0));
+        assert_eq!(poses[1].ground_position(), Vec2::new(0.0, -240.0));
+        assert_eq!(poses[2].ground_position(), Vec2::new(30.0, 0.0));
+        // A bench that faced `+x` is turned a quarter, as its angle says now.
+        assert!((poses[3].yaw - core::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        assert!(matches!(map.elements[3], Element::Bench(_)));
+        assert_eq!(Map::from_ron(&map.to_ron().unwrap()).unwrap(), map);
+    }
+
+    #[test]
     fn maps_written_before_poses_still_open() {
         let old = "(seed: 1, half_extent: (10.0, 10.0), spawns: [(1.0, 2.0, 3.0)], elements: [],
             props: [(kind: Crate, position: (4.0, 5.0, 6.0), yaw: 0.5)],

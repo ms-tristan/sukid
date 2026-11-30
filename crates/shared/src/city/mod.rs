@@ -252,14 +252,12 @@ mod tests {
             let mut map = Map::empty(Vec2::splat(400.0));
             map.elements = vec![
                 Element::TownHall(TownHall {
-                    x,
-                    z: -63.0,
+                    at: Vec2::new(x, -63.0),
                     yaw: 0.0,
                     scale: 1.0,
                 }),
                 Element::CouncilPalace(CouncilPalace {
-                    x,
-                    z: -240.0,
+                    at: Vec2::new(x, -240.0),
                     yaw: 0.0,
                     scale: 1.0,
                 }),
@@ -299,8 +297,7 @@ mod tests {
         let frame_with = |yaw: f32| {
             let mut map = Map::empty(Vec2::splat(400.0));
             map.elements = vec![Element::CouncilPalace(CouncilPalace {
-                x: 10.0,
-                z: -240.0,
+                at: Vec2::new(10.0, -240.0),
                 yaw,
                 scale: 1.0,
             })];
@@ -400,8 +397,7 @@ mod tests {
             let mut map = Map::empty(Vec2::splat(400.0));
             map.elements = vec![
                 Element::CouncilPalace(CouncilPalace {
-                    x: 10.0,
-                    z: -240.0,
+                    at: Vec2::new(10.0, -240.0),
                     yaw: 0.0,
                     scale,
                 }),
@@ -451,16 +447,14 @@ mod tests {
     fn the_town_square_keeps_its_monuments_in_the_middle() {
         let map = Map::town_square();
         assert!(map.elements.contains(&Element::TownHall(TownHall {
-            x: 0.0,
-            z: -63.0,
+            at: Vec2::new(0.0, -63.0),
             yaw: 0.0,
             scale: 1.0,
         })));
         assert!(
             map.elements
                 .contains(&Element::CouncilPalace(CouncilPalace {
-                    x: 0.0,
-                    z: -240.0,
+                    at: Vec2::new(0.0, -240.0),
                     yaw: 0.0,
                     scale: 1.0,
                 }))

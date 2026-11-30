@@ -531,7 +531,7 @@ mod tests {
         let mut document = Document::blank(Vec2::splat(100.0), false);
         let bench = document.add_element(Element::Bench(sukid_shared::city::Bench {
             at: Vec2::ZERO,
-            facing: Vec2::Y,
+            yaw: 0.0,
             scale: 1.0,
         }));
         let grab = grab(Handle::Ring, bench, &document, 5.0);
@@ -544,8 +544,7 @@ mod tests {
         let Element::Bench(turned) = document.map.elements[1] else {
             unreachable!()
         };
-        assert!(turned.facing.distance(Vec2::Y) > 0.5, "{}", turned.facing);
-        assert!((turned.facing.length() - 1.0).abs() < 1e-4);
+        assert!(turned.yaw.abs() > 0.5, "{}", turned.yaw);
     }
 
     #[test]

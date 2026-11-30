@@ -504,8 +504,7 @@ mod tests {
     fn everything_placed_turns_by_any_angle_around_its_middle() {
         let mut doc = document();
         let palace = doc.add_element(Element::CouncilPalace(CouncilPalace {
-            x: 0.0,
-            z: -100.0,
+            at: Vec2::new(0.0, -100.0),
             yaw: 0.0,
             scale: 1.0,
         }));
@@ -516,7 +515,7 @@ mod tests {
         }));
         let bench = doc.add_element(Element::Bench(Bench {
             at: Vec2::new(8.0, 8.0),
-            facing: Vec2::Y,
+            yaw: 0.0,
             scale: 1.0,
         }));
         for thing in [palace, tree, bench] {

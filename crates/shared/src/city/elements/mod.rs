@@ -28,7 +28,7 @@ pub use training_yard::{
 use bevy::math::Vec2;
 use serde::{Deserialize, Serialize};
 
-use super::builder::{CityBuilder, turn_by};
+use super::builder::CityBuilder;
 use crate::pose::{Freedom, Pose};
 
 pub use crate::pose::SCALES;
@@ -71,59 +71,54 @@ pub enum Element {
 }
 
 impl Element {
-    /// Where the element stands on the ground plane, if it's built in one place: it is lifted to
-    /// the height of the ground there. Houses and rooftops follow the ground one by one instead.
-    pub fn anchor(&self) -> Option<Vec2> {
+    /// What every element placed in one spot has: where it stands on the ground plane, how far it
+    /// is turned around its middle (radians) and how many times bigger than it is laid out (see
+    /// [`SCALES`]). Rows of houses and blocks of rooftops are shaped by their own geometry instead.
+    fn spot_mut(&mut self) -> Option<(&mut Vec2, &mut f32, &mut f32)> {
         match self {
-            Self::TownHall(TownHall { x, z, .. })
-            | Self::CouncilPalace(CouncilPalace { x, z, .. }) => Some(Vec2::new(*x, *z)),
-            Self::Fountain(Fountain { center: at, .. })
-            | Self::Stall(Stall { at, .. })
-            | Self::Bench(Bench { at, .. })
-            | Self::Tree(Tree { at, .. })
-            | Self::Lantern(Lantern { at, .. })
-            | Self::Imported(Imported { at, .. }) => Some(*at),
+            Self::TownHall(e) => Some((&mut e.at, &mut e.yaw, &mut e.scale)),
+            Self::CouncilPalace(e) => Some((&mut e.at, &mut e.yaw, &mut e.scale)),
+            Self::Fountain(e) => Some((&mut e.at, &mut e.yaw, &mut e.scale)),
+            Self::Stall(e) => Some((&mut e.at, &mut e.yaw, &mut e.scale)),
+            Self::Bench(e) => Some((&mut e.at, &mut e.yaw, &mut e.scale)),
+            Self::Tree(e) => Some((&mut e.at, &mut e.yaw, &mut e.scale)),
+            Self::Lantern(e) => Some((&mut e.at, &mut e.yaw, &mut e.scale)),
+            Self::Imported(e) => Some((&mut e.at, &mut e.yaw, &mut e.scale)),
             _ => None,
         }
     }
 
+    /// Where the element stands on the ground plane, if it's built in one place: it is lifted to
+    /// the height of the ground there. Houses and rooftops follow the ground one by one instead.
+    pub fn anchor(&self) -> Option<Vec2> {
+        self.pose().map(|pose| pose.ground_position())
+    }
+
     /// How the element stands, if it is built in one place: its anchor, and its turn and size.
-    /// Rows of houses and blocks of rooftops are shaped by their own geometry instead.
     pub fn pose(&self) -> Option<Pose> {
-        let at = self.anchor()?;
-        let yaw = match self {
-            // A bench faces a direction, not an angle.
-            Self::Bench(bench) => bench.facing.x.atan2(bench.facing.y),
-            _ => self.yaw().unwrap_or(0.0),
-        };
+        let mut copy = *self;
+        let (at, yaw, scale) = copy.spot_mut()?;
         Some(Pose {
-            yaw,
-            scale: self.scale().unwrap_or(1.0),
-            ..Pose::on_ground(at)
+            yaw: *yaw,
+            scale: *scale,
+            ..Pose::on_ground(*at)
         })
     }
 
     /// What can be changed of its pose.
     pub fn freedom(&self) -> Freedom {
-        if self.anchor().is_some() {
+        if self.pose().is_some() {
             Freedom::STANDING
         } else {
             Freedom::PLACED
         }
     }
 
-    /// Stands the element as `pose` says, as far as it is free to: where, how turned, how big.
+    /// Stands the element as `pose` says: where, how turned, how big.
     pub fn set_pose(&mut self, pose: Pose) {
-        self.set_anchor(pose.ground_position());
-        match self {
-            Self::Bench(bench) => bench.facing = turn_by(Vec2::Y, pose.yaw),
-            _ => {
-                if let Some(yaw) = self.yaw_mut() {
-                    *yaw = pose.yaw;
-                }
-            }
-        }
-        if let Some(scale) = self.scale_mut() {
+        if let Some((at, yaw, scale)) = self.spot_mut() {
+            *at = pose.ground_position();
+            *yaw = pose.yaw;
             *scale = pose.scale.clamp(*SCALES.start(), *SCALES.end());
         }
     }
@@ -142,72 +137,16 @@ impl Element {
                 *z1 += by.y;
             }
             element => {
-                if let Some(at) = element.anchor() {
-                    element.set_anchor(at + by);
+                if let Some((at, _, _)) = element.spot_mut() {
+                    *at += by;
                 }
             }
         }
     }
 
-    /// Moves what is built in one place, so that it stands at `at`.
-    pub fn set_anchor(&mut self, at: Vec2) {
-        match self {
-            Self::TownHall(TownHall { x, z, .. })
-            | Self::CouncilPalace(CouncilPalace { x, z, .. }) => {
-                (*x, *z) = (at.x, at.y);
-            }
-            Self::Fountain(Fountain { center, .. }) => *center = at,
-            Self::Stall(Stall { at: here, .. })
-            | Self::Bench(Bench { at: here, .. })
-            | Self::Tree(Tree { at: here, .. })
-            | Self::Lantern(Lantern { at: here, .. })
-            | Self::Imported(Imported { at: here, .. }) => *here = at,
-            _ => {}
-        }
-    }
-
-    /// How far an element is turned around its middle, in radians, if it has a yaw of its own:
-    /// everything placed in one place does. Rows, benches and blocks of rooftops are turned
-    /// through their own geometry instead.
-    pub fn yaw(&self) -> Option<f32> {
-        let mut copy = *self;
-        copy.yaw_mut().map(|yaw| *yaw)
-    }
-
-    /// The same, to change it.
-    pub fn yaw_mut(&mut self) -> Option<&mut f32> {
-        match self {
-            Self::TownHall(TownHall { yaw, .. })
-            | Self::CouncilPalace(CouncilPalace { yaw, .. })
-            | Self::Fountain(Fountain { yaw, .. })
-            | Self::Stall(Stall { yaw, .. })
-            | Self::Tree(Tree { yaw, .. })
-            | Self::Lantern(Lantern { yaw, .. })
-            | Self::Imported(Imported { yaw, .. }) => Some(yaw),
-            _ => None,
-        }
-    }
-
-    /// How many times bigger than it is laid out an element is made, if it can be: everything
-    /// placed in one spot can. Rows and blocks of rooftops are resized through their own geometry.
+    /// How many times bigger than it is laid out an element is made, if it can be.
     pub fn scale(&self) -> Option<f32> {
-        let mut copy = *self;
-        copy.scale_mut().map(|scale| *scale)
-    }
-
-    /// The same, to change it.
-    pub fn scale_mut(&mut self) -> Option<&mut f32> {
-        match self {
-            Self::TownHall(TownHall { scale, .. })
-            | Self::CouncilPalace(CouncilPalace { scale, .. })
-            | Self::Fountain(Fountain { scale, .. })
-            | Self::Stall(Stall { scale, .. })
-            | Self::Bench(Bench { scale, .. })
-            | Self::Tree(Tree { scale, .. })
-            | Self::Lantern(Lantern { scale, .. })
-            | Self::Imported(Imported { scale, .. }) => Some(scale),
-            _ => None,
-        }
+        self.pose().map(|pose| pose.scale)
     }
 
     pub(super) fn build(&self, b: &mut CityBuilder) {

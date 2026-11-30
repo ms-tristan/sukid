@@ -76,7 +76,8 @@ impl Build for Lantern {
 /// An octagonal fountain with a basin on a column.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Fountain {
-    pub center: Vec2,
+    #[serde(alias = "center")]
+    pub at: Vec2,
     /// How far it is turned around its middle, in radians (see [`CityBuilder::turn`]).
     #[serde(default)]
     pub yaw: f32,
@@ -87,12 +88,9 @@ pub struct Fountain {
 
 impl Build for Fountain {
     fn build(&self, b: &mut CityBuilder) {
-        b.place(self.yaw, self.scale, self.center);
-        let g = b.prop(
-            "fountain",
-            Transform::from_xyz(self.center.x, 0.0, self.center.y),
-        );
-        b.round_solid(self.center, FOUNTAIN_RADIUS);
+        b.place(self.yaw, self.scale, self.at);
+        let g = b.prop("fountain", Transform::from_xyz(self.at.x, 0.0, self.at.y));
+        b.round_solid(self.at, FOUNTAIN_RADIUS);
         // Around the rims of the upper bowl and of the basin.
         for (radius, height, count) in FOUNTAIN_RIMS {
             for i in 0..count {
@@ -148,9 +146,11 @@ impl Build for Stall {
 
 /// A stone bench, facing `facing`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(from = "BenchFile")]
 pub struct Bench {
     pub at: Vec2,
-    pub facing: Vec2,
+    /// Which way it faces, around the vertical axis, in radians (0 faces `+z`).
+    pub yaw: f32,
     /// How many times bigger than it is laid out (see [`SCALES`]).
     #[serde(default = "one")]
     pub scale: f32,
@@ -160,7 +160,31 @@ impl Build for Bench {
     fn build(&self, b: &mut CityBuilder) {
         b.place(0.0, self.scale, self.at);
         let t = Transform::from_xyz(self.at.x, 0.15, self.at.y)
-            .with_rotation(Quat::from_rotation_y(self.facing.x.atan2(self.facing.y)));
+            .with_rotation(Quat::from_rotation_y(self.yaw));
         b.prop("bench", t);
+    }
+}
+
+/// A bench as the files write it: with an angle, or as they did before it (a direction).
+#[derive(Deserialize)]
+struct BenchFile {
+    at: Vec2,
+    yaw: Option<f32>,
+    facing: Option<Vec2>,
+    #[serde(default = "one")]
+    scale: f32,
+}
+
+impl From<BenchFile> for Bench {
+    fn from(file: BenchFile) -> Self {
+        let yaw = file
+            .yaw
+            .or_else(|| file.facing.map(|f| f.x.atan2(f.y)))
+            .unwrap_or(0.0);
+        Self {
+            at: file.at,
+            yaw,
+            scale: file.scale,
+        }
     }
 }

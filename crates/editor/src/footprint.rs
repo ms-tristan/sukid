@@ -143,9 +143,9 @@ pub fn row(start: Vec2, end: Vec2, facing: Vec2) -> Footprint {
 
 /// The footprint of a monument whose front is at (`x`, `z`) and which extends back from it: it
 /// turns around its middle.
-fn monument(x: f32, z: f32, (width, depth): (f32, f32), yaw: f32, scale: f32) -> Footprint {
+fn monument(at: Vec2, (width, depth): (f32, f32), yaw: f32, scale: f32) -> Footprint {
     Footprint::Turned {
-        center: Vec2::new(x, z - depth / 2.0),
+        center: Vec2::new(at.x, at.y - depth / 2.0),
         half: Vec2::new(width, depth) * scale / 2.0,
         yaw,
     }
@@ -167,16 +167,12 @@ pub fn of(element: &Element) -> Option<Footprint> {
             min: Vec2::new(x0.min(x1), z0.min(z1)),
             max: Vec2::new(x0.max(x1), z0.max(z1)),
         },
-        Element::TownHall(TownHall { x, z, yaw, scale }) => {
-            monument(x, z, (TownHall::WIDTH, TownHall::DEPTH), yaw, scale)
+        Element::TownHall(TownHall { at, yaw, scale }) => {
+            monument(at, (TownHall::WIDTH, TownHall::DEPTH), yaw, scale)
         }
-        Element::CouncilPalace(CouncilPalace { x, z, yaw, scale }) => monument(
-            x,
-            z,
-            (CouncilPalace::WIDTH, CouncilPalace::DEPTH),
-            yaw,
-            scale,
-        ),
+        Element::CouncilPalace(CouncilPalace { at, yaw, scale }) => {
+            monument(at, (CouncilPalace::WIDTH, CouncilPalace::DEPTH), yaw, scale)
+        }
         Element::Imported(model) => {
             let middle = model.middle();
             let size = model.size();
@@ -186,7 +182,7 @@ pub fn of(element: &Element) -> Option<Footprint> {
                 yaw: model.yaw,
             }
         }
-        Element::Fountain(Fountain { center, scale, .. }) => disc(center, FOUNTAIN_RADIUS, scale),
+        Element::Fountain(Fountain { at, scale, .. }) => disc(at, FOUNTAIN_RADIUS, scale),
         Element::Stall(Stall { at, scale, .. }) => disc(at, STALL_HALF.length(), scale),
         Element::Bench(Bench { at, scale, .. }) => disc(at, BENCH_RADIUS, scale),
         Element::Tree(Tree { at, scale, .. }) => disc(at, TREE_RADIUS, scale),

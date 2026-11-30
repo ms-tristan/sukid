@@ -463,7 +463,7 @@ mod tests {
         );
         let (document, bench) = document_with(Element::Bench(Bench {
             at: Vec2::ZERO,
-            facing: Vec2::Y,
+            yaw: 0.0,
             scale: 1.0,
         }));
         assert!(limitation(&document, &[bench], Mode::Rotate).is_none());
