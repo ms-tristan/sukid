@@ -28,10 +28,10 @@ use crate::terrain::Terrain;
 use builder::CityBuilder;
 pub use builder::{Solid, turn_by};
 pub use elements::{
-    Awning, BENCH_RADIUS, Bench, CouncilPalace, DROP_LEDGE_TOP, DROP_TOWER_TOP, Element,
+    Awning, BENCH_RADIUS, Bench, CouncilPalace, DROP_LEDGE_TOP, DROP_TOWER_TOP, DropTower, Element,
     FOUNTAIN_RADIUS, Fountain, GENTLE_RAMP_DEGREES, Imported, LANTERN_RADIUS, Lantern, Rooftops,
     Row, SCALES, STALL_HALF, STEEP_RAMP_DEGREES, Stall, TRAINING_WALL_HEIGHTS, TREE_RADIUS,
-    TownHall, Tree, gentle_ramp, steep_ramp, training_wall_foot,
+    TownHall, TrainingYard, Tree, gentle_ramp, steep_ramp, training_wall_foot,
 };
 
 // The town square's dimensions, which its landmarks are laid out for.
@@ -198,6 +198,52 @@ mod tests {
         let mut canvas = WithHouses(houses, 0);
         assert_eq!(build(&map, &mut canvas).solids, frame(&map).solids);
         assert!(canvas.1 > 200, "only {} models", canvas.1);
+    }
+
+    /// A solid moved by `by` on the ground plane.
+    fn moved_in_plane(solid: Solid, by: Vec2) -> Solid {
+        match solid {
+            Solid::Box {
+                center,
+                half,
+                base,
+                yaw,
+            } => Solid::Box {
+                center: center + by,
+                half,
+                base,
+                yaw,
+            },
+            Solid::Cylinder {
+                center,
+                radius,
+                base,
+            } => Solid::Cylinder {
+                center: center + by,
+                radius,
+                base,
+            },
+            Solid::Block { center, size, yaw } => Solid::Block {
+                center: center + Vec3::new(by.x, 0.0, by.y),
+                size,
+                yaw,
+            },
+            Solid::Ramp {
+                center,
+                half,
+                low,
+                high,
+                rises,
+                base,
+            } => Solid::Ramp {
+                center: center + by,
+                half,
+                low,
+                high,
+                rises,
+                base,
+            },
+        }
     }
 
     /// A solid moved `dx` meters along `x`.
@@ -440,6 +486,33 @@ mod tests {
                 }
                 _ => panic!("{a:?} became {b:?}"),
             }
+        }
+    }
+
+    #[test]
+    fn the_drop_tower_and_the_training_yard_move_with_their_element() {
+        let frame_with = |tower: Vec2, yard: Vec2| {
+            let mut map = Map::empty(Vec2::splat(400.0));
+            map.elements = vec![
+                Element::DropTower(DropTower { at: tower }),
+                Element::TrainingYard(TrainingYard { at: yard }),
+            ];
+            frame(&map)
+        };
+        let home = frame_with(DropTower::default().at, TrainingYard::default().at);
+        let by = Vec2::new(12.0, -7.0);
+        let away = frame_with(
+            DropTower::default().at + by,
+            TrainingYard::default().at + by,
+        );
+        assert!(home.solids.len() > 50);
+        assert_eq!(home.solids.len(), away.solids.len());
+        for (a, b) in home.solids.iter().zip(&away.solids) {
+            let moved_by = |dx: f32, dz: f32| moved_in_plane(*a, Vec2::new(dx, dz));
+            assert_eq!(moved_by(by.x, by.y), *b);
+        }
+        for (a, b) in home.perches.iter().zip(&away.perches) {
+            assert!((*a + Vec3::new(by.x, 0.0, by.y)).distance(*b) < 1e-3);
         }
     }
 

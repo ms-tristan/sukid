@@ -7,6 +7,8 @@
 
 use bevy::prelude::*;
 
+use serde::{Deserialize, Serialize};
+
 use super::Build;
 use crate::city::Paint;
 use crate::city::builder::{CityBuilder, Group, RampSize};
@@ -63,10 +65,36 @@ fn ramp_ends(degrees: f32, rise: f32, z: f32) -> (Vec3, Vec3) {
     )
 }
 
-pub struct TrainingYard;
+/// Where the middle of the training yard is, as the town square lays it out.
+const ANCHOR: Vec2 = Vec2::new(46.5, -6.0);
+
+/// The walls and ramps to practise on: laid out for the town square, and moved with `at`, the
+/// middle of the yard.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TrainingYard {
+    #[serde(default = "anchor")]
+    pub at: Vec2,
+}
+
+fn anchor() -> Vec2 {
+    ANCHOR
+}
+
+impl Default for TrainingYard {
+    /// Where the town square has it.
+    fn default() -> Self {
+        Self { at: ANCHOR }
+    }
+}
+
+impl TrainingYard {
+    /// The ground it covers around `at`: from the corner to the corner, as it is laid out.
+    pub const EXTENT: (Vec2, Vec2) = (Vec2::new(-6.5, -24.0), Vec2::new(6.5, 24.0));
+}
 
 impl Build for TrainingYard {
     fn build(&self, b: &mut CityBuilder) {
+        b.shift(self.at - ANCHOR);
         let g = Group::WORLD;
         for (index, height) in TRAINING_WALL_HEIGHTS.into_iter().enumerate() {
             let foot = training_wall_foot(index);

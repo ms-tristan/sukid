@@ -2,9 +2,9 @@
 
 use bevy::math::Vec2;
 use sukid_shared::city::{
-    BENCH_RADIUS, Bench, CouncilPalace, Element, FOUNTAIN_RADIUS, Fountain, HOUSE_DEPTH,
-    LANTERN_RADIUS, Lantern, Rooftops, Row, STALL_HALF, Stall, TREE_RADIUS, TownHall, Tree,
-    turn_by,
+    BENCH_RADIUS, Bench, CouncilPalace, DropTower, Element, FOUNTAIN_RADIUS, Fountain, HOUSE_DEPTH,
+    LANTERN_RADIUS, Lantern, Rooftops, Row, STALL_HALF, Stall, TREE_RADIUS, TownHall, TrainingYard,
+    Tree, turn_by,
 };
 
 /// The ground an element covers.
@@ -151,6 +151,15 @@ fn monument(at: Vec2, (width, depth): (f32, f32), yaw: f32, scale: f32) -> Footp
     }
 }
 
+/// The footprint of a laid-out piece of the city that stands at `at`, as far from it as `extent`
+/// says: from one corner to the other.
+fn around(at: Vec2, (min, max): (Vec2, Vec2)) -> Footprint {
+    Footprint::Rect {
+        min: at + min,
+        max: at + max,
+    }
+}
+
 /// The footprint of something round of `radius` meters, made `scale` times bigger.
 fn disc(center: Vec2, radius: f32, scale: f32) -> Footprint {
     Footprint::Disc {
@@ -187,12 +196,9 @@ pub fn of(element: &Element) -> Option<Footprint> {
         Element::Bench(Bench { at, scale, .. }) => disc(at, BENCH_RADIUS, scale),
         Element::Tree(Tree { at, scale, .. }) => disc(at, TREE_RADIUS, scale),
         Element::Lantern(Lantern { at, scale, .. }) => disc(at, LANTERN_RADIUS, scale),
-        Element::Ground
-        | Element::Plaza
-        | Element::Boundaries
-        | Element::Horizon
-        | Element::DropTower
-        | Element::TrainingYard => return None,
+        Element::DropTower(DropTower { at }) => around(at, DropTower::EXTENT),
+        Element::TrainingYard(TrainingYard { at }) => around(at, TrainingYard::EXTENT),
+        Element::Ground | Element::Plaza | Element::Boundaries | Element::Horizon => return None,
     })
 }
 

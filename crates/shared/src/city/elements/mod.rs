@@ -29,13 +29,20 @@ use bevy::math::Vec2;
 use serde::{Deserialize, Serialize};
 
 use super::builder::CityBuilder;
-use crate::pose::{Freedom, Pose};
+use crate::pose::{Freedom, Pose, Turns};
 
 pub use crate::pose::SCALES;
 
 /// The scale of an element that doesn't say (the files written before it existed).
 fn one() -> f32 {
     1.0
+}
+
+/// What an element placed in one spot lets be changed of how it stands.
+struct Spot<'a> {
+    at: &'a mut Vec2,
+    yaw: Option<&'a mut f32>,
+    scale: Option<&'a mut f32>,
 }
 
 /// How an element adds itself to the city.
@@ -55,8 +62,8 @@ pub enum Element {
     Plaza,
     Boundaries,
     Horizon,
-    DropTower,
-    TrainingYard,
+    DropTower(DropTower),
+    TrainingYard(TrainingYard),
     TownHall(TownHall),
     CouncilPalace(CouncilPalace),
     Row(Row),
@@ -71,19 +78,40 @@ pub enum Element {
 }
 
 impl Element {
-    /// What every element placed in one spot has: where it stands on the ground plane, how far it
-    /// is turned around its middle (radians) and how many times bigger than it is laid out (see
-    /// [`SCALES`]). Rows of houses and blocks of rooftops are shaped by their own geometry instead.
-    fn spot_mut(&mut self) -> Option<(&mut Vec2, &mut f32, &mut f32)> {
+    /// What every element placed in one spot has: where it stands on the ground plane, and, for
+    /// most, how far it is turned around its middle (radians) and how many times bigger than it
+    /// is laid out (see [`SCALES`]). Rows of houses and blocks of rooftops are shaped by their own
+    /// geometry instead.
+    fn spot_mut(&mut self) -> Option<Spot<'_>> {
+        macro_rules! turning {
+            ($e:expr) => {
+                Spot {
+                    at: &mut $e.at,
+                    yaw: Some(&mut $e.yaw),
+                    scale: Some(&mut $e.scale),
+                }
+            };
+        }
         match self {
-            Self::TownHall(e) => Some((&mut e.at, &mut e.yaw, &mut e.scale)),
-            Self::CouncilPalace(e) => Some((&mut e.at, &mut e.yaw, &mut e.scale)),
-            Self::Fountain(e) => Some((&mut e.at, &mut e.yaw, &mut e.scale)),
-            Self::Stall(e) => Some((&mut e.at, &mut e.yaw, &mut e.scale)),
-            Self::Bench(e) => Some((&mut e.at, &mut e.yaw, &mut e.scale)),
-            Self::Tree(e) => Some((&mut e.at, &mut e.yaw, &mut e.scale)),
-            Self::Lantern(e) => Some((&mut e.at, &mut e.yaw, &mut e.scale)),
-            Self::Imported(e) => Some((&mut e.at, &mut e.yaw, &mut e.scale)),
+            Self::TownHall(e) => Some(turning!(e)),
+            Self::CouncilPalace(e) => Some(turning!(e)),
+            Self::Fountain(e) => Some(turning!(e)),
+            Self::Stall(e) => Some(turning!(e)),
+            Self::Bench(e) => Some(turning!(e)),
+            Self::Tree(e) => Some(turning!(e)),
+            Self::Lantern(e) => Some(turning!(e)),
+            Self::Imported(e) => Some(turning!(e)),
+            // Laid out along the axes, with ramps: they only move.
+            Self::DropTower(e) => Some(Spot {
+                at: &mut e.at,
+                yaw: None,
+                scale: None,
+            }),
+            Self::TrainingYard(e) => Some(Spot {
+                at: &mut e.at,
+                yaw: None,
+                scale: None,
+            }),
             _ => None,
         }
     }
@@ -97,29 +125,37 @@ impl Element {
     /// How the element stands, if it is built in one place: its anchor, and its turn and size.
     pub fn pose(&self) -> Option<Pose> {
         let mut copy = *self;
-        let (at, yaw, scale) = copy.spot_mut()?;
+        let spot = copy.spot_mut()?;
         Some(Pose {
-            yaw: *yaw,
-            scale: *scale,
-            ..Pose::on_ground(*at)
+            yaw: spot.yaw.map_or(0.0, |yaw| *yaw),
+            scale: spot.scale.map_or(1.0, |scale| *scale),
+            ..Pose::on_ground(*spot.at)
         })
     }
 
     /// What can be changed of its pose.
     pub fn freedom(&self) -> Freedom {
-        if self.pose().is_some() {
-            Freedom::STANDING
-        } else {
-            Freedom::PLACED
+        let mut copy = *self;
+        match copy.spot_mut() {
+            Some(spot) => Freedom {
+                turn: spot.yaw.map(|_| Turns::Free),
+                scale: spot.scale.is_some(),
+                ..Freedom::PLACED
+            },
+            None => Freedom::PLACED,
         }
     }
 
-    /// Stands the element as `pose` says: where, how turned, how big.
+    /// Stands the element as `pose` says, as far as it is free to: where, how turned, how big.
     pub fn set_pose(&mut self, pose: Pose) {
-        if let Some((at, yaw, scale)) = self.spot_mut() {
-            *at = pose.ground_position();
-            *yaw = pose.yaw;
-            *scale = pose.scale.clamp(*SCALES.start(), *SCALES.end());
+        if let Some(spot) = self.spot_mut() {
+            *spot.at = pose.ground_position();
+            if let Some(yaw) = spot.yaw {
+                *yaw = pose.yaw;
+            }
+            if let Some(scale) = spot.scale {
+                *scale = pose.scale.clamp(*SCALES.start(), *SCALES.end());
+            }
         }
     }
 
@@ -137,8 +173,8 @@ impl Element {
                 *z1 += by.y;
             }
             element => {
-                if let Some((at, _, _)) = element.spot_mut() {
-                    *at += by;
+                if let Some(spot) = element.spot_mut() {
+                    *spot.at += by;
                 }
             }
         }
@@ -159,8 +195,8 @@ impl Element {
             Self::Plaza => Plaza.build(b),
             Self::Boundaries => Boundaries.build(b),
             Self::Horizon => Horizon.build(b),
-            Self::DropTower => DropTower.build(b),
-            Self::TrainingYard => TrainingYard.build(b),
+            Self::DropTower(element) => element.build(b),
+            Self::TrainingYard(element) => element.build(b),
             Self::TownHall(element) => element.build(b),
             Self::CouncilPalace(element) => element.build(b),
             Self::Row(element) => element.build(b),

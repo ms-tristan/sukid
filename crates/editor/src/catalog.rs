@@ -6,7 +6,8 @@
 
 use bevy::math::Vec2;
 use sukid_shared::city::{
-    Awning, Bench, CouncilPalace, Element, Fountain, Lantern, Stall, TownHall, Tree,
+    Awning, Bench, CouncilPalace, DropTower, Element, Fountain, Lantern, Stall, TownHall,
+    TrainingYard, Tree,
 };
 use sukid_shared::npc::NpcKind;
 use sukid_shared::props::PropKind;
@@ -199,8 +200,8 @@ impl Entry {
             Self::Plaza => "The raised square of the town square, with its inlays and puddles.",
             Self::Boundaries => "Invisible walls at the ends of the town's avenues.",
             Self::Horizon => "The far hills and skyline around the map.",
-            Self::DropTower => "A tower to fall from, laid out for the town square.",
-            Self::TrainingYard => "Walls and ramps to practise on, laid out for the town square.",
+            Self::DropTower => "A tower to fall from. Click where its staircase starts.",
+            Self::TrainingYard => "Walls and ramps to practise on. Click where its middle stands.",
             Self::Prop(PropKind::Item(_)) => "An item lying on the ground, for players to pick up.",
             Self::Prop(PropKind::Pickup(_)) => "Supplies, which come back after being taken.",
             Self::Prop(_) => "A physical object: players push, drag and climb it.",
@@ -222,12 +223,7 @@ impl Entry {
         match self {
             Self::HouseRow => Gesture::Line,
             Self::Rooftops => Gesture::Rectangle,
-            Self::Ground
-            | Self::Plaza
-            | Self::Boundaries
-            | Self::Horizon
-            | Self::DropTower
-            | Self::TrainingYard => Gesture::Landmark,
+            Self::Ground | Self::Plaza | Self::Boundaries | Self::Horizon => Gesture::Landmark,
             _ => Gesture::Point,
         }
     }
@@ -282,6 +278,8 @@ impl Entry {
                 yaw,
                 scale: 1.0,
             }),
+            Self::DropTower => Element::DropTower(DropTower { at }),
+            Self::TrainingYard => Element::TrainingYard(TrainingYard { at }),
             Self::Fountain => Element::Fountain(Fountain {
                 at,
                 yaw,
@@ -298,8 +296,6 @@ impl Entry {
             Self::Plaza => Some(Element::Plaza),
             Self::Boundaries => Some(Element::Boundaries),
             Self::Horizon => Some(Element::Horizon),
-            Self::DropTower => Some(Element::DropTower),
-            Self::TrainingYard => Some(Element::TrainingYard),
             _ => None,
         }
     }

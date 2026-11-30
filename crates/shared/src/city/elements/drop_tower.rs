@@ -7,6 +7,8 @@
 
 use bevy::prelude::*;
 
+use serde::{Deserialize, Serialize};
+
 use super::Build;
 use crate::city::Paint;
 use crate::city::builder::{CityBuilder, Group};
@@ -35,10 +37,36 @@ pub const DROP_TOWER_TOP: Vec3 = Vec3::new(
 /// The middle of the top of the ledge.
 pub const DROP_LEDGE_TOP: Vec3 = Vec3::new(-47.5, LEDGE_SIZE.y, -18.5);
 
-pub struct DropTower;
+/// The tower to fall from: a long staircase to a platform, and a low ledge. It is laid out for
+/// the town square; `at` is the foot of its staircase, and moving it moves it all.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DropTower {
+    #[serde(default = "foot")]
+    pub at: Vec2,
+}
+
+fn foot() -> Vec2 {
+    FOOT
+}
+
+impl Default for DropTower {
+    /// Where the town square has it.
+    fn default() -> Self {
+        Self { at: FOOT }
+    }
+}
+
+impl DropTower {
+    /// The ground it covers around `at`: from the corner to the corner, as it is laid out.
+    pub const EXTENT: (Vec2, Vec2) = (
+        Vec2::new(-WIDTH / 2.0, DROP_TOWER_TOP.z - FOOT.y - PLATFORM.y / 2.0),
+        Vec2::new(DROP_LEDGE_TOP.x - FOOT.x + LEDGE_SIZE.x / 2.0 + PAD, 0.0),
+    );
+}
 
 impl Build for DropTower {
     fn build(&self, b: &mut CityBuilder) {
+        b.shift(self.at - FOOT);
         let g = Group::WORLD;
         let mut mark = MARK_EVERY;
         for step in 0..STEPS {

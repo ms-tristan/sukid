@@ -281,7 +281,7 @@ fn single_limitation(document: &Document, selection: Selection, mode: Mode) -> O
         Mode::Move => document
             .position(selection)
             .is_none()
-            .then(|| format!("{name} is laid out for the town square: it can't be moved")),
+            .then(|| format!("{name} covers the whole map: it has no place to move to")),
         Mode::Rotate => match document.turns(selection) {
             Some(Turns::Free | Turns::Quarters) => None,
             None => Some(match selection {
@@ -289,7 +289,7 @@ fn single_limitation(document: &Document, selection: Selection, mode: Mode) -> O
                 _ if document.position(selection).is_some() => {
                     format!("{name} is an area along the axes: change its size instead")
                 }
-                _ => format!("{name} is laid out for the town square: it can't be turned"),
+                _ => format!("{name} covers the whole map: it has no facing"),
             }),
         },
         Mode::Scale => {

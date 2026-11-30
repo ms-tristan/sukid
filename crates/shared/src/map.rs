@@ -160,6 +160,29 @@ impl Placement {
     }
 }
 
+/// The drop tower and the training yard were once written alone (`DropTower`), as there was only
+/// one place for each; they now say where they stand, and write `DropTower()` for the place the
+/// town square has them at.
+fn with_landmarks_placed(text: &str) -> String {
+    let mut text = text.to_owned();
+    for name in ["DropTower", "TrainingYard"] {
+        let mut from = 0;
+        while let Some(found) = text[from..].find(name) {
+            let start = from + found;
+            let end = start + name.len();
+            let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+            let alone = !word(text[..start].chars().next_back())
+                && !word(text[end..].chars().next())
+                && !text[end..].starts_with('(');
+            if alone {
+                text.insert_str(end, "()");
+            }
+            from = end;
+        }
+    }
+    text
+}
+
 /// The places to appear as the files write them: poses, or (as they did before) positions.
 fn spawns_from_file<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
@@ -230,7 +253,7 @@ impl Map {
     pub fn from_ron(text: &str) -> Result<Self, MapError> {
         let ron_options = ron::Options::default()
             .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
-        let map: Self = ron_options.from_str(text)?;
+        let map: Self = ron_options.from_str(&with_landmarks_placed(text))?;
         map.check()?;
         Ok(map)
     }
@@ -366,6 +389,20 @@ mod tests {
         // A bench that faced `+x` is turned a quarter, as its angle says now.
         assert!((poses[3].yaw - core::f32::consts::FRAC_PI_2).abs() < 1e-6);
         assert!(matches!(map.elements[3], Element::Bench(_)));
+        assert_eq!(Map::from_ron(&map.to_ron().unwrap()).unwrap(), map);
+    }
+
+    #[test]
+    fn landmarks_written_alone_are_placed_where_the_town_square_has_them() {
+        use crate::city::Element;
+        let old = "#![enable(unwrap_variant_newtypes)]
+            (seed: 1, half_extent: (100.0, 100.0), spawns: [(0.0, 0.0, 0.0)], props: [],
+             elements: [DropTower, TrainingYard, DropTower(at: (5.0, 6.0))])";
+        let map = Map::from_ron(old).unwrap();
+        let at = |e: &Element| e.pose().unwrap().ground_position();
+        assert_eq!(map.elements[0], Element::DropTower(Default::default()));
+        assert_eq!(map.elements[1], Element::TrainingYard(Default::default()));
+        assert_eq!(at(&map.elements[2]), Vec2::new(5.0, 6.0));
         assert_eq!(Map::from_ron(&map.to_ron().unwrap()).unwrap(), map);
     }
 

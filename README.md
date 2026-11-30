@@ -385,8 +385,10 @@ Things worth knowing:
 - **Terrain** is a grid of heights (at most 16,384 samples) and, for each cell, what it is painted
   with (grass, dirt, sand, rock, cobbles, flagstones, or an imported texture). Buildings, trees and lamps stand on the ground under their foot: select one
   and use *Level the ground under it* first. After sculpting, *Drop props on the ground* rests the
-  props on the new relief. The landmarks laid out for the town square (plaza, drop tower, training
-  yard) stay at the lowest ground.
+  props on the new relief. The drop tower and the training yard are laid out along the axes: they
+  can be moved (and stand on the ground under their foot) but not turned or sized. The ground, the
+  plaza, the avenue ends and the horizon cover the whole map: they are added or removed, not
+  placed.
 - **Problems** lists what a player would run into (a place to appear inside a wall, a prop under
   the ground, no ground element, a terrain that doesn't reach the map's limits). The map is checked
   on save, on open, and when asked; clicking a problem goes to it.

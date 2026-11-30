@@ -313,8 +313,8 @@ pub fn element_label(element: &Element) -> String {
         Element::Plaza => "Plaza".into(),
         Element::Boundaries => "Avenue ends".into(),
         Element::Horizon => "Horizon".into(),
-        Element::DropTower => "Drop tower".into(),
-        Element::TrainingYard => "Training yard".into(),
+        Element::DropTower(_) => "Drop tower".into(),
+        Element::TrainingYard(_) => "Training yard".into(),
         Element::TownHall(_) => "Town hall".into(),
         Element::CouncilPalace(_) => "Council palace".into(),
         Element::Row(row) => {

@@ -39,7 +39,7 @@ fn fixed(ui: &mut egui::Ui, label: &str, what: &str, reason: Option<String>) {
 fn position(ui: &mut egui::Ui, editor: &mut Editor<'_>, selection: Selection, gesture: u64) {
     let Some(at) = editor.document.position(selection) else {
         let reason = limitation(editor.document, &[selection], Mode::Move);
-        fixed(ui, "Position", "laid out for the town square", reason);
+        fixed(ui, "Position", "the whole map", reason);
         return;
     };
     // A prop is a body in space: its three coordinates are free. What stands on the ground has
