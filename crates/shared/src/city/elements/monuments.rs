@@ -25,6 +25,9 @@ pub struct TownHall {
     /// How many times bigger than it is laid out (see [`SCALES`]).
     #[serde(default = "one")]
     pub scale: f32,
+    /// How high above the ground it floats, in meters.
+    #[serde(default)]
+    pub height: f32,
 }
 
 impl TownHall {
@@ -216,6 +219,9 @@ pub struct CouncilPalace {
     /// How many times bigger than it is laid out (see [`SCALES`]).
     #[serde(default = "one")]
     pub scale: f32,
+    /// How high above the ground it floats, in meters.
+    #[serde(default)]
+    pub height: f32,
 }
 
 impl CouncilPalace {
@@ -391,6 +397,8 @@ struct MonumentFile<T> {
     yaw: f32,
     #[serde(default = "one")]
     scale: f32,
+    #[serde(default)]
+    height: f32,
     #[serde(skip)]
     _monument: core::marker::PhantomData<T>,
 }
@@ -408,6 +416,7 @@ impl From<MonumentFile<TownHall>> for TownHall {
             at: file.place(),
             yaw: file.yaw,
             scale: file.scale,
+            height: file.height,
         }
     }
 }
@@ -418,6 +427,7 @@ impl From<MonumentFile<CouncilPalace>> for CouncilPalace {
             at: file.place(),
             yaw: file.yaw,
             scale: file.scale,
+            height: file.height,
         }
     }
 }

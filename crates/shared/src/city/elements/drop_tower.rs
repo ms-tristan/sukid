@@ -43,6 +43,9 @@ pub const DROP_LEDGE_TOP: Vec3 = Vec3::new(-47.5, LEDGE_SIZE.y, -18.5);
 pub struct DropTower {
     #[serde(default = "foot")]
     pub at: Vec2,
+    /// How high above the ground it floats, in meters.
+    #[serde(default)]
+    pub height: f32,
 }
 
 fn foot() -> Vec2 {
@@ -52,7 +55,10 @@ fn foot() -> Vec2 {
 impl Default for DropTower {
     /// Where the town square has it.
     fn default() -> Self {
-        Self { at: FOOT }
+        Self {
+            at: FOOT,
+            height: 0.0,
+        }
     }
 }
 

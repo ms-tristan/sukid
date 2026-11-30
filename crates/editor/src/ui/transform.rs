@@ -44,7 +44,7 @@ fn position(ui: &mut egui::Ui, editor: &mut Editor<'_>, selection: Selection, ge
     };
     // A prop is a body in space: its three coordinates are free. What stands on the ground has
     // two, and the ground gives the third.
-    if selection.is_prop() {
+    if editor.document.freedom(selection).height {
         let mut position = at;
         let changed = widgets::row(ui, "Position", |ui| {
             let mut changed = false;

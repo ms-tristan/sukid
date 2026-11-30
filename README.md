@@ -371,8 +371,9 @@ Things worth knowing:
   lanterns, benches): its model and its colliders turn together around its middle, whatever the
   angle, and scales as a whole (a handle at its east edge, or the Transform panel) from 0.05 to 50
   times. Rows of houses turn by quarters (houses are lined up along the axes) and resize by their
-  ends; blocks of rooftops resize by their edges. Props turn about all three axes (three rings), are
-  placed anywhere in space (the Position row has `y`) and scale like the rest, their collider and
+  ends; blocks of rooftops resize by their edges. Everything with a place (buildings, rows, props, places to appear) can be put at any height: the
+  Position row has `y` and an arrow goes up, and what floats is solid from where it floats. Props
+  also turn about all three axes (three rings) and scale like the rest, their collider and
   mass with them. Creatures keep the size their behavior is made for, and the editor says so.
 - **Imported assets.** *File > Import asset* brings a `.glb` model or a `.png` texture (at most
   512 x 512) into the map. A model is a static object: solid from the box measured at import, drawn

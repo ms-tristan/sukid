@@ -160,6 +160,7 @@ mod tests {
             at: Vec2::new(20.0, 20.0),
             yaw: 0.0,
             scale: 1.0,
+            height: 0.0,
         }));
         map.creatures.push(sukid_shared::map::Creature::new(
             NpcKind::Cat,

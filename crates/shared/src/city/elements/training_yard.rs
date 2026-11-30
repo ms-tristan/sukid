@@ -74,6 +74,9 @@ const ANCHOR: Vec2 = Vec2::new(46.5, -6.0);
 pub struct TrainingYard {
     #[serde(default = "anchor")]
     pub at: Vec2,
+    /// How high above the ground it floats, in meters.
+    #[serde(default)]
+    pub height: f32,
 }
 
 fn anchor() -> Vec2 {
@@ -83,7 +86,10 @@ fn anchor() -> Vec2 {
 impl Default for TrainingYard {
     /// Where the town square has it.
     fn default() -> Self {
-        Self { at: ANCHOR }
+        Self {
+            at: ANCHOR,
+            height: 0.0,
+        }
     }
 }
 

@@ -65,6 +65,9 @@ pub struct Row {
     pub start: Vec2,
     pub end: Vec2,
     pub facing: Vec2,
+    /// How high above the ground it floats, in meters.
+    #[serde(default)]
+    pub height: f32,
 }
 
 impl Row {
@@ -104,6 +107,9 @@ pub struct Rooftops {
     pub x1: f32,
     pub z0: f32,
     pub z1: f32,
+    /// How high above the ground it floats, in meters.
+    #[serde(default)]
+    pub height: f32,
 }
 
 impl Build for Rooftops {

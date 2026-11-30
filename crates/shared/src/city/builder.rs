@@ -20,11 +20,15 @@ pub enum Solid {
         base: f32,
         /// How it is turned around the vertical axis, in radians (0 along the axes).
         yaw: f32,
+        /// How high above the ground it floats: it is solid from there, not from the ground.
+        float: f32,
     },
     Cylinder {
         center: Vec2,
         radius: f32,
         base: f32,
+        /// How high above the ground it floats: it is solid from there, not from the ground.
+        float: f32,
     },
     /// A box anywhere in space (the raised square, floors, galleries, steps).
     Block {
@@ -42,7 +46,64 @@ pub enum Solid {
         high: f32,
         rises: Vec2,
         base: f32,
+        /// How high above the ground it floats (see [`Solid::Cylinder`]).
+        float: f32,
     },
+}
+
+impl Solid {
+    /// The same obstacle, moved by `by`: along the ground, and up or down.
+    pub fn moved(self, by: Vec3) -> Self {
+        let flat = Vec2::new(by.x, by.z);
+        match self {
+            Self::Box {
+                center,
+                half,
+                base,
+                yaw,
+                float,
+            } => Self::Box {
+                center: center + flat,
+                half,
+                base: base + by.y,
+                yaw,
+                float: float + by.y,
+            },
+            Self::Cylinder {
+                center,
+                radius,
+                base,
+                float,
+            } => Self::Cylinder {
+                center: center + flat,
+                radius,
+                base: base + by.y,
+                float: float + by.y,
+            },
+            Self::Block { center, size, yaw } => Self::Block {
+                center: center + by,
+                size,
+                yaw,
+            },
+            Self::Ramp {
+                center,
+                half,
+                low,
+                high,
+                rises,
+                base,
+                float,
+            } => Self::Ramp {
+                center: center + flat,
+                half,
+                low,
+                high,
+                rises,
+                base: base + by.y,
+                float: float + by.y,
+            },
+        }
+    }
 }
 
 /// The dimensions of a ramp, in meters (see [`CityBuilder::ramp`]).
@@ -79,6 +140,8 @@ pub struct CityBuilder<'a> {
     yaw: f32,
     scale: f32,
     pivot: Vec2,
+    /// How high above the ground what is being built floats, in meters.
+    elevation: f32,
     groups: Vec<Transform>,
     pub solids: Vec<Solid>,
     /// Where birds land: high edges and rims, in world space.
@@ -96,6 +159,7 @@ impl<'a> CityBuilder<'a> {
             yaw: 0.0,
             scale: 1.0,
             pivot: Vec2::ZERO,
+            elevation: 0.0,
             groups: vec![Transform::IDENTITY],
             solids: Vec::new(),
             perches: Vec::new(),
@@ -106,9 +170,16 @@ impl<'a> CityBuilder<'a> {
         self.canvas.houses()
     }
 
+    /// What is built from now on floats `height` meters above the ground it stands on (call it
+    /// before choosing where it stands).
+    pub fn elevate(&mut self, height: f32) {
+        self.elevation = height;
+    }
+
     /// What is built from now on stands on the ground at `at` (on flat ground, nothing changes).
     pub fn stand_on_ground_at(&mut self, at: Vec2) {
-        self.lift = self.terrain.map_or(0.0, |terrain| terrain.height_at(at));
+        let ground = self.terrain.map_or(0.0, |terrain| terrain.height_at(at));
+        self.lift = ground + self.elevation;
         self.shift = Vec2::ZERO;
         self.yaw = 0.0;
         self.scale = 1.0;
@@ -131,7 +202,7 @@ impl<'a> CityBuilder<'a> {
 
     /// What is built from now on stands on the lowest ground.
     pub fn stand_on_the_floor(&mut self) {
-        self.lift = 0.0;
+        self.lift = self.elevation;
         self.shift = Vec2::ZERO;
         self.yaw = 0.0;
         self.scale = 1.0;
@@ -265,6 +336,7 @@ impl<'a> CityBuilder<'a> {
             half: half * self.scale,
             base: self.lift,
             yaw: self.yaw,
+            float: self.elevation,
         });
     }
 
@@ -313,6 +385,7 @@ impl<'a> CityBuilder<'a> {
             high,
             rises,
             base: self.lift,
+            float: self.elevation,
         });
     }
 
@@ -322,6 +395,7 @@ impl<'a> CityBuilder<'a> {
             center: self.placed(center) + self.shift,
             radius: radius * self.scale,
             base: self.lift,
+            float: self.elevation,
         });
     }
 

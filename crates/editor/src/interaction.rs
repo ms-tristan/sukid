@@ -397,7 +397,12 @@ fn place(
                     return;
                 }
                 document.checkpoint_now();
-                let row = document.add_element(Element::Row(Row { start, end, facing }));
+                let row = document.add_element(Element::Row(Row {
+                    start,
+                    end,
+                    facing,
+                    height: 0.0,
+                }));
                 selected.select(row);
             }
         },
@@ -415,6 +420,7 @@ fn place(
                     x1: max.x,
                     z0: min.y,
                     z1: max.y,
+                    height: 0.0,
                 }));
                 selected.select(block);
             }

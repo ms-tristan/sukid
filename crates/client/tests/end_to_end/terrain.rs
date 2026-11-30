@@ -32,6 +32,7 @@ fn slope() -> Map {
             at: Vec2::new(30.0, 20.0),
             yaw: 0.0,
             scale: 1.0,
+            height: 0.0,
         }),
     ];
     map.creatures = vec![Creature::new(NpcKind::Cat, Vec2::new(10.0, 10.0), 1.0)];

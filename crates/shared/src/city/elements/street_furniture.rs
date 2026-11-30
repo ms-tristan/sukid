@@ -33,6 +33,9 @@ pub struct Tree {
     /// How many times bigger than it is laid out (see [`SCALES`]).
     #[serde(default = "one")]
     pub scale: f32,
+    /// How high above the ground it floats, in meters.
+    #[serde(default)]
+    pub height: f32,
 }
 
 impl Build for Tree {
@@ -58,6 +61,9 @@ pub struct Lantern {
     /// How many times bigger than it is laid out (see [`SCALES`]).
     #[serde(default = "one")]
     pub scale: f32,
+    /// How high above the ground it floats, in meters.
+    #[serde(default)]
+    pub height: f32,
 }
 
 impl Build for Lantern {
@@ -84,6 +90,9 @@ pub struct Fountain {
     /// How many times bigger than it is laid out (see [`SCALES`]).
     #[serde(default = "one")]
     pub scale: f32,
+    /// How high above the ground it floats, in meters.
+    #[serde(default)]
+    pub height: f32,
 }
 
 impl Build for Fountain {
@@ -120,6 +129,9 @@ pub struct Stall {
     /// How many times bigger than it is laid out (see [`SCALES`]).
     #[serde(default = "one")]
     pub scale: f32,
+    /// How high above the ground it floats, in meters.
+    #[serde(default)]
+    pub height: f32,
 }
 
 impl Build for Stall {
@@ -154,6 +166,9 @@ pub struct Bench {
     /// How many times bigger than it is laid out (see [`SCALES`]).
     #[serde(default = "one")]
     pub scale: f32,
+    /// How high above the ground it floats, in meters.
+    #[serde(default)]
+    pub height: f32,
 }
 
 impl Build for Bench {
@@ -173,6 +188,8 @@ struct BenchFile {
     facing: Option<Vec2>,
     #[serde(default = "one")]
     scale: f32,
+    #[serde(default)]
+    height: f32,
 }
 
 impl From<BenchFile> for Bench {
@@ -185,6 +202,7 @@ impl From<BenchFile> for Bench {
             at: file.at,
             yaw,
             scale: file.scale,
+            height: file.height,
         }
     }
 }

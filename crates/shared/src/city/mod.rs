@@ -200,96 +200,14 @@ mod tests {
         assert!(canvas.1 > 200, "only {} models", canvas.1);
     }
 
-    /// A solid moved by `by` on the ground plane.
-    fn moved_in_plane(solid: Solid, by: Vec2) -> Solid {
-        match solid {
-            Solid::Box {
-                center,
-                half,
-                base,
-                yaw,
-            } => Solid::Box {
-                center: center + by,
-                half,
-                base,
-                yaw,
-            },
-            Solid::Cylinder {
-                center,
-                radius,
-                base,
-            } => Solid::Cylinder {
-                center: center + by,
-                radius,
-                base,
-            },
-            Solid::Block { center, size, yaw } => Solid::Block {
-                center: center + Vec3::new(by.x, 0.0, by.y),
-                size,
-                yaw,
-            },
-            Solid::Ramp {
-                center,
-                half,
-                low,
-                high,
-                rises,
-                base,
-            } => Solid::Ramp {
-                center: center + by,
-                half,
-                low,
-                high,
-                rises,
-                base,
-            },
-        }
-    }
-
     /// A solid moved `dx` meters along `x`.
     fn moved(solid: Solid, dx: f32) -> Solid {
-        match solid {
-            Solid::Box {
-                center,
-                half,
-                base,
-                yaw,
-            } => Solid::Box {
-                center: center + Vec2::new(dx, 0.0),
-                half,
-                base,
-                yaw,
-            },
-            Solid::Cylinder {
-                center,
-                radius,
-                base,
-            } => Solid::Cylinder {
-                center: center + Vec2::new(dx, 0.0),
-                radius,
-                base,
-            },
-            Solid::Block { center, size, yaw } => Solid::Block {
-                center: center + Vec3::new(dx, 0.0, 0.0),
-                size,
-                yaw,
-            },
-            Solid::Ramp {
-                center,
-                half,
-                low,
-                high,
-                rises,
-                base,
-            } => Solid::Ramp {
-                center: center + Vec2::new(dx, 0.0),
-                half,
-                low,
-                high,
-                rises,
-                base,
-            },
-        }
+        solid.moved(Vec3::new(dx, 0.0, 0.0))
+    }
+
+    /// A solid moved by `by` on the ground plane.
+    fn moved_in_plane(solid: Solid, by: Vec2) -> Solid {
+        solid.moved(Vec3::new(by.x, 0.0, by.y))
     }
 
     #[test]
@@ -301,11 +219,13 @@ mod tests {
                     at: Vec2::new(x, -63.0),
                     yaw: 0.0,
                     scale: 1.0,
+                    height: 0.0,
                 }),
                 Element::CouncilPalace(CouncilPalace {
                     at: Vec2::new(x, -240.0),
                     yaw: 0.0,
                     scale: 1.0,
+                    height: 0.0,
                 }),
             ];
             frame(&map)
@@ -346,6 +266,7 @@ mod tests {
                 at: Vec2::new(10.0, -240.0),
                 yaw,
                 scale: 1.0,
+                height: 0.0,
             })];
             frame(&map)
         };
@@ -446,11 +367,13 @@ mod tests {
                     at: Vec2::new(10.0, -240.0),
                     yaw: 0.0,
                     scale,
+                    height: 0.0,
                 }),
                 Element::Tree(Tree {
                     at: Vec2::new(5.0, 5.0),
                     yaw: 0.0,
                     scale,
+                    height: 0.0,
                 }),
             ];
             frame(&map)
@@ -494,8 +417,14 @@ mod tests {
         let frame_with = |tower: Vec2, yard: Vec2| {
             let mut map = Map::empty(Vec2::splat(400.0));
             map.elements = vec![
-                Element::DropTower(DropTower { at: tower }),
-                Element::TrainingYard(TrainingYard { at: yard }),
+                Element::DropTower(DropTower {
+                    at: tower,
+                    height: 0.0,
+                }),
+                Element::TrainingYard(TrainingYard {
+                    at: yard,
+                    height: 0.0,
+                }),
             ];
             frame(&map)
         };
@@ -517,12 +446,52 @@ mod tests {
     }
 
     #[test]
+    fn a_floating_element_is_solid_from_where_it_floats() {
+        let frame_with = |height: f32| {
+            let mut map = Map::empty(Vec2::splat(100.0));
+            map.elements = vec![
+                Element::Tree(Tree {
+                    at: Vec2::new(5.0, 5.0),
+                    yaw: 0.0,
+                    scale: 1.0,
+                    height,
+                }),
+                Element::CouncilPalace(CouncilPalace {
+                    at: Vec2::new(0.0, -60.0),
+                    yaw: 0.0,
+                    scale: 1.0,
+                    height,
+                }),
+            ];
+            frame(&map)
+        };
+        let (grounded, floating) = (frame_with(0.0), frame_with(30.0));
+        assert_eq!(grounded.solids.len(), floating.solids.len());
+        let [Solid::Cylinder { float: on, .. }, ..] = grounded.solids[..] else {
+            panic!("a tree first")
+        };
+        let [Solid::Cylinder { float, base, .. }, ..] = floating.solids[..] else {
+            panic!("a tree first")
+        };
+        // Nothing under it stops anyone: it is solid from 30 m up.
+        assert_eq!((on, float, base), (0.0, 30.0, 30.0));
+        // What a building is made of goes up with it, perches included.
+        for (a, b) in grounded.solids.iter().zip(&floating.solids).skip(1) {
+            assert_eq!(a.moved(Vec3::Y * 30.0), *b);
+        }
+        for (a, b) in grounded.perches.iter().zip(&floating.perches) {
+            assert!((*a + Vec3::Y * 30.0).distance(*b) < 1e-3);
+        }
+    }
+
+    #[test]
     fn the_town_square_keeps_its_monuments_in_the_middle() {
         let map = Map::town_square();
         assert!(map.elements.contains(&Element::TownHall(TownHall {
             at: Vec2::new(0.0, -63.0),
             yaw: 0.0,
             scale: 1.0,
+            height: 0.0,
         })));
         assert!(
             map.elements
@@ -530,6 +499,7 @@ mod tests {
                     at: Vec2::new(0.0, -240.0),
                     yaw: 0.0,
                     scale: 1.0,
+                    height: 0.0,
                 }))
         );
     }

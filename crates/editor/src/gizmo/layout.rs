@@ -86,7 +86,7 @@ fn group_specs(document: &Document, items: &[Selection], mode: Mode, arm: f32) -
             add(Handle::Free, at);
             add(Handle::AxisX, at + Vec3::X * arm);
             add(Handle::AxisZ, at + Vec3::Z * arm);
-            if items.iter().all(|item| item.is_prop()) {
+            if items.iter().all(|&item| document.freedom(item).height) {
                 add(Handle::Height, at + Vec3::Y * arm);
             }
         }
@@ -113,7 +113,7 @@ fn single_specs(document: &Document, selection: Selection, mode: Mode, arm: f32)
             add(Handle::Free, at);
             add(Handle::AxisX, at + Vec3::X * arm);
             add(Handle::AxisZ, at + Vec3::Z * arm);
-            if selection.is_prop() {
+            if document.freedom(selection).height {
                 add(Handle::Height, at + Vec3::Y * arm);
             }
         }
@@ -152,7 +152,7 @@ fn single_specs(document: &Document, selection: Selection, mode: Mode, arm: f32)
                         add(Handle::RowEnd(RowEnd::Start), on_ground(*start));
                         add(Handle::RowEnd(RowEnd::End), on_ground(*end));
                     }
-                    Some(Element::Rooftops(Rooftops { x0, x1, z0, z1 })) => {
+                    Some(Element::Rooftops(Rooftops { x0, x1, z0, z1, .. })) => {
                         let (xm, zm) = ((x0 + x1) / 2.0, (z0 + z1) / 2.0);
                         for (edge, p) in [
                             (Edge::West, Vec2::new(*x0, zm)),
@@ -322,6 +322,7 @@ mod tests {
             start: Vec2::new(0.0, 0.0),
             end: Vec2::new(20.0, 0.0),
             facing: Vec2::Y,
+            height: 0.0,
         })
     }
 
@@ -336,7 +337,7 @@ mod tests {
         };
         assert_eq!(
             handles(Mode::Move),
-            [Handle::Free, Handle::AxisX, Handle::AxisZ]
+            [Handle::Free, Handle::AxisX, Handle::AxisZ, Handle::Height]
         );
         assert_eq!(
             handles(Mode::Scale),
@@ -376,6 +377,7 @@ mod tests {
             x1: 30.0,
             z0: 0.0,
             z1: 20.0,
+            height: 0.0,
         }));
         assert_eq!(specs(&document, &[block], Mode::Scale, 5.0).len(), 8);
     }
@@ -446,6 +448,7 @@ mod tests {
             at: Vec2::ZERO,
             yaw: 0.0,
             scale: 1.0,
+            height: 0.0,
         }));
         assert!(limitation(&document, &[tree], Mode::Move).is_none());
         // A tree turns like anything else placed.
@@ -465,6 +468,7 @@ mod tests {
             at: Vec2::ZERO,
             yaw: 0.0,
             scale: 1.0,
+            height: 0.0,
         }));
         assert!(limitation(&document, &[bench], Mode::Rotate).is_none());
         let (document, row) = document_with(row());
@@ -475,6 +479,7 @@ mod tests {
             x1: 20.0,
             z0: 0.0,
             z1: 20.0,
+            height: 0.0,
         }));
         assert!(
             limitation(&document, &[roofs], Mode::Rotate)

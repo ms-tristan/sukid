@@ -171,15 +171,17 @@ fn disc(center: Vec2, radius: f32, scale: f32) -> Footprint {
 /// The footprint of an element, if it stands in one place.
 pub fn of(element: &Element) -> Option<Footprint> {
     Some(match *element {
-        Element::Row(Row { start, end, facing }) => row(start, end, facing),
-        Element::Rooftops(Rooftops { x0, x1, z0, z1 }) => Footprint::Rect {
+        Element::Row(Row {
+            start, end, facing, ..
+        }) => row(start, end, facing),
+        Element::Rooftops(Rooftops { x0, x1, z0, z1, .. }) => Footprint::Rect {
             min: Vec2::new(x0.min(x1), z0.min(z1)),
             max: Vec2::new(x0.max(x1), z0.max(z1)),
         },
-        Element::TownHall(TownHall { at, yaw, scale }) => {
+        Element::TownHall(TownHall { at, yaw, scale, .. }) => {
             monument(at, (TownHall::WIDTH, TownHall::DEPTH), yaw, scale)
         }
-        Element::CouncilPalace(CouncilPalace { at, yaw, scale }) => {
+        Element::CouncilPalace(CouncilPalace { at, yaw, scale, .. }) => {
             monument(at, (CouncilPalace::WIDTH, CouncilPalace::DEPTH), yaw, scale)
         }
         Element::Imported(model) => {
@@ -196,8 +198,8 @@ pub fn of(element: &Element) -> Option<Footprint> {
         Element::Bench(Bench { at, scale, .. }) => disc(at, BENCH_RADIUS, scale),
         Element::Tree(Tree { at, scale, .. }) => disc(at, TREE_RADIUS, scale),
         Element::Lantern(Lantern { at, scale, .. }) => disc(at, LANTERN_RADIUS, scale),
-        Element::DropTower(DropTower { at }) => around(at, DropTower::EXTENT),
-        Element::TrainingYard(TrainingYard { at }) => around(at, TrainingYard::EXTENT),
+        Element::DropTower(DropTower { at, .. }) => around(at, DropTower::EXTENT),
+        Element::TrainingYard(TrainingYard { at, .. }) => around(at, TrainingYard::EXTENT),
         Element::Ground | Element::Plaza | Element::Boundaries | Element::Horizon => return None,
     })
 }

@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 
 use super::builder::CityBuilder;
 use crate::pose::{Freedom, Pose, Turns};
+use bevy::math::Vec3;
 
 pub use crate::pose::SCALES;
 
@@ -41,6 +42,7 @@ fn one() -> f32 {
 /// What an element placed in one spot lets be changed of how it stands.
 struct Spot<'a> {
     at: &'a mut Vec2,
+    height: &'a mut f32,
     yaw: Option<&'a mut f32>,
     scale: Option<&'a mut f32>,
 }
@@ -87,6 +89,7 @@ impl Element {
             ($e:expr) => {
                 Spot {
                     at: &mut $e.at,
+                    height: &mut $e.height,
                     yaw: Some(&mut $e.yaw),
                     scale: Some(&mut $e.scale),
                 }
@@ -104,11 +107,13 @@ impl Element {
             // Laid out along the axes, with ramps: they only move.
             Self::DropTower(e) => Some(Spot {
                 at: &mut e.at,
+                height: &mut e.height,
                 yaw: None,
                 scale: None,
             }),
             Self::TrainingYard(e) => Some(Spot {
                 at: &mut e.at,
+                height: &mut e.height,
                 yaw: None,
                 scale: None,
             }),
@@ -126,18 +131,28 @@ impl Element {
     pub fn pose(&self) -> Option<Pose> {
         let mut copy = *self;
         let spot = copy.spot_mut()?;
+        // The `y` of the position is how high above the ground it floats.
         Some(Pose {
             yaw: spot.yaw.map_or(0.0, |yaw| *yaw),
             scale: spot.scale.map_or(1.0, |scale| *scale),
-            ..Pose::on_ground(*spot.at)
+            position: Vec3::new(spot.at.x, *spot.height, spot.at.y),
+            ..Pose::default()
         })
     }
 
     /// What can be changed of its pose.
     pub fn freedom(&self) -> Freedom {
+        if matches!(self, Self::Row(_) | Self::Rooftops(_)) {
+            // Shaped by their own geometry, but floating like the rest.
+            return Freedom {
+                height: true,
+                ..Freedom::PLACED
+            };
+        }
         let mut copy = *self;
         match copy.spot_mut() {
             Some(spot) => Freedom {
+                height: true,
                 turn: spot.yaw.map(|_| Turns::Free),
                 scale: spot.scale.is_some(),
                 ..Freedom::PLACED
@@ -150,6 +165,7 @@ impl Element {
     pub fn set_pose(&mut self, pose: Pose) {
         if let Some(spot) = self.spot_mut() {
             *spot.at = pose.ground_position();
+            *spot.height = pose.position.y;
             if let Some(yaw) = spot.yaw {
                 *yaw = pose.yaw;
             }
@@ -166,7 +182,7 @@ impl Element {
                 *start += by;
                 *end += by;
             }
-            Self::Rooftops(Rooftops { x0, x1, z0, z1 }) => {
+            Self::Rooftops(Rooftops { x0, x1, z0, z1, .. }) => {
                 *x0 += by.x;
                 *x1 += by.x;
                 *z0 += by.y;
@@ -185,7 +201,31 @@ impl Element {
         self.pose().map(|pose| pose.scale)
     }
 
+    /// How high above the ground the element floats, in meters, if it can: everything but the
+    /// four that cover the whole map.
+    pub fn height(&self) -> Option<f32> {
+        match self {
+            Self::Row(row) => Some(row.height),
+            Self::Rooftops(roofs) => Some(roofs.height),
+            element => element.pose().map(|pose| pose.position.y),
+        }
+    }
+
+    /// Floats the element `height` meters above the ground.
+    pub fn set_height(&mut self, height: f32) {
+        match self {
+            Self::Row(row) => row.height = height,
+            Self::Rooftops(roofs) => roofs.height = height,
+            element => {
+                if let Some(spot) = element.spot_mut() {
+                    *spot.height = height;
+                }
+            }
+        }
+    }
+
     pub(super) fn build(&self, b: &mut CityBuilder) {
+        b.elevate(self.height().unwrap_or(0.0));
         match self.anchor() {
             Some(at) => b.stand_on_ground_at(at),
             None => b.stand_on_the_floor(),

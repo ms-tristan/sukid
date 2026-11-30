@@ -19,6 +19,7 @@ impl Document {
             Slot::Element(i) => {
                 let element = self.map.elements.get(i)?;
                 let middle = footprint::of(element)?.center();
+                let floating = element.height().unwrap_or(0.0);
                 let pose = match element {
                     // A row's direction is the way its houses face.
                     Element::Row(row) => {
@@ -27,7 +28,7 @@ impl Document {
                     element => element.pose().unwrap_or_default(),
                 };
                 Pose {
-                    position: self.on_ground(middle),
+                    position: self.on_ground(middle) + Vec3::Y * floating,
                     ..pose
                 }
             }
@@ -49,6 +50,7 @@ impl Document {
             Some(Slot::Element(i)) => match &self.map.elements[i] {
                 // Houses are lined up along the axes.
                 Element::Row(_) => Freedom {
+                    height: true,
                     turn: Some(Turns::Quarters),
                     ..Freedom::PLACED
                 },
@@ -76,8 +78,14 @@ impl Document {
         let turned = free.turn.is_some() && pose.yaw != old.yaw;
         match slot {
             Slot::Element(i) => {
+                let ground = self.ground(pose.ground_position());
                 let element = &mut self.map.elements[i];
                 element.translate(moved);
+                // Moved up or down, it floats as high as it is put; moved along the ground, it
+                // keeps its height above it.
+                if pose.position.y != old.position.y {
+                    element.set_height(pose.position.y - ground);
+                }
                 // What has a pose of its own is turned and sized through it.
                 if let Some(mut own) = element.pose() {
                     if free.turn == Some(Turns::Free) {
@@ -120,8 +128,9 @@ impl Document {
             }
             Slot::Spawn(i) => {
                 let at = pose.ground_position();
+                let above = old.position.y - self.ground(old.ground_position());
                 let height = if pose.position.y == old.position.y {
-                    self.ground(at)
+                    self.ground(at) + above
                 } else {
                     pose.position.y
                 };

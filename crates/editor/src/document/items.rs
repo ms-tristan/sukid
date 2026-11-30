@@ -363,6 +363,7 @@ mod tests {
             start: Vec2::new(0.0, 0.0),
             end: Vec2::new(20.0, 0.0),
             facing: Vec2::Y,
+            height: 0.0,
         }));
         doc.rotate(row, 0.0);
         let Element::Row(rotated) = doc.map.elements[1] else {
@@ -395,6 +396,7 @@ mod tests {
             start: Vec2::new(0.0, 0.0),
             end: Vec2::new(20.0, 0.0),
             facing: Vec2::Y,
+            height: 0.0,
         }));
         assert_eq!(doc.size(row), Size::Length(20.0));
         doc.set_size(row, Size::Length(32.0));
@@ -407,6 +409,7 @@ mod tests {
             x1: 30.0,
             z0: 0.0,
             z1: 20.0,
+            height: 0.0,
         }));
         assert_eq!(doc.size(block), Size::Area(Vec2::new(30.0, 20.0)));
         doc.set_size(block, Size::Area(Vec2::new(44.0, 26.0)));
@@ -418,6 +421,7 @@ mod tests {
             at: Vec2::ZERO,
             yaw: 0.0,
             scale: 1.0,
+            height: 0.0,
         }));
         // Everything placed in one spot scales as a whole; a spawn point has no size.
         assert_eq!(doc.size(tree), Size::Uniform(1.0));
@@ -427,6 +431,46 @@ mod tests {
         assert_eq!(doc.size(tree), Size::Uniform(50.0));
         let spawn = doc.spawns().next().unwrap().0;
         assert_eq!(doc.size(spawn), Size::Fixed);
+    }
+
+    #[test]
+    fn everything_with_a_place_can_be_put_up_or_down() {
+        let mut doc = document();
+        let row = doc.add_element(Element::Row(Row {
+            start: Vec2::ZERO,
+            end: Vec2::new(20.0, 0.0),
+            facing: Vec2::Y,
+            height: 0.0,
+        }));
+        let roofs = doc.add_element(Element::Rooftops(Rooftops {
+            x0: 0.0,
+            x1: 20.0,
+            z0: 10.0,
+            z1: 30.0,
+            height: 0.0,
+        }));
+        let palace = doc.add_element(Element::CouncilPalace(CouncilPalace {
+            at: Vec2::new(0.0, -100.0),
+            yaw: 0.0,
+            scale: 1.0,
+            height: 0.0,
+        }));
+        let tower = doc.add_element(Element::DropTower(Default::default()));
+        let prop = doc.add_prop(PropKind::Crate, Vec2::new(4.0, 4.0), 0.0);
+        let spawn = doc.spawns().next().unwrap().0;
+        for thing in [row, roofs, palace, tower, prop, spawn] {
+            assert!(doc.freedom(thing).height, "{thing:?}");
+            let at = doc.position(thing).unwrap();
+            doc.set_position(thing, at + Vec3::Y * 25.0);
+            let up = doc.position(thing).unwrap();
+            assert!((up.y - at.y - 25.0).abs() < 1e-3, "{thing:?}: {at} -> {up}");
+            // Moved along the ground, it stays that high above it.
+            doc.translate(thing, Vec2::new(3.0, 0.0));
+            let aside = doc.position(thing).unwrap();
+            assert!((aside.y - up.y).abs() < 1e-3);
+        }
+        // Without the ground in the way, the map is as sound as it was.
+        assert_eq!(doc.problem(), None);
     }
 
     #[test]
@@ -457,6 +501,7 @@ mod tests {
             at: Vec2::ZERO,
             yaw: 0.0,
             scale: 1.0,
+            height: 0.0,
         }));
         assert_eq!(doc.tilt(tree), None);
     }
@@ -468,6 +513,7 @@ mod tests {
             at: Vec2::new(5.0, 5.0),
             yaw: 0.0,
             scale: 1.0,
+            height: 0.0,
         }));
         let first = doc.add_prop(PropKind::Crate, Vec2::new(1.0, 1.0), 0.0);
         let second = doc.add_prop(PropKind::Barrel, Vec2::new(2.0, 2.0), 0.0);
@@ -507,16 +553,19 @@ mod tests {
             at: Vec2::new(0.0, -100.0),
             yaw: 0.0,
             scale: 1.0,
+            height: 0.0,
         }));
         let tree = doc.add_element(Element::Tree(Tree {
             at: Vec2::new(5.0, 5.0),
             yaw: 0.0,
             scale: 1.0,
+            height: 0.0,
         }));
         let bench = doc.add_element(Element::Bench(Bench {
             at: Vec2::new(8.0, 8.0),
             yaw: 0.0,
             scale: 1.0,
+            height: 0.0,
         }));
         for thing in [palace, tree, bench] {
             assert_eq!(doc.turns(thing), Some(crate::document::Turns::Free));
@@ -548,6 +597,7 @@ mod tests {
             at: Vec2::ZERO,
             yaw: 0.0,
             scale: 1.0,
+            height: 0.0,
         }));
         let copy = doc.paste_one(doc.copy_of(tree).unwrap());
         assert_eq!(doc.position(tree), doc.position(copy));

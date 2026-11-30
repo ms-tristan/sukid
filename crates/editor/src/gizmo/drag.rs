@@ -533,6 +533,7 @@ mod tests {
             at: Vec2::ZERO,
             yaw: 0.0,
             scale: 1.0,
+            height: 0.0,
         }));
         let grab = grab(Handle::Ring, bench, &document, 5.0);
         // The mouse is off to one side, and the bench follows it.
@@ -554,6 +555,7 @@ mod tests {
             start: Vec2::ZERO,
             end: Vec2::new(20.0, 0.0),
             facing: Vec2::Y,
+            height: 0.0,
         }));
         let grab = grab(Handle::RowEnd(RowEnd::End), row, &document, 5.0);
         // The mouse is off the street: only the distance along it counts.
@@ -591,6 +593,7 @@ mod tests {
             x1: 30.0,
             z0: 0.0,
             z1: 20.0,
+            height: 0.0,
         }));
         let east = grab(Handle::Edge(Edge::East), block, &document, 5.0);
         let edit = plan(
@@ -709,11 +712,13 @@ mod tests {
             start: Vec2::ZERO,
             end: Vec2::new(20.0, 0.0),
             facing: Vec2::Y,
+            height: 0.0,
         }));
         let tree = document.add_element(Element::Tree(sukid_shared::city::Tree {
             at: Vec2::new(5.0, 5.0),
             yaw: 0.0,
             scale: 1.0,
+            height: 0.0,
         }));
         let grab = group_grab(Handle::RowEnd(RowEnd::End), &[row, tree], &document, 5.0);
         assert_eq!(

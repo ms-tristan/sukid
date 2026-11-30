@@ -22,6 +22,9 @@ pub struct Imported {
     /// How many times bigger than in its file it is (see [`super::SCALES`]).
     #[serde(default = "one")]
     pub scale: f32,
+    /// How high above the ground it floats, in meters.
+    #[serde(default)]
+    pub height: f32,
     /// The box around the model as its file lays it out, in meters (before `scale`).
     pub min: Vec3,
     pub max: Vec3,
@@ -39,6 +42,7 @@ impl Imported {
             at,
             yaw: 0.0,
             scale: 1.0,
+            height: 0.0,
             min,
             max,
             texture: None,

@@ -71,18 +71,20 @@ impl From<Solid> for Obstacle {
                 half,
                 base,
                 yaw,
+                float,
             } => flat(
                 Footprint::Box { center, half, yaw },
-                0.0,
+                float,
                 base + OBSTACLE_HEIGHT,
             ),
             Solid::Cylinder {
                 center,
                 radius,
                 base,
+                float,
             } => flat(
                 Footprint::Cylinder { center, radius },
-                0.0,
+                float,
                 base + OBSTACLE_HEIGHT,
             ),
             Solid::Block { center, size, yaw } => flat(
@@ -101,13 +103,14 @@ impl From<Solid> for Obstacle {
                 high,
                 rises,
                 base,
+                float,
             } => Self {
                 footprint: Footprint::Box {
                     center,
                     half,
                     yaw: 0.0,
                 },
-                bottom: 0.0,
+                bottom: float,
                 top: base + (low + high) / 2.0,
                 gradient: rises * (high - low) / (2.0 * half.dot(rises.abs())),
             },
@@ -431,29 +434,38 @@ fn collider(solids: &[Solid], half_extent: Vec2) -> Collider {
 
 /// Where a city collider is centered, and its collision shape.
 fn solid_collider(solid: Solid) -> (Vec3, f32, Collider) {
-    // From the lowest ground up to `base` plus the barrier.
-    let standing =
-        |center: Vec2, base: f32| Vec3::new(center.x, (base + BARRIER_HEIGHT) / 2.0, center.y);
+    // From `float` (the lowest ground, for what doesn't float) up to `base` plus the barrier.
+    let standing = |center: Vec2, base: f32, float: f32| {
+        let top = base + BARRIER_HEIGHT;
+        (
+            Vec3::new(center.x, (float + top) / 2.0, center.y),
+            top - float,
+        )
+    };
     match solid {
         Solid::Box {
             center,
             half,
             base,
             yaw,
-        } => (
-            standing(center, base),
-            yaw,
-            Collider::cuboid(2.0 * half.x, base + BARRIER_HEIGHT, 2.0 * half.y),
-        ),
+            float,
+        } => {
+            let (middle, height) = standing(center, base, float);
+            (
+                middle,
+                yaw,
+                Collider::cuboid(2.0 * half.x, height, 2.0 * half.y),
+            )
+        }
         Solid::Cylinder {
             center,
             radius,
             base,
-        } => (
-            standing(center, base),
-            0.0,
-            Collider::cylinder(radius, base + BARRIER_HEIGHT),
-        ),
+            float,
+        } => {
+            let (middle, height) = standing(center, base, float);
+            (middle, 0.0, Collider::cylinder(radius, height))
+        }
         Solid::Block { center, size, yaw } => {
             (center, yaw, Collider::cuboid(size.x, size.y, size.z))
         }
@@ -464,6 +476,7 @@ fn solid_collider(solid: Solid) -> (Vec3, f32, Collider) {
             high,
             rises,
             base,
+            float,
         } => {
             let gradient = (high - low) / (2.0 * half.dot(rises.abs()));
             let corners = [
@@ -477,7 +490,7 @@ fn solid_collider(solid: Solid) -> (Vec3, f32, Collider) {
                 .iter()
                 .flat_map(|&c| {
                     let top = base + (low + high) / 2.0 + gradient * rises.dot(c);
-                    [Vec3::new(c.x, 0.0, c.y), Vec3::new(c.x, top, c.y)]
+                    [Vec3::new(c.x, float, c.y), Vec3::new(c.x, top, c.y)]
                 })
                 .collect();
             let center = Vec3::new(center.x, 0.0, center.y);
@@ -503,6 +516,7 @@ mod tests {
             half: Vec2::new(5.0, 1.0),
             base: 0.0,
             yaw,
+            float: 0.0,
         });
         let along = turn_by(Vec2::X, yaw);
         // On its axis, 4 m from the middle, it is inside; the same point on the world's x axis is not.
@@ -650,11 +664,13 @@ mod tests {
                 at: Vec2::new(20.0, 8.0),
                 yaw: 0.0,
                 scale: 1.0,
+                height: 0.0,
             }),
             Element::Row(Row {
                 start: Vec2::new(-30.0, -40.0),
                 end: Vec2::new(-10.0, -40.0),
                 facing: Vec2::Y,
+                height: 0.0,
             }),
         ];
         Arena::new(&map)
