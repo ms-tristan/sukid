@@ -195,11 +195,17 @@ impl Document {
     /// Writes the map and its assets to `path`, which becomes the document's. The file is
     /// written beside, then moved over the old one: a crash while saving can't leave half a map.
     pub fn save(&mut self, path: &Path) -> Result<(), PackError> {
-        MapPack {
+        let pack = MapPack {
             map: self.map.clone(),
             assets: self.assets.to_vec(),
+        };
+        // A `.ron` file stays text, as the game builds one in (the town square): it can't hold
+        // assets.
+        if path.extension().is_some_and(|extension| extension == "ron") {
+            pack.save_ron(path)?;
+        } else {
+            pack.save(path)?;
         }
-        .save(path)?;
         self.path = Some(path.to_owned());
         self.saved = (self.map.clone(), self.assets.clone());
         Ok(())

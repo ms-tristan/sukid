@@ -105,6 +105,8 @@ pub enum PackError {
         "`{0}` is not a valid name for an asset: letters, digits, `.`, `_` and `-`, at most {MAX_NAME}"
     )]
     BadName(String),
+    #[error("a map that brings assets must be saved as a .sukmap pack, not as RON text")]
+    NeedsPack,
     #[error("two assets are called `{0}`")]
     Duplicate(String),
     #[error("the map uses {what} that it doesn't bring")]
@@ -225,15 +227,28 @@ impl MapPack {
         Self::from_bytes(&std::fs::read(path)?)
     }
 
+    /// Writes the map alone as RON text, all at once. Refuses a map that brings assets.
+    pub fn save_ron(&self, path: &Path) -> Result<(), PackError> {
+        if !self.assets.is_empty() {
+            return Err(PackError::NeedsPack);
+        }
+        self.check()?;
+        write_beside(path, self.map.to_ron()?.as_bytes())
+    }
+
     /// Writes the container, all at once: a file that is half written never replaces a good one.
     pub fn save(&self, path: &Path) -> Result<(), PackError> {
-        let bytes = self.to_bytes()?;
-        let mut partial = path.as_os_str().to_owned();
-        partial.push(".part");
-        std::fs::write(&partial, bytes)?;
-        std::fs::rename(&partial, path)?;
-        Ok(())
+        write_beside(path, &self.to_bytes()?)
     }
+}
+
+/// Writes beside, then moves over the old file: a crash while saving can't leave half a map.
+fn write_beside(path: &Path, bytes: &[u8]) -> Result<(), PackError> {
+    let mut partial = path.as_os_str().to_owned();
+    partial.push(".part");
+    std::fs::write(&partial, bytes)?;
+    std::fs::rename(&partial, path)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -268,6 +283,24 @@ mod tests {
             bytes.len(),
             text.len()
         );
+    }
+
+    #[test]
+    fn a_ron_file_stays_text_and_cannot_hold_assets() {
+        let folder = std::env::temp_dir().join(format!("sukid-pack-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("plain.ron");
+        let mut pack = MapPack::of(Map::empty(Vec2::splat(30.0)));
+        pack.save_ron(&path).unwrap();
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("half_extent")
+        );
+        assert_eq!(MapPack::load(&path).unwrap(), pack);
+        pack.assets.push(texture("moss.png", 4));
+        assert!(matches!(pack.save_ron(&path), Err(PackError::NeedsPack)));
+        std::fs::remove_dir_all(folder).ok();
     }
 
     #[test]
