@@ -28,9 +28,10 @@ use crate::terrain::Terrain;
 use builder::CityBuilder;
 pub use builder::{Solid, turn_by};
 pub use elements::{
-    Awning, Bench, CouncilPalace, DROP_LEDGE_TOP, DROP_TOWER_TOP, Element, Fountain,
-    GENTLE_RAMP_DEGREES, Imported, Lantern, Rooftops, Row, SCALES, STEEP_RAMP_DEGREES, Stall,
-    TRAINING_WALL_HEIGHTS, TownHall, Tree, gentle_ramp, steep_ramp, training_wall_foot,
+    Awning, BENCH_RADIUS, Bench, CouncilPalace, DROP_LEDGE_TOP, DROP_TOWER_TOP, Element,
+    FOUNTAIN_RADIUS, Fountain, GENTLE_RAMP_DEGREES, Imported, LANTERN_RADIUS, Lantern, Rooftops,
+    Row, SCALES, STALL_HALF, STEEP_RAMP_DEGREES, Stall, TRAINING_WALL_HEIGHTS, TREE_RADIUS,
+    TownHall, Tree, gentle_ramp, steep_ramp, training_wall_foot,
 };
 
 // The town square's dimensions, which its landmarks are laid out for.

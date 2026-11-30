@@ -8,6 +8,16 @@ use serde::{Deserialize, Serialize};
 use super::{Build, one};
 use crate::city::builder::CityBuilder;
 
+/// The radius of a tree's trunk, of a lamp post and of a fountain's basin: what stops players.
+pub const TREE_RADIUS: f32 = 0.4;
+pub const LANTERN_RADIUS: f32 = 0.35;
+pub const FOUNTAIN_RADIUS: f32 = 7.15;
+/// The box of a stall, along its sides, and how far behind the middle it stands (meters).
+pub const STALL_HALF: Vec2 = Vec2::new(1.9, 1.3);
+pub const STALL_OFFSET: Vec2 = Vec2::new(0.0, 0.4);
+/// About how far a bench reaches round its middle: it has no collider, only a model.
+pub const BENCH_RADIUS: f32 = 1.4;
+
 /// How high the cap of a street lamp is (lantern.glb).
 const LANTERN_CAP: f32 = 5.18;
 /// The rims of a fountain (fountain.glb): their radius and height, and how many birds they hold.
@@ -33,7 +43,7 @@ impl Build for Tree {
             .with_rotation(Quat::from_rotation_y(b.rng.range(0.0, TAU)))
             .with_scale(Vec3::splat(b.rng.range(0.9, 1.25)));
         b.prop(variant, t);
-        b.round_solid(self.at, 0.4);
+        b.round_solid(self.at, TREE_RADIUS);
     }
 }
 
@@ -54,7 +64,7 @@ impl Build for Lantern {
     fn build(&self, b: &mut CityBuilder) {
         b.place(self.yaw, self.scale, self.at);
         let g = b.prop("lantern", Transform::from_xyz(self.at.x, 0.0, self.at.y));
-        b.round_solid(self.at, 0.35);
+        b.round_solid(self.at, LANTERN_RADIUS);
         // On the lamp's cap, beside its finial.
         b.perch(g, Vec3::new(0.3, LANTERN_CAP, 0.0));
         if self.lit {
@@ -82,7 +92,7 @@ impl Build for Fountain {
             "fountain",
             Transform::from_xyz(self.center.x, 0.0, self.center.y),
         );
-        b.round_solid(self.center, 7.15);
+        b.round_solid(self.center, FOUNTAIN_RADIUS);
         // Around the rims of the upper bowl and of the basin.
         for (radius, height, count) in FOUNTAIN_RIMS {
             for i in 0..count {
@@ -132,7 +142,7 @@ impl Build for Stall {
                 Transform::from_xyz(at.x, 0.0, at.y).with_rotation(turn),
             );
         }
-        b.solid(self.at + Vec2::new(0.0, 0.4), Vec2::new(1.9, 1.3));
+        b.solid(self.at + STALL_OFFSET, STALL_HALF);
     }
 }
 

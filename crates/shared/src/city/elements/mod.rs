@@ -16,7 +16,10 @@ pub use horizon::Horizon;
 pub use house::{Rooftops, Row};
 pub use imported::Imported;
 pub use monuments::{CouncilPalace, TownHall};
-pub use street_furniture::{Awning, Bench, Fountain, Lantern, Stall, Tree};
+pub use street_furniture::{
+    Awning, BENCH_RADIUS, Bench, FOUNTAIN_RADIUS, Fountain, LANTERN_RADIUS, Lantern, STALL_HALF,
+    Stall, TREE_RADIUS, Tree,
+};
 pub use training_yard::{
     GENTLE_RAMP_DEGREES, STEEP_RAMP_DEGREES, TRAINING_WALL_HEIGHTS, TrainingYard, gentle_ramp,
     steep_ramp, training_wall_foot,

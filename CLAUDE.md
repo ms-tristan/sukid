@@ -80,7 +80,8 @@ README).
 - **The editor is an interface, not a rules engine.** A new kind of prop, item, creature or element
   gets its card in `crates/editor/src/catalog.rs` (and a pictogram in `ui/icons.rs` if it isn't a
   prop or a creature), and an element its `footprint.rs` entry. What can't be moved, turned or
-  scaled says why (`gizmo::limitation`). The selection is a set (`state::Selected`: the last one
+  scaled says why (`gizmo::limitation`). Things are named by stable `Id`s (`document/identity.rs`), never by their place in a list: the
+  ids live with the lists and in the undo history. The selection is a set (`state::Selected`: the last one
   chosen is the primary): anything acting on it takes a slice, and `document/group.rs` does to
   several what `document/items.rs` does to one. Logic lives in plain functions with unit tests (document,
   gizmo `drag`, camera math, brushes, picking, `validate`); the panels in `ui/` only draw. Letter

@@ -2,8 +2,9 @@
 
 use bevy::math::Vec2;
 use sukid_shared::city::{
-    Bench, CouncilPalace, Element, Fountain, HOUSE_DEPTH, Lantern, Rooftops, Row, Stall, TownHall,
-    Tree, turn_by,
+    BENCH_RADIUS, Bench, CouncilPalace, Element, FOUNTAIN_RADIUS, Fountain, HOUSE_DEPTH,
+    LANTERN_RADIUS, Lantern, Rooftops, Row, STALL_HALF, Stall, TREE_RADIUS, TownHall, Tree,
+    turn_by,
 };
 
 /// The ground an element covers.
@@ -185,11 +186,11 @@ pub fn of(element: &Element) -> Option<Footprint> {
                 yaw: model.yaw,
             }
         }
-        Element::Fountain(Fountain { center, scale, .. }) => disc(center, 7.2, scale),
-        Element::Stall(Stall { at, scale, .. }) => disc(at, 2.2, scale),
-        Element::Bench(Bench { at, scale, .. }) => disc(at, 1.4, scale),
-        Element::Tree(Tree { at, scale, .. }) => disc(at, 0.8, scale),
-        Element::Lantern(Lantern { at, scale, .. }) => disc(at, 0.6, scale),
+        Element::Fountain(Fountain { center, scale, .. }) => disc(center, FOUNTAIN_RADIUS, scale),
+        Element::Stall(Stall { at, scale, .. }) => disc(at, STALL_HALF.length(), scale),
+        Element::Bench(Bench { at, scale, .. }) => disc(at, BENCH_RADIUS, scale),
+        Element::Tree(Tree { at, scale, .. }) => disc(at, TREE_RADIUS, scale),
+        Element::Lantern(Lantern { at, scale, .. }) => disc(at, LANTERN_RADIUS, scale),
         Element::Ground
         | Element::Plaza
         | Element::Boundaries
