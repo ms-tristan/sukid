@@ -4,7 +4,7 @@
 use sukid_shared::city::Element;
 use sukid_shared::map::{Creature, Placement};
 
-use bevy::math::Vec3;
+use sukid_shared::pose::Pose;
 
 use super::{Document, Id, Selection};
 
@@ -113,7 +113,7 @@ impl Document {
     }
 
     /// Every place to appear, with what names it.
-    pub fn spawns(&self) -> impl Iterator<Item = (Selection, &Vec3)> {
+    pub fn spawns(&self) -> impl Iterator<Item = (Selection, &Pose)> {
         let named = self.ids.spawns.iter().map(|&id| Selection::Spawn(id));
         named.zip(&self.map.spawns)
     }
@@ -143,7 +143,7 @@ impl Document {
         Selection::Creature(id)
     }
 
-    pub(super) fn push_spawn(&mut self, spawn: Vec3) -> Selection {
+    pub(super) fn push_spawn(&mut self, spawn: Pose) -> Selection {
         let id = self.ids.mint();
         self.map.spawns.push(spawn);
         self.ids.spawns.push(id);

@@ -231,53 +231,6 @@ impl Document {
         }
     }
 
-    /// How many times bigger than it is laid out something is, if it can be scaled.
-    pub fn scale(&self, selection: Selection) -> Option<f32> {
-        match self.slot(selection)? {
-            Slot::Element(i) => self.map.elements.get(i)?.scale(),
-            Slot::Prop(i) => Some(self.map.props.get(i)?.scale),
-            _ => None,
-        }
-    }
-
-    /// Scales what can be (within the limits the game accepts), around its middle. Returns
-    /// whether it changed.
-    pub fn set_scale(&mut self, selection: Selection, scale: f32) -> bool {
-        let scale = scale.clamp(*SCALES.start(), *SCALES.end());
-        let Some(slot) = self.slot(selection) else {
-            return false;
-        };
-        match slot {
-            Slot::Element(i) => {
-                let Some(current) = self
-                    .map
-                    .elements
-                    .get_mut(i)
-                    .and_then(|element| element.scale_mut())
-                else {
-                    return false;
-                };
-                if scale == *current {
-                    return false;
-                }
-                *current = scale;
-                self.touch_city();
-            }
-            Slot::Prop(i) => {
-                let Some(prop) = self.map.props.get_mut(i) else {
-                    return false;
-                };
-                if scale == prop.scale {
-                    return false;
-                }
-                prop.scale = scale;
-                self.touch_objects();
-            }
-            _ => return false,
-        }
-        true
-    }
-
     /// Covers an imported model with the `n`th texture (`None`: its own colors).
     pub fn set_texture(&mut self, selection: Selection, texture: Option<u8>) {
         let Some(Slot::Element(i)) = self.slot(selection) else {

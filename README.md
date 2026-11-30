@@ -378,7 +378,8 @@ Things worth knowing:
   512 x 512) into the map. A model is a static object: solid from the box measured at import, drawn
   with the colors of its file (or covered with an imported texture). A texture paints the ground
   (the *Paint* terrain brush, ten at most) or covers a model. The drawer's *Imported* tab lists them;
-  the Map section removes the ones nothing uses. A map is saved as a `.sukmap` pack: its RON and
+  the Map section removes the ones nothing uses. Props, creatures and places to appear are described by the same pose (a place to appear also says
+  which way players face); maps written before poses still open. A map is saved as a `.sukmap` pack: its RON and
   its assets, deflated. The server sends the pack after the connect token, so assets can be big
   (at most 48 MiB packed).
 - **Terrain** is a grid of heights (at most 16,384 samples) and, for each cell, what it is painted
@@ -527,6 +528,8 @@ crates/
 │   ├── map.rs        the map as data (RON): the city's elements, spawn points, limits, props,
 │   │                 creatures, terrain; loading it, and keeping the arena in step with it
 │   ├── terrain.rs    the relief: a grid of heights (centimeters) and what each cell is painted with
+│   ├── pose.rs       how a thing of the map stands (position, yaw, pitch, roll, scale) and
+│   │                 which of that it is free to change
 │   ├── pack.rs       the map file: the RON map and its assets, deflated (`.sukmap`)
 │   ├── model.rs      reads the `.glb` models a map brings (triangles, colors, bounds)
 │   ├── arena.rs      the map as the rules see it (a resource): obstacles, ground (flat or the

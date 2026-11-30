@@ -67,15 +67,15 @@ pub fn pick(document: &Document, ray: Ray3d, ground: Option<Vec3>) -> Option<Sel
         }
     };
     for (id, prop) in document.props() {
-        let radius = prop.kind.definition().shape.bounding_radius().max(0.35) * prop.scale;
-        consider(sphere_hit(ray, prop.position, radius), id);
+        let radius = prop.kind.definition().shape.bounding_radius().max(0.35) * prop.pose.scale;
+        consider(sphere_hit(ray, prop.pose.position, radius), id);
     }
     for (id, creature) in document.creatures() {
-        let feet = document.on_ground(creature.at);
+        let feet = document.on_ground(creature.at());
         consider(sphere_hit(ray, feet + Vec3::Y * 0.5, 0.8), id);
     }
     for (id, spawn) in document.spawns() {
-        consider(sphere_hit(ray, *spawn + Vec3::Y, 0.9), id);
+        consider(sphere_hit(ray, spawn.position + Vec3::Y, 0.9), id);
     }
     if let Some((_, selection)) = best {
         return Some(selection);

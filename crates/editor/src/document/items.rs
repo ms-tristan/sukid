@@ -2,30 +2,18 @@
 //! removing it.
 
 use bevy::math::{Vec2, Vec3, Vec3Swizzles};
-use sukid_shared::city::{Bench, CouncilPalace, Element, Rooftops, Row, TownHall, turn_by};
+use sukid_shared::city::Element;
 use sukid_shared::map::{Creature, Placement};
 use sukid_shared::npc::NpcKind;
+use sukid_shared::pose::Pose;
 use sukid_shared::props::PropKind;
 use sukid_shared::terrain::Terrain;
 
 use super::identity::Slot;
-use super::{Copied, Document, Edge, MIN_BLOCK, MIN_ROW, RowEnd, Selection, Size, Turns};
+use super::{Copied, Document, Edge, MIN_BLOCK, MIN_ROW, RowEnd, Selection, Size};
 use crate::footprint::{self, Footprint};
 
 impl Document {
-    /// Where something stands, at ground level.
-    pub fn position(&self, selection: Selection) -> Option<Vec3> {
-        Some(match self.slot(selection)? {
-            Slot::Element(i) => {
-                let footprint = footprint::of(self.map.elements.get(i)?)?;
-                self.on_ground(footprint.center())
-            }
-            Slot::Prop(i) => self.map.props.get(i)?.position,
-            Slot::Creature(i) => self.on_ground(self.map.creatures.get(i)?.at),
-            Slot::Spawn(i) => *self.map.spawns.get(i)?,
-        })
-    }
-
     /// The ground an element covers.
     pub fn footprint(&self, selection: Selection) -> Option<Footprint> {
         match self.slot(selection)? {
@@ -39,7 +27,7 @@ impl Document {
         match self.slot(selection)? {
             Slot::Prop(i) => {
                 let prop = self.map.props.get(i)?;
-                Some(prop.kind.definition().shape.bounding_radius() * prop.scale)
+                Some(prop.kind.definition().shape.bounding_radius() * prop.pose.scale)
             }
             _ => Some(self.footprint(selection)?.radius()),
         }
@@ -53,146 +41,6 @@ impl Document {
             Some(Slot::Creature(i)) => self.map.creatures[i].kind.definition().label.into(),
             Some(Slot::Spawn(_)) => "Player spawn".into(),
             None => String::new(),
-        }
-    }
-
-    /// Moves something on the ground plane. Props keep their height above the ground.
-    pub fn translate(&mut self, selection: Selection, by: Vec2) {
-        let Some(slot) = self.slot(selection) else {
-            return;
-        };
-        if by == Vec2::ZERO {
-            return;
-        }
-        match slot {
-            Slot::Element(i) => {
-                translate_element(&mut self.map.elements[i], by);
-                self.touch_city();
-            }
-            Slot::Prop(i) => {
-                let position = self.map.props[i].position;
-                let above = position.y - self.ground(position.xz());
-                let to = position.xz() + by;
-                let y = self.ground(to) + above;
-                self.map.props[i].position = Vec3::new(to.x, y, to.y);
-                self.touch_objects();
-            }
-            Slot::Creature(i) => {
-                self.map.creatures[i].at += by;
-                self.touch_objects();
-            }
-            Slot::Spawn(i) => {
-                let to = self.map.spawns[i].xz() + by;
-                self.map.spawns[i] = Vec3::new(to.x, self.ground(to), to.y);
-                self.touch_objects();
-            }
-        }
-    }
-
-    /// Turns something: by `angle` radians, or by a quarter turn for what is laid out along the
-    /// axes (see [`Turns`]).
-    pub fn rotate(&mut self, selection: Selection, angle: f32) {
-        match self.slot(selection) {
-            Some(Slot::Element(i)) => {
-                if rotate_element(&mut self.map.elements[i], angle) {
-                    self.touch_city();
-                }
-            }
-            Some(Slot::Prop(i)) => {
-                self.map.props[i].yaw += angle;
-                self.touch_objects();
-            }
-            Some(Slot::Creature(i)) => {
-                self.map.creatures[i].yaw += angle;
-                self.touch_objects();
-            }
-            Some(Slot::Spawn(_)) | None => {}
-        }
-    }
-
-    /// Whether something can be turned at all, and by how much a click turns it.
-    pub fn turns(&self, selection: Selection) -> Option<Turns> {
-        match self.slot(selection)? {
-            Slot::Element(i) => match self.map.elements.get(i)? {
-                // Houses are lined up along the axes.
-                Element::Row(_) => Some(Turns::Quarters),
-                Element::Bench(_) => Some(Turns::Free),
-                element => element.yaw().map(|_| Turns::Free),
-            },
-            Slot::Prop(_) | Slot::Creature(_) => Some(Turns::Free),
-            Slot::Spawn(_) => None,
-        }
-    }
-
-    /// Which way something faces, as an angle around the vertical axis (see [`Turns`]).
-    pub fn yaw(&self, selection: Selection) -> Option<f32> {
-        match self.slot(selection)? {
-            Slot::Prop(i) => Some(self.map.props.get(i)?.yaw),
-            Slot::Creature(i) => Some(self.map.creatures.get(i)?.yaw),
-            Slot::Element(i) => {
-                let facing = match self.map.elements.get(i)? {
-                    Element::Row(row) => row.facing,
-                    Element::Bench(bench) => bench.facing,
-                    element => return element.yaw(),
-                };
-                // The same angle as a prop facing that way: `-z` is 0.
-                Some((-facing.x).atan2(-facing.y))
-            }
-            Slot::Spawn(_) => None,
-        }
-    }
-
-    /// Turns something to face `yaw`: exactly for what turns freely, to the nearest quarter turn
-    /// for what is laid out along the axes.
-    pub fn set_yaw(&mut self, selection: Selection, yaw: f32) {
-        let Some(now) = self.yaw(selection) else {
-            return;
-        };
-        match self.turns(selection) {
-            Some(Turns::Free) => {
-                self.rotate(selection, yaw - now);
-            }
-            Some(Turns::Quarters) => {
-                let quarters = ((yaw - now) / core::f32::consts::FRAC_PI_2).round() as i32;
-                // A quarter turn here is a negative one in yaw.
-                for _ in 0..(-quarters).rem_euclid(4) {
-                    self.rotate(selection, 0.0);
-                }
-            }
-            None => {}
-        }
-    }
-
-    /// How far a prop is tipped forward and rolled sideways, in radians, if it can be: props, which
-    /// are physical bodies, turn about every axis.
-    pub fn tilt(&self, selection: Selection) -> Option<(f32, f32)> {
-        match self.slot(selection)? {
-            Slot::Prop(i) => self.map.props.get(i).map(|prop| (prop.pitch, prop.roll)),
-            _ => None,
-        }
-    }
-
-    /// Tips and rolls a prop, in radians.
-    pub fn set_tilt(&mut self, selection: Selection, pitch: f32, roll: f32) {
-        if let Some(Slot::Prop(i)) = self.slot(selection) {
-            (self.map.props[i].pitch, self.map.props[i].roll) = (pitch, roll);
-            self.touch_objects();
-        }
-    }
-
-    /// Puts a prop exactly at `position`, up or down included.
-    pub fn set_position(&mut self, selection: Selection, position: Vec3) {
-        if let Some(Slot::Prop(i)) = self.slot(selection) {
-            self.map.props[i].position = position;
-            self.touch_objects();
-        }
-    }
-
-    /// Sets the height of a prop, in meters.
-    pub fn set_height(&mut self, selection: Selection, y: f32) {
-        if let Some(Slot::Prop(i)) = self.slot(selection) {
-            self.map.props[i].position.y = y;
-            self.touch_objects();
         }
     }
 
@@ -385,19 +233,19 @@ impl Document {
     /// Puts a prop at `at`, resting on the ground.
     pub fn add_prop(&mut self, kind: PropKind, at: Vec2, yaw: f32) -> Selection {
         let mut placement = Placement::new(kind, Vec3::new(at.x, 0.0, at.y), yaw);
-        placement.position.y = self.ground(at) + rest_height(&placement);
+        placement.pose.position.y = self.ground(at) + rest_height(&placement);
         self.push_prop(placement)
     }
 
     /// Puts a creature at `at`, which the server places on the ground when it starts.
     pub fn add_creature(&mut self, kind: NpcKind, at: Vec2, yaw: f32) -> Selection {
-        self.push_creature(Creature { kind, at, yaw })
+        self.push_creature(Creature::new(kind, at, yaw))
     }
 
     /// Adds a place for players to appear, on the ground at `at`.
     pub fn add_spawn(&mut self, at: Vec2) -> Selection {
         let position = Vec3::new(at.x, self.ground(at), at.y);
-        self.push_spawn(position)
+        self.push_spawn(Pose::at(position))
     }
 
     /// Puts every prop on the ground again, at the height it rests on it. Returns how many moved.
@@ -454,7 +302,7 @@ impl Document {
 /// How high the center of a prop is above the ground when it lies there, in meters.
 pub fn rest_height(placement: &Placement) -> f32 {
     let turned = bevy::math::Mat3::from_quat(placement.orientation()).abs();
-    let size = placement.kind.definition().shape.size() * placement.scale;
+    let size = placement.kind.definition().shape.size() * placement.pose.scale;
     (turned * size).y / 2.0 + 0.02
 }
 
@@ -483,63 +331,10 @@ pub fn element_label(element: &Element) -> String {
     }
 }
 
-pub(super) fn translate_element(element: &mut Element, by: Vec2) {
-    match element {
-        Element::Row(Row { start, end, .. }) => {
-            *start += by;
-            *end += by;
-        }
-        Element::Rooftops(Rooftops { x0, x1, z0, z1 }) => {
-            *x0 += by.x;
-            *x1 += by.x;
-            *z0 += by.y;
-            *z1 += by.y;
-        }
-        Element::TownHall(TownHall { x, z, .. })
-        | Element::CouncilPalace(CouncilPalace { x, z, .. }) => {
-            *x += by.x;
-            *z += by.y;
-        }
-        Element::Fountain(fountain) => fountain.center += by,
-        Element::Stall(stall) => stall.at += by,
-        Element::Bench(bench) => bench.at += by,
-        Element::Tree(tree) => tree.at += by,
-        Element::Lantern(lantern) => lantern.at += by,
-        Element::Imported(model) => model.at += by,
-        _ => {}
-    }
-}
-
-/// Turns an element on the spot by `angle` radians, or by a quarter for a row of houses. Returns
-/// whether it can turn.
-pub(super) fn rotate_element(element: &mut Element, angle: f32) -> bool {
-    let quarter = Vec2::perp;
-    match element {
-        Element::Row(Row { start, end, facing }) => {
-            let middle = (*start + *end) / 2.0;
-            *start = middle + quarter(*start - middle);
-            *end = middle + quarter(*end - middle);
-            *facing = quarter(*facing);
-            true
-        }
-        Element::Bench(Bench { facing, .. }) => {
-            *facing = turn_by(*facing, angle);
-            true
-        }
-        element => match element.yaw_mut() {
-            Some(yaw) => {
-                *yaw += angle;
-                true
-            }
-            None => false,
-        },
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sukid_shared::city::Tree;
+    use sukid_shared::city::{Bench, CouncilPalace, Rooftops, Row, Tree};
 
     fn document() -> Document {
         Document::blank(Vec2::splat(100.0), true)
@@ -554,10 +349,10 @@ mod tests {
         let Some(Slot::Prop(i)) = doc.slot(selection) else {
             unreachable!()
         };
-        assert!(doc.map.props[i].position.y > 3.0);
-        let before = doc.map.props[i].position.y - doc.ground(node);
+        assert!(doc.map.props[i].pose.position.y > 3.0);
+        let before = doc.map.props[i].pose.position.y - doc.ground(node);
         doc.translate(selection, Vec2::new(40.0, 0.0));
-        let at = doc.map.props[i].position;
+        let at = doc.map.props[i].pose.position;
         assert!((at.y - doc.ground(at.xz()) - before).abs() < 1e-4);
     }
 
@@ -725,7 +520,7 @@ mod tests {
             scale: 1.0,
         }));
         for thing in [palace, tree, bench] {
-            assert_eq!(doc.turns(thing), Some(Turns::Free));
+            assert_eq!(doc.turns(thing), Some(crate::document::Turns::Free));
             let middle = doc.position(thing).unwrap();
             let before = doc.yaw(thing).unwrap();
             doc.set_yaw(thing, before + 0.7);
@@ -782,7 +577,7 @@ mod tests {
         assert!(rest_height(&Placement::new(bat, Vec3::ZERO, 0.0)) < 0.3);
         // Bigger, it stands higher off the ground.
         let mut big = Placement::new(PropKind::Crate, Vec3::ZERO, 0.0);
-        big.scale = 2.0;
+        big.pose.scale = 2.0;
         assert!(rest_height(&big) > 1.9 * (crate_height - 0.02));
     }
 }

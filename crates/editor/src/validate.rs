@@ -71,7 +71,8 @@ pub fn check(document: &Document) -> Vec<Problem> {
     }
     let arena = Arena::new(map);
     for (i, (id, spawn)) in document.spawns().enumerate() {
-        if arena.clamp(*spawn) != arena.spawn_points().nth(i).unwrap_or(*spawn) {
+        let at = spawn.position;
+        if arena.clamp(at) != arena.spawn_points().nth(i).unwrap_or(at) {
             problems.push(Problem::warning(
                 format!("Spawn {} is inside something, or outside the limits", i + 1),
                 id,
@@ -79,23 +80,24 @@ pub fn check(document: &Document) -> Vec<Problem> {
         }
     }
     for (id, creature) in document.creatures() {
-        let feet = Vec3::new(creature.at.x, arena.floor(creature.at), creature.at.y);
+        let at = creature.at();
+        let feet = Vec3::new(at.x, arena.floor(at), at.y);
         let free = arena.clamp(feet);
-        if Vec2::new(free.x, free.z).distance(creature.at) > 1e-3 {
+        if Vec2::new(free.x, free.z).distance(at) > 1e-3 {
             problems.push(Problem::warning(
                 format!(
                     "The {} at ({:.0}, {:.0}) is inside something: the server won't place it",
                     creature.kind.definition().label,
-                    creature.at.x,
-                    creature.at.y
+                    at.x,
+                    at.y
                 ),
                 id,
             ));
         }
     }
     for (id, prop) in document.props() {
-        let ground = arena.floor(Vec2::new(prop.position.x, prop.position.z));
-        if prop.position.y < ground - SINK_TOLERANCE {
+        let ground = arena.floor(prop.pose.ground_position());
+        if prop.pose.position.y < ground - SINK_TOLERANCE {
             problems.push(Problem::warning(
                 format!(
                     "The {} is under the ground: use \"Drop on the ground\"",
@@ -114,13 +116,14 @@ mod tests {
     use sukid_shared::city::Tree;
     use sukid_shared::map::Map;
     use sukid_shared::npc::NpcKind;
+    use sukid_shared::pose::Pose;
     use sukid_shared::props::PropKind;
     use sukid_shared::terrain::Terrain;
 
     fn blank() -> Map {
         let mut map = Map::empty(Vec2::splat(60.0));
         map.elements = vec![Element::Ground];
-        map.spawns = vec![Vec3::new(20.0, 0.0, 20.0)];
+        map.spawns = vec![Pose::at(Vec3::new(20.0, 0.0, 20.0))];
         map
     }
 
@@ -158,11 +161,11 @@ mod tests {
             yaw: 0.0,
             scale: 1.0,
         }));
-        map.creatures.push(sukid_shared::map::Creature {
-            kind: NpcKind::Cat,
-            at: Vec2::new(20.0, 20.0),
-            yaw: 0.0,
-        });
+        map.creatures.push(sukid_shared::map::Creature::new(
+            NpcKind::Cat,
+            Vec2::new(20.0, 20.0),
+            0.0,
+        ));
         let document = Document::new(map.clone(), None);
         let problems = check(&document);
         let at: Vec<_> = problems.iter().filter_map(|p| p.at).collect();
@@ -182,7 +185,7 @@ mod tests {
             }
         }
         map.terrain = Some(terrain);
-        map.spawns = vec![Vec3::new(0.0, 5.0, 0.0)];
+        map.spawns = vec![Pose::at(Vec3::new(0.0, 5.0, 0.0))];
         map.props.push(sukid_shared::map::Placement::new(
             PropKind::Crate,
             Vec3::new(10.0, 0.4, 10.0),

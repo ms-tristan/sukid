@@ -1,7 +1,6 @@
 //! The right-hand panel: the selection's fields, the terrain brush, the map's settings, its
 //! problems and everything it holds.
 
-use bevy::math::Vec3Swizzles;
 use bevy_egui::egui::{self, RichText};
 use sukid_shared::city::{Awning, Element};
 use sukid_shared::npc::NpcKind;
@@ -301,7 +300,8 @@ fn prop_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, chosen: Selection, ge
         .on_hover_text("Rests it on the ground below it")
         .clicked()
     {
-        prop.position.y = editor.document.ground(prop.position.xz()) + rest_height(&prop);
+        let at = prop.pose.ground_position();
+        prop.pose.position.y = editor.document.ground(at) + rest_height(&prop);
     }
     if prop != original {
         editor.document.checkpoint(gesture, editor.now);

@@ -41,10 +41,11 @@ struct Placed;
 /// Puts the creatures of the map where it says, on free ground.
 fn spawn_placed(map: Res<Map>, arena: Res<Arena>, brains: Res<Brains>, mut commands: Commands) {
     for (index, creature) in map.creatures.iter().enumerate() {
-        let Some(feet) = free_ground(&arena, creature.at) else {
+        let Some(feet) = free_ground(&arena, creature.at()) else {
             warn!(
                 "The map places a {:?} at {}, which is blocked: none spawned",
-                creature.kind, creature.at
+                creature.kind,
+                creature.at()
             );
             continue;
         };
@@ -57,7 +58,7 @@ fn spawn_placed(map: Res<Map>, arena: Res<Arena>, brains: Res<Brains>, mut comma
                 variant: rng.pick(usize::from(variants)) as u8,
             },
             feet,
-            heading: Heading::new(creature.yaw),
+            heading: Heading::new(creature.pose.yaw),
             seed,
         };
         if let Some(entity) = spawn.spawn(&brains, &mut commands) {

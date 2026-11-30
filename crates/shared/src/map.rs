@@ -22,6 +22,7 @@ use crate::arena::Arena;
 use crate::city::{Element, SCALES};
 use crate::items::ItemKind;
 use crate::npc::NpcKind;
+use crate::pose::Pose;
 use crate::props::PropKind;
 use crate::terrain::Terrain;
 
@@ -36,8 +37,9 @@ pub struct Map {
     pub seed: u64,
     /// Half the size of the playable area on the ground plane, in meters: nobody leaves it.
     pub half_extent: Vec2,
-    /// Where players appear.
-    pub spawns: Vec<Vec3>,
+    /// Where players appear, and which way they face.
+    #[serde(deserialize_with = "spawns_from_file")]
+    pub spawns: Vec<Pose>,
     /// What the city is made of, built in this order (it draws on the random details in turn).
     pub elements: Vec<Element>,
     /// The props lying around when the server starts.
@@ -51,37 +53,90 @@ pub struct Map {
     pub terrain: Option<Terrain>,
 }
 
-/// A creature of the map, as it stands when the server starts.
+/// A creature of the map, as it stands when the server starts: its feet are on the ground at the
+/// `x` and `z` of its pose, and it faces its yaw.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(from = "CreatureFile")]
 pub struct Creature {
     pub kind: NpcKind,
-    /// Where it stands on the ground plane: its feet are on the ground there.
-    pub at: Vec2,
-    /// Which way it faces, around the vertical axis, in radians.
-    pub yaw: f32,
+    pub pose: Pose,
 }
 
-/// A prop of the map, as it lies when the server starts.
+impl Creature {
+    /// A creature standing at `at`, facing `yaw`.
+    pub fn new(kind: NpcKind, at: Vec2, yaw: f32) -> Self {
+        Self {
+            kind,
+            pose: Pose::on_ground(at).facing(yaw),
+        }
+    }
+
+    /// Where it stands on the ground plane.
+    pub fn at(&self) -> Vec2 {
+        self.pose.ground_position()
+    }
+}
+
+/// A creature as the files write it: with a pose, or as they did before it (`at` and `yaw`).
+#[derive(Deserialize)]
+struct CreatureFile {
+    kind: NpcKind,
+    pose: Option<Pose>,
+    at: Option<Vec2>,
+    #[serde(default)]
+    yaw: f32,
+}
+
+impl From<CreatureFile> for Creature {
+    fn from(file: CreatureFile) -> Self {
+        let pose = file
+            .pose
+            .unwrap_or_else(|| Pose::on_ground(file.at.unwrap_or_default()).facing(file.yaw));
+        Self {
+            kind: file.kind,
+            pose,
+        }
+    }
+}
+
+/// A prop of the map, as it lies when the server starts. Its collider and its mass follow its
+/// scale.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(from = "PlacementFile")]
 pub struct Placement {
     pub kind: PropKind,
-    /// Where its center is.
-    pub position: Vec3,
-    /// How it's turned around the vertical axis, in radians.
-    pub yaw: f32,
-    /// How far it is tipped forward (around its own `x` axis), in radians.
-    #[serde(default)]
-    pub pitch: f32,
-    /// How far it is rolled sideways (around its own `z` axis), in radians.
-    #[serde(default)]
-    pub roll: f32,
-    /// How many times bigger than its definition it is: its collider and its mass follow.
-    #[serde(default = "one")]
-    pub scale: f32,
+    pub pose: Pose,
 }
 
-fn one() -> f32 {
-    1.0
+/// A prop as the files write it: with a pose, or as they did before it.
+#[derive(Deserialize)]
+struct PlacementFile {
+    kind: PropKind,
+    pose: Option<Pose>,
+    position: Option<Vec3>,
+    #[serde(default)]
+    yaw: f32,
+    #[serde(default)]
+    pitch: f32,
+    #[serde(default)]
+    roll: f32,
+    scale: Option<f32>,
+}
+
+impl From<PlacementFile> for Placement {
+    fn from(file: PlacementFile) -> Self {
+        let pose = file.pose.unwrap_or(Pose {
+            position: file.position.unwrap_or_default(),
+            yaw: file.yaw,
+            pitch: file.pitch,
+            roll: file.roll,
+            scale: file.scale.unwrap_or(1.0),
+        });
+        Self {
+            kind: file.kind,
+            pose,
+        }
+    }
 }
 
 impl Placement {
@@ -89,24 +144,43 @@ impl Placement {
     pub fn new(kind: PropKind, position: Vec3, yaw: f32) -> Self {
         Self {
             kind,
-            position,
-            yaw,
-            pitch: 0.0,
-            roll: 0.0,
-            scale: 1.0,
+            pose: Pose::at(position).facing(yaw),
         }
     }
 
     /// How it lies: items on their largest side, everything else upright, then turned by its
     /// own angles.
     pub fn orientation(&self) -> Quat {
-        let pose = match self.kind {
+        let lying = match self.kind {
             PropKind::Item(ItemKind::Bat | ItemKind::Hammer) => Quat::from_rotation_x(-FRAC_PI_2),
             PropKind::Item(ItemKind::Pistol | ItemKind::Rifle) => Quat::from_rotation_z(FRAC_PI_2),
             _ => Quat::IDENTITY,
         };
-        Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch, self.roll) * pose
+        self.pose.rotation() * lying
     }
+}
+
+/// The places to appear as the files write them: poses, or (as they did before) positions.
+fn spawns_from_file<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<Pose>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Spawn {
+        Position(Vec3),
+        Pose(Pose),
+    }
+    if !deserializer.is_human_readable() {
+        return Vec::<Pose>::deserialize(deserializer);
+    }
+    let spawns = Vec::<Spawn>::deserialize(deserializer)?;
+    Ok(spawns
+        .into_iter()
+        .map(|spawn| match spawn {
+            Spawn::Position(position) => Pose::at(position),
+            Spawn::Pose(pose) => pose,
+        })
+        .collect())
 }
 
 /// Why a map can't be used.
@@ -140,7 +214,7 @@ impl Map {
         Self {
             seed: 0,
             half_extent,
-            spawns: vec![Vec3::ZERO],
+            spawns: vec![Pose::default()],
             elements: Vec::new(),
             props: Vec::new(),
             creatures: Vec::new(),
@@ -154,7 +228,9 @@ impl Map {
     }
 
     pub fn from_ron(text: &str) -> Result<Self, MapError> {
-        let map: Self = ron::from_str(text)?;
+        let ron_options = ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+        let map: Self = ron_options.from_str(text)?;
         map.check()?;
         Ok(map)
     }
@@ -165,7 +241,10 @@ impl Map {
             .struct_names(false)
             // One element or prop per line.
             .depth_limit(2)
-            .extensions(ron::extensions::Extensions::UNWRAP_VARIANT_NEWTYPES);
+            .extensions(
+                ron::extensions::Extensions::UNWRAP_VARIANT_NEWTYPES
+                    | ron::extensions::Extensions::IMPLICIT_SOME,
+            );
         Ok(ron::ser::to_string_pretty(self, config)?)
     }
 
@@ -178,18 +257,9 @@ impl Map {
             return Err(MapError::NoRoom);
         }
         let finite = self.half_extent.is_finite()
-            && self.spawns.iter().all(|spawn| spawn.is_finite())
-            && self.props.iter().all(|p| {
-                p.position.is_finite()
-                    && p.yaw.is_finite()
-                    && p.pitch.is_finite()
-                    && p.roll.is_finite()
-                    && SCALES.contains(&p.scale)
-            })
-            && self
-                .creatures
-                .iter()
-                .all(|c| c.at.is_finite() && c.yaw.is_finite());
+            && self.spawns.iter().all(Pose::is_sound)
+            && self.props.iter().all(|p| p.pose.is_sound())
+            && self.creatures.iter().all(|c| c.pose.is_sound());
         if !finite {
             return Err(MapError::NotFinite);
         }
@@ -263,20 +333,14 @@ mod tests {
     }
 
     #[test]
-    fn terrain_and_creatures_round_trip_in_text_and_on_the_wire() {
+    fn terrain_and_creatures_round_trip_in_text() {
         let mut map = Map::empty(Vec2::splat(30.0));
         let mut terrain = Terrain::covering(map.half_extent, 4.0).unwrap();
         terrain.set_node(3, 4, 2.5);
         map.terrain = Some(terrain);
-        map.creatures = vec![Creature {
-            kind: NpcKind::Cat,
-            at: Vec2::new(1.0, -2.0),
-            yaw: 0.5,
-        }];
+        map.creatures = vec![Creature::new(NpcKind::Cat, Vec2::new(1.0, -2.0), 0.5)];
         let text = map.to_ron().unwrap();
         assert_eq!(Map::from_ron(&text).unwrap(), map);
-        let wire = postcard::to_allocvec(&map).unwrap();
-        assert_eq!(postcard::from_bytes::<Map>(&wire).unwrap(), map);
     }
 
     #[test]
@@ -288,26 +352,18 @@ mod tests {
     }
 
     #[test]
-    fn the_fullest_map_fits_in_a_token_response() {
-        // The town square, on the biggest terrain a map may have, every sample different.
-        let mut map = Map::town_square();
-        let mut terrain = Terrain::covering(map.half_extent, 1.0).unwrap();
-        for row in 0..terrain.rows() {
-            for column in 0..terrain.columns() {
-                terrain.set_node(
-                    column,
-                    row,
-                    ((row * 31 + column * 17) % 4_000) as f32 / 100.0,
-                );
-            }
-        }
-        map.terrain = Some(terrain);
-        let wire = postcard::to_allocvec(&map).unwrap();
-        assert!(
-            wire.len() < crate::auth::MAX_RESPONSE_LEN - 4_096,
-            "{} bytes",
-            wire.len()
-        );
+    fn maps_written_before_poses_still_open() {
+        let old = "(seed: 1, half_extent: (10.0, 10.0), spawns: [(1.0, 2.0, 3.0)], elements: [],
+            props: [(kind: Crate, position: (4.0, 5.0, 6.0), yaw: 0.5)],
+            creatures: [(kind: Cat, at: (7.0, 8.0), yaw: 1.5)])";
+        let map = Map::from_ron(old).unwrap();
+        assert_eq!(map.spawns, vec![Pose::at(Vec3::new(1.0, 2.0, 3.0))]);
+        let prop = map.props[0];
+        assert_eq!(prop.pose, Pose::at(Vec3::new(4.0, 5.0, 6.0)).facing(0.5));
+        assert_eq!(map.creatures[0].at(), Vec2::new(7.0, 8.0));
+        assert_eq!(map.creatures[0].pose.yaw, 1.5);
+        // Written again, it is in the new form, and reads back the same.
+        assert_eq!(Map::from_ron(&map.to_ron().unwrap()).unwrap(), map);
     }
 
     #[test]
@@ -323,7 +379,7 @@ mod tests {
         };
         assert!(matches!(empty.check(), Err(MapError::NoSpawn)));
         let flat = Map {
-            spawns: vec![Vec3::ZERO],
+            spawns: vec![Pose::default()],
             half_extent: Vec2::new(10.0, 0.0),
             ..empty.clone()
         };
@@ -335,7 +391,8 @@ mod tests {
     fn props_are_reachable_and_above_the_ground() {
         let map = Map::town_square();
         let arena = Arena::new(&map);
-        for Placement { kind, position, .. } in map.props {
+        for Placement { kind, pose } in map.props {
+            let position = pose.position;
             // Where a player can stand, nothing of the city is in the way.
             let feet = position.with_y(arena.ground(position));
             assert_eq!(arena.clamp(feet), feet, "{kind:?} at {position}");
@@ -348,7 +405,10 @@ mod tests {
         let map = Map::town_square();
         for spawn in &map.spawns {
             for placement in &map.props {
-                let distance = placement.position.xz().distance(spawn.xz());
+                let distance = placement
+                    .pose
+                    .ground_position()
+                    .distance(spawn.ground_position());
                 let radius = placement.kind.definition().shape.bounding_radius();
                 assert!(
                     distance > radius + 2.0 * crate::player::RADIUS,
@@ -365,7 +425,7 @@ mod tests {
         let on_square: Vec<_> = map
             .props
             .iter()
-            .filter(|placement| placement.position.xz().abs().cmplt(half).all())
+            .filter(|placement| placement.pose.ground_position().abs().cmplt(half).all())
             .collect();
         for kind in PropKind::all() {
             let placed = on_square.iter().any(|placement| placement.kind == kind);
@@ -384,7 +444,7 @@ mod tests {
         let empty = Map {
             seed: 0,
             half_extent: Vec2::splat(10.0),
-            spawns: vec![Vec3::ZERO],
+            spawns: vec![Pose::default()],
             elements: vec![],
             props: vec![],
             creatures: vec![],

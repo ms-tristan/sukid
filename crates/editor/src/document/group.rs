@@ -3,12 +3,11 @@
 //! Each operation takes the selected things as a slice and does to every one of them what the
 //! single-item operation of [`super::items`] does to one, so the two never disagree.
 
-use bevy::math::{Quat, Vec2, Vec3, Vec3Swizzles};
+use bevy::math::{Quat, Vec2, Vec3};
 
 use super::identity::Slot;
-use super::items::{rotate_element, translate_element};
 use super::{Copied, Document, Selection, Turns};
-use crate::footprint;
+use sukid_shared::pose::Pose;
 
 impl Document {
     /// Everything that has a place on the map, which is everything but the landmarks.
@@ -58,25 +57,24 @@ impl Document {
         }
     }
 
-    /// Lifts the props among them by `dy` meters, never below the ground. Returns how many moved.
+    /// Lifts what can be put up and down among them by `dy` meters, never below the ground.
+    /// Returns how many moved.
     pub fn lift_many(&mut self, items: &[Selection], dy: f32) -> usize {
         let mut moved = 0;
         for &item in items {
-            let Some(Slot::Prop(i)) = self.slot(item) else {
+            let Some(pose) = self.pose(item).filter(|_| self.freedom(item).height) else {
                 continue;
             };
-            let prop = &self.map.props[i];
-            let at = prop.position.xz();
-            let y = (prop.position.y + dy).max(self.ground(at));
+            let y = (pose.position.y + dy).max(self.ground(pose.ground_position()));
             self.set_height(item, y);
             moved += 1;
         }
         moved
     }
 
-    /// Turns what can turn among them by `angle` radians round the point `about` of the ground
-    /// plane: everything with a yaw turns and moves, spawn points only move, and the rows of houses
-    /// (laid out along the axes) stay. Returns how many moved.
+    /// Turns what can turn freely among them by `angle` radians round the point `about` of the
+    /// ground plane: each is carried round it and faces `angle` further. What is laid out along
+    /// the axes (rows of houses) stays. Returns how many moved.
     pub fn rotate_many(&mut self, items: &[Selection], about: Vec2, angle: f32) -> usize {
         let turn = Quat::from_rotation_y(angle);
         let orbit = |p: Vec2| {
@@ -84,54 +82,29 @@ impl Document {
             about + Vec2::new(offset.x, offset.z)
         };
         let mut moved = 0;
-        let mut elements = false;
         for &item in items {
-            let Some(slot) = self.slot(item) else {
+            let Some(pose) = self.pose(item) else {
                 continue;
             };
-            match slot {
-                Slot::Prop(i) => {
-                    let prop = self.map.props[i];
-                    let from = prop.position.xz();
-                    let above = prop.position.y - self.ground(from);
-                    let to = orbit(from);
-                    self.map.props[i].position = Vec3::new(to.x, self.ground(to) + above, to.y);
-                    self.map.props[i].yaw += angle;
-                }
-                Slot::Creature(i) => {
-                    let creature = &mut self.map.creatures[i];
-                    creature.at = orbit(creature.at);
-                    creature.yaw += angle;
-                }
-                Slot::Spawn(i) => {
-                    let spawn = self.map.spawns[i];
-                    let to = orbit(Vec2::new(spawn.x, spawn.z));
-                    self.map.spawns[i] = Vec3::new(to.x, self.ground(to), to.y);
-                }
-                Slot::Element(i) => {
-                    // The rows of houses stay along the axes: only what has a free yaw turns.
-                    if self.turns(item) != Some(Turns::Free) {
-                        continue;
-                    }
-                    let element = &mut self.map.elements[i];
-                    let Some(before) = footprint::of(element).map(|f| f.center()) else {
-                        continue;
-                    };
-                    // It turns on the spot, which may move its middle; then its middle goes
-                    // where it orbits to.
-                    rotate_element(element, angle);
-                    let after = footprint::of(element).map_or(before, |f| f.center());
-                    translate_element(element, orbit(before) - after);
-                    elements = true;
-                }
+            if self.turns(item) != Some(Turns::Free) {
+                continue;
+            }
+            // It turns on the spot, which may move its middle (a model turns round its origin);
+            // then its middle goes where it orbits to.
+            self.set_pose(
+                item,
+                Pose {
+                    yaw: pose.yaw + angle,
+                    ..pose
+                },
+            );
+            if let Some(after) = self.pose(item) {
+                self.translate(
+                    item,
+                    orbit(pose.ground_position()) - after.ground_position(),
+                );
             }
             moved += 1;
-        }
-        if elements {
-            self.touch_city();
-        }
-        if moved > 0 {
-            self.touch_objects();
         }
         moved
     }
@@ -144,9 +117,9 @@ impl Document {
                 continue;
             };
             let prop = self.map.props[i];
-            let at = prop.position.xz();
+            let at = prop.pose.ground_position();
             let y = self.ground(at) + super::rest_height(&prop);
-            if (prop.position.y - y).abs() > 1e-3 {
+            if (prop.pose.position.y - y).abs() > 1e-3 {
                 self.set_height(item, y);
                 moved += 1;
             }
@@ -214,8 +187,8 @@ mod tests {
         }));
         let cat = doc.add_creature(NpcKind::Cat, Vec2::new(8.0, 8.0), 0.0);
         doc.translate_many(&[prop, tree, cat], Vec2::new(2.0, -3.0));
-        assert_eq!(doc.map.props[0].position.xz_pair(), (3.0, -2.0));
-        assert_eq!(doc.map.creatures[0].at, Vec2::new(10.0, 5.0));
+        assert_eq!(doc.map.props[0].pose.position.xz_pair(), (3.0, -2.0));
+        assert_eq!(doc.map.creatures[0].at(), Vec2::new(10.0, 5.0));
         let Element::Tree(moved) = doc.map.elements[1] else {
             unreachable!()
         };
@@ -245,9 +218,9 @@ mod tests {
         );
         assert!((tree.yaw - core::f32::consts::PI).abs() < 1e-5);
         let (first, second) = (doc.map.props[0], doc.map.props[1]);
-        assert!((first.position.x - 20.0).abs() < 1e-3 && first.position.z.abs() < 1e-3);
-        assert!((second.position.x - 10.0).abs() < 1e-3);
-        assert!((first.yaw - core::f32::consts::PI).abs() < 1e-5);
+        assert!((first.pose.position.x - 20.0).abs() < 1e-3 && first.pose.position.z.abs() < 1e-3);
+        assert!((second.pose.position.x - 10.0).abs() < 1e-3);
+        assert!((first.pose.yaw - core::f32::consts::PI).abs() < 1e-5);
     }
 
     #[test]
@@ -255,14 +228,17 @@ mod tests {
         let mut doc = document();
         let a = doc.add_prop(PropKind::Crate, Vec2::new(1.0, 1.0), 0.0);
         let b = doc.add_prop(PropKind::Barrel, Vec2::new(5.0, 1.0), 0.0);
-        let before = (doc.map.props[0].position.y, doc.map.props[1].position.y);
+        let before = (
+            doc.map.props[0].pose.position.y,
+            doc.map.props[1].pose.position.y,
+        );
         assert_eq!(doc.lift_many(&[a, b], 2.0), 2);
-        assert!((doc.map.props[0].position.y - before.0 - 2.0).abs() < 1e-4);
+        assert!((doc.map.props[0].pose.position.y - before.0 - 2.0).abs() < 1e-4);
         assert_eq!(doc.drop_many(&[a, b]), 2);
-        assert!((doc.map.props[1].position.y - before.1).abs() < 1e-4);
+        assert!((doc.map.props[1].pose.position.y - before.1).abs() < 1e-4);
         // Never under the ground.
         doc.lift_many(&[a], -50.0);
-        assert!(doc.map.props[0].position.y >= 0.0);
+        assert!(doc.map.props[0].pose.position.y >= 0.0);
     }
 
     #[test]
@@ -274,7 +250,7 @@ mod tests {
         let props: Vec<Selection> = doc.props().map(|(id, _)| id).collect();
         let removed = doc.remove_many(&[props[3], props[0], props[3], props[2]]);
         assert_eq!(removed, 3);
-        let left: Vec<f32> = doc.map.props.iter().map(|p| p.position.x).collect();
+        let left: Vec<f32> = doc.map.props.iter().map(|p| p.pose.position.x).collect();
         assert_eq!(left, [10.0, 40.0]);
     }
 
@@ -298,7 +274,7 @@ mod tests {
         let pasted = doc.paste_many(&copied, Vec2::new(3.0, 0.0));
         assert_eq!(pasted.len(), 2);
         assert_eq!(doc.map.props.len(), 3);
-        assert_eq!(doc.map.props[1].position.x, 3.0);
+        assert_eq!(doc.map.props[1].pose.position.x, 3.0);
         // Copies are made of what they were, so they survive what happens to the original.
         doc.remove_many(&[prop]);
         assert_eq!(doc.paste_many(&copied, Vec2::ZERO).len(), 2);

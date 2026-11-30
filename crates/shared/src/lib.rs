@@ -42,6 +42,7 @@ pub mod obstacles;
 pub mod pack;
 pub mod pickups;
 pub mod player;
+pub mod pose;
 pub mod props;
 pub mod protocol;
 pub mod ragdoll;

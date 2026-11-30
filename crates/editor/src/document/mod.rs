@@ -12,6 +12,7 @@ use bevy::math::{Vec2, Vec3};
 use sukid_shared::city::Element;
 use sukid_shared::map::{Creature, Map, Placement};
 use sukid_shared::pack::{Asset, MapPack, PackError};
+use sukid_shared::pose::Pose;
 use sukid_shared::terrain::Terrain;
 
 /// How many changes can be undone.
@@ -52,14 +53,7 @@ pub enum Size {
     Uniform(f32),
 }
 
-/// How something turns.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Turns {
-    /// To any angle.
-    Free,
-    /// A quarter turn at a time: it is laid out along the axes.
-    Quarters,
-}
+pub use sukid_shared::pose::Turns;
 
 /// What names a thing of the map for as long as it is on it: unlike its place in a list, it
 /// doesn't change when something before it is added or removed, or when a change is undone.
@@ -123,7 +117,7 @@ pub enum Copied {
     Element(Element),
     Prop(Placement),
     Creature(Creature),
-    Spawn(Vec3),
+    Spawn(Pose),
 }
 
 /// What was copied, and how many times it was pasted since: each paste lands a step further, so
@@ -399,6 +393,7 @@ mod assets;
 mod group;
 mod identity;
 mod items;
+mod thing;
 
 pub use assets::{MAX_TEXTURE_SIDE, check_png, describe_bounds};
 
@@ -418,13 +413,13 @@ mod tests {
     fn each_paste_lands_a_step_further() {
         let mut clipboard = Clipboard::default();
         assert!(clipboard.is_empty());
-        clipboard.set(vec![Copied::Spawn(Vec3::ZERO)]);
+        clipboard.set(vec![Copied::Spawn(Pose::default())]);
         let first = clipboard.next_paste().1;
         let second = clipboard.next_paste().1;
         assert_eq!(second, first * 2.0);
         assert!(first.x > 0.0, "a paste never lands on the original");
         // Copying again starts over.
-        clipboard.set(vec![Copied::Spawn(Vec3::ONE)]);
+        clipboard.set(vec![Copied::Spawn(Pose::at(Vec3::ONE))]);
         assert_eq!(clipboard.next_paste().1, first);
     }
 

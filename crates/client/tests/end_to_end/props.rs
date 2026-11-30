@@ -185,8 +185,8 @@ fn a_prop_the_map_scales_and_tips_is_so_for_everyone() {
     use sukid_shared::props::{PropScale, collider_radius};
 
     let mut big = Placement::new(PropKind::Crate, Vec3::new(20.0, 5.0, 0.0), 0.0);
-    big.scale = 3.0;
-    big.pitch = core::f32::consts::FRAC_PI_2;
+    big.pose.scale = 3.0;
+    big.pose.pitch = core::f32::consts::FRAC_PI_2;
     let normal = Placement::new(PropKind::Crate, Vec3::new(-20.0, 5.0, 0.0), 0.0);
     let mut map = Map::empty(Vec2::splat(60.0));
     map.props = vec![big, normal];

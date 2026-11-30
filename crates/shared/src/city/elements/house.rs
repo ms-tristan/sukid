@@ -67,6 +67,17 @@ pub struct Row {
     pub facing: Vec2,
 }
 
+impl Row {
+    /// Turns the row a quarter turn around its middle, its houses with it: they are lined up
+    /// along the axes.
+    pub fn quarter_turn(&mut self) {
+        let middle = (self.start + self.end) / 2.0;
+        self.start = middle + (self.start - middle).perp();
+        self.end = middle + (self.end - middle).perp();
+        self.facing = self.facing.perp();
+    }
+}
+
 impl Build for Row {
     fn build(&self, b: &mut CityBuilder) {
         let dir = (self.end - self.start).normalize();

@@ -663,8 +663,8 @@ mod tests {
         );
         assert_eq!(edit, Some(Edit::Translate(Vec2::new(5.0, 0.0))));
         edit.unwrap().apply(&mut document, &[a, b]);
-        assert_eq!(document.map.props[0].position.x, 5.0);
-        assert_eq!(document.map.props[1].position.x, 25.0);
+        assert_eq!(document.map.props[0].pose.position.x, 5.0);
+        assert_eq!(document.map.props[1].pose.position.x, 25.0);
     }
 
     #[test]
@@ -690,10 +690,17 @@ mod tests {
         edit.unwrap().apply(&mut document, &[a, b]);
         // Round the middle at x = 10: the two props swapped their sides, turned a quarter.
         let (first, second) = (document.map.props[0], document.map.props[1]);
-        assert!((first.yaw - FRAC_PI_2).abs() < 1e-4);
-        assert!((first.position.x - 10.0).abs() < 1e-3, "{}", first.position);
-        assert!((first.position.z - 10.0).abs() < 1e-3 || (first.position.z + 10.0).abs() < 1e-3);
-        assert!((second.position.x - 10.0).abs() < 1e-3);
+        assert!((first.pose.yaw - FRAC_PI_2).abs() < 1e-4);
+        assert!(
+            (first.pose.position.x - 10.0).abs() < 1e-3,
+            "{}",
+            first.pose.position
+        );
+        assert!(
+            (first.pose.position.z - 10.0).abs() < 1e-3
+                || (first.pose.position.z + 10.0).abs() < 1e-3
+        );
+        assert!((second.pose.position.x - 10.0).abs() < 1e-3);
     }
 
     #[test]

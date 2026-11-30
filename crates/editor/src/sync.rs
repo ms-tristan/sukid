@@ -109,9 +109,9 @@ fn sync_objects(
     shown.city = document.city_version;
 
     let props = document.map.props.iter().map(|prop| {
-        let transform = Transform::from_translation(prop.position)
+        let transform = Transform::from_translation(prop.pose.position)
             .with_rotation(prop.orientation())
-            .with_scale(Vec3::splat(prop.scale));
+            .with_scale(Vec3::splat(prop.pose.scale));
         (prop.kind, transform)
     });
     reconcile(
@@ -133,9 +133,9 @@ fn sync_objects(
     );
 
     let creatures = document.map.creatures.iter().map(|creature| {
-        let feet = document.on_ground(creature.at);
-        let transform =
-            Transform::from_translation(feet).with_rotation(Heading::new(creature.yaw).to_quat());
+        let feet = document.on_ground(creature.at());
+        let transform = Transform::from_translation(feet)
+            .with_rotation(Heading::new(creature.pose.yaw).to_quat());
         (creature.kind, transform)
     });
     reconcile(
@@ -227,8 +227,8 @@ fn update_ghost(
         let transform = match entry {
             Entry::Prop(kind) => {
                 let mut placement = sukid_shared::map::Placement::new(kind, ground, yaw);
-                placement.position.y += crate::document::rest_height(&placement);
-                Transform::from_translation(placement.position)
+                placement.pose.position.y += crate::document::rest_height(&placement);
+                Transform::from_translation(placement.pose.position)
                     .with_rotation(placement.orientation())
             }
             _ => Transform::from_translation(ground).with_rotation(Heading::new(yaw).to_quat()),

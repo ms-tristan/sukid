@@ -28,10 +28,10 @@ pub use training_yard::{
 use bevy::math::Vec2;
 use serde::{Deserialize, Serialize};
 
-use super::builder::CityBuilder;
+use super::builder::{CityBuilder, turn_by};
+use crate::pose::{Freedom, Pose};
 
-/// How many times bigger than it is laid out an element may be made, at most and at least.
-pub const SCALES: core::ops::RangeInclusive<f32> = 0.05..=50.0;
+pub use crate::pose::SCALES;
 
 /// The scale of an element that doesn't say (the files written before it existed).
 fn one() -> f32 {
@@ -84,6 +84,85 @@ impl Element {
             | Self::Lantern(Lantern { at, .. })
             | Self::Imported(Imported { at, .. }) => Some(*at),
             _ => None,
+        }
+    }
+
+    /// How the element stands, if it is built in one place: its anchor, and its turn and size.
+    /// Rows of houses and blocks of rooftops are shaped by their own geometry instead.
+    pub fn pose(&self) -> Option<Pose> {
+        let at = self.anchor()?;
+        let yaw = match self {
+            // A bench faces a direction, not an angle.
+            Self::Bench(bench) => bench.facing.x.atan2(bench.facing.y),
+            _ => self.yaw().unwrap_or(0.0),
+        };
+        Some(Pose {
+            yaw,
+            scale: self.scale().unwrap_or(1.0),
+            ..Pose::on_ground(at)
+        })
+    }
+
+    /// What can be changed of its pose.
+    pub fn freedom(&self) -> Freedom {
+        if self.anchor().is_some() {
+            Freedom::STANDING
+        } else {
+            Freedom::PLACED
+        }
+    }
+
+    /// Stands the element as `pose` says, as far as it is free to: where, how turned, how big.
+    pub fn set_pose(&mut self, pose: Pose) {
+        self.set_anchor(pose.ground_position());
+        match self {
+            Self::Bench(bench) => bench.facing = turn_by(Vec2::Y, pose.yaw),
+            _ => {
+                if let Some(yaw) = self.yaw_mut() {
+                    *yaw = pose.yaw;
+                }
+            }
+        }
+        if let Some(scale) = self.scale_mut() {
+            *scale = pose.scale.clamp(*SCALES.start(), *SCALES.end());
+        }
+    }
+
+    /// Moves the element by `by` on the ground plane, whatever it is made of.
+    pub fn translate(&mut self, by: Vec2) {
+        match self {
+            Self::Row(Row { start, end, .. }) => {
+                *start += by;
+                *end += by;
+            }
+            Self::Rooftops(Rooftops { x0, x1, z0, z1 }) => {
+                *x0 += by.x;
+                *x1 += by.x;
+                *z0 += by.y;
+                *z1 += by.y;
+            }
+            element => {
+                if let Some(at) = element.anchor() {
+                    element.set_anchor(at + by);
+                }
+            }
+        }
+    }
+
+    /// Moves what is built in one place, so that it stands at `at`.
+    pub fn set_anchor(&mut self, at: Vec2) {
+        match self {
+            Self::TownHall(TownHall { x, z, .. })
+            | Self::CouncilPalace(CouncilPalace { x, z, .. }) => {
+                (*x, *z) = (at.x, at.y);
+            }
+            Self::Fountain(Fountain { center, .. }) => *center = at,
+            Self::Stall(Stall { at: here, .. })
+            | Self::Bench(Bench { at: here, .. })
+            | Self::Tree(Tree { at: here, .. })
+            | Self::Lantern(Lantern { at: here, .. })
+            | Self::Imported(Imported { at: here, .. }) => *here = at,
+            _ => {}
         }
     }
 

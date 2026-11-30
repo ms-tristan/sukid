@@ -140,17 +140,25 @@ fn snap_grid(gizmos: &mut Gizmos, document: &Document, center: Vec2, step: f32) 
 
 /// What is always shown: where players appear, and which way creatures face.
 fn markers(gizmos: &mut Gizmos, document: &Document) {
-    for &base in &document.map.spawns {
-        let ring = circle_points(base.xz(), 0.7, 24);
+    for spawn in &document.map.spawns {
+        let base = spawn.position;
+        let ring = circle_points(spawn.ground_position(), 0.7, 24);
         gizmos.linestrip(along_ground(document, ring, 0.1), SPAWN);
         let top = base + Vec3::Y * 2.2;
         gizmos.line(base, top, SPAWN);
         gizmos.line(top, base + Vec3::new(0.4, 1.7, 0.0), SPAWN);
         gizmos.line(top, base + Vec3::new(-0.4, 1.7, 0.0), SPAWN);
+        // Which way players face when they appear.
+        let forward = spawn.rotation() * Vec3::NEG_Z;
+        gizmos.arrow(
+            base + Vec3::Y * 0.1,
+            base + Vec3::Y * 0.1 + forward * 1.4,
+            SPAWN,
+        );
     }
     for creature in &document.map.creatures {
-        let feet = Vec3::new(creature.at.x, document.ground(creature.at), creature.at.y);
-        let forward = Quat::from_rotation_y(creature.yaw) * Vec3::NEG_Z;
+        let feet = document.on_ground(creature.at());
+        let forward = creature.pose.rotation() * Vec3::NEG_Z;
         let from = feet + Vec3::Y * 0.1;
         gizmos.arrow(from, from + forward * 1.4, css::VIOLET);
     }
@@ -169,9 +177,9 @@ fn mark(gizmos: &mut Gizmos, document: &Document, selection: Selection, color: C
                 // The box of its real shape, as it lies.
                 let size = prop.kind.definition().shape.size() + Vec3::splat(0.12);
                 gizmos.cube(
-                    Transform::from_translation(prop.position)
+                    Transform::from_translation(prop.pose.position)
                         .with_rotation(prop.orientation())
-                        .with_scale(size),
+                        .with_scale(size * prop.pose.scale),
                     color,
                 );
             }
@@ -179,7 +187,7 @@ fn mark(gizmos: &mut Gizmos, document: &Document, selection: Selection, color: C
         Selection::Creature(_) => {
             if let Some((_, creature)) = document.creatures().find(|(id, _)| *id == selection) {
                 let body = creature.kind.definition().body;
-                let feet = Vec3::new(creature.at.x, document.ground(creature.at), creature.at.y);
+                let feet = document.on_ground(creature.at());
                 let flat = Quat::from_rotation_x(core::f32::consts::FRAC_PI_2);
                 let ring = Isometry3d::new(feet + Vec3::Y * 0.05, flat);
                 gizmos.circle(ring, body.radius + 0.25, color);
@@ -188,7 +196,11 @@ fn mark(gizmos: &mut Gizmos, document: &Document, selection: Selection, color: C
         }
         Selection::Spawn(_) => {
             if let Some((_, spawn)) = document.spawns().find(|(id, _)| *id == selection) {
-                gizmos.sphere(Isometry3d::from_translation(*spawn + Vec3::Y), 1.1, color);
+                gizmos.sphere(
+                    Isometry3d::from_translation(spawn.position + Vec3::Y),
+                    1.1,
+                    color,
+                );
             }
         }
     }

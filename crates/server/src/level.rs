@@ -13,8 +13,8 @@ fn spawn_props(mut commands: Commands, map: Res<Map>) {
     for placement in &map.props {
         let spawn = PropSpawn {
             orientation: placement.orientation(),
-            scale: placement.scale,
-            ..PropSpawn::new(placement.kind, placement.position)
+            scale: placement.pose.scale,
+            ..PropSpawn::new(placement.kind, placement.pose.position)
         };
         let restocks = Restocks::of(&spawn);
         let mut prop = commands.spawn(spawn.bundle());

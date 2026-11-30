@@ -7,6 +7,7 @@ use sukid_shared::arena::Arena;
 use sukid_shared::city::{Element, Tree};
 use sukid_shared::map::{Creature, Map};
 use sukid_shared::npc::NpcKind;
+use sukid_shared::pose::Pose;
 use sukid_shared::terrain::{Surface, Terrain};
 
 use crate::harness::Harness;
@@ -24,7 +25,7 @@ fn slope() -> Map {
     // Some of it painted: the paint travels with the map too.
     terrain.set_surface(5, 5, Surface::Sand);
     let mut map = Map::empty(Vec2::splat(60.0));
-    map.spawns = vec![Vec3::ZERO];
+    map.spawns = vec![Pose::default()];
     map.elements = vec![
         Element::Ground,
         Element::Tree(Tree {
@@ -33,11 +34,7 @@ fn slope() -> Map {
             scale: 1.0,
         }),
     ];
-    map.creatures = vec![Creature {
-        kind: NpcKind::Cat,
-        at: Vec2::new(10.0, 10.0),
-        yaw: 1.0,
-    }];
+    map.creatures = vec![Creature::new(NpcKind::Cat, Vec2::new(10.0, 10.0), 1.0)];
     map.terrain = Some(terrain);
     map
 }

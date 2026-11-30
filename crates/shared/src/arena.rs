@@ -11,6 +11,7 @@
 use crate::city::{self, Solid, turn_by};
 use crate::map::Map;
 use crate::player;
+use crate::pose::Pose;
 use crate::terrain::Terrain;
 use avian3d::prelude::Collider;
 use bevy::ecs::resource::Resource;
@@ -217,7 +218,7 @@ pub struct Arena {
     /// The relief of the ground: a shape of its own, as a compound can't hold a mesh.
     relief: Option<Collider>,
     perches: Vec<Vec3>,
-    spawns: Vec<Vec3>,
+    spawns: Vec<Pose>,
     half_extent: Vec2,
     /// The relief of the ground, if the map has one: flat at height 0 otherwise.
     terrain: Option<Terrain>,
@@ -242,8 +243,13 @@ impl Arena {
             .spawns
             .iter()
             .map(|&spawn| {
-                let floor = terrain.as_ref().map_or(0.0, |t| t.height_at(spawn.xz()));
-                spawn.with_y(spawn.y.max(floor))
+                let floor = terrain
+                    .as_ref()
+                    .map_or(0.0, |t| t.height_at(spawn.ground_position()));
+                Pose {
+                    position: spawn.position.with_y(spawn.position.y.max(floor)),
+                    ..spawn
+                }
             })
             .collect();
         Self {
@@ -268,9 +274,14 @@ impl Arena {
         self.half_extent
     }
 
+    /// Where players appear, and which way they face.
+    pub fn spawn_poses(&self) -> &[Pose] {
+        &self.spawns
+    }
+
     /// Where players appear.
     pub fn spawn_points(&self) -> impl Iterator<Item = Vec3> + '_ {
-        self.spawns.iter().copied()
+        self.spawns.iter().map(|spawn| spawn.position)
     }
 
     /// Where birds can land: high edges and rims of the city.
@@ -631,7 +642,7 @@ mod tests {
             }
         }
         let mut map = Map::empty(Vec2::splat(60.0));
-        map.spawns = vec![Vec3::new(20.0, 0.0, 0.0)];
+        map.spawns = vec![Pose::at(Vec3::new(20.0, 0.0, 0.0))];
         map.terrain = Some(terrain);
         map.elements = vec![
             Element::Ground,
