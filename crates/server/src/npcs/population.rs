@@ -58,7 +58,7 @@ fn spawn_placed(map: Res<Map>, arena: Res<Arena>, brains: Res<Brains>, mut comma
                 variant: rng.pick(usize::from(variants)) as u8,
             },
             feet,
-            heading: Heading::new(creature.pose.yaw),
+            heading: creature.pose.heading(),
             seed,
         };
         if let Some(entity) = spawn.spawn(&brains, &mut commands) {

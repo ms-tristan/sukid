@@ -10,6 +10,7 @@ use bevy::prelude::*;
 use lightyear::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::life::Life;
+use sukid_shared::map::Placement;
 use sukid_shared::obstacles::Obstacle;
 use sukid_shared::player::{HEIGHT, STRENGTH};
 use sukid_shared::props::{Grabbed, PlayerContact, PropKind, PropScale, collider_radius};
@@ -44,6 +45,16 @@ pub(crate) struct PropSpawn {
 }
 
 impl PropSpawn {
+    /// A prop of the map, as its pose and its scale say, at rest: the one way a placement becomes
+    /// a body, so that no part of it is forgotten.
+    pub fn of(placement: &Placement) -> Self {
+        Self {
+            orientation: placement.orientation(),
+            scale: placement.pose.scale,
+            ..Self::new(placement.kind, placement.pose.position)
+        }
+    }
+
     /// A prop at rest.
     pub fn new(kind: PropKind, position: Vec3) -> Self {
         Self {
@@ -305,5 +316,18 @@ mod tests {
         assert!(!is_inside(arena, Vec3::NEG_Y));
         assert!(!is_inside(arena, Vec3::NAN));
         assert!(!is_inside(arena, Vec3::INFINITY));
+    }
+
+    #[test]
+    fn a_placement_becomes_a_body_with_all_it_says() {
+        let mut placement = Placement::new(PropKind::Crate, Vec3::new(1.0, 2.0, 3.0), 0.7);
+        placement.pose.pitch = 0.3;
+        placement.pose.roll = -0.2;
+        placement.pose.scale = 2.5;
+        let spawn = PropSpawn::of(&placement);
+        assert_eq!(spawn.kind, PropKind::Crate);
+        assert_eq!(spawn.position, placement.pose.position);
+        assert!(spawn.orientation.angle_between(placement.orientation()) < 1e-6);
+        assert_eq!(spawn.scale, 2.5);
     }
 }

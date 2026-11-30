@@ -134,8 +134,8 @@ fn sync_objects(
 
     let creatures = document.map.creatures.iter().map(|creature| {
         let feet = document.on_ground(creature.at());
-        let transform = Transform::from_translation(feet)
-            .with_rotation(Heading::new(creature.pose.yaw).to_quat());
+        let transform =
+            Transform::from_translation(feet).with_rotation(creature.pose.heading().to_quat());
         (creature.kind, transform)
     });
     reconcile(

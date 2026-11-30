@@ -5,6 +5,8 @@
 use bevy::math::{EulerRot, Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+use crate::protocol::Heading;
+
 /// How many times bigger than its definition a thing may be made, at most and at least.
 pub const SCALES: core::ops::RangeInclusive<f32> = 0.05..=50.0;
 
@@ -70,6 +72,11 @@ impl Pose {
     /// How it is turned, as a rotation: yaw, then pitch, then roll.
     pub fn rotation(&self) -> Quat {
         Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch, self.roll)
+    }
+
+    /// Which way an upright body (a player, a creature) at this pose faces.
+    pub fn heading(&self) -> Heading {
+        Heading::new(self.yaw)
     }
 
     /// Whether every number of it is one a world can be made of.

@@ -11,11 +11,7 @@ pub(crate) fn plugin(app: &mut App) {
 
 fn spawn_props(mut commands: Commands, map: Res<Map>) {
     for placement in &map.props {
-        let spawn = PropSpawn {
-            orientation: placement.orientation(),
-            scale: placement.pose.scale,
-            ..PropSpawn::new(placement.kind, placement.pose.position)
-        };
+        let spawn = PropSpawn::of(placement);
         let restocks = Restocks::of(&spawn);
         let mut prop = commands.spawn(spawn.bundle());
         if let Some(restocks) = restocks {
