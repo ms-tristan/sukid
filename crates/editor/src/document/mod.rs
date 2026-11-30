@@ -61,13 +61,59 @@ pub enum Turns {
     Quarters,
 }
 
-/// Something on the map that can be selected.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// What names a thing of the map for as long as it is on it: unlike its place in a list, it
+/// doesn't change when something before it is added or removed, or when a change is undone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Id(u32);
+
+impl Id {
+    /// An id for a test to name something with.
+    #[cfg(test)]
+    pub fn test(number: u32) -> Self {
+        Self(number)
+    }
+
+    /// A number for it, to tell what it names from what else is being done.
+    pub fn number(self) -> u64 {
+        u64::from(self.0)
+    }
+}
+
+/// Something on the map that can be selected, by the [`Id`] it was given when it came to the map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Selection {
-    Element(usize),
-    Prop(usize),
-    Creature(usize),
-    Spawn(usize),
+    Element(Id),
+    Prop(Id),
+    Creature(Id),
+    Spawn(Id),
+}
+
+/// The [`Id`]s of everything on the map, in the order of the map's lists.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Ids {
+    elements: Vec<Id>,
+    props: Vec<Id>,
+    creatures: Vec<Id>,
+    spawns: Vec<Id>,
+    /// The next one to give.
+    next: u32,
+}
+
+impl Ids {
+    /// An id for each thing of `map`.
+    fn of(map: &Map) -> Self {
+        let mut ids = Self::default();
+        ids.elements = (0..map.elements.len()).map(|_| ids.mint()).collect();
+        ids.props = (0..map.props.len()).map(|_| ids.mint()).collect();
+        ids.creatures = (0..map.creatures.len()).map(|_| ids.mint()).collect();
+        ids.spawns = (0..map.spawns.len()).map(|_| ids.mint()).collect();
+        ids
+    }
+
+    fn mint(&mut self) -> Id {
+        self.next += 1;
+        Id(self.next)
+    }
 }
 
 /// A thing taken off the map by value, to put another like it on it: unlike a [`Selection`] it
@@ -117,7 +163,7 @@ impl Selection {
 }
 
 /// The map and its assets, as they were: what undo goes back to.
-type Snapshot = (Map, Arc<Vec<Asset>>);
+type Snapshot = (Map, Arc<Vec<Asset>>, Ids);
 
 #[derive(Resource, Clone)]
 /// The map being edited, with what it takes to edit it: where it is saved, what to undo, and what
@@ -129,6 +175,8 @@ pub struct Document {
     pub assets: Arc<Vec<Asset>>,
     /// Where it is saved, once it is.
     pub path: Option<PathBuf>,
+    /// What names each thing of the map (see [`Id`]).
+    ids: Ids,
     saved: Snapshot,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
@@ -151,7 +199,8 @@ impl Document {
     /// A document for a map, saved at `path` if it already is.
     pub fn new(map: Map, path: Option<PathBuf>) -> Self {
         Self {
-            saved: (map.clone(), Arc::default()),
+            saved: (map.clone(), Arc::default(), Ids::default()),
+            ids: Ids::of(&map),
             map,
             assets: Arc::default(),
             path,
@@ -189,6 +238,7 @@ impl Document {
         let mut document = Self::new(map, Some(path.to_owned()));
         document.assets = Arc::new(assets);
         document.saved.1 = document.assets.clone();
+        document.saved.2 = document.ids.clone();
         Ok(document)
     }
 
@@ -207,12 +257,13 @@ impl Document {
             pack.save(path)?;
         }
         self.path = Some(path.to_owned());
-        self.saved = (self.map.clone(), self.assets.clone());
+        self.saved = self.snapshot();
         Ok(())
     }
 
     /// Whether the map or its assets differ from what is saved.
     pub fn is_dirty(&self) -> bool {
+        // What is saved is the map and its assets: the ids only name things while editing.
         self.map != self.saved.0
             || !(Arc::ptr_eq(&self.assets, &self.saved.1) || self.assets == self.saved.1)
     }
@@ -324,12 +375,13 @@ impl Document {
 
     /// The map and the assets as they are.
     fn snapshot(&self) -> Snapshot {
-        (self.map.clone(), self.assets.clone())
+        (self.map.clone(), self.assets.clone(), self.ids.clone())
     }
 
-    fn restore(&mut self, (map, assets): Snapshot) {
+    fn restore(&mut self, (map, assets, ids): Snapshot) {
         self.map = map;
         self.assets = assets;
+        self.ids = ids;
     }
 
     /// The height of the ground at `p`.
@@ -345,6 +397,7 @@ impl Document {
 
 mod assets;
 mod group;
+mod identity;
 mod items;
 
 pub use assets::{MAX_TEXTURE_SIDE, check_png, describe_bounds};

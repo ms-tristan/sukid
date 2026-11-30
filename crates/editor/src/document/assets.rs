@@ -11,6 +11,7 @@ use sukid_shared::model::parse_glb;
 use sukid_shared::pack::{Asset, AssetKind, MAX_ASSETS, MAX_NAME, valid_name};
 use sukid_shared::terrain::Surface;
 
+use super::identity::Slot;
 use super::{Document, Selection};
 
 /// The biggest file that can be imported, in bytes: the pack travels to every player.
@@ -221,8 +222,8 @@ impl Document {
 
     /// The imported model at an index of the elements.
     pub fn imported(&self, selection: Selection) -> Option<&Imported> {
-        match selection {
-            Selection::Element(i) => match self.map.elements.get(i)? {
+        match self.slot(selection)? {
+            Slot::Element(i) => match self.map.elements.get(i)? {
                 Element::Imported(model) => Some(model),
                 _ => None,
             },
@@ -232,9 +233,9 @@ impl Document {
 
     /// How many times bigger than it is laid out something is, if it can be scaled.
     pub fn scale(&self, selection: Selection) -> Option<f32> {
-        match selection {
-            Selection::Element(i) => self.map.elements.get(i)?.scale(),
-            Selection::Prop(i) => Some(self.map.props.get(i)?.scale),
+        match self.slot(selection)? {
+            Slot::Element(i) => self.map.elements.get(i)?.scale(),
+            Slot::Prop(i) => Some(self.map.props.get(i)?.scale),
             _ => None,
         }
     }
@@ -243,8 +244,11 @@ impl Document {
     /// whether it changed.
     pub fn set_scale(&mut self, selection: Selection, scale: f32) -> bool {
         let scale = scale.clamp(*SCALES.start(), *SCALES.end());
-        match selection {
-            Selection::Element(i) => {
+        let Some(slot) = self.slot(selection) else {
+            return false;
+        };
+        match slot {
+            Slot::Element(i) => {
                 let Some(current) = self
                     .map
                     .elements
@@ -259,7 +263,7 @@ impl Document {
                 *current = scale;
                 self.touch_city();
             }
-            Selection::Prop(i) => {
+            Slot::Prop(i) => {
                 let Some(prop) = self.map.props.get_mut(i) else {
                     return false;
                 };
@@ -276,7 +280,7 @@ impl Document {
 
     /// Covers an imported model with the `n`th texture (`None`: its own colors).
     pub fn set_texture(&mut self, selection: Selection, texture: Option<u8>) {
-        let Selection::Element(i) = selection else {
+        let Some(Slot::Element(i)) = self.slot(selection) else {
             return;
         };
         if let Some(Element::Imported(model)) = self.map.elements.get_mut(i)

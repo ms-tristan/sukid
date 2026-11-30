@@ -8,46 +8,36 @@ use sukid_shared::npc::NpcKind;
 use sukid_shared::props::PropKind;
 use sukid_shared::terrain::Terrain;
 
+use super::identity::Slot;
 use super::{Copied, Document, Edge, MIN_BLOCK, MIN_ROW, RowEnd, Selection, Size, Turns};
 use crate::footprint::{self, Footprint};
 
 impl Document {
-    /// Whether this is still on the map: a selection outlives the changes that remove its thing.
-    pub fn contains(&self, selection: Selection) -> bool {
-        match selection {
-            Selection::Element(i) => i < self.map.elements.len(),
-            Selection::Prop(i) => i < self.map.props.len(),
-            Selection::Creature(i) => i < self.map.creatures.len(),
-            Selection::Spawn(i) => i < self.map.spawns.len(),
-        }
-    }
-
     /// Where something stands, at ground level.
     pub fn position(&self, selection: Selection) -> Option<Vec3> {
-        let on_ground = |p: Vec2| self.on_ground(p);
-        match selection {
-            Selection::Element(i) => {
+        Some(match self.slot(selection)? {
+            Slot::Element(i) => {
                 let footprint = footprint::of(self.map.elements.get(i)?)?;
-                Some(on_ground(footprint.center()))
+                self.on_ground(footprint.center())
             }
-            Selection::Prop(i) => Some(self.map.props.get(i)?.position),
-            Selection::Creature(i) => Some(on_ground(self.map.creatures.get(i)?.at)),
-            Selection::Spawn(i) => Some(*self.map.spawns.get(i)?),
-        }
+            Slot::Prop(i) => self.map.props.get(i)?.position,
+            Slot::Creature(i) => self.on_ground(self.map.creatures.get(i)?.at),
+            Slot::Spawn(i) => *self.map.spawns.get(i)?,
+        })
     }
 
     /// The ground an element covers.
     pub fn footprint(&self, selection: Selection) -> Option<Footprint> {
-        match selection {
-            Selection::Element(i) => footprint::of(self.map.elements.get(i)?),
+        match self.slot(selection)? {
+            Slot::Element(i) => footprint::of(self.map.elements.get(i)?),
             _ => None,
         }
     }
 
     /// The radius of the smallest circle round the thing, in meters: how far its scale handle is.
     pub fn radius(&self, selection: Selection) -> Option<f32> {
-        match selection {
-            Selection::Prop(i) => {
+        match self.slot(selection)? {
+            Slot::Prop(i) => {
                 let prop = self.map.props.get(i)?;
                 Some(prop.kind.definition().shape.bounding_radius() * prop.scale)
             }
@@ -57,59 +47,42 @@ impl Document {
 
     /// What the thing is, in a few words.
     pub fn describe(&self, selection: Selection) -> String {
-        match selection {
-            Selection::Element(i) => self
-                .map
-                .elements
-                .get(i)
-                .map_or_else(String::new, element_label),
-            Selection::Prop(i) => self
-                .map
-                .props
-                .get(i)
-                .map_or_else(String::new, |p| p.kind.definition().label.into()),
-            Selection::Creature(i) => self
-                .map
-                .creatures
-                .get(i)
-                .map_or_else(String::new, |c| c.kind.definition().label.into()),
-            Selection::Spawn(_) => "Player spawn".into(),
+        match self.slot(selection) {
+            Some(Slot::Element(i)) => element_label(&self.map.elements[i]),
+            Some(Slot::Prop(i)) => self.map.props[i].kind.definition().label.into(),
+            Some(Slot::Creature(i)) => self.map.creatures[i].kind.definition().label.into(),
+            Some(Slot::Spawn(_)) => "Player spawn".into(),
+            None => String::new(),
         }
     }
 
     /// Moves something on the ground plane. Props keep their height above the ground.
     pub fn translate(&mut self, selection: Selection, by: Vec2) {
+        let Some(slot) = self.slot(selection) else {
+            return;
+        };
         if by == Vec2::ZERO {
             return;
         }
-        match selection {
-            Selection::Element(i) => {
-                if let Some(element) = self.map.elements.get_mut(i) {
-                    translate_element(element, by);
-                    self.touch_city();
-                }
+        match slot {
+            Slot::Element(i) => {
+                translate_element(&mut self.map.elements[i], by);
+                self.touch_city();
             }
-            Selection::Prop(i) => {
-                let Some(&Placement { position, .. }) = self.map.props.get(i) else {
-                    return;
-                };
+            Slot::Prop(i) => {
+                let position = self.map.props[i].position;
                 let above = position.y - self.ground(position.xz());
                 let to = position.xz() + by;
                 let y = self.ground(to) + above;
                 self.map.props[i].position = Vec3::new(to.x, y, to.y);
                 self.touch_objects();
             }
-            Selection::Creature(i) => {
-                if let Some(creature) = self.map.creatures.get_mut(i) {
-                    creature.at += by;
-                    self.touch_objects();
-                }
+            Slot::Creature(i) => {
+                self.map.creatures[i].at += by;
+                self.touch_objects();
             }
-            Selection::Spawn(i) => {
-                let Some(&spawn) = self.map.spawns.get(i) else {
-                    return;
-                };
-                let to = spawn.xz() + by;
+            Slot::Spawn(i) => {
+                let to = self.map.spawns[i].xz() + by;
                 self.map.spawns[i] = Vec3::new(to.x, self.ground(to), to.y);
                 self.touch_objects();
             }
@@ -119,50 +92,44 @@ impl Document {
     /// Turns something: by `angle` radians, or by a quarter turn for what is laid out along the
     /// axes (see [`Turns`]).
     pub fn rotate(&mut self, selection: Selection, angle: f32) {
-        match selection {
-            Selection::Element(i) => {
-                if let Some(element) = self.map.elements.get_mut(i)
-                    && rotate_element(element, angle)
-                {
+        match self.slot(selection) {
+            Some(Slot::Element(i)) => {
+                if rotate_element(&mut self.map.elements[i], angle) {
                     self.touch_city();
                 }
             }
-            Selection::Prop(i) => {
-                if let Some(prop) = self.map.props.get_mut(i) {
-                    prop.yaw += angle;
-                    self.touch_objects();
-                }
+            Some(Slot::Prop(i)) => {
+                self.map.props[i].yaw += angle;
+                self.touch_objects();
             }
-            Selection::Creature(i) => {
-                if let Some(creature) = self.map.creatures.get_mut(i) {
-                    creature.yaw += angle;
-                    self.touch_objects();
-                }
+            Some(Slot::Creature(i)) => {
+                self.map.creatures[i].yaw += angle;
+                self.touch_objects();
             }
-            Selection::Spawn(_) => {}
+            Some(Slot::Spawn(_)) | None => {}
         }
     }
 
     /// Whether something can be turned at all, and by how much a click turns it.
     pub fn turns(&self, selection: Selection) -> Option<Turns> {
-        match selection {
-            Selection::Element(i) => match self.map.elements.get(i)? {
+        match self.slot(selection)? {
+            Slot::Element(i) => match self.map.elements.get(i)? {
                 // Houses are lined up along the axes.
                 Element::Row(_) => Some(Turns::Quarters),
                 Element::Bench(_) => Some(Turns::Free),
                 element => element.yaw().map(|_| Turns::Free),
             },
-            Selection::Prop(_) | Selection::Creature(_) => Some(Turns::Free),
-            Selection::Spawn(_) => None,
+            Slot::Prop(_) | Slot::Creature(_) => Some(Turns::Free),
+            Slot::Spawn(_) => None,
         }
     }
 
     /// Which way something faces, as an angle around the vertical axis (see [`Turns`]).
     pub fn yaw(&self, selection: Selection) -> Option<f32> {
-        match selection {
-            Selection::Prop(i) => Some(self.map.props.get(i)?.yaw),
-            Selection::Creature(i) => Some(self.map.creatures.get(i)?.yaw),
-            Selection::Element(i) => {
+        match self.slot(selection)? {
+            Slot::Prop(i) => Some(self.map.props.get(i)?.yaw),
+            Slot::Creature(i) => Some(self.map.creatures.get(i)?.yaw),
+            Slot::Element(i) => {
                 let facing = match self.map.elements.get(i)? {
                     Element::Row(row) => row.facing,
                     Element::Bench(bench) => bench.facing,
@@ -171,87 +138,68 @@ impl Document {
                 // The same angle as a prop facing that way: `-z` is 0.
                 Some((-facing.x).atan2(-facing.y))
             }
-            Selection::Spawn(_) => None,
+            Slot::Spawn(_) => None,
         }
     }
 
-    /// Turns something to face `yaw`: exactly for props and creatures, to the nearest quarter
-    /// turn for what is laid out along the axes.
+    /// Turns something to face `yaw`: exactly for what turns freely, to the nearest quarter turn
+    /// for what is laid out along the axes.
     pub fn set_yaw(&mut self, selection: Selection, yaw: f32) {
-        match selection {
-            Selection::Prop(i) => {
-                if let Some(prop) = self.map.props.get_mut(i) {
-                    prop.yaw = yaw;
-                    self.touch_objects();
-                }
+        let Some(now) = self.yaw(selection) else {
+            return;
+        };
+        match self.turns(selection) {
+            Some(Turns::Free) => {
+                self.rotate(selection, yaw - now);
             }
-            Selection::Creature(i) => {
-                if let Some(creature) = self.map.creatures.get_mut(i) {
-                    creature.yaw = yaw;
-                    self.touch_objects();
-                }
-            }
-            Selection::Element(_) => {
-                let Some(now) = self.yaw(selection) else {
-                    return;
-                };
-                if let Some(Turns::Free) = self.turns(selection) {
-                    self.rotate(selection, yaw - now);
-                    return;
-                }
+            Some(Turns::Quarters) => {
                 let quarters = ((yaw - now) / core::f32::consts::FRAC_PI_2).round() as i32;
                 // A quarter turn here is a negative one in yaw.
                 for _ in 0..(-quarters).rem_euclid(4) {
                     self.rotate(selection, 0.0);
                 }
             }
-            Selection::Spawn(_) => {}
+            None => {}
         }
     }
 
     /// How far a prop is tipped forward and rolled sideways, in radians, if it can be: props, which
     /// are physical bodies, turn about every axis.
     pub fn tilt(&self, selection: Selection) -> Option<(f32, f32)> {
-        match selection {
-            Selection::Prop(i) => self.map.props.get(i).map(|prop| (prop.pitch, prop.roll)),
+        match self.slot(selection)? {
+            Slot::Prop(i) => self.map.props.get(i).map(|prop| (prop.pitch, prop.roll)),
             _ => None,
         }
     }
 
     /// Tips and rolls a prop, in radians.
     pub fn set_tilt(&mut self, selection: Selection, pitch: f32, roll: f32) {
-        if let Selection::Prop(i) = selection
-            && let Some(prop) = self.map.props.get_mut(i)
-        {
-            (prop.pitch, prop.roll) = (pitch, roll);
+        if let Some(Slot::Prop(i)) = self.slot(selection) {
+            (self.map.props[i].pitch, self.map.props[i].roll) = (pitch, roll);
             self.touch_objects();
         }
     }
 
     /// Puts a prop exactly at `position`, up or down included.
     pub fn set_position(&mut self, selection: Selection, position: Vec3) {
-        if let Selection::Prop(i) = selection
-            && let Some(prop) = self.map.props.get_mut(i)
-        {
-            prop.position = position;
+        if let Some(Slot::Prop(i)) = self.slot(selection) {
+            self.map.props[i].position = position;
             self.touch_objects();
         }
     }
 
     /// Sets the height of a prop, in meters.
     pub fn set_height(&mut self, selection: Selection, y: f32) {
-        if let Selection::Prop(i) = selection
-            && let Some(prop) = self.map.props.get_mut(i)
-        {
-            prop.position.y = y;
+        if let Some(Slot::Prop(i)) = self.slot(selection) {
+            self.map.props[i].position.y = y;
             self.touch_objects();
         }
     }
 
     /// Where an end of a row of houses would go if dragged to `to`: along its street, at least
     /// [`MIN_ROW`] from the other end. `None` if that's where it is, or if the row is too short.
-    pub fn row_end_target(&self, index: usize, end: RowEnd, to: Vec2) -> Option<Vec2> {
-        let Some(Element::Row(row)) = self.map.elements.get(index) else {
+    pub fn row_end_target(&self, element: Selection, end: RowEnd, to: Vec2) -> Option<Vec2> {
+        let Some(Element::Row(row)) = self.element(element) else {
             return None;
         };
         let (moving, other) = match end {
@@ -268,8 +216,11 @@ impl Document {
     }
 
     /// Moves one end of a row of houses (see [`Self::row_end_target`]).
-    pub fn set_row_end(&mut self, index: usize, end: RowEnd, to: Vec2) {
-        let Some(new) = self.row_end_target(index, end, to) else {
+    pub fn set_row_end(&mut self, element: Selection, end: RowEnd, to: Vec2) {
+        let Some(new) = self.row_end_target(element, end, to) else {
+            return;
+        };
+        let Some(index) = self.element_index(element) else {
             return;
         };
         if let Some(Element::Row(row)) = self.map.elements.get_mut(index) {
@@ -284,8 +235,8 @@ impl Document {
     /// Where an edge of a block of rooftops would go if dragged to `to` (an `x` for the west and
     /// east edges, a `z` for the others): at least [`MIN_BLOCK`] from the opposite edge. `None`
     /// if that's where it is.
-    pub fn edge_target(&self, index: usize, edge: Edge, to: f32) -> Option<f32> {
-        let Some(Element::Rooftops(block)) = self.map.elements.get(index) else {
+    pub fn edge_target(&self, element: Selection, edge: Edge, to: f32) -> Option<f32> {
+        let Some(Element::Rooftops(block)) = self.element(element) else {
             return None;
         };
         // The west and north sides stay on their side of the opposite one.
@@ -303,8 +254,11 @@ impl Document {
     }
 
     /// Moves an edge of a block of rooftops (see [`Self::edge_target`]).
-    pub fn set_edge(&mut self, index: usize, edge: Edge, to: f32) {
-        let Some(to) = self.edge_target(index, edge, to) else {
+    pub fn set_edge(&mut self, element: Selection, edge: Edge, to: f32) {
+        let Some(to) = self.edge_target(element, edge, to) else {
+            return;
+        };
+        let Some(index) = self.element_index(element) else {
             return;
         };
         if let Some(Element::Rooftops(block)) = self.map.elements.get_mut(index) {
@@ -327,11 +281,8 @@ impl Document {
 
     /// How big something is.
     pub fn size(&self, selection: Selection) -> Size {
-        if let Selection::Prop(_) = selection {
+        let Some(Slot::Element(index)) = self.slot(selection) else {
             return self.scale(selection).map_or(Size::Fixed, Size::Uniform);
-        }
-        let Selection::Element(index) = selection else {
-            return Size::Fixed;
         };
         match self.map.elements.get(index) {
             Some(Element::Row(row)) => Size::Length(row.start.distance(row.end)),
@@ -352,17 +303,17 @@ impl Document {
             self.set_scale(selection, scale);
             return;
         }
-        let Selection::Element(index) = selection else {
+        let Some(Slot::Element(index)) = self.slot(selection) else {
             return;
         };
         match (self.map.elements.get(index).copied(), size) {
             (Some(Element::Row(row)), Size::Length(length)) => {
                 let direction = (row.end - row.start).normalize_or_zero();
-                self.set_row_end(index, RowEnd::End, row.start + direction * length);
+                self.set_row_end(selection, RowEnd::End, row.start + direction * length);
             }
             (Some(Element::Rooftops(block)), Size::Area(area)) => {
-                self.set_edge(index, Edge::East, block.x0 + area.x);
-                self.set_edge(index, Edge::South, block.z0 + area.y);
+                self.set_edge(selection, Edge::East, block.x0 + area.x);
+                self.set_edge(selection, Edge::South, block.z0 + area.y);
             }
             _ => {}
         }
@@ -370,24 +321,10 @@ impl Document {
 
     /// Takes something off the map. The last place to appear stays: a map needs one.
     pub fn remove(&mut self, selection: Selection) -> bool {
-        match selection {
-            Selection::Element(i) if i < self.map.elements.len() => {
-                self.map.elements.remove(i);
-                self.touch_city();
-            }
-            Selection::Prop(i) if i < self.map.props.len() => {
-                self.map.props.remove(i);
-                self.touch_objects();
-            }
-            Selection::Creature(i) if i < self.map.creatures.len() => {
-                self.map.creatures.remove(i);
-                self.touch_objects();
-            }
-            Selection::Spawn(i) if i < self.map.spawns.len() && self.map.spawns.len() > 1 => {
-                self.map.spawns.remove(i);
-                self.touch_objects();
-            }
-            _ => return false,
+        match self.slot(selection) {
+            None => return false,
+            Some(Slot::Spawn(_)) if self.map.spawns.len() <= 1 => return false,
+            Some(slot) => self.take(slot),
         }
         true
     }
@@ -395,41 +332,25 @@ impl Document {
     /// What a thing is made of, to put another like it on the map later. `None` for what there is
     /// only one of: the landmarks are laid out in one place.
     pub fn copy_of(&self, selection: Selection) -> Option<Copied> {
-        Some(match selection {
-            Selection::Element(i) => {
+        Some(match self.slot(selection)? {
+            Slot::Element(i) => {
                 let element = *self.map.elements.get(i)?;
                 footprint::of(&element)?;
                 Copied::Element(element)
             }
-            Selection::Prop(i) => Copied::Prop(*self.map.props.get(i)?),
-            Selection::Creature(i) => Copied::Creature(*self.map.creatures.get(i)?),
-            Selection::Spawn(i) => Copied::Spawn(*self.map.spawns.get(i)?),
+            Slot::Prop(i) => Copied::Prop(*self.map.props.get(i)?),
+            Slot::Creature(i) => Copied::Creature(*self.map.creatures.get(i)?),
+            Slot::Spawn(i) => Copied::Spawn(*self.map.spawns.get(i)?),
         })
     }
 
     /// Puts a copy on the map, where it was taken from. Returns it.
     pub fn paste_one(&mut self, copied: Copied) -> Selection {
         match copied {
-            Copied::Element(element) => {
-                self.map.elements.push(element);
-                self.touch_city();
-                Selection::Element(self.map.elements.len() - 1)
-            }
-            Copied::Prop(prop) => {
-                self.map.props.push(prop);
-                self.touch_objects();
-                Selection::Prop(self.map.props.len() - 1)
-            }
-            Copied::Creature(creature) => {
-                self.map.creatures.push(creature);
-                self.touch_objects();
-                Selection::Creature(self.map.creatures.len() - 1)
-            }
-            Copied::Spawn(spawn) => {
-                self.map.spawns.push(spawn);
-                self.touch_objects();
-                Selection::Spawn(self.map.spawns.len() - 1)
-            }
+            Copied::Element(element) => self.insert_element(self.map.elements.len(), element),
+            Copied::Prop(prop) => self.push_prop(prop),
+            Copied::Creature(creature) => self.push_creature(creature),
+            Copied::Spawn(spawn) => self.push_spawn(spawn),
         }
     }
 
@@ -448,16 +369,13 @@ impl Document {
                 .map_or(0, |i| i + 1),
             _ => self.map.elements.len(),
         };
-        self.map.elements.insert(at, element);
-        self.touch_city();
-        Selection::Element(at)
+        self.insert_element(at, element)
     }
 
     /// Adds or removes a landmark: there is at most one of each.
     pub fn toggle_landmark(&mut self, element: Element) -> Option<Selection> {
         if let Some(i) = self.map.elements.iter().position(|e| *e == element) {
-            self.map.elements.remove(i);
-            self.touch_city();
+            self.take(Slot::Element(i));
             None
         } else {
             Some(self.add_element(element))
@@ -468,29 +386,23 @@ impl Document {
     pub fn add_prop(&mut self, kind: PropKind, at: Vec2, yaw: f32) -> Selection {
         let mut placement = Placement::new(kind, Vec3::new(at.x, 0.0, at.y), yaw);
         placement.position.y = self.ground(at) + rest_height(&placement);
-        self.map.props.push(placement);
-        self.touch_objects();
-        Selection::Prop(self.map.props.len() - 1)
+        self.push_prop(placement)
     }
 
     /// Puts a creature at `at`, which the server places on the ground when it starts.
     pub fn add_creature(&mut self, kind: NpcKind, at: Vec2, yaw: f32) -> Selection {
-        self.map.creatures.push(Creature { kind, at, yaw });
-        self.touch_objects();
-        Selection::Creature(self.map.creatures.len() - 1)
+        self.push_creature(Creature { kind, at, yaw })
     }
 
     /// Adds a place for players to appear, on the ground at `at`.
     pub fn add_spawn(&mut self, at: Vec2) -> Selection {
         let position = Vec3::new(at.x, self.ground(at), at.y);
-        self.map.spawns.push(position);
-        self.touch_objects();
-        Selection::Spawn(self.map.spawns.len() - 1)
+        self.push_spawn(position)
     }
 
     /// Puts every prop on the ground again, at the height it rests on it. Returns how many moved.
     pub fn drop_props(&mut self) -> usize {
-        let props: Vec<Selection> = (0..self.map.props.len()).map(Selection::Prop).collect();
+        let props: Vec<Selection> = self.props().map(|(prop, _)| prop).collect();
         self.drop_many(&props)
     }
 
@@ -639,7 +551,7 @@ mod tests {
         doc.map.terrain.as_mut().unwrap().set_node(30, 25, 3.0);
         let node = doc.map.terrain.as_ref().unwrap().node_position(30, 25);
         let selection = doc.add_prop(PropKind::Crate, node, 0.0);
-        let Selection::Prop(i) = selection else {
+        let Some(Slot::Prop(i)) = doc.slot(selection) else {
             unreachable!()
         };
         assert!(doc.map.props[i].position.y > 3.0);
@@ -718,7 +630,8 @@ mod tests {
         assert_eq!(doc.size(tree), Size::Uniform(2.5));
         doc.set_size(tree, Size::Uniform(1_000.0));
         assert_eq!(doc.size(tree), Size::Uniform(50.0));
-        assert_eq!(doc.size(Selection::Spawn(0)), Size::Fixed);
+        let spawn = doc.spawns().next().unwrap().0;
+        assert_eq!(doc.size(spawn), Size::Fixed);
     }
 
     #[test]
@@ -729,7 +642,7 @@ mod tests {
         doc.set_tilt(prop, 0.5, -0.25);
         doc.set_yaw(prop, 1.0);
         assert_eq!(doc.tilt(prop), Some((0.5, -0.25)));
-        let Selection::Prop(i) = prop else {
+        let Some(Slot::Prop(i)) = doc.slot(prop) else {
             unreachable!()
         };
         let orientation = doc.map.props[i].orientation();
@@ -751,6 +664,32 @@ mod tests {
             scale: 1.0,
         }));
         assert_eq!(doc.tilt(tree), None);
+    }
+
+    #[test]
+    fn a_selection_keeps_naming_its_thing_whatever_happens_around_it() {
+        let mut doc = document();
+        let tree = doc.add_element(Element::Tree(Tree {
+            at: Vec2::new(5.0, 5.0),
+            yaw: 0.0,
+            scale: 1.0,
+        }));
+        let first = doc.add_prop(PropKind::Crate, Vec2::new(1.0, 1.0), 0.0);
+        let second = doc.add_prop(PropKind::Barrel, Vec2::new(2.0, 2.0), 0.0);
+        // Something that goes in front of the list, and something before it that goes away.
+        doc.toggle_landmark(Element::Plaza);
+        assert_eq!(doc.describe(tree), "Tree");
+        doc.checkpoint_now();
+        assert!(doc.remove(first));
+        assert_eq!(doc.describe(second), "Barrel");
+        assert!(!doc.contains(first));
+        // Undoing brings back what was there, under the name it had.
+        doc.checkpoint_now();
+        assert!(doc.remove(second));
+        assert!(doc.undo());
+        assert_eq!(doc.describe(second), "Barrel");
+        assert!(doc.undo());
+        assert_eq!(doc.describe(first), "Crate");
     }
 
     #[test]
@@ -805,10 +744,12 @@ mod tests {
     #[test]
     fn the_last_spawn_stays_and_landmarks_have_no_copies() {
         let mut doc = document();
-        assert!(!doc.remove(Selection::Spawn(0)));
+        let first = doc.spawns().next().unwrap().0;
+        assert!(!doc.remove(first));
         let second = doc.add_spawn(Vec2::new(10.0, 10.0));
         assert!(doc.remove(second));
-        assert_eq!(doc.copy_of(Selection::Element(0)), None);
+        let ground = doc.elements().next().unwrap().0;
+        assert_eq!(doc.copy_of(ground), None);
         let tree = doc.add_element(Element::Tree(Tree {
             at: Vec2::ZERO,
             yaw: 0.0,

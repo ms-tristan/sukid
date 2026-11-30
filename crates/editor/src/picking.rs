@@ -58,7 +58,6 @@ fn sphere_hit(ray: Ray3d, center: Vec3, radius: f32) -> Option<f32> {
 /// What the ray points at: first the small things (props, creatures, spawn points), the closest
 /// one; otherwise the smallest element whose footprint is under the ground hit.
 pub fn pick(document: &Document, ray: Ray3d, ground: Option<Vec3>) -> Option<Selection> {
-    let map = &document.map;
     let mut best: Option<(f32, Selection)> = None;
     let mut consider = |t: Option<f32>, selection: Selection| {
         if let Some(t) = t
@@ -67,31 +66,27 @@ pub fn pick(document: &Document, ray: Ray3d, ground: Option<Vec3>) -> Option<Sel
             best = Some((t, selection));
         }
     };
-    for (i, prop) in map.props.iter().enumerate() {
-        let radius = prop.kind.definition().shape.bounding_radius().max(0.35);
-        consider(sphere_hit(ray, prop.position, radius), Selection::Prop(i));
+    for (id, prop) in document.props() {
+        let radius = prop.kind.definition().shape.bounding_radius().max(0.35) * prop.scale;
+        consider(sphere_hit(ray, prop.position, radius), id);
     }
-    for (i, creature) in map.creatures.iter().enumerate() {
-        let feet = Vec3::new(creature.at.x, document.ground(creature.at), creature.at.y);
-        consider(
-            sphere_hit(ray, feet + Vec3::Y * 0.5, 0.8),
-            Selection::Creature(i),
-        );
+    for (id, creature) in document.creatures() {
+        let feet = document.on_ground(creature.at);
+        consider(sphere_hit(ray, feet + Vec3::Y * 0.5, 0.8), id);
     }
-    for (i, spawn) in map.spawns.iter().enumerate() {
-        consider(sphere_hit(ray, *spawn + Vec3::Y, 0.9), Selection::Spawn(i));
+    for (id, spawn) in document.spawns() {
+        consider(sphere_hit(ray, *spawn + Vec3::Y, 0.9), id);
     }
     if let Some((_, selection)) = best {
         return Some(selection);
     }
     let point = ground?.xz();
-    map.elements
-        .iter()
-        .enumerate()
-        .filter_map(|(i, element)| Some((i, footprint::of(element)?)))
+    document
+        .elements()
+        .filter_map(|(id, element)| Some((id, footprint::of(element)?)))
         .filter(|(_, footprint)| footprint.distance(point) <= 0.0)
         .min_by(|(_, a), (_, b)| a.area().total_cmp(&b.area()))
-        .map(|(i, _)| Selection::Element(i))
+        .map(|(id, _)| id)
 }
 
 /// Everything whose place is inside a rectangle of the screen. `project` says where a point of the
@@ -211,9 +206,11 @@ mod tests {
             Vec2::new(100.0, 100.0),
         );
         assert!(picked.contains(&near) && picked.contains(&also) && picked.contains(&tree));
-        assert!(!picked.contains(&Selection::Prop(1)), "{picked:?}");
+        let other = document.props().nth(1).unwrap().0;
+        assert!(!picked.contains(&other), "{picked:?}");
         // The ground has no place, so it is never in a box, however big.
-        assert!(!picked.contains(&Selection::Element(0)));
+        let ground = document.elements().next().unwrap().0;
+        assert!(!picked.contains(&ground));
         let all = inside_box(&document, &project, Vec2::splat(-1e4), Vec2::splat(1e4));
         assert_eq!(all.len(), 5, "{all:?}");
         // Behind the camera: nothing.

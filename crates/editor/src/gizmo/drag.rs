@@ -178,19 +178,19 @@ pub(super) fn plan(
             ((new - document.scale(item)?).abs() > 1e-4).then_some(Edit::Scale(new))
         }
         Handle::RowEnd(end) => {
-            let index = element_index(grab)?;
+            let index = element_of(grab)?;
             document
                 .row_end_target(index, end, grid.snapped(target_xz))
                 .map(|to| Edit::RowEnd(end, to))
         }
         Handle::Edge(edge) => {
             let to = coordinate(edge, grid.snapped(target_xz));
-            let value = document.edge_target(element_index(grab)?, edge, to)?;
+            let value = document.edge_target(element_of(grab)?, edge, to)?;
             Some(Edit::Edges([Some((edge, value)), None]))
         }
         Handle::Corner(across, down) => {
             let snapped = grid.snapped(target_xz);
-            let index = element_index(grab)?;
+            let index = element_of(grab)?;
             let x = document
                 .edge_target(index, across, coordinate(across, snapped))
                 .map(|value| (across, value));
@@ -265,9 +265,9 @@ fn wrap(angle: f32) -> f32 {
 }
 
 /// The element a single thing is, for what only elements can do.
-fn element_index(grab: &Grab) -> Option<usize> {
+fn element_of(grab: &Grab) -> Option<Selection> {
     match grab.items[..] {
-        [Selection::Element(index)] => Some(index),
+        [element @ Selection::Element(_)] => Some(element),
         _ => None,
     }
 }
@@ -331,25 +331,24 @@ impl Edit {
                 format!("Scale {scale:.2}")
             }
             Self::RowEnd(end, to) => {
-                if let Some(Selection::Element(index)) = first {
-                    document.set_row_end(index, end, to);
+                if let Some(element @ Selection::Element(_)) = first {
+                    document.set_row_end(element, end, to);
                 }
                 first.map_or_else(String::new, |item| document.describe(item))
             }
             Self::Edges(edges) => {
-                let Some(Selection::Element(index)) = first else {
+                let Some(element @ Selection::Element(_)) = first else {
                     return String::new();
                 };
                 for (edge, to) in edges.into_iter().flatten() {
-                    document.set_edge(index, edge, to);
+                    document.set_edge(element, edge, to);
                 }
-                document.footprint(Selection::Element(index)).map_or_else(
-                    String::new,
-                    |footprint| {
+                document
+                    .footprint(element)
+                    .map_or_else(String::new, |footprint| {
                         let size = footprint.size();
                         format!("{:.0} x {:.0} m", size.x, size.y)
-                    },
-                )
+                    })
             }
         }
     }

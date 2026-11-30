@@ -6,9 +6,8 @@
 use bevy::math::{Vec2, Vec3};
 use sukid_shared::arena::Arena;
 use sukid_shared::city::Element;
-use sukid_shared::map::Map;
 
-use crate::document::Selection;
+use crate::document::{Document, Selection};
 
 /// How bad a problem is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,7 +42,8 @@ const SINK_TOLERANCE: f32 = 0.05;
 
 /// Everything wrong with the map. Builds the map's arena, so it takes a moment: ask when the
 /// map is saved or when the user asks, not on every frame.
-pub fn check(map: &Map) -> Vec<Problem> {
+pub fn check(document: &Document) -> Vec<Problem> {
+    let map = &document.map;
     if let Err(error) = map.check() {
         return vec![Problem {
             severity: Severity::Error,
@@ -70,15 +70,15 @@ pub fn check(map: &Map) -> Vec<Problem> {
         });
     }
     let arena = Arena::new(map);
-    for (i, spawn) in map.spawns.iter().enumerate() {
+    for (i, (id, spawn)) in document.spawns().enumerate() {
         if arena.clamp(*spawn) != arena.spawn_points().nth(i).unwrap_or(*spawn) {
             problems.push(Problem::warning(
                 format!("Spawn {} is inside something, or outside the limits", i + 1),
-                Selection::Spawn(i),
+                id,
             ));
         }
     }
-    for (i, creature) in map.creatures.iter().enumerate() {
+    for (id, creature) in document.creatures() {
         let feet = Vec3::new(creature.at.x, arena.floor(creature.at), creature.at.y);
         let free = arena.clamp(feet);
         if Vec2::new(free.x, free.z).distance(creature.at) > 1e-3 {
@@ -89,11 +89,11 @@ pub fn check(map: &Map) -> Vec<Problem> {
                     creature.at.x,
                     creature.at.y
                 ),
-                Selection::Creature(i),
+                id,
             ));
         }
     }
-    for (i, prop) in map.props.iter().enumerate() {
+    for (id, prop) in document.props() {
         let ground = arena.floor(Vec2::new(prop.position.x, prop.position.z));
         if prop.position.y < ground - SINK_TOLERANCE {
             problems.push(Problem::warning(
@@ -101,7 +101,7 @@ pub fn check(map: &Map) -> Vec<Problem> {
                     "The {} is under the ground: use \"Drop on the ground\"",
                     prop.kind.definition().label
                 ),
-                Selection::Prop(i),
+                id,
             ));
         }
     }
@@ -112,6 +112,7 @@ pub fn check(map: &Map) -> Vec<Problem> {
 mod tests {
     use super::*;
     use sukid_shared::city::Tree;
+    use sukid_shared::map::Map;
     use sukid_shared::npc::NpcKind;
     use sukid_shared::props::PropKind;
     use sukid_shared::terrain::Terrain;
@@ -125,15 +126,15 @@ mod tests {
 
     #[test]
     fn a_sound_map_has_no_problems() {
-        assert_eq!(check(&blank()), Vec::new());
-        assert_eq!(check(&Map::town_square()), Vec::new());
+        assert_eq!(check(&Document::new(blank(), None)), Vec::new());
+        assert_eq!(check(&Document::new(Map::town_square(), None)), Vec::new());
     }
 
     #[test]
     fn a_map_the_rules_refuse_is_an_error() {
         let mut map = blank();
         map.spawns.clear();
-        let problems = check(&map);
+        let problems = check(&Document::new(map.clone(), None));
         assert_eq!(problems.len(), 1);
         assert_eq!(problems[0].severity, Severity::Error);
     }
@@ -142,7 +143,11 @@ mod tests {
     fn a_map_without_ground_is_flagged() {
         let mut map = blank();
         map.elements.clear();
-        assert!(check(&map).iter().any(|p| p.message.contains("Ground")));
+        assert!(
+            check(&Document::new(map.clone(), None))
+                .iter()
+                .any(|p| p.message.contains("Ground"))
+        );
     }
 
     #[test]
@@ -158,10 +163,13 @@ mod tests {
             at: Vec2::new(20.0, 20.0),
             yaw: 0.0,
         });
-        let problems = check(&map);
+        let document = Document::new(map.clone(), None);
+        let problems = check(&document);
         let at: Vec<_> = problems.iter().filter_map(|p| p.at).collect();
-        assert!(at.contains(&Selection::Spawn(0)), "{problems:?}");
-        assert!(at.contains(&Selection::Creature(0)), "{problems:?}");
+        let spawn = document.spawns().next().unwrap().0;
+        let creature = document.creatures().next().unwrap().0;
+        assert!(at.contains(&spawn), "{problems:?}");
+        assert!(at.contains(&creature), "{problems:?}");
     }
 
     #[test]
@@ -180,15 +188,20 @@ mod tests {
             Vec3::new(10.0, 0.4, 10.0),
             0.0,
         ));
-        let problems = check(&map);
+        let document = Document::new(map.clone(), None);
+        let problems = check(&document);
         assert_eq!(problems.len(), 1, "{problems:?}");
-        assert_eq!(problems[0].at, Some(Selection::Prop(0)));
+        assert_eq!(problems[0].at, Some(document.props().next().unwrap().0));
     }
 
     #[test]
     fn a_terrain_that_stops_short_is_flagged() {
         let mut map = blank();
         map.terrain = Some(Terrain::covering(Vec2::splat(20.0), 4.0).unwrap());
-        assert!(check(&map).iter().any(|p| p.message.contains("terrain")));
+        assert!(
+            check(&Document::new(map.clone(), None))
+                .iter()
+                .any(|p| p.message.contains("terrain"))
+        );
     }
 }

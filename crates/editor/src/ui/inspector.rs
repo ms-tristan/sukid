@@ -21,6 +21,8 @@ use crate::validate::{self, Severity};
 /// Undo gestures of the inspector's fields, which don't clash with the tools' presses.
 const FIELD_GESTURES: u64 = 100_000_000;
 const SEED_GESTURE: u64 = 500_000_000;
+/// How far apart the gestures of two kinds of thing are, so that no two things share one.
+const KIND_STRIDE: u64 = 1_000_000;
 
 /// How far around a building the ground is levelled, in meters.
 const LEVEL_MARGIN: f32 = 2.0;
@@ -51,7 +53,7 @@ pub fn show(root: &mut egui::Ui, editor: &mut Editor<'_>) {
 
 /// Checks the map, and keeps what was found.
 pub fn check_map(editor: &mut Editor<'_>) {
-    editor.problems.list = validate::check(&editor.document.map);
+    editor.problems.list = validate::check(editor.document);
     editor.problems.checked = true;
 }
 
@@ -60,10 +62,10 @@ pub fn check_map(editor: &mut Editor<'_>) {
 fn gesture(selection: Selection) -> u64 {
     FIELD_GESTURES
         + match selection {
-            Selection::Element(i) => i as u64,
-            Selection::Prop(i) => 1_000_000 + i as u64,
-            Selection::Creature(i) => 2_000_000 + i as u64,
-            Selection::Spawn(i) => 3_000_000 + i as u64,
+            Selection::Element(id) => id.number(),
+            Selection::Prop(id) => KIND_STRIDE + id.number(),
+            Selection::Creature(id) => 2 * KIND_STRIDE + id.number(),
+            Selection::Spawn(id) => 3 * KIND_STRIDE + id.number(),
         }
 }
 
@@ -97,9 +99,9 @@ fn one(ui: &mut egui::Ui, editor: &mut Editor<'_>, chosen: Selection) {
     let gesture = gesture(chosen);
     transform::show(ui, editor, chosen, gesture);
     match chosen {
-        Selection::Element(i) => element_fields(ui, editor, i, gesture),
-        Selection::Prop(i) => prop_fields(ui, editor, i, gesture),
-        Selection::Creature(i) => creature_fields(ui, editor, i, gesture),
+        Selection::Element(_) => element_fields(ui, editor, chosen, gesture),
+        Selection::Prop(_) => prop_fields(ui, editor, chosen, gesture),
+        Selection::Creature(_) => creature_fields(ui, editor, chosen, gesture),
         Selection::Spawn(_) => {}
     }
 
@@ -196,8 +198,10 @@ fn actions(ui: &mut egui::Ui, editor: &mut Editor<'_>, chosen: Selection) {
 
 /// What is particular to an element (its transform is in [`transform`]): the city is built again
 /// when it changes.
-fn element_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, index: usize, gesture: u64) {
-    let original = editor.document.map.elements[index];
+fn element_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, chosen: Selection, gesture: u64) {
+    let Some(&original) = editor.document.element(chosen) else {
+        return;
+    };
     let mut element = original;
     let particular = matches!(
         element,
@@ -279,15 +283,15 @@ fn element_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, index: usize, gest
     });
     if element != original {
         editor.document.checkpoint(gesture, editor.now);
-        editor.document.map.elements[index] = element;
-        editor.document.touch_city();
-        editor.document.touch_objects();
+        editor.document.replace_element(chosen, element);
     }
 }
 
 /// What is particular to a prop: which one it is, and putting it back on the ground.
-fn prop_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, index: usize, gesture: u64) {
-    let original = editor.document.map.props[index];
+fn prop_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, chosen: Selection, gesture: u64) {
+    let Some(&original) = editor.document.prop(chosen) else {
+        return;
+    };
     let mut prop = original;
     widgets::rows(ui, "prop", |ui| {
         widgets::row(ui, "Kind", |ui| prop_kind_box(ui, &mut prop.kind));
@@ -301,22 +305,22 @@ fn prop_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, index: usize, gesture
     }
     if prop != original {
         editor.document.checkpoint(gesture, editor.now);
-        editor.document.map.props[index] = prop;
-        editor.document.touch_objects();
+        editor.document.replace_prop(chosen, prop);
     }
 }
 
 /// What is particular to a creature: which one it is.
-fn creature_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, index: usize, gesture: u64) {
-    let original = editor.document.map.creatures[index];
+fn creature_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, chosen: Selection, gesture: u64) {
+    let Some(&original) = editor.document.creature(chosen) else {
+        return;
+    };
     let mut creature = original;
     widgets::rows(ui, "creature", |ui| {
         widgets::row(ui, "Kind", |ui| creature_kind_box(ui, &mut creature.kind));
     });
     if creature != original {
         editor.document.checkpoint(gesture, editor.now);
-        editor.document.map.creatures[index] = creature;
-        editor.document.touch_objects();
+        editor.document.replace_creature(chosen, creature);
     }
 }
 
@@ -594,29 +598,25 @@ fn outliner(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
                 picked = Some((selection, response.double_clicked()));
             }
         };
-        let map = &editor.document.map;
+        let document = &*editor.document;
         group(ui, "Elements", counts.0, |ui| {
-            for (i, element) in map.elements.iter().enumerate() {
-                pick(ui, Selection::Element(i), element_label(element));
+            for (id, element) in document.elements() {
+                pick(ui, id, element_label(element));
             }
         });
         group(ui, "Props", counts.1, |ui| {
-            for (i, prop) in map.props.iter().enumerate() {
-                pick(ui, Selection::Prop(i), prop.kind.definition().label.into());
+            for (id, prop) in document.props() {
+                pick(ui, id, prop.kind.definition().label.into());
             }
         });
         group(ui, "Creatures", counts.2, |ui| {
-            for (i, creature) in map.creatures.iter().enumerate() {
-                pick(
-                    ui,
-                    Selection::Creature(i),
-                    creature.kind.definition().label.into(),
-                );
+            for (id, creature) in document.creatures() {
+                pick(ui, id, creature.kind.definition().label.into());
             }
         });
         group(ui, "Spawns", counts.3, |ui| {
-            for i in 0..counts.3 {
-                pick(ui, Selection::Spawn(i), format!("Spawn {}", i + 1));
+            for (i, (id, _)) in document.spawns().enumerate() {
+                pick(ui, id, format!("Spawn {}", i + 1));
             }
         });
         if let Some((selection, go)) = picked {

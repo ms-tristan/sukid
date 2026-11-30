@@ -528,15 +528,14 @@ fn control_keys(
     }
 }
 
-/// Goes back one change. What the indexes of the selection pointed at may not be there any more:
-/// nothing stays selected.
+/// Goes back one change. What was selected stays selected, if it is still on the map.
 pub(crate) fn undo_selection(
     document: &mut Document,
     selected: &mut Selected,
     status: &mut Status,
 ) {
     let done = document.undo();
-    selected.clear();
+    selected.retain_valid(document);
     status.say(if done { "Undone" } else { "Nothing to undo" });
 }
 
@@ -547,7 +546,7 @@ pub(crate) fn redo_selection(
     status: &mut Status,
 ) {
     let done = document.redo();
-    selected.clear();
+    selected.retain_valid(document);
     status.say(if done { "Redone" } else { "Nothing to redo" });
 }
 

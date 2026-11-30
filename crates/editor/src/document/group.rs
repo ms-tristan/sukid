@@ -5,6 +5,7 @@
 
 use bevy::math::{Quat, Vec2, Vec3, Vec3Swizzles};
 
+use super::identity::Slot;
 use super::items::{rotate_element, translate_element};
 use super::{Copied, Document, Selection, Turns};
 use crate::footprint;
@@ -12,12 +13,14 @@ use crate::footprint;
 impl Document {
     /// Everything that has a place on the map, which is everything but the landmarks.
     pub fn everything(&self) -> Vec<Selection> {
-        let map = &self.map;
-        (0..map.elements.len())
-            .map(Selection::Element)
-            .chain((0..map.props.len()).map(Selection::Prop))
-            .chain((0..map.creatures.len()).map(Selection::Creature))
-            .chain((0..map.spawns.len()).map(Selection::Spawn))
+        let elements = self.elements().map(|(id, _)| id);
+        let props = self.props().map(|(id, _)| id);
+        let creatures = self.creatures().map(|(id, _)| id);
+        let spawns = self.spawns().map(|(id, _)| id);
+        elements
+            .chain(props)
+            .chain(creatures)
+            .chain(spawns)
             .filter(|&item| self.position(item).is_some())
             .collect()
     }
@@ -59,12 +62,10 @@ impl Document {
     pub fn lift_many(&mut self, items: &[Selection], dy: f32) -> usize {
         let mut moved = 0;
         for &item in items {
-            let Selection::Prop(i) = item else {
+            let Some(Slot::Prop(i)) = self.slot(item) else {
                 continue;
             };
-            let Some(prop) = self.map.props.get(i) else {
-                continue;
-            };
+            let prop = &self.map.props[i];
             let at = prop.position.xz();
             let y = (prop.position.y + dy).max(self.ground(at));
             self.set_height(item, y);
@@ -85,39 +86,34 @@ impl Document {
         let mut moved = 0;
         let mut elements = false;
         for &item in items {
-            match item {
-                Selection::Prop(i) => {
-                    let Some(prop) = self.map.props.get(i).copied() else {
-                        continue;
-                    };
+            let Some(slot) = self.slot(item) else {
+                continue;
+            };
+            match slot {
+                Slot::Prop(i) => {
+                    let prop = self.map.props[i];
                     let from = prop.position.xz();
                     let above = prop.position.y - self.ground(from);
                     let to = orbit(from);
                     self.map.props[i].position = Vec3::new(to.x, self.ground(to) + above, to.y);
                     self.map.props[i].yaw += angle;
                 }
-                Selection::Creature(i) => {
-                    let Some(creature) = self.map.creatures.get_mut(i) else {
-                        continue;
-                    };
+                Slot::Creature(i) => {
+                    let creature = &mut self.map.creatures[i];
                     creature.at = orbit(creature.at);
                     creature.yaw += angle;
                 }
-                Selection::Spawn(i) => {
-                    let Some(&spawn) = self.map.spawns.get(i) else {
-                        continue;
-                    };
+                Slot::Spawn(i) => {
+                    let spawn = self.map.spawns[i];
                     let to = orbit(Vec2::new(spawn.x, spawn.z));
                     self.map.spawns[i] = Vec3::new(to.x, self.ground(to), to.y);
                 }
-                Selection::Element(i) => {
+                Slot::Element(i) => {
                     // The rows of houses stay along the axes: only what has a free yaw turns.
                     if self.turns(item) != Some(Turns::Free) {
                         continue;
                     }
-                    let Some(element) = self.map.elements.get_mut(i) else {
-                        continue;
-                    };
+                    let element = &mut self.map.elements[i];
                     let Some(before) = footprint::of(element).map(|f| f.center()) else {
                         continue;
                     };
@@ -144,12 +140,10 @@ impl Document {
     pub fn drop_many(&mut self, items: &[Selection]) -> usize {
         let mut moved = 0;
         for &item in items {
-            let Selection::Prop(i) = item else {
+            let Some(Slot::Prop(i)) = self.slot(item) else {
                 continue;
             };
-            let Some(prop) = self.map.props.get(i).copied() else {
-                continue;
-            };
+            let prop = self.map.props[i];
             let at = prop.position.xz();
             let y = self.ground(at) + super::rest_height(&prop);
             if (prop.position.y - y).abs() > 1e-3 {
@@ -162,9 +156,8 @@ impl Document {
 
     /// Takes all of them off the map (but never the last place to appear). Returns how many went.
     pub fn remove_many(&mut self, items: &[Selection]) -> usize {
-        // From the last to the first, so that a removal doesn't move what is left to remove.
         let mut items = items.to_vec();
-        items.sort_by_key(|&item| core::cmp::Reverse(item));
+        items.sort_unstable();
         items.dedup();
         items.into_iter().filter(|&item| self.remove(item)).count()
     }
@@ -206,7 +199,8 @@ mod tests {
         let (_, radius) = doc.bounds(&[a, b]).unwrap();
         assert!((radius - 10.0).abs() < 1e-4, "{radius}");
         // A landmark has no place, so a group of only that has no middle.
-        assert_eq!(doc.centroid(&[Selection::Element(0)]), None);
+        let ground = doc.elements().next().unwrap().0;
+        assert_eq!(doc.centroid(&[ground]), None);
     }
 
     #[test]
@@ -277,12 +271,8 @@ mod tests {
         for i in 0..5 {
             doc.add_prop(PropKind::Crate, Vec2::new(i as f32 * 10.0, 0.0), 0.0);
         }
-        let removed = doc.remove_many(&[
-            Selection::Prop(3),
-            Selection::Prop(0),
-            Selection::Prop(3),
-            Selection::Prop(2),
-        ]);
+        let props: Vec<Selection> = doc.props().map(|(id, _)| id).collect();
+        let removed = doc.remove_many(&[props[3], props[0], props[3], props[2]]);
         assert_eq!(removed, 3);
         let left: Vec<f32> = doc.map.props.iter().map(|p| p.position.x).collect();
         assert_eq!(left, [10.0, 40.0]);
@@ -292,7 +282,7 @@ mod tests {
     fn the_last_place_to_appear_survives_a_group_delete() {
         let mut doc = document();
         doc.add_spawn(Vec2::new(10.0, 10.0));
-        let all = [Selection::Spawn(0), Selection::Spawn(1)];
+        let all: Vec<Selection> = doc.spawns().map(|(id, _)| id).collect();
         assert_eq!(doc.remove_many(&all), 1);
         assert_eq!(doc.map.spawns.len(), 1);
     }
@@ -301,7 +291,8 @@ mod tests {
     fn duplicating_a_group_copies_what_can_be_copied() {
         let mut doc = document();
         let prop = doc.add_prop(PropKind::Crate, Vec2::ZERO, 0.0);
-        let copied = doc.copy_many(&[prop, Selection::Element(0), prop]);
+        let ground = doc.elements().next().unwrap().0;
+        let copied = doc.copy_many(&[prop, ground, prop]);
         // The ground can't be copied; the prop can, twice.
         assert_eq!(copied.len(), 2);
         let pasted = doc.paste_many(&copied, Vec2::new(3.0, 0.0));

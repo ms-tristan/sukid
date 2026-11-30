@@ -260,6 +260,7 @@ impl Turn {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document::Id;
     use bevy::math::Vec2;
     use sukid_shared::props::PropKind;
 
@@ -267,12 +268,13 @@ mod tests {
     fn selecting_replaces_and_toggling_adds_and_removes() {
         let mut selected = Selected::default();
         assert!(selected.is_empty());
-        selected.select(Selection::Prop(1));
-        selected.toggle(Selection::Prop(2));
-        assert_eq!(selected.items(), [Selection::Prop(1), Selection::Prop(2)]);
-        selected.toggle(Selection::Prop(1));
-        assert_eq!(selected.items(), [Selection::Prop(2)]);
-        selected.select(Selection::Spawn(0));
+        let (one, two) = (Selection::Prop(Id::test(1)), Selection::Prop(Id::test(2)));
+        selected.select(one);
+        selected.toggle(two);
+        assert_eq!(selected.items(), [one, two]);
+        selected.toggle(one);
+        assert_eq!(selected.items(), [two]);
+        selected.select(Selection::Spawn(Id::test(3)));
         assert_eq!(selected.len(), 1);
         selected.clear();
         assert!(selected.is_empty());
@@ -281,14 +283,21 @@ mod tests {
     #[test]
     fn nothing_is_selected_twice() {
         let mut selected = Selected::default();
-        selected.add(Selection::Prop(0));
-        selected.add(Selection::Prop(0));
-        selected.replace([Selection::Prop(3), Selection::Prop(3), Selection::Prop(4)]);
-        assert_eq!(selected.items(), [Selection::Prop(3), Selection::Prop(4)]);
+        selected.add(Selection::Prop(Id::test(0)));
+        selected.add(Selection::Prop(Id::test(0)));
+        selected.replace([
+            Selection::Prop(Id::test(3)),
+            Selection::Prop(Id::test(3)),
+            Selection::Prop(Id::test(4)),
+        ]);
+        assert_eq!(
+            selected.items(),
+            [Selection::Prop(Id::test(3)), Selection::Prop(Id::test(4))]
+        );
         selected.set(None);
         assert!(selected.is_empty());
-        selected.set(Some(Selection::Prop(7)));
-        assert!(selected.contains(Selection::Prop(7)));
+        selected.set(Some(Selection::Prop(Id::test(7))));
+        assert!(selected.contains(Selection::Prop(Id::test(7))));
     }
 
     #[test]
@@ -296,7 +305,11 @@ mod tests {
         let mut document = Document::blank(Vec2::splat(50.0), false);
         let kept = document.add_prop(PropKind::Crate, Vec2::ZERO, 0.0);
         let mut selected = Selected::default();
-        selected.replace([kept, Selection::Prop(9), Selection::Creature(0)]);
+        selected.replace([
+            kept,
+            Selection::Prop(Id::test(9)),
+            Selection::Creature(Id::test(0)),
+        ]);
         selected.retain_valid(&document);
         assert_eq!(selected.items(), [kept]);
     }

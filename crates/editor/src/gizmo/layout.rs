@@ -146,8 +146,8 @@ fn single_specs(document: &Document, selection: Selection, mode: Mode, arm: f32)
             {
                 add(Handle::Uniform, at + Vec3::X * radius);
             }
-            if let Selection::Element(i) = selection {
-                match document.map.elements.get(i) {
+            if let Some(element) = document.element(selection) {
+                match Some(element) {
                     Some(Element::Row(Row { start, end, .. })) => {
                         add(Handle::RowEnd(RowEnd::Start), on_ground(*start));
                         add(Handle::RowEnd(RowEnd::End), on_ground(*end));
@@ -295,12 +295,8 @@ fn single_limitation(document: &Document, selection: Selection, mode: Mode) -> O
         Mode::Scale => {
             let resizable = document.scale(selection).is_some()
                 || matches!(
-                    selection,
-                    Selection::Element(i)
-                        if matches!(
-                            document.map.elements.get(i),
-                            Some(Element::Row(_) | Element::Rooftops(_))
-                        )
+                    document.element(selection),
+                    Some(Element::Row(_) | Element::Rooftops(_))
                 );
             (!resizable).then(|| match selection {
                 Selection::Spawn(_) => format!("{name} is a point: it has no size"),
@@ -457,9 +453,13 @@ mod tests {
         // Nor does a tree have a size of its own: it scales like anything else placed.
         assert!(limitation(&document, &[tree], Mode::Scale).is_none());
         assert!(
-            limitation(&document, &[Selection::Spawn(0)], Mode::Scale)
-                .unwrap()
-                .contains("point")
+            limitation(
+                &document,
+                &[document.spawns().next().unwrap().0],
+                Mode::Scale
+            )
+            .unwrap()
+            .contains("point")
         );
         let (document, bench) = document_with(Element::Bench(Bench {
             at: Vec2::ZERO,
@@ -482,10 +482,8 @@ mod tests {
                 .contains("size")
         );
         // A landmark has no place.
-        let (document, ground) = (
-            Document::blank(Vec2::splat(50.0), false),
-            Selection::Element(0),
-        );
+        let document = Document::blank(Vec2::splat(50.0), false);
+        let ground = document.elements().next().unwrap().0;
         assert!(limitation(&document, &[ground], Mode::Move).is_some());
     }
 }

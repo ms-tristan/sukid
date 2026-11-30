@@ -158,15 +158,14 @@ fn markers(gizmos: &mut Gizmos, document: &Document) {
 
 /// Outlines something: its footprint, the box of its shape, or a ring at its feet.
 fn mark(gizmos: &mut Gizmos, document: &Document, selection: Selection, color: Color) {
-    let map = &document.map;
     match selection {
-        Selection::Element(i) => {
-            if let Some(footprint) = map.elements.get(i).and_then(footprint::of) {
+        Selection::Element(_) => {
+            if let Some(footprint) = document.element(selection).and_then(footprint::of) {
                 gizmos.linestrip(outline(document, &footprint, 0.4), color);
             }
         }
-        Selection::Prop(i) => {
-            if let Some(prop) = map.props.get(i) {
+        Selection::Prop(_) => {
+            if let Some((_, prop)) = document.props().find(|(id, _)| *id == selection) {
                 // The box of its real shape, as it lies.
                 let size = prop.kind.definition().shape.size() + Vec3::splat(0.12);
                 gizmos.cube(
@@ -177,8 +176,8 @@ fn mark(gizmos: &mut Gizmos, document: &Document, selection: Selection, color: C
                 );
             }
         }
-        Selection::Creature(i) => {
-            if let Some(creature) = map.creatures.get(i) {
+        Selection::Creature(_) => {
+            if let Some((_, creature)) = document.creatures().find(|(id, _)| *id == selection) {
                 let body = creature.kind.definition().body;
                 let feet = Vec3::new(creature.at.x, document.ground(creature.at), creature.at.y);
                 let flat = Quat::from_rotation_x(core::f32::consts::FRAC_PI_2);
@@ -187,8 +186,8 @@ fn mark(gizmos: &mut Gizmos, document: &Document, selection: Selection, color: C
                 gizmos.line(feet, feet + Vec3::Y * body.height, color);
             }
         }
-        Selection::Spawn(i) => {
-            if let Some(spawn) = map.spawns.get(i) {
+        Selection::Spawn(_) => {
+            if let Some((_, spawn)) = document.spawns().find(|(id, _)| *id == selection) {
                 gizmos.sphere(Isometry3d::from_translation(*spawn + Vec3::Y), 1.1, color);
             }
         }
