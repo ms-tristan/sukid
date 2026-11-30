@@ -378,8 +378,8 @@ Things worth knowing:
   512 x 512) into the map. A model is a static object: solid from the box measured at import, drawn
   with the colors of its file (or covered with an imported texture). A texture paints the ground
   (the *Paint* terrain brush, ten at most) or covers a model. The drawer's *Imported* tab lists them;
-  the Map section removes the ones nothing uses. Props, creatures and places to appear are described by the same pose (a place to appear also says
-  which way players face); maps written before poses still open. A map is saved as a `.sukmap` pack: its RON and
+  the Map section removes the ones nothing uses. Props, creatures and places to appear are described by the same pose; maps written before poses
+  still open. A map is saved as a `.sukmap` pack: its RON and
   its assets, deflated. The server sends the pack after the connect token, so assets can be big
   (at most 48 MiB packed).
 - **Terrain** is a grid of heights (at most 16,384 samples) and, for each cell, what it is painted

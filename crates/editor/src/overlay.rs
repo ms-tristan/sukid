@@ -148,13 +148,6 @@ fn markers(gizmos: &mut Gizmos, document: &Document) {
         gizmos.line(base, top, SPAWN);
         gizmos.line(top, base + Vec3::new(0.4, 1.7, 0.0), SPAWN);
         gizmos.line(top, base + Vec3::new(-0.4, 1.7, 0.0), SPAWN);
-        // Which way players face when they appear.
-        let forward = spawn.rotation() * Vec3::NEG_Z;
-        gizmos.arrow(
-            base + Vec3::Y * 0.1,
-            base + Vec3::Y * 0.1 + forward * 1.4,
-            SPAWN,
-        );
     }
     for creature in &document.map.creatures {
         let feet = document.on_ground(creature.at());

@@ -56,9 +56,9 @@ impl Document {
             },
             Some(Slot::Prop(_)) => Freedom::BODY,
             Some(Slot::Creature(_)) => Freedom::TURNING,
+            // Players choose where they look: a place to appear has no facing the game honors.
             Some(Slot::Spawn(_)) => Freedom {
                 height: true,
-                turn: Some(Turns::Free),
                 ..Freedom::PLACED
             },
             None => Freedom::PLACED,
@@ -125,11 +125,7 @@ impl Document {
                 } else {
                     pose.position.y
                 };
-                self.map.spawns[i] = Pose {
-                    position: Vec3::new(at.x, height, at.y),
-                    yaw: pose.yaw,
-                    ..Pose::default()
-                };
+                self.map.spawns[i] = Pose::at(Vec3::new(at.x, height, at.y));
                 self.touch_objects();
             }
         }
