@@ -304,6 +304,12 @@ mod tests {
     }
 
     #[test]
+    fn the_town_square_pack_is_the_town_square() {
+        let pack = MapPack::from_bytes(include_bytes!("../maps/town_square.sukmap")).unwrap();
+        assert_eq!(pack, MapPack::of(Map::town_square()));
+    }
+
+    #[test]
     fn plain_ron_maps_still_open() {
         let map = Map::empty(Vec2::splat(30.0));
         let pack = MapPack::from_bytes(map.to_ron().unwrap().as_bytes()).unwrap();
