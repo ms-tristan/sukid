@@ -49,6 +49,33 @@ pub(super) fn draw(
                 gizmos.arrow(at, spec.at, color);
                 gizmos.sphere(Isometry3d::from_translation(spec.at), knob, color);
             }
+            Handle::Pitch | Handle::Roll => {
+                let Some(item) = items.first().copied() else {
+                    continue;
+                };
+                let (Some((pitch, _)), Some(yaw)) = (document.tilt(item), document.yaw(item))
+                else {
+                    continue;
+                };
+                let (yawed, pitched) = layout::tilt_frames(yaw, pitch);
+                // A ring in the plane the handle turns in.
+                let (u, v) = if spec.handle == Handle::Pitch {
+                    (yawed * Vec3::Y, yawed * Vec3::Z)
+                } else {
+                    (pitched * Vec3::X, pitched * Vec3::Y)
+                };
+                let radius = arm * RING;
+                let tone = color.with_alpha(0.75);
+                gizmos.linestrip(
+                    (0..=64).map(|i| {
+                        let a = TAU * i as f32 / 64.0;
+                        at + (u * a.cos() + v * a.sin()) * radius
+                    }),
+                    tone,
+                );
+                gizmos.line(at, spec.at, color);
+                gizmos.sphere(Isometry3d::from_translation(spec.at), knob * 1.3, color);
+            }
             Handle::Ring => {
                 let quarters =
                     matches!(items, [single] if document.turns(*single) == Some(Turns::Quarters));

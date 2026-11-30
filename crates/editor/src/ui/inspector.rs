@@ -297,8 +297,7 @@ fn prop_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, index: usize, gesture
         .on_hover_text("Rests it on the ground below it")
         .clicked()
     {
-        prop.position.y =
-            editor.document.ground(prop.position.xz()) + rest_height(prop.kind, prop.yaw);
+        prop.position.y = editor.document.ground(prop.position.xz()) + rest_height(&prop);
     }
     if prop != original {
         editor.document.checkpoint(gesture, editor.now);

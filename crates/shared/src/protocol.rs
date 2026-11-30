@@ -16,7 +16,7 @@ use crate::life::Life;
 use crate::names::PlayerName;
 use crate::npc::{Activity, Npc, Pats};
 use crate::player;
-use crate::props::{Grabbed, PropKind};
+use crate::props::{Grabbed, PropKind, PropScale};
 use crate::ragdoll::Corpse;
 use crate::voice::{VoiceChannel, VoiceFrame, VoicePacket};
 use bevy::curve::{Curve, Ease, FunctionCurve, Interval};
@@ -113,6 +113,7 @@ impl Plugin for ProtocolPlugin {
 
         // Props are simulated by the server alone: every client interpolates them.
         app.component::<PropKind>().replicate_once();
+        app.component::<PropScale>().replicate_once();
         app.component::<Orientation>()
             .replicate()
             .add_linear_interpolation();

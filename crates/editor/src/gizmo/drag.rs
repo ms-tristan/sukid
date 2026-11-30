@@ -6,7 +6,7 @@
 use bevy::prelude::*;
 use core::f32::consts::{FRAC_PI_2, TAU};
 
-use super::layout::Handle;
+use super::layout::{Handle, tilt_frames};
 use crate::document::{Document, Edge, RowEnd, Selection, Turns};
 use crate::picking::ground_hit;
 use crate::state::Grid;
@@ -38,6 +38,9 @@ pub(super) struct Grab {
     /// For a model being scaled: where its handle was on the ground when it was taken, and its
     /// scale then; the model is scaled as far as the mouse is from its origin, compared to that.
     pub scaling: Option<(Vec2, f32)>,
+    /// For a prop being tipped or rolled: the angle the mouse was at round the ring when the
+    /// handle was taken, and the prop's angle then.
+    pub tilting: Option<(f32, f32)>,
 }
 
 impl Grab {
@@ -57,6 +60,17 @@ impl Grab {
             Handle::Height => {
                 let towards_eye = Vec3::new(eye.x - self.anchor.x, 0.0, eye.z - self.anchor.z);
                 plane(towards_eye.normalize_or_zero())
+            }
+            Handle::Uniform if matches!(self.items[..], [Selection::Prop(_)]) => plane(Vec3::Y),
+            Handle::Pitch | Handle::Roll => {
+                let item = *self.items.first()?;
+                let (pitch, _) = document.tilt(item)?;
+                let (yawed, pitched) = tilt_frames(document.yaw(item)?, pitch);
+                plane(if self.handle == Handle::Pitch {
+                    yawed * Vec3::X
+                } else {
+                    pitched * Vec3::Z
+                })
             }
             Handle::Uniform | Handle::RowEnd(_) | Handle::Edge(_) | Handle::Corner(..) => {
                 ground_hit(document.map.terrain.as_ref(), ray)
@@ -82,6 +96,11 @@ pub(super) enum Edit {
     RowEnd(RowEnd, Vec2),
     /// A model's new scale.
     Scale(f32),
+    /// A prop's new pitch and roll, in radians.
+    Tilt {
+        pitch: f32,
+        roll: f32,
+    },
     Edges([Option<(Edge, f32)>; 2]),
 }
 
@@ -118,6 +137,31 @@ pub(super) fn plan(
             (lift.abs() > 1e-4).then_some(Edit::Lift(lift))
         }
         Handle::Ring => turn(grab, document, hit, at, free_angle),
+        Handle::Pitch | Handle::Roll => {
+            let item = *grab.items.first()?;
+            let (start, value) = grab.tilting?;
+            let (pitch, roll) = document.tilt(item)?;
+            let snap = |radians: f32| {
+                if free_angle {
+                    radians
+                } else {
+                    (radians / YAW_STEP).round() * YAW_STEP
+                }
+            };
+            let angle = wrap(tilt_angle(document, item, grab.handle, hit, at)? - start + value);
+            let angle = snap(angle);
+            let (new_pitch, new_roll) = if grab.handle == Handle::Pitch {
+                (angle, roll)
+            } else {
+                (pitch, angle)
+            };
+            ((new_pitch - pitch).abs() > 1e-4 || (new_roll - roll).abs() > 1e-4).then_some(
+                Edit::Tilt {
+                    pitch: new_pitch,
+                    roll: new_roll,
+                },
+            )
+        }
         Handle::Uniform => {
             let (from, scale) = grab.scaling?;
             let item = *grab.items.first()?;
@@ -192,6 +236,27 @@ fn turn(grab: &Grab, document: &Document, hit: Vec3, at: Vec3, free_angle: bool)
     (turned >= needed).then_some(Edit::Yaw(yaw))
 }
 
+/// Where the mouse is round a tilt ring of a prop, in radians: 0 where the ring's handle rests at
+/// no tilt. `hit` is where the mouse meets the ring's plane, `at` the prop's middle.
+pub(super) fn tilt_angle(
+    document: &Document,
+    item: Selection,
+    handle: Handle,
+    hit: Vec3,
+    at: Vec3,
+) -> Option<f32> {
+    let (pitch, _) = document.tilt(item)?;
+    let (yawed, pitched) = tilt_frames(document.yaw(item)?, pitch);
+    let d = hit - at;
+    Some(if handle == Handle::Pitch {
+        // Tipping carries up (`y`) towards `z`.
+        (d.dot(yawed * Vec3::Z)).atan2(d.dot(yawed * Vec3::Y))
+    } else {
+        // Rolling carries the side (`x`) towards up (`y`).
+        (d.dot(pitched * Vec3::Y)).atan2(d.dot(pitched * Vec3::X))
+    })
+}
+
 /// An angle brought into -pi..pi.
 fn wrap(angle: f32) -> f32 {
     (angle + core::f32::consts::PI).rem_euclid(TAU) - core::f32::consts::PI
@@ -247,6 +312,16 @@ impl Edit {
                 let turned = document.rotate_many(items, about, by);
                 format!("Turning {turned} things")
             }
+            Self::Tilt { pitch, roll } => {
+                if let Some(item) = first {
+                    document.set_tilt(item, pitch, roll);
+                }
+                format!(
+                    "Pitch {:.0}   roll {:.0}",
+                    pitch.to_degrees(),
+                    roll.to_degrees()
+                )
+            }
             Self::Scale(scale) => {
                 if let Some(item) = first {
                     document.set_scale(item, scale);
@@ -298,6 +373,7 @@ mod tests {
             anchor: document.centroid(items).unwrap(),
             turned_to: 0.0,
             scaling: None,
+            tilting: None,
         }
     }
 

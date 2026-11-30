@@ -69,17 +69,43 @@ pub struct Placement {
     pub position: Vec3,
     /// How it's turned around the vertical axis, in radians.
     pub yaw: f32,
+    /// How far it is tipped forward (around its own `x` axis), in radians.
+    #[serde(default)]
+    pub pitch: f32,
+    /// How far it is rolled sideways (around its own `z` axis), in radians.
+    #[serde(default)]
+    pub roll: f32,
+    /// How many times bigger than its definition it is: its collider and its mass follow.
+    #[serde(default = "one")]
+    pub scale: f32,
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 impl Placement {
-    /// How it lies: items on their largest side, everything else upright.
+    /// A prop at rest, upright, its normal size.
+    pub fn new(kind: PropKind, position: Vec3, yaw: f32) -> Self {
+        Self {
+            kind,
+            position,
+            yaw,
+            pitch: 0.0,
+            roll: 0.0,
+            scale: 1.0,
+        }
+    }
+
+    /// How it lies: items on their largest side, everything else upright, then turned by its
+    /// own angles.
     pub fn orientation(&self) -> Quat {
         let pose = match self.kind {
             PropKind::Item(ItemKind::Bat | ItemKind::Hammer) => Quat::from_rotation_x(-FRAC_PI_2),
             PropKind::Item(ItemKind::Pistol | ItemKind::Rifle) => Quat::from_rotation_z(FRAC_PI_2),
             _ => Quat::IDENTITY,
         };
-        Quat::from_rotation_y(self.yaw) * pose
+        Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch, self.roll) * pose
     }
 }
 
@@ -153,10 +179,13 @@ impl Map {
         }
         let finite = self.half_extent.is_finite()
             && self.spawns.iter().all(|spawn| spawn.is_finite())
-            && self
-                .props
-                .iter()
-                .all(|p| p.position.is_finite() && p.yaw.is_finite())
+            && self.props.iter().all(|p| {
+                p.position.is_finite()
+                    && p.yaw.is_finite()
+                    && p.pitch.is_finite()
+                    && p.roll.is_finite()
+                    && SCALES.contains(&p.scale)
+            })
             && self
                 .creatures
                 .iter()

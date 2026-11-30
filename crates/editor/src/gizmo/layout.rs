@@ -4,7 +4,8 @@ use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
 use sukid_shared::city::{Element, Rooftops, Row};
 
-use super::{Mode, drag::Grab};
+use super::Mode;
+use super::drag::{self, Grab};
 use crate::document::{Document, Edge, RowEnd, Selection, Turns};
 
 /// One handle.
@@ -18,8 +19,12 @@ pub enum Handle {
     AxisZ,
     /// Move: up and down (props).
     Height,
-    /// Rotate: round the thing.
+    /// Rotate: round the thing, about the vertical axis.
     Ring,
+    /// Rotate a prop: tip it forward, about its own `x` axis.
+    Pitch,
+    /// Rotate a prop: roll it sideways, about its own `z` axis.
+    Roll,
     /// Scale: a model, all of it at once, from its far corner.
     Uniform,
     /// Scale: an end of a row of houses.
@@ -38,6 +43,8 @@ impl Handle {
             Self::AxisX => Color::srgb(0.95, 0.3, 0.25),
             Self::AxisZ => Color::srgb(0.3, 0.5, 1.0),
             Self::Height | Self::Ring => Color::srgb(0.4, 0.9, 0.35),
+            Self::Pitch => Color::srgb(0.95, 0.3, 0.25),
+            Self::Roll => Color::srgb(0.3, 0.5, 1.0),
             Self::Uniform | Self::RowEnd(_) | Self::Edge(_) | Self::Corner(..) => Color::WHITE,
         }
     }
@@ -117,14 +124,27 @@ fn single_specs(document: &Document, selection: Selection, mode: Mode, arm: f32)
                 let forward = Quat::from_rotation_y(yaw) * Vec3::NEG_Z;
                 add(Handle::Ring, at + forward * arm * RING);
             }
+            // A prop is tipped and rolled about its own axes too.
+            if let Some((pitch, roll)) = document.tilt(selection)
+                && let Some(yaw) = document.yaw(selection)
+            {
+                let (yawed, pitched) = tilt_frames(yaw, pitch);
+                add(
+                    Handle::Pitch,
+                    at + yawed * Quat::from_rotation_x(pitch) * Vec3::Y * arm * RING,
+                );
+                add(
+                    Handle::Roll,
+                    at + pitched * Quat::from_rotation_z(roll) * Vec3::X * arm * RING,
+                );
+            }
         }
         Mode::Scale => {
             // Everything placed in one spot scales as a whole, by a handle at its east edge.
             if document.scale(selection).is_some()
-                && let Some(footprint) = document.footprint(selection)
+                && let Some(radius) = document.radius(selection)
             {
-                let east = footprint.center() + Vec2::X * footprint.radius();
-                add(Handle::Uniform, on_ground(east));
+                add(Handle::Uniform, at + Vec3::X * radius);
             }
             if let Selection::Element(i) = selection {
                 match document.map.elements.get(i) {
@@ -159,6 +179,12 @@ fn single_specs(document: &Document, selection: Selection, mode: Mode, arm: f32)
         }
     }
     specs
+}
+
+/// The frames the tilt rings are drawn in: turned by the yaw, and then by the pitch too.
+pub(super) fn tilt_frames(yaw: f32, pitch: f32) -> (Quat, Quat) {
+    let yawed = Quat::from_rotation_y(yaw);
+    (yawed, yawed * Quat::from_rotation_x(pitch))
 }
 
 /// How far the rotation handle is from the middle, in arms.
@@ -204,11 +230,25 @@ pub(super) fn grab(
         anchor,
         turned_to: 0.0,
         scaling: None,
+        tilting: None,
     };
     let hit = grab.point_under(document, ray, eye)?;
     grab.offset = spec.at - hit;
     // A group turns from where the handle was taken, not from where it is drawn.
     grab.turned_to = (-(hit.x - anchor.x)).atan2(-(hit.z - anchor.z));
+    if matches!(handle, Handle::Pitch | Handle::Roll)
+        && let Some(&item) = items.first()
+        && let (Some(angle), Some(value)) = (
+            drag::tilt_angle(document, item, handle, hit, anchor),
+            document.tilt(item).map(
+                |(pitch, roll)| {
+                    if handle == Handle::Pitch { pitch } else { roll }
+                },
+            ),
+        )
+    {
+        grab.tilting = Some((angle, value));
+    }
     if handle == Handle::Uniform
         && let Some(scale) = items.first().and_then(|&item| document.scale(item))
     {

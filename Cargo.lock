@@ -8037,6 +8037,7 @@ name = "sukid_client"
 version = "0.1.0"
 dependencies = [
  "async-net",
+ "avian3d",
  "bevy",
  "clap",
  "cpal",

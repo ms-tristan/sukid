@@ -44,6 +44,17 @@ impl Document {
         }
     }
 
+    /// The radius of the smallest circle round the thing, in meters: how far its scale handle is.
+    pub fn radius(&self, selection: Selection) -> Option<f32> {
+        match selection {
+            Selection::Prop(i) => {
+                let prop = self.map.props.get(i)?;
+                Some(prop.kind.definition().shape.bounding_radius() * prop.scale)
+            }
+            _ => Some(self.footprint(selection)?.radius()),
+        }
+    }
+
     /// What the thing is, in a few words.
     pub fn describe(&self, selection: Selection) -> String {
         match selection {
@@ -198,6 +209,35 @@ impl Document {
         }
     }
 
+    /// How far a prop is tipped forward and rolled sideways, in radians, if it can be: props, which
+    /// are physical bodies, turn about every axis.
+    pub fn tilt(&self, selection: Selection) -> Option<(f32, f32)> {
+        match selection {
+            Selection::Prop(i) => self.map.props.get(i).map(|prop| (prop.pitch, prop.roll)),
+            _ => None,
+        }
+    }
+
+    /// Tips and rolls a prop, in radians.
+    pub fn set_tilt(&mut self, selection: Selection, pitch: f32, roll: f32) {
+        if let Selection::Prop(i) = selection
+            && let Some(prop) = self.map.props.get_mut(i)
+        {
+            (prop.pitch, prop.roll) = (pitch, roll);
+            self.touch_objects();
+        }
+    }
+
+    /// Puts a prop exactly at `position`, up or down included.
+    pub fn set_position(&mut self, selection: Selection, position: Vec3) {
+        if let Selection::Prop(i) = selection
+            && let Some(prop) = self.map.props.get_mut(i)
+        {
+            prop.position = position;
+            self.touch_objects();
+        }
+    }
+
     /// Sets the height of a prop, in meters.
     pub fn set_height(&mut self, selection: Selection, y: f32) {
         if let Selection::Prop(i) = selection
@@ -287,6 +327,9 @@ impl Document {
 
     /// How big something is.
     pub fn size(&self, selection: Selection) -> Size {
+        if let Selection::Prop(_) = selection {
+            return self.scale(selection).map_or(Size::Fixed, Size::Uniform);
+        }
         let Selection::Element(index) = selection else {
             return Size::Fixed;
         };
@@ -305,6 +348,10 @@ impl Document {
     /// direction, a block its corner. What isn't allowed (too short, too small) is ignored, and
     /// so is a size of the wrong kind.
     pub fn set_size(&mut self, selection: Selection, size: Size) {
+        if let Size::Uniform(scale) = size {
+            self.set_scale(selection, scale);
+            return;
+        }
         let Selection::Element(index) = selection else {
             return;
         };
@@ -316,9 +363,6 @@ impl Document {
             (Some(Element::Rooftops(block)), Size::Area(area)) => {
                 self.set_edge(index, Edge::East, block.x0 + area.x);
                 self.set_edge(index, Edge::South, block.z0 + area.y);
-            }
-            (Some(_), Size::Uniform(scale)) => {
-                self.set_scale(selection, scale);
             }
             _ => {}
         }
@@ -422,12 +466,9 @@ impl Document {
 
     /// Puts a prop at `at`, resting on the ground.
     pub fn add_prop(&mut self, kind: PropKind, at: Vec2, yaw: f32) -> Selection {
-        let position = Vec3::new(at.x, self.ground(at) + rest_height(kind, yaw), at.y);
-        self.map.props.push(Placement {
-            kind,
-            position,
-            yaw,
-        });
+        let mut placement = Placement::new(kind, Vec3::new(at.x, 0.0, at.y), yaw);
+        placement.position.y = self.ground(at) + rest_height(&placement);
+        self.map.props.push(placement);
         self.touch_objects();
         Selection::Prop(self.map.props.len() - 1)
     }
@@ -499,14 +540,10 @@ impl Document {
 }
 
 /// How high the center of a prop is above the ground when it lies there, in meters.
-pub fn rest_height(kind: PropKind, yaw: f32) -> f32 {
-    let placement = Placement {
-        kind,
-        position: Vec3::ZERO,
-        yaw,
-    };
+pub fn rest_height(placement: &Placement) -> f32 {
     let turned = bevy::math::Mat3::from_quat(placement.orientation()).abs();
-    (turned * kind.definition().shape.size()).y / 2.0 + 0.02
+    let size = placement.kind.definition().shape.size() * placement.scale;
+    (turned * size).y / 2.0 + 0.02
 }
 
 /// What an element is, in a few words.
@@ -685,6 +722,38 @@ mod tests {
     }
 
     #[test]
+    fn a_prop_turns_about_every_axis_and_scales() {
+        let mut doc = document();
+        let prop = doc.add_prop(PropKind::Crate, Vec2::new(4.0, 4.0), 0.0);
+        assert_eq!(doc.tilt(prop), Some((0.0, 0.0)));
+        doc.set_tilt(prop, 0.5, -0.25);
+        doc.set_yaw(prop, 1.0);
+        assert_eq!(doc.tilt(prop), Some((0.5, -0.25)));
+        let Selection::Prop(i) = prop else {
+            unreachable!()
+        };
+        let orientation = doc.map.props[i].orientation();
+        let expected = bevy::math::Quat::from_euler(bevy::math::EulerRot::YXZ, 1.0, 0.5, -0.25);
+        assert!(orientation.angle_between(expected) < 1e-5);
+        // Anywhere in space, up and down included, and as big as asked for.
+        doc.set_position(prop, Vec3::new(1.0, 14.8, 2.0));
+        assert_eq!(doc.position(prop), Some(Vec3::new(1.0, 14.8, 2.0)));
+        doc.set_size(prop, Size::Uniform(2.0));
+        assert_eq!(doc.size(prop), Size::Uniform(2.0));
+        assert_eq!(
+            doc.radius(prop),
+            Some(PropKind::Crate.definition().shape.bounding_radius() * 2.0)
+        );
+        // What stands on the ground can't be tipped.
+        let tree = doc.add_element(Element::Tree(Tree {
+            at: Vec2::ZERO,
+            yaw: 0.0,
+            scale: 1.0,
+        }));
+        assert_eq!(doc.tilt(tree), None);
+    }
+
+    #[test]
     fn landmarks_are_added_once_and_in_order() {
         let mut doc = document();
         assert!(doc.toggle_landmark(Element::Plaza).is_some());
@@ -765,10 +834,14 @@ mod tests {
 
     #[test]
     fn props_rest_on_their_largest_side() {
-        let crate_height = rest_height(PropKind::Crate, 0.0);
+        let crate_height = rest_height(&Placement::new(PropKind::Crate, Vec3::ZERO, 0.0));
         let size = PropKind::Crate.definition().shape.size();
         assert!((crate_height - size.y / 2.0 - 0.02).abs() < 1e-5);
-        let bat = rest_height(PropKind::Item(sukid_shared::items::ItemKind::Bat), 0.0);
-        assert!(bat < 0.3, "{bat}");
+        let bat = PropKind::Item(sukid_shared::items::ItemKind::Bat);
+        assert!(rest_height(&Placement::new(bat, Vec3::ZERO, 0.0)) < 0.3);
+        // Bigger, it stands higher off the ground.
+        let mut big = Placement::new(PropKind::Crate, Vec3::ZERO, 0.0);
+        big.scale = 2.0;
+        assert!(rest_height(&big) > 1.9 * (crate_height - 0.02));
     }
 }

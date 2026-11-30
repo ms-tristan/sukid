@@ -19,7 +19,7 @@ use crate::explosions::{self, Detonate, in_the_open};
 use crate::items::{hit_impulse, scatter_items};
 use crate::players::{Motion, PlayerActionSystems, spawn_point};
 use crate::ragdolls::Fallen;
-use avian3d::prelude::{Collider, Forces, LinearVelocity, WriteRigidBodyForces};
+use avian3d::prelude::{Collider, ComputedMass, Forces, LinearVelocity, WriteRigidBodyForces};
 use bevy::prelude::*;
 use lightyear::prelude::server::ClientOf;
 use lightyear::prelude::{
@@ -35,7 +35,7 @@ use sukid_shared::life::{Death, DeathCause, Life, fall_damage, impact_damage};
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::obstacles::{self, BodyContact, Obstacle};
 use sukid_shared::player::{self, GRAVITY, STRENGTH};
-use sukid_shared::props::{Grabbed, PropCaster, PropKind};
+use sukid_shared::props::{Grabbed, PropCaster, PropKind, collider_radius};
 use sukid_shared::protocol::{
     Heading, Health, HorizontalVelocity, JumpTiming, Orientation, PlayerId, Position, Stance,
     Traversal, VerticalVelocity,
@@ -231,7 +231,7 @@ fn hit_with_items(
     targets: Query<(Entity, &PoseHistory, &Life)>,
     mut victims: Query<(&mut Health, &mut Vitals)>,
     caster: PropCaster,
-    mut bodies: Query<Forces>,
+    mut bodies: Query<(Forces, &ComputedMass)>,
     mut detonations: MessageWriter<Detonate>,
     mut confirmations: Query<&mut MessageSender<HitConfirmed>, (With<ClientOf>, With<Connected>)>,
 ) {
@@ -300,8 +300,8 @@ fn hit_with_items(
                 detonations.write(Detonate(hit.entity));
             }
             (_, Some(hit)) => {
-                if let Ok(mut forces) = bodies.get_mut(hit.entity) {
-                    let impulse = hit_impulse(usage.impulse, hit.kind.definition().mass);
+                if let Ok((mut forces, mass)) = bodies.get_mut(hit.entity) {
+                    let impulse = hit_impulse(usage.impulse, mass.value());
                     let point = eye + direction * hit.distance;
                     forces.apply_linear_impulse_at_point(direction * impulse, point);
                 }
@@ -425,6 +425,7 @@ fn hurt_by_props(
         &Orientation,
         &Collider,
         &LinearVelocity,
+        &ComputedMass,
         Option<&Grabbed>,
     )>,
 ) {
@@ -439,14 +440,13 @@ fn hurt_by_props(
         vitals
             .impacts
             .retain(|(_, tick)| now - *tick < IMPACT_COOLDOWN as i32);
-        for (entity, kind, position, orientation, collider, velocity, grabbed) in &props {
-            let definition = kind.definition();
-            let reach = definition.shape.bounding_radius() + hitbox.height();
+        for (entity, kind, position, orientation, collider, velocity, mass, grabbed) in &props {
+            let reach = collider_radius(collider) + hitbox.height();
             if feet.distance_squared(position.0) > reach * reach {
                 continue;
             }
             // What a player holds up is under its control; what it only drags can fall on it.
-            let liftable = definition.mass * GRAVITY < STRENGTH;
+            let liftable = mass.value() * GRAVITY < STRENGTH;
             let held = grabbed.is_some_and(|grabbed| id.is_some_and(|id| grabbed.by == id.0));
             if (held && liftable) || vitals.impacts.iter().any(|(hit, _)| *hit == entity) {
                 continue;
@@ -461,7 +461,7 @@ fn hurt_by_props(
             };
             // The normal goes from the prop towards the body.
             let speed = velocity.0.dot(contact.normal);
-            let damage = impact_damage(definition.mass, speed);
+            let damage = impact_damage(mass.value(), speed);
             if damage > 0.0 {
                 health.damage(damage);
                 vitals.impacts.push((entity, now));

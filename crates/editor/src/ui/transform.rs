@@ -41,6 +41,28 @@ fn position(ui: &mut egui::Ui, editor: &mut Editor<'_>, selection: Selection, ge
         fixed(ui, "Position", "laid out for the town square", reason);
         return;
     };
+    // A prop is a body in space: its three coordinates are free. What stands on the ground has
+    // two, and the ground gives the third.
+    if selection.is_prop() {
+        let mut position = at;
+        let changed = widgets::row(ui, "Position", |ui| {
+            let mut changed = false;
+            for (label, value) in [
+                ("x", &mut position.x),
+                ("y", &mut position.y),
+                ("z", &mut position.z),
+            ] {
+                ui.label(label);
+                changed |= widgets::meters(ui, value, 0.1);
+            }
+            changed
+        });
+        if changed {
+            editor.document.checkpoint(gesture, editor.now);
+            editor.document.set_position(selection, position);
+        }
+        return;
+    }
     let mut ground = Vec2::new(at.x, at.z);
     let label = if editor.document.footprint(selection).is_some() {
         "Center"
@@ -51,16 +73,34 @@ fn position(ui: &mut egui::Ui, editor: &mut Editor<'_>, selection: Selection, ge
         editor.document.checkpoint(gesture, editor.now);
         editor.document.move_to(selection, ground);
     }
-    if selection.is_prop() {
-        let mut height = at.y;
-        if widgets::row(ui, "Height", |ui| widgets::meters(ui, &mut height, 0.1)) {
-            editor.document.checkpoint(gesture, editor.now);
-            editor.document.set_height(selection, height);
-        }
-    }
 }
 
 fn rotation(ui: &mut egui::Ui, editor: &mut Editor<'_>, selection: Selection, gesture: u64) {
+    // A prop turns about all three axes.
+    if let (Some((mut pitch, mut roll)), Some(mut yaw)) = (
+        editor.document.tilt(selection),
+        editor.document.yaw(selection),
+    ) {
+        let before = (yaw, pitch, roll);
+        widgets::row(ui, "Rotation", |ui| {
+            let mut changed = false;
+            for (label, angle) in [
+                ("yaw", &mut yaw),
+                ("pitch", &mut pitch),
+                ("roll", &mut roll),
+            ] {
+                ui.label(label);
+                changed |= widgets::angle(ui, angle);
+            }
+            changed
+        });
+        if (yaw, pitch, roll) != before {
+            editor.document.checkpoint(gesture, editor.now);
+            editor.document.set_yaw(selection, yaw);
+            editor.document.set_tilt(selection, pitch, roll);
+        }
+        return;
+    }
     let (Some(turns), Some(mut yaw)) = (
         editor.document.turns(selection),
         editor.document.yaw(selection),

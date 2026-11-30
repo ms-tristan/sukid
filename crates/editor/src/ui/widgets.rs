@@ -86,7 +86,7 @@ pub fn angle(ui: &mut egui::Ui, radians: &mut f32) -> bool {
                 .speed(1.0)
                 .range(0.0..=360.0)
                 .fixed_decimals(0)
-                .suffix(" deg"),
+                .suffix("°"),
         )
         .changed();
     if changed {

@@ -2,9 +2,9 @@
 
 use crate::players::{Motion, PlayerActionSystems};
 use avian3d::prelude::{
-    AngularDamping, AngularVelocity, Collider, ColliderDensity, Forces, Friction, LinearDamping,
-    LinearVelocity, MaxAngularSpeed, MaxLinearSpeed, Position as BodyPosition, ReadRigidBodyForces,
-    Restitution, RigidBody, Rotation as BodyRotation, WriteRigidBodyForces,
+    AngularDamping, AngularVelocity, Collider, ColliderDensity, ComputedMass, Forces, Friction,
+    LinearDamping, LinearVelocity, MaxAngularSpeed, MaxLinearSpeed, Position as BodyPosition,
+    ReadRigidBodyForces, Restitution, RigidBody, Rotation as BodyRotation, WriteRigidBodyForces,
 };
 use bevy::prelude::*;
 use lightyear::prelude::*;
@@ -12,7 +12,7 @@ use sukid_shared::arena::Arena;
 use sukid_shared::life::Life;
 use sukid_shared::obstacles::Obstacle;
 use sukid_shared::player::{HEIGHT, STRENGTH};
-use sukid_shared::props::{Grabbed, PlayerContact, PropKind};
+use sukid_shared::props::{Grabbed, PlayerContact, PropKind, PropScale, collider_radius};
 use sukid_shared::protocol::{Orientation, PlayerId, Position, Stance};
 
 /// Speed limits keep the simulation stable, whatever happens to the props.
@@ -39,6 +39,8 @@ pub(crate) struct PropSpawn {
     pub orientation: Quat,
     pub velocity: Vec3,
     pub angular_velocity: Vec3,
+    /// How many times bigger than its definition it is.
+    pub scale: f32,
 }
 
 impl PropSpawn {
@@ -50,6 +52,7 @@ impl PropSpawn {
             orientation: Quat::IDENTITY,
             velocity: Vec3::ZERO,
             angular_velocity: Vec3::ZERO,
+            scale: 1.0,
         }
     }
 
@@ -58,6 +61,7 @@ impl PropSpawn {
         (
             Name::new(definition.label),
             self.kind,
+            PropScale(self.scale),
             (
                 Position(self.position),
                 Orientation(self.orientation),
@@ -71,7 +75,8 @@ impl PropSpawn {
                 BodyRotation(self.orientation),
                 LinearVelocity(self.velocity),
                 AngularVelocity(self.angular_velocity),
-                // Unlike an explicit mass, the density also gives the right angular inertia.
+                // Unlike an explicit mass, the density also gives the right angular inertia, and
+                // it keeps a scaled prop as dense as it was: bigger means heavier.
                 ColliderDensity(definition.mass / definition.shape.volume()),
                 Friction::new(definition.friction),
                 Restitution::new(definition.restitution),
@@ -97,14 +102,14 @@ fn push_props(
         &Collider,
         Option<&Grabbed>,
         Forces,
+        &ComputedMass,
     )>,
 ) {
-    for (kind, position, orientation, collider, grabbed, mut forces) in &mut props {
+    for (kind, position, orientation, collider, grabbed, mut forces, mass) in &mut props {
         if kind.player_contact() != PlayerContact::Pushed {
             continue;
         }
-        let definition = kind.definition();
-        let reach = definition.shape.bounding_radius() + HEIGHT;
+        let reach = collider_radius(collider) + HEIGHT;
         let obstacle = Obstacle {
             collider,
             position: position.0,
@@ -124,7 +129,7 @@ fn push_props(
             let speed = motion.velocity.dot(away).max(0.0) + contact.penetration * SEPARATION_RATE;
             let missing = speed - forces.linear_velocity().dot(away);
             if missing > 0.0 {
-                let impulse = (missing * definition.mass).min(STRENGTH * time.delta_secs());
+                let impulse = (missing * mass.value()).min(STRENGTH * time.delta_secs());
                 forces.apply_linear_impulse(away * impulse);
             }
         }

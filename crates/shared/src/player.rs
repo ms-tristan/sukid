@@ -7,6 +7,7 @@ use crate::aim::Aiming;
 use crate::arena::Arena;
 use crate::life::Life;
 use crate::obstacles::{self, CONTACT_MARGIN, Obstacle};
+use crate::props::collider_radius;
 use crate::props::{Grabbed, PlayerContact, PropKind};
 use crate::protocol::{
     Actions, Climb, Heading, HorizontalVelocity, JumpTiming, Orientation, PlayerId, PlayerInput,
@@ -193,7 +194,7 @@ pub fn blocking_props<'a>(
     props.filter_map(move |(kind, prop, orientation, collider, grabbed)| {
         let held = grabbed.is_some_and(|grabbed| Some(grabbed.by) == holder);
         let blocks = kind.player_contact() == PlayerContact::Blocked && !held;
-        let reach = kind.definition().shape.bounding_radius() + HEIGHT;
+        let reach = collider_radius(collider) + HEIGHT;
         let is_near = prop.distance_squared(feet) < reach * reach;
         (blocks && is_near).then_some(Obstacle {
             collider,

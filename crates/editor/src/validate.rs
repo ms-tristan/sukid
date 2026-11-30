@@ -175,11 +175,11 @@ mod tests {
         }
         map.terrain = Some(terrain);
         map.spawns = vec![Vec3::new(0.0, 5.0, 0.0)];
-        map.props.push(sukid_shared::map::Placement {
-            kind: PropKind::Crate,
-            position: Vec3::new(10.0, 0.4, 10.0),
-            yaw: 0.0,
-        });
+        map.props.push(sukid_shared::map::Placement::new(
+            PropKind::Crate,
+            Vec3::new(10.0, 0.4, 10.0),
+            0.0,
+        ));
         let problems = check(&map);
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert_eq!(problems[0].at, Some(Selection::Prop(0)));

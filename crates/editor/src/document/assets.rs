@@ -234,6 +234,7 @@ impl Document {
     pub fn scale(&self, selection: Selection) -> Option<f32> {
         match selection {
             Selection::Element(i) => self.map.elements.get(i)?.scale(),
+            Selection::Prop(i) => Some(self.map.props.get(i)?.scale),
             _ => None,
         }
     }
@@ -241,23 +242,35 @@ impl Document {
     /// Scales what can be (within the limits the game accepts), around its middle. Returns
     /// whether it changed.
     pub fn set_scale(&mut self, selection: Selection, scale: f32) -> bool {
-        let Selection::Element(i) = selection else {
-            return false;
-        };
-        let Some(current) = self
-            .map
-            .elements
-            .get_mut(i)
-            .and_then(|element| element.scale_mut())
-        else {
-            return false;
-        };
         let scale = scale.clamp(*SCALES.start(), *SCALES.end());
-        if scale == *current {
-            return false;
+        match selection {
+            Selection::Element(i) => {
+                let Some(current) = self
+                    .map
+                    .elements
+                    .get_mut(i)
+                    .and_then(|element| element.scale_mut())
+                else {
+                    return false;
+                };
+                if scale == *current {
+                    return false;
+                }
+                *current = scale;
+                self.touch_city();
+            }
+            Selection::Prop(i) => {
+                let Some(prop) = self.map.props.get_mut(i) else {
+                    return false;
+                };
+                if scale == prop.scale {
+                    return false;
+                }
+                prop.scale = scale;
+                self.touch_objects();
+            }
+            _ => return false,
         }
-        *current = scale;
-        self.touch_city();
         true
     }
 

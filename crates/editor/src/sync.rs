@@ -109,8 +109,9 @@ fn sync_objects(
     shown.city = document.city_version;
 
     let props = document.map.props.iter().map(|prop| {
-        let transform =
-            Transform::from_translation(prop.position).with_rotation(prop.orientation());
+        let transform = Transform::from_translation(prop.position)
+            .with_rotation(prop.orientation())
+            .with_scale(Vec3::splat(prop.scale));
         (prop.kind, transform)
     });
     reconcile(
@@ -225,13 +226,10 @@ fn update_ghost(
         };
         let transform = match entry {
             Entry::Prop(kind) => {
-                let lifted = ground + Vec3::Y * crate::document::rest_height(kind, yaw);
-                let placement = sukid_shared::map::Placement {
-                    kind,
-                    position: lifted,
-                    yaw,
-                };
-                Transform::from_translation(lifted).with_rotation(placement.orientation())
+                let mut placement = sukid_shared::map::Placement::new(kind, ground, yaw);
+                placement.position.y += crate::document::rest_height(&placement);
+                Transform::from_translation(placement.position)
+                    .with_rotation(placement.orientation())
             }
             _ => Transform::from_translation(ground).with_rotation(Heading::new(yaw).to_quat()),
         };

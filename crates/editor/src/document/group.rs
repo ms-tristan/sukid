@@ -151,7 +151,7 @@ impl Document {
                 continue;
             };
             let at = prop.position.xz();
-            let y = self.ground(at) + super::rest_height(prop.kind, prop.yaw);
+            let y = self.ground(at) + super::rest_height(&prop);
             if (prop.position.y - y).abs() > 1e-3 {
                 self.set_height(item, y);
                 moved += 1;

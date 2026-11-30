@@ -7,7 +7,7 @@
 
 use crate::combat::Blast;
 use crate::items::hit_impulse;
-use avian3d::prelude::{Forces, WriteRigidBodyForces};
+use avian3d::prelude::{ComputedMass, Forces, WriteRigidBodyForces};
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use lightyear::prelude::server::ClientOf;
@@ -42,7 +42,7 @@ pub(crate) fn detonate(
     arena: Res<Arena>,
     mut requests: MessageReader<Detonate>,
     mut fuses: ResMut<Fuses>,
-    mut props: Query<(Entity, &PropKind, &Position, Forces)>,
+    mut props: Query<(Entity, &PropKind, &Position, Forces, &ComputedMass)>,
     mut senders: Query<&mut MessageSender<Explosion>, (With<ClientOf>, With<Connected>)>,
     mut blasts: MessageWriter<Blast>,
     mut commands: Commands,
@@ -58,7 +58,7 @@ pub(crate) fn detonate(
     });
     let mut gone = HashSet::new();
     for barrel in due {
-        let Ok((_, kind, position, _)) = props.get(barrel) else {
+        let Ok((_, kind, position, _, _)) = props.get(barrel) else {
             continue; // Gone already: set off twice on the same tick, for one.
         };
         if !kind.explodes() || !gone.insert(barrel) {
@@ -70,7 +70,7 @@ pub(crate) fn detonate(
         for mut sender in &mut senders {
             sender.send::<EventChannel>(Explosion { position: at });
         }
-        for (prop, kind, position, mut forces) in &mut props {
+        for (prop, kind, position, mut forces, mass) in &mut props {
             let offset = position.0 - at;
             let distance = offset.length();
             let strength = blast_falloff(distance);
@@ -85,7 +85,7 @@ pub(crate) fn detonate(
                 continue;
             }
             let away = (offset.normalize_or(Vec3::Y) + Vec3::Y * LIFT).normalize();
-            let impulse = hit_impulse(BLAST_IMPULSE * strength, kind.definition().mass);
+            let impulse = hit_impulse(BLAST_IMPULSE * strength, mass.value());
             forces.apply_linear_impulse(away * impulse);
         }
     }
