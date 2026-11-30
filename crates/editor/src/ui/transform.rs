@@ -7,6 +7,7 @@
 
 use bevy::math::Vec2;
 use bevy_egui::egui::{self, RichText};
+use sukid_shared::city::SCALES;
 
 use super::{Editor, theme, widgets};
 use crate::document::{Selection, Size, Turns};
@@ -153,7 +154,7 @@ fn size(ui: &mut egui::Ui, editor: &mut Editor<'_>, selection: Selection, gestur
                 ui.add(
                     egui::DragValue::new(&mut scale)
                         .speed(0.02)
-                        .range(0.05..=50.0)
+                        .range(SCALES)
                         .fixed_decimals(2)
                         .prefix("x "),
                 )

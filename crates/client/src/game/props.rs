@@ -93,16 +93,21 @@ fn shadow_radius(kind: PropKind) -> f32 {
     }
 }
 
-fn sync_transforms(mut props: Query<(&Position, &Orientation, &mut Transform), With<PropVisuals>>) {
-    for (position, orientation, mut transform) in &mut props {
-        // Interpolation writes the state on every frame, even of props at rest.
-        // The scale was set once, with the visuals.
-        let moved = Transform {
-            translation: position.0,
-            rotation: orientation.0,
-            scale: transform.scale,
-        };
-        transform.set_if_neq(moved);
+fn sync_transforms(
+    mut props: Query<
+        (&Position, &Orientation, Option<&PropScale>, &mut Transform),
+        With<PropVisuals>,
+    >,
+) {
+    for (position, orientation, scale, mut transform) in &mut props {
+        // Interpolation writes the state on every frame, even of props at rest. The scale may
+        // arrive a little after the prop does.
+        let scale = scale.map_or(1.0, |scale| scale.0);
+        transform.set_if_neq(
+            Transform::from_translation(position.0)
+                .with_rotation(orientation.0)
+                .with_scale(Vec3::splat(scale)),
+        );
     }
 }
 

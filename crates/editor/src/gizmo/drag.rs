@@ -10,6 +10,7 @@ use super::layout::{Handle, tilt_frames};
 use crate::document::{Document, Edge, RowEnd, Selection, Turns};
 use crate::picking::ground_hit;
 use crate::state::Grid;
+use sukid_shared::city::SCALES;
 
 /// The step a free rotation snaps to, in radians (5 degrees), unless Alt is held.
 const YAW_STEP: f32 = TAU / 72.0;
@@ -170,7 +171,8 @@ pub(super) fn plan(
             if reach < 0.1 {
                 return None;
             }
-            let new = (scale * target_xz.distance(origin) / reach).clamp(0.05, 50.0);
+            let new =
+                (scale * target_xz.distance(origin) / reach).clamp(*SCALES.start(), *SCALES.end());
             // Round to a hundredth: a scale is read and typed by people.
             let new = (new * 100.0).round() / 100.0;
             ((new - document.scale(item)?).abs() > 1e-4).then_some(Edit::Scale(new))
