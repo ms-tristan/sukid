@@ -39,7 +39,7 @@
         Fountain(center: (30.0, 0.0)),
         Stall(at: (-21.0, 24.0), awning: Red),
         Stall(at: (-15.0, 24.0), awning: Ochre),
-        Stall(at: (-9.0, 24.0), awning: Red),
+        Stall(at: (-3.0, 31.0), awning: Red),
         Stall(at: (9.0, 24.0), awning: Ochre),
         Stall(at: (15.0, 24.0), awning: Red),
         Stall(at: (21.0, 24.0), awning: Ochre),
