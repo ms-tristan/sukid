@@ -1,0 +1,28 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    groups: [
+    ],
+    parts: [
+        (group: 0, at: (-0.5462, 0.5175, 0.0), yaw: 0.0, shape: Box(size: (0.0575, 1.035, 1.0925), material: metal_red, solid: true)),
+        (group: 0, at: (-0.5462, 1.7825, 0.0), yaw: 0.0, shape: Box(size: (0.023, 1.495, 1.0925), material: glass_clear)),
+        (group: 0, at: (-0.5462, 1.7825, 0.0), yaw: 0.0, shape: Collider(size: (0.0575, 1.495, 1.0925))),
+        (group: 0, at: (0.5462, 0.5175, 0.0), yaw: 0.0, shape: Box(size: (0.0575, 1.035, 1.0925), material: metal_red, solid: true)),
+        (group: 0, at: (0.5462, 1.7825, 0.0), yaw: 0.0, shape: Box(size: (0.023, 1.495, 1.0925), material: glass_clear)),
+        (group: 0, at: (0.5462, 1.7825, 0.0), yaw: 0.0, shape: Collider(size: (0.0575, 1.495, 1.0925))),
+        (group: 0, at: (0.0, 0.5175, -0.5462), yaw: 0.0, shape: Box(size: (1.0925, 1.035, 0.0575), material: metal_red, solid: true)),
+        (group: 0, at: (0.0, 1.7825, -0.5462), yaw: 0.0, shape: Box(size: (1.0925, 1.495, 0.023), material: glass_clear)),
+        (group: 0, at: (0.0, 1.7825, -0.5462), yaw: 0.0, shape: Collider(size: (1.0925, 1.495, 0.0575))),
+        (group: 0, at: (-0.5462, 1.3225, -0.5462), yaw: 0.0, shape: Box(size: (0.0805, 2.645, 0.0805), material: metal_red)),
+        (group: 0, at: (-0.5462, 1.3225, 0.5462), yaw: 0.0, shape: Box(size: (0.0805, 2.645, 0.0805), material: metal_red)),
+        (group: 0, at: (0.5462, 1.3225, -0.5462), yaw: 0.0, shape: Box(size: (0.0805, 2.645, 0.0805), material: metal_red)),
+        (group: 0, at: (0.5462, 1.3225, 0.5462), yaw: 0.0, shape: Box(size: (0.0805, 2.645, 0.0805), material: metal_red)),
+        (group: 0, at: (0.0, 2.7025, 0.0), yaw: 0.0, shape: Box(size: (1.2075, 0.138, 1.2075), material: metal_red, solid: true)),
+        (group: 0, at: (0.0, 2.806, 0.0), yaw: 0.0, shape: Box(size: (1.0925, 0.0575, 1.0925), material: snow, faces: (bottom: Hidden))),
+        (group: 0, at: (0.0, 2.4725, 0.5692), yaw: 0.0, shape: Box(size: (1.0925, 0.207, 0.023), material: paint_white)),
+        (group: 0, at: (-0.0026, 2.461, 0.5888), yaw: 0.0, shape: Model(fixture: PhoneBooth, index: 0, size: (0.6042, 0.1026, 0.0011))),
+        (group: 0, at: (0.0, 1.61, -0.4082), yaw: 0.0, shape: Box(size: (0.345, 0.46, 0.1725), material: metal_grey)),
+        (group: 0, at: (0.069, 1.702, -0.3047), yaw: 0.0, shape: Box(size: (0.069, 0.23, 0.0575), material: metal_dark)),
+        (group: 0, at: (0.0, 2.415, 0.0), yaw: 0.0, shape: Lamp(kind: Bulb, intensity: 40000.0, range: 3.45)),
+        (group: 0, at: (0.0, 2.599, 0.0), yaw: 0.0, shape: Box(size: (0.1725, 0.046, 0.1725), material: bulb)),
+    ],
+)

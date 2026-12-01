@@ -1,0 +1,21 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    groups: [
+    ],
+    parts: [
+        (group: 0, at: (0.0, 3.7375, 0.0), yaw: 0.0, shape: Model(fixture: Fir, index: 0, size: (0.276, 7.475, 0.239))),
+        (group: 0, at: (0.0, 1.15, 0.0), yaw: 0.0, shape: Collider(size: (0.575, 2.3, 0.575))),
+        (group: 0, at: (0.0761, 1.38, 0.0269), yaw: 0.0, shape: Model(fixture: Fir, index: 1, size: (3.9807, 1.84, 4.0293))),
+        (group: 0, at: (0.0666, 1.38, 0.0), yaw: 0.0, shape: Model(fixture: Fir, index: 2, size: (2.5578, 0.575, 2.6235))),
+        (group: 0, at: (0.0675, 2.53, 0.0196), yaw: 0.0, shape: Model(fixture: Fir, index: 3, size: (3.3636, 1.84, 3.4109))),
+        (group: 0, at: (0.0564, 2.53, 0.0), yaw: 0.0, shape: Model(fixture: Fir, index: 4, size: (2.1643, 0.575, 2.2199))),
+        (group: 0, at: (0.0533, 3.68, 0.018), yaw: 0.0, shape: Model(fixture: Fir, index: 5, size: (2.755, 1.84, 2.7898))),
+        (group: 0, at: (0.0461, 3.68, 0.0), yaw: 0.0, shape: Model(fixture: Fir, index: 6, size: (1.7708, 0.575, 1.8163))),
+        (group: 0, at: (0.0345, 4.83, 0.021), yaw: 0.0, shape: Model(fixture: Fir, index: 7, size: (2.1522, 1.84, 2.1655))),
+        (group: 0, at: (0.0359, 4.83, 0.0), yaw: 0.0, shape: Model(fixture: Fir, index: 8, size: (1.3773, 0.575, 1.4127))),
+        (group: 0, at: (0.0286, 5.98, -0.011), yaw: 0.0, shape: Model(fixture: Fir, index: 9, size: (1.532, 1.84, 1.5494))),
+        (group: 0, at: (0.0256, 5.98, 0.0), yaw: 0.0, shape: Model(fixture: Fir, index: 10, size: (0.9838, 0.575, 1.0091))),
+        (group: 0, at: (0.0067, 7.13, -0.0171), yaw: 0.0, shape: Model(fixture: Fir, index: 11, size: (0.9296, 1.84, 0.9193))),
+        (group: 0, at: (0.0154, 7.13, 0.0), yaw: 0.0, shape: Model(fixture: Fir, index: 12, size: (0.5903, 0.575, 0.6054))),
+    ],
+)

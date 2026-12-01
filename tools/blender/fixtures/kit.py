@@ -9,6 +9,8 @@ collider, from the same numbers: the walls players bump into are the walls they 
   after the client's palette (see `crates/client/src/game/city.rs`). No UVs: the city's textures
   are projected by position.
 - `crates/shared/fixtures/<name>.ron`: its layout, read by `sukid_shared::city::FixtureKind`.
+
+and the same fixture piece by piece, for maps that break it apart (see `pieces.py`).
 """
 
 import math
@@ -16,6 +18,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import bpy
+
+import pieces
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -102,6 +106,8 @@ class Fixture:
         self.perches = []
         self.sounds = []
         self.frames = [Frame()]
+        # The same, piece by piece (see `pieces.py`).
+        self.pieces = pieces.Pieces(name)
 
     # --- Where things go -----------------------------------------------------------------------
 
@@ -346,8 +352,61 @@ class Fixture:
         )
         if layout:
             self.write_layout()
+            pieces.write(self, LAYOUTS, SCALE, r4, ron_vec)
+            self.write_part_models()
         print(f"{self.name}: {self.triangles()} triangles, {len(self.solids)} solids, "
               f"{len(self.clips)} clips, {len(self.lamps)} lamps, {len(self.doors)} doors")
+
+    def write_part_models(self):
+        """The models of the parts that aren't boxes (see `pieces.py`), each around its middle,
+        in one file: none if there are none."""
+        path = MODELS / f"{self.name}.parts.glb"
+        models = self.pieces.models
+        if not models:
+            path.unlink(missing_ok=True)
+            return
+        clear_scene()
+        objects = []
+        for index, geometry in enumerate(models):
+            materials = sorted(geometry)
+            points, faces, slots = [], [], []
+            for slot, mat_name in enumerate(materials):
+                vertices, mat_faces = geometry[mat_name]
+                base = len(points)
+                points.extend((x * SCALE, -z * SCALE, y * SCALE) for x, y, z in vertices)
+                for face in mat_faces:
+                    faces.append(tuple(base + i for i in face))
+                    slots.append(slot)
+            mesh = bpy.data.meshes.new(f"part{index}")
+            mesh.from_pydata(points, [], faces)
+            for mat_name in materials:
+                mesh.materials.append(material(mat_name))
+            for polygon, slot in zip(mesh.polygons, slots):
+                polygon.material_index = slot
+            mesh.validate()
+            mesh.update()
+            obj = bpy.data.objects.new(f"part{index}", mesh)
+            bpy.context.scene.collection.objects.link(obj)
+            objects.append(obj)
+        bpy.ops.object.select_all(action="DESELECT")
+        for obj in objects:
+            obj.select_set(True)
+        bpy.ops.export_scene.gltf(
+            filepath=str(path),
+            export_format="GLB",
+            use_selection=True,
+            export_texcoords=False,
+            export_normals=True,
+            export_apply=True,
+            export_yup=True,
+            export_materials="EXPORT",
+            export_animations=False,
+            export_skins=False,
+            export_morph=False,
+            export_cameras=False,
+            export_lights=False,
+            export_extras=False,
+        )
 
     def write_layout(self):
         low, high = self.bounds()
@@ -431,3 +490,6 @@ def clear_scene():
         bpy.data.objects.remove(obj)
     for mesh in list(bpy.data.meshes):
         bpy.data.meshes.remove(mesh)
+
+
+pieces.instrument(Fixture)

@@ -1,0 +1,22 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    groups: [
+    ],
+    parts: [
+        (group: 0, at: (-1.15, 1.3225, -0.0044), yaw: 0.0, shape: Model(fixture: PullUpBar, index: 0, size: (0.0875, 2.645, 0.0832))),
+        (group: 0, at: (1.15, 1.3225, -0.0044), yaw: 0.0, shape: Model(fixture: PullUpBar, index: 0, size: (0.0875, 2.645, 0.0832))),
+        (group: 0, at: (0.0, 2.53, 0.0022), yaw: 0.0, shape: Model(fixture: PullUpBar, index: 1, size: (2.3, 0.0437, 0.0416))),
+        (group: 0, at: (1.955, 1.5525, 0.0), yaw: 0.0, shape: Box(size: (0.092, 3.105, 0.092), material: planks)),
+        (group: 0, at: (3.105, 1.5525, 0.0), yaw: 0.0, shape: Box(size: (0.092, 3.105, 0.092), material: planks)),
+        (group: 0, at: (2.53, 0.345, 0.0), yaw: 0.0, shape: Model(fixture: PullUpBar, index: 2, size: (1.15, 0.046, 0.046))),
+        (group: 0, at: (2.53, 0.69, 0.0), yaw: 0.0, shape: Model(fixture: PullUpBar, index: 2, size: (1.15, 0.046, 0.046))),
+        (group: 0, at: (2.53, 1.035, 0.0), yaw: 0.0, shape: Model(fixture: PullUpBar, index: 2, size: (1.15, 0.046, 0.046))),
+        (group: 0, at: (2.53, 1.38, 0.0), yaw: 0.0, shape: Model(fixture: PullUpBar, index: 2, size: (1.15, 0.046, 0.046))),
+        (group: 0, at: (2.53, 1.725, 0.0), yaw: 0.0, shape: Model(fixture: PullUpBar, index: 2, size: (1.15, 0.046, 0.046))),
+        (group: 0, at: (2.53, 2.07, 0.0), yaw: 0.0, shape: Model(fixture: PullUpBar, index: 2, size: (1.15, 0.046, 0.046))),
+        (group: 0, at: (2.53, 2.415, 0.0), yaw: 0.0, shape: Model(fixture: PullUpBar, index: 2, size: (1.15, 0.046, 0.046))),
+        (group: 0, at: (2.53, 2.76, 0.0), yaw: 0.0, shape: Model(fixture: PullUpBar, index: 2, size: (1.15, 0.046, 0.046))),
+        (group: 0, at: (2.53, 3.105, 0.0), yaw: 0.0, shape: Model(fixture: PullUpBar, index: 2, size: (1.15, 0.046, 0.046))),
+        (group: 0, at: (2.53, 1.5525, 0.0), yaw: 0.0, shape: Collider(size: (1.265, 3.105, 0.115))),
+    ],
+)

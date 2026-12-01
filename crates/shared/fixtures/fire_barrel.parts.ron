@@ -1,0 +1,18 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    groups: [
+    ],
+    parts: [
+        (group: 0, at: (0.0, 0.5175, 0.0), yaw: 0.0, shape: Collider(size: (0.6731, 1.035, 0.6731))),
+        (group: 0, at: (0.0, 0.5175, 0.0), yaw: 0.0, shape: Model(fixture: FireBarrel, index: 0, size: (0.69, 1.035, 0.6562))),
+        (group: 0, at: (0.0575, 1.0925, 0.0), yaw: 0.0, shape: Box(size: (0.368, 0.1725, 0.368), material: flame)),
+        (group: 0, at: (-0.029, 1.2075, 0.0554), yaw: 0.7, shape: Box(size: (0.2875, 0.1725, 0.2875), material: flame)),
+        (group: 0, at: (-0.0282, 1.3225, 0.0296), yaw: 1.4, shape: Box(size: (0.207, 0.1725, 0.207), material: flame)),
+        (group: 0, at: (0.0575, 1.4375, -0.0395), yaw: 2.1, shape: Box(size: (0.1265, 0.1725, 0.1265), material: flame)),
+        (group: 0, at: (0.0, 0.9775, 0.0), yaw: 0.0, shape: Box(size: (0.575, 0.069, 0.069), material: wood_dark)),
+        (group: 0, at: (0.0, 0.9775, 0.0), yaw: 1.0, shape: Box(size: (0.575, 0.069, 0.069), material: wood_dark)),
+        (group: 0, at: (0.0, 0.9775, 0.0), yaw: 2.0, shape: Box(size: (0.575, 0.069, 0.069), material: wood_dark)),
+        (group: 0, at: (0.0, 1.61, 0.0), yaw: 0.0, shape: Lamp(kind: Flame, intensity: 200000.0, range: 9.2)),
+        (group: 0, at: (0.0, 1.15, 0.0), yaw: 0.0, shape: Sound(Fire)),
+    ],
+)

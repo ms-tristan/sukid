@@ -1,0 +1,18 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    groups: [
+    ],
+    parts: [
+        (group: 0, at: (-0.8625, 0.253, 0.0), yaw: 0.0, shape: Box(size: (0.138, 0.506, 0.5175), material: concrete, solid: true)),
+        (group: 0, at: (-0.8625, 0.713, -0.253), yaw: 0.0, shape: Box(size: (0.138, 0.46, 0.092), material: concrete)),
+        (group: 0, at: (0.8625, 0.253, 0.0), yaw: 0.0, shape: Box(size: (0.138, 0.506, 0.5175), material: concrete, solid: true)),
+        (group: 0, at: (0.8625, 0.713, -0.253), yaw: 0.0, shape: Box(size: (0.138, 0.46, 0.092), material: concrete)),
+        (group: 0, at: (0.0, 0.529, -0.138), yaw: 0.0, shape: Box(size: (2.185, 0.046, 0.115), material: paint_green)),
+        (group: 0, at: (0.0, 0.529, 0.0), yaw: 0.0, shape: Box(size: (2.185, 0.046, 0.115), material: paint_green)),
+        (group: 0, at: (0.0, 0.529, 0.138), yaw: 0.0, shape: Box(size: (2.185, 0.046, 0.115), material: paint_green)),
+        (group: 0, at: (0.0, 0.805, -0.299), yaw: 0.0, shape: Box(size: (2.185, 0.115, 0.0345), material: paint_green)),
+        (group: 0, at: (0.0, 0.966, -0.299), yaw: 0.0, shape: Box(size: (2.185, 0.115, 0.0345), material: paint_green)),
+        (group: 0, at: (0.0, 0.276, 0.0), yaw: 0.0, shape: Collider(size: (2.185, 0.552, 0.5175))),
+        (group: 0, at: (0.0, 0.575, 0.0), yaw: 0.0, shape: Box(size: (2.07, 0.046, 0.368), material: snow, faces: (bottom: Hidden))),
+    ],
+)

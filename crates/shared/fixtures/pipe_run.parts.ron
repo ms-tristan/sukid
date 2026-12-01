@@ -1,0 +1,33 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    groups: [
+        "pipe pair",
+    ],
+    parts: [
+        (group: 1, at: (0.0, 1.38, -0.368), yaw: 0.0, shape: Model(fixture: PipeRun, index: 0, size: (13.8, 0.69, 0.69))),
+        (group: 1, at: (0.0, 1.725, -0.368), yaw: 0.0, shape: Box(size: (13.8, 0.0575, 0.345), material: snow, faces: (bottom: Hidden))),
+        (group: 1, at: (0.0, 1.38, 0.368), yaw: 0.0, shape: Model(fixture: PipeRun, index: 0, size: (13.8, 0.69, 0.69))),
+        (group: 1, at: (0.0, 1.725, 0.368), yaw: 0.0, shape: Box(size: (13.8, 0.0575, 0.345), material: snow, faces: (bottom: Hidden))),
+        (group: 1, at: (0.0, 1.38, 0.0), yaw: 0.0, shape: Collider(size: (13.8, 0.69, 1.4375))),
+        (group: 1, at: (-6.9, 1.38, -0.368), yaw: 0.0, shape: Model(fixture: PipeRun, index: 1, size: (0.092, 0.713, 0.713))),
+        (group: 1, at: (-6.9, 1.38, 0.368), yaw: 0.0, shape: Model(fixture: PipeRun, index: 1, size: (0.092, 0.713, 0.713))),
+        (group: 1, at: (-6.9, 0.5175, 0.0), yaw: 0.0, shape: Box(size: (0.345, 1.035, 1.15), material: concrete, solid: true)),
+        (group: 1, at: (-6.9, 1.012, 0.0), yaw: 0.0, shape: Box(size: (0.46, 0.069, 1.495), material: metal_dark)),
+        (group: 1, at: (-3.45, 1.38, -0.368), yaw: 0.0, shape: Model(fixture: PipeRun, index: 1, size: (0.092, 0.713, 0.713))),
+        (group: 1, at: (-3.45, 1.38, 0.368), yaw: 0.0, shape: Model(fixture: PipeRun, index: 1, size: (0.092, 0.713, 0.713))),
+        (group: 1, at: (-3.45, 0.5175, 0.0), yaw: 0.0, shape: Box(size: (0.345, 1.035, 1.15), material: concrete, solid: true)),
+        (group: 1, at: (-3.45, 1.012, 0.0), yaw: 0.0, shape: Box(size: (0.46, 0.069, 1.495), material: metal_dark)),
+        (group: 1, at: (0.0, 1.38, -0.368), yaw: 0.0, shape: Model(fixture: PipeRun, index: 1, size: (0.092, 0.713, 0.713))),
+        (group: 1, at: (0.0, 1.38, 0.368), yaw: 0.0, shape: Model(fixture: PipeRun, index: 1, size: (0.092, 0.713, 0.713))),
+        (group: 1, at: (0.0, 0.5175, 0.0), yaw: 0.0, shape: Box(size: (0.345, 1.035, 1.15), material: concrete, solid: true)),
+        (group: 1, at: (0.0, 1.012, 0.0), yaw: 0.0, shape: Box(size: (0.46, 0.069, 1.495), material: metal_dark)),
+        (group: 1, at: (3.45, 1.38, -0.368), yaw: 0.0, shape: Model(fixture: PipeRun, index: 1, size: (0.092, 0.713, 0.713))),
+        (group: 1, at: (3.45, 1.38, 0.368), yaw: 0.0, shape: Model(fixture: PipeRun, index: 1, size: (0.092, 0.713, 0.713))),
+        (group: 1, at: (3.45, 0.5175, 0.0), yaw: 0.0, shape: Box(size: (0.345, 1.035, 1.15), material: concrete, solid: true)),
+        (group: 1, at: (3.45, 1.012, 0.0), yaw: 0.0, shape: Box(size: (0.46, 0.069, 1.495), material: metal_dark)),
+        (group: 1, at: (6.9, 1.38, -0.368), yaw: 0.0, shape: Model(fixture: PipeRun, index: 1, size: (0.092, 0.713, 0.713))),
+        (group: 1, at: (6.9, 1.38, 0.368), yaw: 0.0, shape: Model(fixture: PipeRun, index: 1, size: (0.092, 0.713, 0.713))),
+        (group: 1, at: (6.9, 0.5175, 0.0), yaw: 0.0, shape: Box(size: (0.345, 1.035, 1.15), material: concrete, solid: true)),
+        (group: 1, at: (6.9, 1.012, 0.0), yaw: 0.0, shape: Box(size: (0.46, 0.069, 1.495), material: metal_dark)),
+    ],
+)
