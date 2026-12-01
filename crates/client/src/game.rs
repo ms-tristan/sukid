@@ -43,6 +43,7 @@ mod snowfall;
 mod spray;
 mod swings;
 mod textures;
+mod vehicles;
 mod voice;
 mod world;
 mod wounds;
@@ -129,9 +130,8 @@ pub(crate) fn plugin(app: &mut App) {
         doors::plugin,
         snowfall::plugin,
         spray::plugin,
-        glass::plugin,
-        swings::plugin,
     ))
+    .add_plugins((glass::plugin, swings::plugin, vehicles::plugin))
     .add_plugins((
         name_tags::plugin,
         chat::plugin,

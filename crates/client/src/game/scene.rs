@@ -16,7 +16,7 @@ use super::render;
 pub use super::render::Air;
 use super::textures;
 use super::world;
-use super::{coronas, decals, effects, snowfall, spray, swings};
+use super::{coronas, decals, effects, snowfall, spray, swings, vehicles};
 use crate::AppState;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{RenderTarget, ScalingMode};
@@ -58,6 +58,7 @@ impl Plugin for ScenePlugin {
             effects::sprites,
             spray::plugin,
             swings::plugin,
+            vehicles::plugin,
         ));
         // What the game hides, an editor shows.
         app.insert_resource(ShowMarks(true));
@@ -135,6 +136,12 @@ pub struct Looks<'w> {
 impl Looks<'_> {
     /// Adds the model of a prop to `parent`, which needs a `Transform` and a `Visibility`.
     pub fn prop(&self, commands: &mut Commands, parent: Entity, kind: PropKind) {
+        if let PropKind::Vehicle(vehicle) = kind {
+            commands
+                .entity(parent)
+                .insert(vehicles::VehicleLook(vehicle));
+            return;
+        }
         self.props
             .attach(commands, parent, kind, &ModelStyle::default());
     }

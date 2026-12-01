@@ -305,3 +305,51 @@ fn a_shot_breaks_the_glass_of_a_window_for_everyone() {
         broken(h, None) == Some(true) && broken(h, Some(a)) == Some(true)
     });
 }
+
+#[test]
+fn a_barrel_going_off_beside_a_car_wrecks_it_and_throws_it() {
+    use sukid_shared::map::{Map, Placement};
+    use sukid_shared::pose::Pose;
+    use sukid_shared::vehicles::{VehicleKind, Wrecked};
+    let car = PropKind::Vehicle(VehicleKind::Zhiguli);
+    let height = VehicleKind::Zhiguli.size().y;
+    let mut map = Map::empty(Vec2::splat(40.0));
+    map.spawns = vec![Pose::at(Vec3::new(0.0, 0.0, 8.0))];
+    map.props = vec![
+        Placement::new(car, Vec3::new(0.0, height / 2.0 + 0.02, -6.0), 0.0),
+        Placement::new(PropKind::Barrel, Vec3::new(1.3, 0.52, -6.0), 0.0),
+    ];
+    let mut harness = Harness::with_map(map);
+    let (a, peer_a) = harness.join();
+    harness.run_until("A to see the car and the barrel", |h| {
+        !h.props(Some(a), car).is_empty() && !h.props(Some(a), PropKind::Barrel).is_empty()
+    });
+    harness.run_for(Duration::from_millis(500));
+    let (_, before) = harness.props(None, car)[0];
+    let (entity, _) = harness.server_player(peer_a).unwrap();
+    let mut inventory = Inventory::default();
+    inventory.insert(ItemKind::Pistol, slot(0));
+    harness
+        .server
+        .world_mut()
+        .entity_mut(entity)
+        .insert(inventory);
+    harness.run_until("A to hold the pistol", |h| {
+        h.held_item(Some(a), peer_a) == Some(ItemKind::Pistol)
+    });
+    let (_, barrel) = harness.props(None, PropKind::Barrel)[0];
+    let aim = harness.aiming_at(a, peer_a, barrel);
+    harness.press(a, aim, Actions::USE);
+    let wrecked = |h: &mut Harness, client: Option<usize>| {
+        let world = h.world_mut(client);
+        let mut wrecks = world.query_filtered::<&PropKind, With<Wrecked>>();
+        wrecks.iter(world).any(|kind| *kind == car)
+    };
+    // Its own blast throws it up, and everyone sees it a wreck.
+    harness.run_until("the car to be thrown up", |h| {
+        h.props(None, car)[0].1.y > before.y + 0.2
+    });
+    harness.run_until("everyone to see the car wrecked", |h| {
+        wrecked(h, None) && wrecked(h, Some(a))
+    });
+}

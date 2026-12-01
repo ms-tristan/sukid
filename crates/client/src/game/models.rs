@@ -220,6 +220,8 @@ fn parts(kind: PropKind) -> Vec<Part> {
         // Bodies are drawn with the model of who they were (see `super::corpses` and
         // `super::npcs::looks`).
         PropKind::Body(_) => Vec::new(),
+        // Vehicles are Blender models (see `super::vehicles`).
+        PropKind::Vehicle(_) => Vec::new(),
         PropKind::Crate => vec![
             Part::whole(kind, WOOD),
             band(0.82, 0.1, 0.34, DARK_WOOD),
@@ -429,7 +431,7 @@ mod tests {
 
     #[test]
     fn every_prop_has_a_model() {
-        for kind in PropKind::all() {
+        for kind in PropKind::all().filter(|kind| kind.vehicle().is_none()) {
             assert!(!parts(kind).is_empty(), "{kind:?}");
         }
     }

@@ -51,6 +51,7 @@ pub mod protocol;
 pub mod ragdoll;
 pub mod slide;
 pub mod terrain;
+pub mod vehicles;
 pub mod voice;
 
 use bevy::prelude::*;

@@ -361,7 +361,8 @@ CAP = 16.0
 
 def tunnel():
     """The road tunnel to the mine, 1977: a portal of concrete in a rock face, wing walls, the bore
-    lit by sodium lamps, a telephone in a niche, a lorry left where the rock fell and closed it."""
+    lit by sodium lamps, a telephone in a niche. The lorry left where the rock fell is a prop of
+    the map (a vehicle)."""
     f = Fixture("tunnel")
     rng = random.Random(1977)
     length = T_LENGTH
@@ -410,19 +411,6 @@ def tunnel():
     f.solid((0, (T_WALL + T_VAULT) / 2, -length + 2.4), (2 * T_HALF, T_WALL + T_VAULT, 3.6))
     f.box("soot", (0, (T_WALL + T_VAULT) / 2, -length + 0.4), (2 * T_HALF, T_WALL + T_VAULT, 0.1))
     f.clip((0, 5.0, -length + 2.0), (2 * T_HALF, 10.0, 2.0))
-    # The lorry: a GAZ-53, its cab and its bed, stopped by the boulders, its door open.
-    with f.at(1.8, 0, -length + 8.0, 0.08):
-        f.block("metal_dark", (0, 0.55, 0), (2.2, 0.5, 6.2))
-        f.block("needles", (0, 1.45, 2.3), (2.2, 1.3, 1.6))
-        f.box("needles", (0, 1.0, 3.3), (2.0, 0.8, 0.5))
-        f.box("glass", (0, 1.75, 3.11), (1.9, 0.6, 0.01), hide=("top", "bottom"))
-        f.block("planks_grey", (0, 1.3, -1.0), (2.3, 0.9, 4.0))
-        f.box("fabric_green", (0, 1.8, -1.0), (2.35, 0.1, 4.05))
-        for sz in (2.4, -0.6, -2.0):
-            for sx in (-1, 1):
-                f.tube("rubber", (sx * 0.95, 0.48, sz), (sx * 1.2, 0.48, sz), 0.48, sides=10)
-        f.box("bulb", (0.75, 1.0, 3.56), (0.2, 0.15, 0.02))
-        f.box("needles", (1.2, 1.4, 2.2), (0.06, 1.0, 0.9), yaw=-0.9)
     # The portal: a concrete face with its year, the wing walls, the rock face round it.
     face = 1.0
     span = T_HALF + 4.0

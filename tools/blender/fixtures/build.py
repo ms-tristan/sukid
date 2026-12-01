@@ -22,8 +22,9 @@ def main():
         raise SystemExit(f"unknown fixtures: {', '.join(unknown)} (known: {', '.join(sorted(REGISTRY))})")
     for name in names:
         fixture = REGISTRY[name]()
-        # The doors are drawn by the client alone: the rules know their size from their style.
-        fixture.save(layout=not name.startswith("door_"))
+        # The doors and the vehicles are drawn by the client alone: the rules know a door's size
+        # from its style, a vehicle's from its kind.
+        fixture.save(layout=not name.startswith(("door_", "vehicle_")))
 
 
 main()

@@ -16,7 +16,7 @@
 //! leaves its items where it died, and comes back at a spawn point a few seconds later. Everything
 //! here is decided by the server alone: clients only see the replicated [`Health`] and [`Life`].
 
-use crate::explosions::{self, Detonate, in_the_open};
+use crate::explosions::{self, Detonate, Wear, in_the_open};
 use crate::items::{hit_impulse, scatter_items};
 use crate::players::{Motion, PlayerActionSystems, spawn_point};
 use crate::ragdolls::Fallen;
@@ -238,6 +238,7 @@ fn hit_with_items(
     doors: Query<(Entity, &Door, &DoorSwing)>,
     mut bodies: Query<(Forces, &ComputedMass)>,
     mut glazing: Query<&mut BrokenPanes>,
+    mut wear: ResMut<Wear>,
     mut detonations: MessageWriter<Detonate>,
     mut confirmations: Query<&mut MessageSender<HitConfirmed>, (With<ClientOf>, With<Connected>)>,
 ) {
@@ -318,6 +319,17 @@ fn hit_with_items(
             }
             (_, Some(hit)) if usage.style == UseStyle::Shot && hit.kind.explodes() => {
                 detonations.write(Detonate(hit.entity));
+            }
+            (_, Some(hit)) if hit.kind.vehicle().is_some() => {
+                // Worn down by every shot and blow, it goes off past what it takes.
+                if wear.wear(hit.entity, hit.kind, usage.damage) {
+                    detonations.write(Detonate(hit.entity));
+                }
+                if let Ok((mut forces, mass)) = bodies.get_mut(hit.entity) {
+                    let impulse = hit_impulse(usage.impulse, mass.value());
+                    let point = eye + direction * hit.distance;
+                    forces.apply_linear_impulse_at_point(direction * impulse, point);
+                }
             }
             (_, Some(hit)) => {
                 if let Ok((mut forces, mass)) = bodies.get_mut(hit.entity) {

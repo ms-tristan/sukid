@@ -447,6 +447,52 @@ impl Effects<'_, '_> {
         }
     }
 
+    /// A tongue of fire out of a burning wreck whose middle is `at`, as big as `strength` (1 when
+    /// the fire starts), and now and then soot rising from it.
+    pub fn flame(&mut self, at: Vec3, strength: f32) {
+        let rng = self.rng();
+        let offset = Vec3::new(
+            rng.range(-0.6, 0.6),
+            rng.range(0.2, 0.8),
+            rng.range(-1.3, 1.3),
+        );
+        let (lifetime, size, spin) = (
+            rng.range(0.35, 0.7),
+            rng.range(0.6, 1.1) * (0.4 + 0.6 * strength),
+            rng.range(0.0, TAU),
+        );
+        let soot = rng.range(0.0, 1.0) < 0.3;
+        self.spawn_sprite(
+            at + offset,
+            Sprite {
+                velocity: Vec3::Y * 2.2,
+                drag: 1.0,
+                spin,
+                spin_speed: 1.2,
+                ..Sprite::new(Look::Fire, (size, size * 0.35), lifetime)
+            },
+        );
+        if soot {
+            let rng = self.rng();
+            let (lifetime, size, spin) = (
+                rng.range(2.5, 4.0),
+                rng.range(1.0, 1.8),
+                rng.range(0.0, TAU),
+            );
+            self.spawn_sprite(
+                at + offset + Vec3::Y * 0.6,
+                Sprite {
+                    velocity: Vec3::Y * 1.4,
+                    acceleration: Vec3::Y * 0.5,
+                    drag: 0.6,
+                    spin,
+                    spin_speed: 0.3,
+                    ..Sprite::new(Look::Soot, (size, size * 2.4), lifetime)
+                },
+            );
+        }
+    }
+
     /// A pane breaking: shards falling from all over it, glinting. `half` is half its size along
     /// its sides, turned by `yaw`.
     pub fn shatter(&mut self, center: Vec3, half: Vec3, yaw: f32) {

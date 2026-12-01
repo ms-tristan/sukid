@@ -92,36 +92,9 @@ def garage(f, rng, index, x):
         f.box("snow", (x + rng.uniform(-0.4, 0.4), 0.12, 0.6), (rng.uniform(1.4, 2.6), 0.26, 0.6))
 
 
-def zhiguli(f, x, z, yaw=0.0, colour="paint_cream", bonnet_up=False, snowed=True):
-    """A VAZ-2101 saloon, boxy as the Fiat it came from, on its wheels."""
-    with f.at(x, 0, z, yaw):
-        f.block(colour, (0, 0.62, 0), (1.6, 0.56, 4.05))
-        f.box(colour, (0, 1.12, -0.25), (1.42, 0.5, 2.1))
-        f.solid((0, 1.12, -0.25), (1.42, 0.5, 2.1))
-        for side in (-1, 1):
-            f.box("glass", (side * 0.715, 1.13, -0.25), (0.01, 0.38, 1.9), hide=("top", "bottom"))
-        f.box("glass", (0, 1.12, 0.84), (1.3, 0.42, 0.01), tilt=(0.5, 0), hide=("top", "bottom"))
-        f.box("glass", (0, 1.12, -1.33), (1.3, 0.4, 0.01), tilt=(-0.4, 0), hide=("top", "bottom"))
-        for sx in (-1, 1):
-            for sz in (-1, 1):
-                f.tube("rubber", (sx * 0.7, 0.31, sz * 1.25), (sx * 0.86, 0.31, sz * 1.25), 0.31, sides=10)
-        f.box("metal_grey", (0, 0.5, 2.04), (1.62, 0.12, 0.08))
-        f.box("metal_grey", (0, 0.5, -2.04), (1.62, 0.12, 0.08))
-        for side in (-1, 1):
-            f.box("bulb", (side * 0.58, 0.72, 2.03), (0.18, 0.12, 0.02))
-            f.box("red_light", (side * 0.62, 0.72, -2.03), (0.12, 0.12, 0.02))
-        if bonnet_up:
-            f.box(colour, (0, 1.4, 1.5), (1.5, 0.03, 1.0), tilt=(-1.1, 0))
-            f.box("metal_dark", (0, 0.9, 1.45), (1.3, 0.05, 1.0))
-        if snowed:
-            f.box("snow", (0, 1.4, -0.25), (1.4, 0.06, 2.05), hide=("bottom",))
-            f.box("snow", (0, 0.93, 1.5), (1.55, 0.05, 1.0), hide=("bottom",))
-            f.box("snow", (0, 0.93, -1.65), (1.55, 0.05, 0.7), hide=("bottom",))
-
-
 def garage_three(f):
     """The open garage over the shelter: its pit, the low door at the pit's end; the car pulled out
-    into the lane, its bonnet up."""
+    into the lane is a prop of the map (a vehicle), its toolbox beside it."""
     x = -5.1
     x0, x1, z0, z1 = PIT
     # Steps down at the pit's south end, walked as a slope.
@@ -132,7 +105,6 @@ def garage_three(f):
     f.slope(((x0 + x1) / 2, (PIT_FLOOR - 0.15) / 2 - 0.15, z1 - 0.65), (1.3, 0.3, x1 - x0), -math.pi / 2,
             -PIT_FLOOR + 0.15)
     f.door((x0, PIT_FLOOR + 0.02, -5.7), 0.0, "Hatch")
-    zhiguli(f, x + 0.4, 3.6, 0.08, colour="paint_cream", bonnet_up=True)
     with f.at(-3.9, 0.0, -5.5):
         f.block("metal_red", (0, 0.4, 0), (0.6, 0.8, 0.4))
         for k in range(3):

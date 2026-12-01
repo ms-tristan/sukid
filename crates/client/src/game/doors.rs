@@ -126,7 +126,7 @@ fn prepare_models(
 }
 
 /// Texture coordinates projected by position, as the city's (see [`surface_uv`]).
-fn with_projected_uvs(mut mesh: Mesh, metres: f32) -> Mesh {
+pub(super) fn with_projected_uvs(mut mesh: Mesh, metres: f32) -> Mesh {
     let (
         Some(VertexAttributeValues::Float32x3(positions)),
         Some(VertexAttributeValues::Float32x3(normals)),

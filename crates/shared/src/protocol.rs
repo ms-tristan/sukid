@@ -139,6 +139,8 @@ impl Plugin for ProtocolPlugin {
         app.component::<DoorKnocks>().replicate();
         // Which panes of glass are broken: one component for all of them, shown as it comes.
         app.component::<crate::glass::BrokenPanes>().replicate();
+        // A vehicle that went off stays a wreck.
+        app.component::<crate::vehicles::Wrecked>().replicate();
 
         // Gestures are decided by the server, and shown as they come: nobody predicts them.
         app.component::<Emote>().replicate();

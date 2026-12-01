@@ -8,6 +8,7 @@ use super::blob_shadows::BlobShadow;
 use super::models::{ModelStyle, Models};
 use super::npcs::CreatureModels;
 use super::players::{Hand, PlayerVisuals};
+use super::vehicles::VehicleLook;
 use crate::AppState;
 use bevy::prelude::*;
 use sukid_shared::props::{Grabbed, PropKind, PropScale, PropShape};
@@ -77,6 +78,9 @@ fn spawn_visuals(
         ) = (kind, corpse)
         {
             creatures.attach(&mut commands, entity, *part, *npc);
+        } else if let PropKind::Vehicle(vehicle) = kind {
+            // A Blender model (see `super::vehicles`).
+            commands.entity(entity).insert(VehicleLook(*vehicle));
         } else {
             models.attach(&mut commands, entity, *kind, &ModelStyle::default());
         }

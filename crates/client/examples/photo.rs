@@ -6,7 +6,8 @@
 //! ```
 //!
 //! `shots.ron` lists the pictures: `[(name: "square", eye: (0.0, 2.0, 20.0), at: (0.0, 1.5, 0.0))]`.
-//! The world is drawn by the game's own scenery, in its haze, at the console's 448 lines.
+//! The world is drawn by the game's own scenery, in its haze, at the console's 448 lines, with the
+//! props where the map puts them when the server starts.
 
 use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::prelude::*;
@@ -17,7 +18,7 @@ use bevy::window::WindowResolution;
 use serde::Deserialize;
 use std::path::PathBuf;
 use sukid_client::assets;
-use sukid_client::scene::{Air, CityBuilt, ScenePlugin, ShowMarks, Viewer};
+use sukid_client::scene::{Air, CityBuilt, Looks, ScenePlugin, ShowMarks, Viewer};
 use sukid_shared::map::{LoadMap, Map, MapPlugin};
 use sukid_shared::pack::{MapAssets, MapPack};
 
@@ -102,9 +103,25 @@ fn main() {
         frames: 0,
     })
     .add_systems(Startup, spawn_camera)
+    .add_systems(Update, place_props)
     .add_systems(Update, take_pictures.run_if(resource_exists::<CityBuilt>));
     LoadMap(pack.map).apply(app.world_mut());
     app.run();
+}
+
+/// The props of the map, where it puts them, as an editor shows them.
+fn place_props(map: Res<Map>, looks: Looks, mut done: Local<bool>, mut commands: Commands) {
+    if *done {
+        return;
+    }
+    *done = true;
+    for prop in &map.props {
+        let transform = Transform::from_translation(prop.pose.position)
+            .with_rotation(prop.orientation())
+            .with_scale(Vec3::splat(prop.pose.scale));
+        let entity = commands.spawn((transform, Visibility::default())).id();
+        looks.prop(&mut commands, entity, prop.kind);
+    }
 }
 
 fn spawn_camera(mut commands: Commands, mut images: ResMut<Assets<Image>>) {

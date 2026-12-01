@@ -2,7 +2,7 @@
 //! door swings through one, and the ways that matter can be walked with the movement rules: up the
 //! stairwell of the block, and down into the shelter from garage 3's pit.
 
-use bevy::math::{Vec2, Vec3, Vec3Swizzles};
+use bevy::math::{Mat3, Vec2, Vec3, Vec3Swizzles};
 use std::path::Path;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::FIXTURE_SCALE;
@@ -109,8 +109,12 @@ fn props_rest_on_something_and_in_nothing() {
             "{placement:?} is inside something"
         );
         let ground = arena.ground(at);
+        // Its middle is as high above the ground as half of it, as it lies: a lorry's higher
+        // than a crate's.
+        let size = placement.kind.definition().shape.size() * placement.pose.scale;
+        let half = (Mat3::from_quat(placement.orientation()).abs() * size).y / 2.0;
         assert!(
-            at.y > ground && at.y < ground + 1.0,
+            at.y > ground && at.y < ground + half + 0.3,
             "{placement:?} floats or sinks: {ground}"
         );
     }
