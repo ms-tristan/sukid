@@ -1,7 +1,7 @@
 // Written by tools/blender/fixtures: don't edit, run the script again.
 (
-    min: (-30.0017, 0.0, -17.0178),
-    max: (123.5107, 27.55, 6.6437),
+    min: (-34.5019, 0.0, -19.5705),
+    max: (142.0374, 31.6825, 7.6402),
     solids: [
     ],
     clips: [

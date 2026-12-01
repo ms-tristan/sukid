@@ -12,6 +12,7 @@ use bevy::math::ops;
 use bevy::prelude::*;
 use sukid_shared::aim::Aim;
 use sukid_shared::arena::Arena;
+use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::life::Life;
 use sukid_shared::npc::{NpcCaster, NpcHit, petted};
 use sukid_shared::obstacles;
@@ -98,6 +99,8 @@ pub(super) struct Aiming<'w, 's> {
     >,
     grabbed: Query<'w, 's, &'static Grabbed>,
     props: PropCaster<'w, 's>,
+    doors: Query<'w, 's, (Entity, &'static Door, &'static DoorSwing)>,
+    arena: Res<'w, Arena>,
     bodies: Bodies<'w, 's>,
     creatures: NpcCaster<'w, 's>,
 }
@@ -111,7 +114,13 @@ impl Aiming<'_, '_> {
         let point = match self.held_distance() {
             // The held prop follows the crosshair: it must not be what the player aims at.
             Some(distance) => crosshair.point_at_distance(distance),
-            None => crosshair.point_on_surface(&self.props, &self.bodies, &self.creatures, me),
+            None => crosshair.point_on_surface(
+                &self.props,
+                &self.bodies,
+                &self.creatures,
+                self.door_distance(&crosshair),
+                me,
+            ),
         };
         Some(Aim::from_direction(point - eye))
     }
@@ -136,6 +145,20 @@ impl Aiming<'_, '_> {
         let camera = self.camera.single().ok()?;
         let (_, _, feet, stance) = self.player.single().ok()?;
         Some((camera, player::eye_position(feet.0, *stance)))
+    }
+
+    /// How far along the crosshair's line the first door is, if any: a closed door is aimed at,
+    /// not what stands behind it (the eyes are beside the camera: aiming beyond the door would
+    /// aim from them past its edge).
+    fn door_distance(&self, crosshair: &Crosshair) -> Option<f32> {
+        doors::nearest(
+            self.doors.iter(),
+            self.arena.doors(),
+            crosshair.start,
+            crosshair.direction,
+            MAX_AIM_DISTANCE,
+        )
+        .map(|(_, distance)| distance)
     }
 
     /// How far from its eyes the player holds a prop, if it does.
@@ -167,15 +190,18 @@ impl Crosshair {
         }
     }
 
-    /// The first point of the line on a prop, a player (but `me`), a creature or the city.
+    /// The first point of the line on a prop, a player (but `me`), a creature, a door (`door`
+    /// meters along it) or the city.
     fn point_on_surface(
         &self,
         props: &PropCaster,
         bodies: &Bodies,
         creatures: &NpcCaster,
+        door: Option<f32>,
         me: Entity,
     ) -> Vec3 {
         let length = props.line_length(self.start, self.direction, MAX_AIM_DISTANCE);
+        let length = door.map_or(length, |door| door.min(length));
         let length = first_body(bodies, me, self.start, self.direction, length).unwrap_or(length);
         let length = creatures
             .cast(self.start, self.direction, length, 0.0)
@@ -244,7 +270,7 @@ mod tests {
                 .run_system_once(
                     move |props: PropCaster, bodies: Bodies, creatures: NpcCaster| {
                         Crosshair::new(&camera, Vec3::Y * 1.6)
-                            .point_on_surface(&props, &bodies, &creatures, me)
+                            .point_on_surface(&props, &bodies, &creatures, None, me)
                     },
                 )
                 .unwrap()

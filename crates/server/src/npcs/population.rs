@@ -269,8 +269,8 @@ mod tests {
     use super::*;
     use sukid_shared::pack::MapPack;
 
-    /// Kedrovy's mountain is past invisible walls, east of x = 53 but for the road's cut: a
-    /// creature appearing on it would never come down.
+    /// Kedrovy's mountain is past invisible walls, east of x = 53 (as designed, built bigger) but
+    /// for the road's cut: a creature appearing on it would never come down.
     #[test]
     fn creatures_appear_where_players_can_go() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../shared/maps/kedrovy.sukmap");
@@ -285,8 +285,9 @@ mod tests {
                     continue;
                 };
                 found += 1;
+                let s = sukid_shared::city::FIXTURE_SCALE;
                 assert!(
-                    feet.x < 53.0 || feet.z.abs() < 6.6,
+                    feet.x < 53.0 * s || feet.z.abs() < 6.6 * s,
                     "on the mountain: {feet}"
                 );
             }

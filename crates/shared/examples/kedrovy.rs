@@ -8,12 +8,15 @@
 //! It was run once to lay the map out. Since then the map editor is its source: running this
 //! again overwrites whatever the editor changed. The design is in
 //! `.10x/specs/2026-12-01-kedrovy-map.md`.
+//!
+//! Every number below is in the meters the settlement was designed in; it is built
+//! [`FIXTURE_SCALE`] times bigger, like the fixtures standing on it.
 
 use bevy::math::{Mat3, Vec2, Vec3};
 use core::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::path::Path;
 use sukid_shared::arena::Arena;
-use sukid_shared::city::{Clip, Element, Fixture, FixtureKind};
+use sukid_shared::city::{Clip, Element, FIXTURE_SCALE, Fixture, FixtureKind};
 use sukid_shared::items::ItemKind;
 use sukid_shared::map::{Climate, Creature, Map, Placement};
 use sukid_shared::npc::NpcKind;
@@ -25,6 +28,8 @@ use sukid_shared::terrain::{Surface, Terrain};
 
 /// The settlement stands this high: the shelter and the pits are dug below it.
 const D: f32 = 3.5;
+/// How many times bigger than its numbers the settlement is built.
+const S: f32 = FIXTURE_SCALE;
 /// Where the garages stand (on a node of the grid), and the tunnel's portal.
 const GARAGES: Vec2 = Vec2::new(-47.5, -45.0);
 const PORTAL: Vec2 = Vec2::new(62.5, 0.0);
@@ -36,11 +41,11 @@ const ICE: Surface = Surface::Custom(2);
 const FOREST: Surface = Surface::Custom(3);
 
 fn main() {
-    let mut map = Map::empty(Vec2::new(88.0, 62.0));
+    let mut map = Map::empty(Vec2::new(88.0, 62.0) * S);
     map.seed = 1979;
     map.climate = Climate::WinterNight;
     map.terrain = Some(terrain());
-    map.elements = elements();
+    map.elements = elements().into_iter().map(grown).collect();
     map.spawns = spawns();
     map.creatures = creatures();
     let arena = Arena::new(&map);
@@ -184,21 +189,30 @@ fn surface(p: Vec2) -> Surface {
 }
 
 fn terrain() -> Terrain {
-    let mut terrain = Terrain::covering(Vec2::new(150.0, 120.0), 2.5).expect("a terrain");
+    // The grid as designed, whose nodes the functions above are written for, and the one built:
+    // the same nodes, spread 15% further. Each node takes its height from the design's node of the
+    // same place in the grid, exactly: the dug edges of the garages fall on nodes.
+    let design = Terrain::covering(Vec2::new(150.0, 120.0), 2.5).expect("a terrain");
     assert_eq!(
-        terrain.cell(),
+        design.cell(),
         2.5,
         "the garages and the tunnel are laid on a 2.5 m grid"
     );
+    let mut terrain = Terrain::covering(Vec2::new(172.5, 138.0), 2.875).expect("a terrain");
+    assert_eq!(
+        (terrain.columns(), terrain.rows(), terrain.cell()),
+        (design.columns(), design.rows(), 2.5 * S),
+        "the built grid is the designed one, bigger"
+    );
     for row in 0..terrain.rows() {
         for column in 0..terrain.columns() {
-            let at = terrain.node_position(column, row);
-            terrain.set_node(column, row, height(at).max(0.0));
+            let at = design.node_position(column, row);
+            terrain.set_node(column, row, height(at).max(0.0) * S);
         }
     }
     for row in 0..terrain.rows() - 1 {
         for column in 0..terrain.columns() - 1 {
-            let at = terrain.cell_position(column, row);
+            let at = design.cell_position(column, row);
             terrain.set_surface(column, row, surface(at));
         }
     }
@@ -214,6 +228,24 @@ fn fixture(kind: FixtureKind, x: f32, z: f32, yaw: f32) -> Element {
         yaw,
         height: 0.0,
     })
+}
+
+/// An element laid out in design meters, as big as it is built.
+fn grown(element: Element) -> Element {
+    match element {
+        Element::Fixture(fixture) => Element::Fixture(Fixture {
+            at: fixture.at * S,
+            height: fixture.height * S,
+            ..fixture
+        }),
+        Element::Clip(clip) => Element::Clip(Clip {
+            at: clip.at * S,
+            height: clip.height * S,
+            size: clip.size * S,
+            ..clip
+        }),
+        element => element,
+    }
 }
 
 /// A wall for bodies, from `a` to `b` on the ground plane, `high` meters tall.
@@ -359,19 +391,20 @@ fn spawns() -> Vec<Pose> {
         (44.0, -2.0, FRAC_PI_2),
     ]
     .into_iter()
-    .map(|(x, z, yaw)| Pose::on_ground(Vec2::new(x, z)).facing(yaw))
+    .map(|(x, z, yaw)| Pose::on_ground(Vec2::new(x, z) * S).facing(yaw))
     .collect()
 }
 
 fn creatures() -> Vec<Creature> {
+    let creature = |kind, at: Vec2, yaw| Creature::new(kind, at * S, yaw);
     vec![
         // Cats keep warm in the boiler house, and one in the stairwell of the block.
-        Creature::new(NpcKind::Cat, Vec2::new(34.0, -36.0), 0.4),
-        Creature::new(NpcKind::Cat, Vec2::new(28.5, -35.5), 2.0),
-        Creature::new(NpcKind::Cat, Vec2::new(-11.0, -24.6), 1.0),
+        creature(NpcKind::Cat, Vec2::new(34.0, -36.0), 0.4),
+        creature(NpcKind::Cat, Vec2::new(28.5, -35.5), 2.0),
+        creature(NpcKind::Cat, Vec2::new(-11.0, -24.6), 1.0),
         // Pigeons on the square of the memorial.
-        Creature::new(NpcKind::Pigeon, Vec2::new(-9.5, 11.5), 0.0),
-        Creature::new(NpcKind::Pigeon, Vec2::new(-6.0, 12.5), 2.0),
+        creature(NpcKind::Pigeon, Vec2::new(-9.5, 11.5), 0.0),
+        creature(NpcKind::Pigeon, Vec2::new(-6.0, 12.5), 2.0),
     ]
 }
 
@@ -396,8 +429,10 @@ fn props(arena: &Arena) -> Vec<Placement> {
     use ItemKind::*;
     use PickupKind::*;
     let mut props = Vec::new();
-    let mut put =
-        |kind: PropKind, p: Vec3, yaw: f32| props.push(on(arena, kind, p.x, p.y, p.z, yaw));
+    let mut put = |kind: PropKind, p: Vec3, yaw: f32| {
+        let p = p * S;
+        props.push(on(arena, kind, p.x, p.y, p.z, yaw));
+    };
     let item = PropKind::Item;
     let supply = PropKind::Pickup;
     // The militia post: the pistol and its rounds on the desk, first aid in the lookout.

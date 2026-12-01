@@ -187,14 +187,16 @@ def coal_store(f):
     wall(f, (x1, z0 + 0.15), (x0, z0 + 0.15), 0.0, top - 0.25, 0.3, outer="concrete", inner="soot")
     for x in (x0 + 2.6, x0 + 5.3):
         f.block("concrete", (x, (top - 0.25) / 2, z1 - 0.2), (0.35, top - 0.25, 0.35))
-    slab(f, x0 - 0.1, x1 + 0.2, z0 - 0.1, z1 + 0.3, top, 0.25, top="soot", bottom="concrete_dark",
+    # Flush with the east wall: a lip over the heap would stop whoever climbs from it.
+    slab(f, x0 - 0.1, x1 + 0.15, z0 - 0.1, z1 + 0.3, top, 0.25, top="soot", bottom="concrete_dark",
          sides="concrete")
     f.box("snow", ((x0 + x1) / 2, top + 0.05, (z0 + z1) / 2), (x1 - x0 + 0.2, 0.08, z1 - z0 + 0.3),
           hide=("bottom",))
     slab(f, x0, x1 - 0.15, z0 + 0.3, z1, 0.05, 0.2, top="soot")
     heap(f, 7.0, -5.5, 3.2, 1.8)
-    # Outside, against the east wall: from its top, the store's roof is within reach.
-    heap(f, 11.75, -4.5, 2.2, 2.05, snow=True, wall=11.18)
+    # Outside, against the east wall: from its top, the store's roof is within reach of a climb
+    # from standing, at the size the fixtures are built (the kit's SCALE).
+    heap(f, 11.75, -4.5, 2.5, 2.35, snow=True, wall=11.18)
     f.perch((x1, top + 0.1, z1))
 
 

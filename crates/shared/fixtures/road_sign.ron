@@ -1,9 +1,9 @@
 // Written by tools/blender/fixtures: don't edit, run the script again.
 (
-    min: (-0.55, 0.0, -0.035),
-    max: (0.55, 2.54, 0.065),
+    min: (-0.6325, 0.0, -0.0403),
+    max: (0.6325, 2.921, 0.0747),
     solids: [
-        (center: (0.0, 1.25, 0.0), size: (0.1, 2.5, 0.1), yaw: 0.0),
+        (center: (0.0, 1.4375, 0.0), size: (0.115, 2.875, 0.115), yaw: 0.0),
     ],
     clips: [
     ],

@@ -16,8 +16,18 @@ use bevy::math::ops;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::arena::Arena;
+use crate::city::FIXTURE_SCALE;
 use crate::obstacles::Obstacle;
 use crate::player;
+
+/// How far behind the city's surface a door may be and still be used, in meters: its frame
+/// stands around it.
+const FRAME: f32 = 0.15;
+
+/// How much bigger than its leaf a door is to whoever aims at it to use it, on every side, in
+/// meters: aiming at its edge is enough, as aiming next to a prop is.
+const USE_MARGIN: f32 = 0.1;
 
 /// A door of the map: its place among the arena's doorways (see [`crate::arena::Arena::doors`]).
 #[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Reflect)]
@@ -74,17 +84,20 @@ impl DoorStyle {
         Self::Blast,
     ];
 
-    /// The leaf's width (from the hinge to the free edge), height and thickness, in meters.
+    /// The leaf's width (from the hinge to the free edge), height and thickness, in meters: the
+    /// size it was designed at, built as big as the fixtures it hangs in.
     pub const fn size(self) -> Vec3 {
-        match self {
-            Self::Flat => Vec3::new(0.9, 2.05, 0.06),
-            Self::Entrance => Vec3::new(1.0, 2.1, 0.06),
-            Self::Glazed => Vec3::new(1.0, 2.1, 0.05),
-            Self::Plank => Vec3::new(0.9, 1.95, 0.05),
-            Self::Garage => Vec3::new(1.3, 2.3, 0.05),
-            Self::Hatch => Vec3::new(0.9, 1.25, 0.06),
-            Self::Blast => Vec3::new(1.1, 2.0, 0.22),
-        }
+        let [x, y, z] = match self {
+            Self::Flat => [0.9, 2.05, 0.06],
+            Self::Entrance => [1.0, 2.1, 0.06],
+            Self::Glazed => [1.0, 2.1, 0.05],
+            Self::Plank => [0.9, 1.95, 0.05],
+            Self::Garage => [1.3, 2.3, 0.05],
+            Self::Hatch => [0.9, 1.25, 0.06],
+            Self::Blast => [1.1, 2.0, 0.22],
+        };
+        const S: f32 = FIXTURE_SCALE;
+        Vec3::new(x * S, y * S, z * S)
     }
 
     /// How far it opens, in radians.
@@ -131,6 +144,21 @@ impl DoorStyle {
             self,
             Self::Entrance | Self::Garage | Self::Hatch | Self::Blast
         )
+    }
+
+    /// The shape players aim at to use the door: the leaf, a little bigger (see [`USE_MARGIN`]),
+    /// centered on its middle.
+    fn handle(self) -> &'static Collider {
+        static HANDLES: LazyLock<Vec<Collider>> = LazyLock::new(|| {
+            DoorStyle::ALL
+                .iter()
+                .map(|style| {
+                    let size = style.size() + Vec3::splat(2.0 * USE_MARGIN);
+                    Collider::cuboid(size.x, size.y, size.z)
+                })
+                .collect()
+        });
+        &HANDLES[self as usize]
     }
 
     /// The collision shape of the leaf, centered on its middle.
@@ -214,6 +242,16 @@ impl Doorway {
             .map(|(distance, _)| distance)
     }
 
+    /// How far along the line from `origin` along `direction` (a unit vector) a player aiming at
+    /// the leaf open by `swing` meets it to use it, up to `range` (see [`DoorStyle::handle`]).
+    fn reached(&self, swing: f32, origin: Vec3, direction: Vec3, range: f32) -> Option<f32> {
+        let (middle, rotation) = self.leaf(swing);
+        self.style
+            .handle()
+            .cast_ray(middle, rotation, origin, direction, range, true)
+            .map(|(distance, _)| distance)
+    }
+
     /// Whether the leaf open by `swing` could be near a body with its feet at `feet`: a quick
     /// test before an exact one.
     pub fn is_near(&self, feet: Vec3) -> bool {
@@ -250,6 +288,32 @@ pub fn blocking_doors<'a, 'b>(
         let obstacle: Obstacle<'b> = doorway.obstacle(swing.0);
         doorway.is_near(feet).then_some(obstacle)
     })
+}
+
+/// The door that a player whose eyes are at `eye`, aiming along `direction` (a unit vector),
+/// uses when it picks up what it aims at, among `doors` (whatever names each, its doorway and its
+/// swing): the nearest within reach, unless the city stands in front of it (more than its frame
+/// does) or the prop aimed at, `prop` meters away, is nearer.
+///
+/// The server decides with this; the tests check that every door of a map can be used with it.
+pub fn used<'a, T>(
+    arena: &Arena,
+    doors: impl IntoIterator<Item = (T, &'a Doorway, f32)>,
+    eye: Vec3,
+    direction: Vec3,
+    prop: Option<f32>,
+) -> Option<T> {
+    let wall = arena.raycast(eye, direction, player::REACH);
+    doors
+        .into_iter()
+        .filter_map(|(door, doorway, swing)| {
+            let distance = doorway.reached(swing, eye, direction, player::REACH)?;
+            Some((door, distance))
+        })
+        .filter(|&(_, distance)| wall.is_none_or(|wall| distance <= wall + FRAME))
+        .filter(|&(_, distance)| prop.is_none_or(|prop| distance < prop))
+        .min_by(|(_, a), (_, b)| a.total_cmp(b))
+        .map(|(door, _)| door)
 }
 
 /// The nearest door along the line from `origin` along `direction` (a unit vector), within
@@ -333,7 +397,8 @@ mod tests {
         let door = doorway(0.0);
         let eye = Vec3::new(2.45, 1.6, 5.0);
         let hit = door.cast(0.0, eye, Vec3::NEG_Z, 5.0).unwrap();
-        assert!((hit - (2.0 - 0.03)).abs() < 1e-3, "{hit}");
+        let half = DoorStyle::Flat.size().z / 2.0;
+        assert!((hit - (2.0 - half)).abs() < 1e-3, "{hit}");
         assert_eq!(door.cast(1.7, eye, Vec3::NEG_Z, 5.0), None);
     }
 

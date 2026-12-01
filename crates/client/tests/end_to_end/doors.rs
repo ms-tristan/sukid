@@ -1,10 +1,11 @@
 //! Doors: a closed door stops players; using it (the pick-up button) opens it, away from who used
-//! it, and everyone sees it swing; a locked one only rattles.
+//! it, and everyone sees it swing; a locked one only rattles. A gate opens outwards even towards
+//! who opens it: it pushes them back.
 
 use bevy::prelude::*;
 use core::time::Duration;
 use sukid_shared::city::{Element, Fixture, FixtureKind};
-use sukid_shared::doors::{Door, DoorKnocks, DoorSwing};
+use sukid_shared::doors::{Door, DoorKnocks, DoorStyle, DoorSwing};
 use sukid_shared::map::Map;
 use sukid_shared::pose::Pose;
 use sukid_shared::protocol::{Actions, Position};
@@ -95,5 +96,48 @@ fn players_open_doors_and_everyone_sees_them_swing() {
     assert_eq!(
         door(&mut harness, None, 1).map(|(swing, _)| swing),
         Some(0.0)
+    );
+}
+
+#[test]
+fn a_gate_opens_towards_who_opens_it_and_pushes_them_back() {
+    let mut map = Map::empty(Vec2::splat(40.0));
+    map.elements = vec![
+        Element::Ground,
+        Element::Fixture(Fixture {
+            kind: FixtureKind::Garages,
+            at: Vec2::ZERO,
+            yaw: 0.0,
+            height: 0.0,
+        }),
+    ];
+    map.spawns = vec![Pose::at(Vec3::new(0.0, 0.0, 15.0))];
+    let mut harness = Harness::with_map(map);
+    let (a, peer_a) = harness.join();
+    // A gate that opens, and where its leaf swings to: A stands there, in its way.
+    let (index, gate) = harness
+        .arena()
+        .doors()
+        .iter()
+        .enumerate()
+        .find(|(_, door)| door.style == DoorStyle::Garage && !door.locked)
+        .map(|(index, door)| (index as u16, *door))
+        .expect("an open garage");
+    let (closed, _) = gate.leaf(0.0);
+    let (open, _) = gate.leaf(gate.opening_from(closed));
+    let towards = (open - closed).with_y(0.0).normalize();
+    let before = closed.with_y(0.0) + towards * 0.9;
+    harness.teleport(a, peer_a, before);
+    harness.run_until("A to see the gate", |h| door(h, Some(a), index).is_some());
+    let input = harness.aiming_at(a, peer_a, closed);
+    harness.press(a, input, Actions::PICK_UP);
+    harness.run_until("the gate to open wide", |h| {
+        door(h, None, index).is_some_and(|(swing, _)| swing.abs() > 1.5)
+    });
+    let after: Position = harness.player(None, peer_a).unwrap();
+    let back = (after.0 - closed).with_y(0.0).dot(towards);
+    assert!(
+        back > 0.95,
+        "A wasn't pushed out of the gate's way: {after:?}"
     );
 }

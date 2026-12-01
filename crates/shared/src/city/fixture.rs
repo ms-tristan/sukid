@@ -13,6 +13,11 @@ use serde::{Deserialize, Serialize};
 use super::{AmbientSound, LampKind};
 use crate::doors::DoorStyle;
 
+/// How many times bigger than the numbers they were designed with the fixtures are built (the
+/// kit's `SCALE`): their models and layouts are written at this size, and the doors' leaves
+/// (see [`crate::doors::DoorStyle::size`]) follow it.
+pub const FIXTURE_SCALE: f32 = 1.15;
+
 /// What a fixture is used for: where the editor's drawer lists it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FixtureGroup {

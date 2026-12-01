@@ -18,6 +18,11 @@ from pathlib import Path
 import bpy
 
 REPO = Path(__file__).resolve().parents[3]
+
+# The fixtures are written in the numbers they were designed with, and built this many times
+# bigger: everything a fixture writes goes through it, its model and its layout alike. The doors'
+# sizes follow it in Rust (`sukid_shared::city::FIXTURE_SCALE`): keep both the same.
+SCALE = 1.15
 MODELS = REPO / "crates" / "client" / "assets" / "models" / "fixtures"
 LAYOUTS = REPO / "crates" / "shared" / "fixtures"
 
@@ -58,6 +63,11 @@ def r4(value):
 
 def ron_vec(v):
     return "({}, {}, {})".format(*(repr(r4(c)) for c in v))
+
+
+def grown(v):
+    """A position or a size of a fixture as the game builds it (see `SCALE`)."""
+    return tuple(c * SCALE for c in v)
 
 
 class Frame:
@@ -304,7 +314,7 @@ class Fixture:
         for mat_name, (vertices, faces) in sorted(self.parts.items()):
             mesh = bpy.data.meshes.new(f"{self.name}_{mat_name}")
             # The game's (x, y, z) is Blender's (x, -z, y): glTF's export turns it back.
-            mesh.from_pydata([(x, -z, y) for x, y, z in vertices], [], faces)
+            mesh.from_pydata([(x * SCALE, -z * SCALE, y * SCALE) for x, y, z in vertices], [], faces)
             mesh.validate()
             mesh.update()
             mesh.materials.append(material(mat_name))
@@ -342,39 +352,40 @@ class Fixture:
     def write_layout(self):
         low, high = self.bounds()
         lines = ["// Written by tools/blender/fixtures: don't edit, run the script again.", "("]
-        lines.append(f"    min: {ron_vec(low)},")
-        lines.append(f"    max: {ron_vec(high)},")
+        lines.append(f"    min: {ron_vec(grown(low))},")
+        lines.append(f"    max: {ron_vec(grown(high))},")
 
         def pieces(name, items):
             lines.append(f"    {name}: [")
             for center, size, yaw in items:
-                lines.append(f"        (center: {ron_vec(center)}, size: {ron_vec(size)}, yaw: {r4(yaw)!r}),")
+                lines.append(f"        (center: {ron_vec(grown(center))}, size: {ron_vec(grown(size))}, "
+                             f"yaw: {r4(yaw)!r}),")
             lines.append("    ],")
 
         pieces("solids", self.solids)
         pieces("clips", self.clips)
         lines.append("    slopes: [")
         for center, size, yaw, rise in self.slopes:
-            lines.append(f"        (center: {ron_vec(center)}, size: {ron_vec(size)}, yaw: {r4(yaw)!r}, "
-                         f"rise: {r4(rise)!r}),")
+            lines.append(f"        (center: {ron_vec(grown(center))}, size: {ron_vec(grown(size))}, "
+                         f"yaw: {r4(yaw)!r}, rise: {r4(rise * SCALE)!r}),")
         lines.append("    ],")
         lines.append("    lamps: [")
         for at, kind, intensity, range_ in self.lamps:
-            lines.append(f"        (at: {ron_vec(at)}, kind: {kind}, intensity: {float(intensity)!r}, "
-                         f"range: {r4(range_)!r}),")
+            lines.append(f"        (at: {ron_vec(grown(at))}, kind: {kind}, intensity: {float(intensity)!r}, "
+                         f"range: {r4(range_ * SCALE)!r}),")
         lines.append("    ],")
         lines.append("    doors: [")
         for hinge, yaw, style, locked, reverse in self.doors:
-            lines.append(f"        (hinge: {ron_vec(hinge)}, yaw: {r4(yaw)!r}, style: {style}, "
+            lines.append(f"        (hinge: {ron_vec(grown(hinge))}, yaw: {r4(yaw)!r}, style: {style}, "
                          f"locked: {str(locked).lower()}, reverse: {str(reverse).lower()}),")
         lines.append("    ],")
         lines.append("    perches: [")
         for p in self.perches:
-            lines.append(f"        {ron_vec(p)},")
+            lines.append(f"        {ron_vec(grown(p))},")
         lines.append("    ],")
         lines.append("    sounds: [")
         for at, sound in self.sounds:
-            lines.append(f"        (at: {ron_vec(at)}, sound: {sound}),")
+            lines.append(f"        (at: {ron_vec(grown(at))}, sound: {sound}),")
         lines.append("    ],")
         lines.append(")")
         LAYOUTS.mkdir(parents=True, exist_ok=True)

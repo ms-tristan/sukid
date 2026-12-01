@@ -1,21 +1,21 @@
 // Written by tools/blender/fixtures: don't edit, run the script again.
 (
-    min: (-0.3, 0.0, -0.3),
-    max: (0.3, 9.0898, 2.1662),
+    min: (-0.345, 0.0, -0.345),
+    max: (0.345, 10.4533, 2.4911),
     solids: [
-        (center: (0.0, 4.3, 0.0), size: (0.2886, 8.6, 0.2886), yaw: 0.3927),
+        (center: (0.0, 4.945, 0.0), size: (0.3319, 9.89, 0.3319), yaw: 0.3927),
     ],
     clips: [
     ],
     slopes: [
     ],
     lamps: [
-        (at: (0.0, 8.6, 1.9), kind: Sodium, intensity: 720000.0, range: 23.0),
+        (at: (0.0, 9.89, 2.185), kind: Sodium, intensity: 720000.0, range: 26.45),
     ],
     doors: [
     ],
     perches: [
-        (0.0, 9.06, 1.85),
+        (0.0, 10.419, 2.1275),
     ],
     sounds: [
     ],

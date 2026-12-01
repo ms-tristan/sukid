@@ -37,9 +37,6 @@ const THROW_CLEARANCE: f32 = 0.4;
 const SCATTER_SPEED: f32 = 1.5;
 /// A hit never changes the speed of a prop by more than this, in meters per second, however light.
 const MAX_HIT_SPEED: f32 = 14.0;
-/// How far behind the city's surface a door may be and still be aimed at, in meters: its frame
-/// stands around it.
-const DOOR_FRAME: f32 = 0.15;
 
 /// The rounds left in a gun lying in the world. One without it is new, and full.
 #[derive(Component, Clone, Copy, Debug)]
@@ -86,22 +83,18 @@ fn pick_up_items(
         }
         let eye = player::eye_position(feet.0, *stance);
         let prop = caster.target(eye, input.0.aim());
-        // A door, if it is nearer than the prop and nothing of the city is in front of it (its
-        // frame, a little).
+        // A door, if it is nearer than the prop and nothing of the city is in front of it.
         let direction = input.0.aim().direction();
-        let wall = arena.raycast(eye, direction, player::REACH);
-        let door = doors::nearest(
-            doors
-                .iter()
-                .map(|(entity, door, swing, ..)| (entity, door, swing)),
-            arena.doors(),
+        let door = doors::used(
+            &arena,
+            doors.iter().filter_map(|(entity, door, swing, ..)| {
+                Some((entity, arena.doors().get(usize::from(door.0))?, swing.0))
+            }),
             eye,
             direction,
-            player::REACH,
-        )
-        .filter(|&(_, distance)| wall.is_none_or(|wall| distance <= wall + DOOR_FRAME))
-        .filter(|&(_, distance)| prop.as_ref().is_none_or(|prop| distance < prop.distance));
-        if let Some((entity, _)) = door {
+            prop.as_ref().map(|prop| prop.distance),
+        );
+        if let Some(entity) = door {
             if let Ok((_, door, swing, mut opening, mut knocks)) = doors.get_mut(entity)
                 && let Some(doorway) = arena.doors().get(usize::from(door.0))
             {

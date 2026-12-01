@@ -1,6 +1,8 @@
 //! The doors of the map: the server hangs one in each doorway the arena lists, opens and closes
 //! them for the players who use them (see [`crate::items`]), and swings them, never through a
-//! body in their way. A locked door doesn't open: it rattles.
+//! body in their way. A player the leaf can push aside into free room doesn't stop it: the
+//! movement rules push it out (gates open outwards, towards whoever opens them). A locked door
+//! doesn't open: it rattles.
 //!
 //! A door is a kinematic body of the physics simulation, so props bump into it; players and
 //! creatures meet it through the movement rules (see [`sukid_shared::doors`]).
@@ -12,7 +14,7 @@ use sukid_shared::arena::Arena;
 use sukid_shared::doors::{CLOSED, Door, DoorKnocks, DoorSwing, Doorway};
 use sukid_shared::life::Life;
 use sukid_shared::obstacles::{self, CONTACT_MARGIN};
-use sukid_shared::player::PlayerMovementSystems;
+use sukid_shared::player::{self, PlayerMovementSystems};
 use sukid_shared::protocol::{Position, Stance};
 
 /// Where the server swings a door to.
@@ -96,12 +98,16 @@ fn swing_doors(
             continue;
         };
         let next = doorway.swung(swing.0, opening.target, dt);
-        // How deep the leaf is in the bodies around it, at a swing: it must not go deeper.
+        // How deep the leaf is in the bodies around it that it can't push aside, at a swing: it
+        // must not go deeper.
         let depth = |swing: f32| {
             let leaf = doorway.obstacle(swing);
             bodies
                 .iter()
                 .filter(|(feet, _, life)| life.is_alive() && doorway.is_near(feet.0))
+                .filter(|(feet, stance, _)| {
+                    stance.is_none_or(|&stance| !pushed_aside(&arena, &leaf, feet.0, stance))
+                })
                 .filter_map(|(feet, stance, _)| {
                     let stance = stance.copied().unwrap_or_default();
                     let (body, center) = obstacles::player_body(feet.0, stance);
@@ -119,6 +125,15 @@ fn swing_doors(
         body_position.0 = middle;
         body_rotation.0 = rotation;
     }
+}
+
+/// Whether a player with its feet at `feet` can be pushed out of `leaf` into free room: the
+/// movement rules then push it (see [`obstacles::push_out`]); against a wall, it stops the door.
+fn pushed_aside(arena: &Arena, leaf: &obstacles::Obstacle, feet: Vec3, stance: Stance) -> bool {
+    let pushed = obstacles::push_out(core::iter::once(*leaf), feet, stance);
+    let height = player::body_height(stance);
+    arena.clamp_body(pushed, height).distance(pushed) < CONTACT_MARGIN
+        && !obstacles::overlaps(core::iter::once(*leaf), pushed, stance)
 }
 
 #[cfg(test)]

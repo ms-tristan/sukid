@@ -5,18 +5,31 @@
 use bevy::math::{Vec2, Vec3, Vec3Swizzles};
 use std::path::Path;
 use sukid_shared::arena::Arena;
-use sukid_shared::doors::Doorway;
+use sukid_shared::city::FIXTURE_SCALE;
+use sukid_shared::doors::{self, DoorStyle, Doorway};
 use sukid_shared::map::{Climate, Map};
 use sukid_shared::pack::MapPack;
-use sukid_shared::player::{PlayerState, step};
-use sukid_shared::protocol::{Actions, PlayerInput, Position};
+use sukid_shared::player::{self, PlayerState, step};
+use sukid_shared::protocol::{Actions, PlayerInput, Position, Stance};
 
 /// The settlement's ground, and where the block and the garages stand (see the example that
-/// generated the map).
+/// generated the map), in the meters it was designed in: [`built`] says where they are.
 const D: f32 = 3.5;
 const BLOCK: Vec3 = Vec3::new(-2.5, D, -20.0);
 const GARAGES: Vec3 = Vec3::new(-47.5, D, -45.0);
 const DT: f32 = 1.0 / 64.0;
+/// How much bigger than designed the map is built: walks across it last this much longer.
+const S: f32 = FIXTURE_SCALE;
+
+/// Where a point of the design is in the map.
+fn built(design: Vec3) -> Vec3 {
+    design * S
+}
+
+/// How high a height of the design is in the map.
+fn high(design: f32) -> f32 {
+    design * S
+}
 
 fn kedrovy() -> Map {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("maps/kedrovy.sukmap");
@@ -140,34 +153,105 @@ fn no_door_swings_through_a_wall() {
     }
 }
 
+/// Where a player can stand in front of a closed door, on `side` of it (along its normal), from
+/// about a meter away: none if no body fits there.
+fn before(arena: &Arena, doorway: &Doorway, side: f32) -> Option<Vec3> {
+    let (middle, _) = doorway.leaf(0.0);
+    [1.0, 0.8, 1.3].into_iter().find_map(|distance| {
+        let at = middle + doorway.normal() * side * distance;
+        let feet = at.with_y(arena.ground(at.with_y(doorway.hinge.y + 0.5)));
+        let near_the_door = (feet.y - doorway.hinge.y).abs() < 0.6;
+        (near_the_door && arena.clamp(feet).distance(feet) < 1e-3).then_some(feet)
+    })
+}
+
+#[test]
+fn every_door_can_be_used_from_both_sides() {
+    let arena = Arena::new(&kedrovy());
+    let all = || {
+        arena
+            .doors()
+            .iter()
+            .enumerate()
+            .map(|(index, doorway)| (index, doorway, 0.0))
+    };
+    let mut failures = Vec::new();
+    let mut untried = Vec::new();
+    for (index, doorway) in arena.doors().iter().enumerate() {
+        let size = doorway.style.size();
+        let stance = if doorway.style == DoorStyle::Hatch {
+            Stance::Crouching
+        } else {
+            Stance::Standing
+        };
+        let places: Vec<Vec3> = [1.0, -1.0]
+            .into_iter()
+            .filter_map(|side| before(&arena, doorway, side))
+            .collect();
+        if places.is_empty() {
+            untried.push(index);
+        }
+        for feet in places {
+            let eye = player::eye_position(feet, stance);
+            let (middle, rotation) = doorway.leaf(0.0);
+            // A grid over the leaf, where players aim at a door: not its very edges.
+            let mut missed = 0;
+            for u in [0.2, 0.5, 0.8] {
+                for v in [0.3, 0.5, 0.7] {
+                    let local = Vec3::new((u - 0.5) * size.x, (v - 0.5) * size.y, 0.0);
+                    let point = middle + rotation * local;
+                    let direction = (point - eye).normalize();
+                    if doors::used(&arena, all(), eye, direction, None) != Some(index) {
+                        missed += 1;
+                    }
+                }
+            }
+            if missed > 0 {
+                failures.push(format!(
+                    "door {index} ({:?} at {}): {missed} of 9 missed from {feet}",
+                    doorway.style, doorway.hinge
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    assert!(
+        untried.is_empty(),
+        "nowhere to stand before doors {untried:?}"
+    );
+}
+
 #[test]
 fn the_stairwell_of_the_block_climbs() {
     let arena = Arena::new(&kedrovy());
     // From the vestibule up the first steps to the first floor's landing.
-    let vestibule = BLOCK + Vec3::new(-8.3, 0.15, -4.6);
-    let up = walk(&arena, vestibule, Vec2::Y, 1.5, false);
-    let first = BLOCK.y + 1.2;
+    let vestibule = built(BLOCK + Vec3::new(-8.3, 0.15, -4.6));
+    let up = walk(&arena, vestibule, Vec2::Y, 1.5 * S, false);
+    let first = high(BLOCK.y + 1.2);
     assert!((up.position.y - first).abs() < 0.05, "{up:?}");
     // Across the landing, then up the flight to the half landing, and on to the second floor.
-    let across = walk(&arena, up.position.0, Vec2::NEG_X, 0.4, false);
-    let half = walk(&arena, across.position.0, Vec2::NEG_Y, 1.5, false);
-    assert!((half.position.y - (BLOCK.y + 2.7)).abs() < 0.05, "{half:?}");
-    let back = walk(&arena, half.position.0, Vec2::X, 0.4, false);
-    let mut landing = walk(&arena, back.position.0, Vec2::Y, 1.5, false);
-    assert!(near(&landing, BLOCK.y + 4.2), "{landing:?}");
+    let across = walk(&arena, up.position.0, Vec2::NEG_X, 0.4 * S, false);
+    let half = walk(&arena, across.position.0, Vec2::NEG_Y, 1.5 * S, false);
+    assert!(
+        (half.position.y - high(BLOCK.y + 2.7)).abs() < 0.05,
+        "{half:?}"
+    );
+    let back = walk(&arena, half.position.0, Vec2::X, 0.4 * S, false);
+    let mut landing = walk(&arena, back.position.0, Vec2::Y, 1.5 * S, false);
+    assert!(near(&landing, high(BLOCK.y + 4.2)), "{landing:?}");
     // And so on, floor after floor, to the roof exit, and out of it onto the roof.
     for top in [7.2, 10.2, 13.2] {
-        let across = then(&arena, &landing, Vec2::NEG_X, 0.4, Actions::NONE);
-        let half = then(&arena, &across, Vec2::NEG_Y, 1.5, Actions::NONE);
-        let back = then(&arena, &half, Vec2::X, 0.4, Actions::NONE);
-        landing = then(&arena, &back, Vec2::Y, 1.5, Actions::NONE);
-        assert!(near(&landing, BLOCK.y + top), "{top}: {landing:?}");
+        let across = then(&arena, &landing, Vec2::NEG_X, 0.4 * S, Actions::NONE);
+        let half = then(&arena, &across, Vec2::NEG_Y, 1.5 * S, Actions::NONE);
+        let back = then(&arena, &half, Vec2::X, 0.4 * S, Actions::NONE);
+        landing = then(&arena, &back, Vec2::Y, 1.5 * S, Actions::NONE);
+        assert!(near(&landing, high(BLOCK.y + top)), "{top}: {landing:?}");
     }
     // Lined up with the roof door (as narrow as doors are), then out of it.
-    let door = landing.position.0.with_z(BLOCK.z - 0.57);
-    let roof = go(&arena, door, Vec2::X, 1.5, Actions::NONE);
+    let door = landing.position.0.with_z(high(BLOCK.z - 0.57));
+    let roof = go(&arena, door, Vec2::X, 1.5 * S, Actions::NONE);
     assert!(
-        near(&roof, BLOCK.y + 13.2) && roof.position.x > BLOCK.x - 6.5,
+        near(&roof, high(BLOCK.y + 13.2)) && roof.position.x > high(BLOCK.x - 6.5),
         "{roof:?}"
     );
 }
@@ -178,42 +262,46 @@ fn the_parkour_routes_of_the_readme_go_through() {
     let climb = Actions::JUMP;
     // The boiler house's fire escape, three flights, onto its roof.
     let boiler = Vec3::new(37.5, D, -32.5);
-    let foot = boiler + Vec3::new(-11.55, 0.0, -0.1);
-    let first = go(&arena, foot, Vec2::NEG_Y, 1.6, Actions::NONE);
-    assert!(near(&first, D + 2.85), "first flight: {first:?}");
-    let lane = then(&arena, &first, Vec2::NEG_X, 0.35, Actions::NONE);
-    let second = then(&arena, &lane, Vec2::Y, 1.6, Actions::NONE);
-    assert!(near(&second, D + 5.55), "second flight: {second:?}");
-    let lane = then(&arena, &second, Vec2::X, 0.35, Actions::NONE);
-    let third = then(&arena, &lane, Vec2::NEG_Y, 1.6, Actions::NONE);
-    assert!(near(&third, D + 8.6), "third flight: {third:?}");
-    let roof = then(&arena, &third, Vec2::X, 1.0, Actions::NONE);
-    assert!(near(&roof, D + 8.0), "onto the roof: {roof:?}");
+    let foot = built(boiler + Vec3::new(-11.55, 0.0, -0.1));
+    let first = go(&arena, foot, Vec2::NEG_Y, 1.6 * S, Actions::NONE);
+    assert!(near(&first, high(D + 2.85)), "first flight: {first:?}");
+    let lane = then(&arena, &first, Vec2::NEG_X, 0.35 * S, Actions::NONE);
+    let second = then(&arena, &lane, Vec2::Y, 1.6 * S, Actions::NONE);
+    assert!(near(&second, high(D + 5.55)), "second flight: {second:?}");
+    let lane = then(&arena, &second, Vec2::X, 0.35 * S, Actions::NONE);
+    let third = then(&arena, &lane, Vec2::NEG_Y, 1.6 * S, Actions::NONE);
+    assert!(near(&third, high(D + 8.6)), "third flight: {third:?}");
+    let roof = then(&arena, &third, Vec2::X, 1.0 * S, Actions::NONE);
+    assert!(near(&roof, high(D + 8.0)), "onto the roof: {roof:?}");
     // The dumpster behind the shop, then the shop's roof.
-    let yard = Vec3::new(24.5, D, 23.0);
-    let up = go(&arena, yard, Vec2::NEG_Y, 2.2, climb);
+    let yard = built(Vec3::new(24.5, D, 23.0));
+    let up = go(&arena, yard, Vec2::NEG_Y, 2.2 * S, climb);
     let shop_roof = then(&arena, &up, Vec2::ZERO, 0.6, Actions::NONE);
-    assert!(near(&shop_roof, D + 3.3), "shop's roof: {shop_roof:?}");
+    assert!(
+        near(&shop_roof, high(D + 3.3)),
+        "shop's roof: {shop_roof:?}"
+    );
     // Up the coal heap against the store, onto its roof.
-    let heap = boiler + Vec3::new(14.5, 0.0, -4.5);
-    let up = go(&arena, heap, Vec2::NEG_X, 2.0, climb);
+    let heap = built(boiler + Vec3::new(14.5, 0.0, -4.5));
+    let top = go(&arena, heap, Vec2::NEG_X, 2.0 * S, Actions::NONE);
+    let up = then(&arena, &top, Vec2::NEG_X, 1.0, climb);
     let store_roof = then(&arena, &up, Vec2::ZERO, 0.6, Actions::NONE);
     assert!(
-        near(&store_roof, D + 4.0),
+        near(&store_roof, high(D + 4.0)),
         "coal store's roof: {store_roof:?}"
     );
     // A run and a jump that catches the edge of the garages' roofs.
-    let lane = Vec3::new(-40.0, D, -41.5);
-    let up = go(&arena, lane, Vec2::NEG_Y, 1.0, Actions::RUN | climb);
+    let lane = built(Vec3::new(-40.0, D, -41.5));
+    let up = go(&arena, lane, Vec2::NEG_Y, 1.0 * S, Actions::RUN | climb);
     let garage_roof = then(&arena, &up, Vec2::ZERO, 0.6, Actions::NONE);
     assert!(
-        near(&garage_roof, D + 2.8),
+        near(&garage_roof, high(D + 2.8)),
         "garages' roof: {garage_roof:?}"
     );
     // The shelter's emergency stair, up to its hatch on the slope.
-    let bottom = GARAGES + Vec3::new(-9.6, -3.2, -14.3);
-    let hatch = walk(&arena, bottom, Vec2::X, 3.0, false);
-    assert!(near(&hatch, D + 2.85), "emergency stair: {hatch:?}");
+    let bottom = built(GARAGES + Vec3::new(-9.6, -3.2, -14.3));
+    let hatch = walk(&arena, bottom, Vec2::X, 3.0 * S, false);
+    assert!(near(&hatch, high(D + 2.85)), "emergency stair: {hatch:?}");
 }
 
 #[test]
@@ -228,12 +316,12 @@ fn nobody_gets_onto_the_mountain() {
     ];
     let mut starts: Vec<Vec3> = [-55.0, -40.0, -25.0, -12.0, 12.0, 25.0, 40.0, 55.0]
         .into_iter()
-        .map(|z| Vec3::new(50.0, 0.0, z))
+        .map(|z| built(Vec3::new(50.0, 0.0, z)))
         .collect();
     // In the road's cut, by the portal's wing walls.
     for z in [-5.5, -4.0, 4.0, 5.5] {
-        starts.push(Vec3::new(58.0, 0.0, z));
-        starts.push(Vec3::new(61.5, 0.0, z));
+        starts.push(built(Vec3::new(58.0, 0.0, z)));
+        starts.push(built(Vec3::new(61.5, 0.0, z)));
     }
     let run = Actions::RUN | Actions::JUMP;
     for start in starts {
@@ -243,7 +331,7 @@ fn nobody_gets_onto_the_mountain() {
             // And again from wherever that left it, every way.
             for again in headings {
                 state = then(&arena, &state, again.normalize(), 1.0, run);
-                let p = state.position.0;
+                let p = state.position.0 / S;
                 // West of the foot of the mountain, in the tunnel, or on the banks of the road's
                 // cut: never on the mountain.
                 let in_the_cut = p.x < 62.5 && p.z.abs() < 12.0 && p.y < D + 6.0;
@@ -262,13 +350,13 @@ fn the_shelter_is_reached_crawling_from_the_pit() {
     let arena = Arena::new(&kedrovy());
     // Standing in the pit, a body can't go through the low door: crouching, it does, and on down
     // the stair to the shelter's floor.
-    let pit = GARAGES + Vec3::new(-5.1, -1.4, -4.6);
-    let standing = walk(&arena, pit, Vec2::NEG_Y, 2.0, false);
-    assert!(standing.position.z > GARAGES.z - 5.9, "{standing:?}");
-    let crawling = walk(&arena, pit, Vec2::NEG_Y, 4.0, true);
+    let pit = built(GARAGES + Vec3::new(-5.1, -1.4, -4.6));
+    let standing = walk(&arena, pit, Vec2::NEG_Y, 2.0 * S, false);
+    assert!(standing.position.z > high(GARAGES.z - 5.9), "{standing:?}");
+    let crawling = walk(&arena, pit, Vec2::NEG_Y, 4.0 * S, true);
     assert!(
-        (crawling.position.y - (GARAGES.y - 3.2)).abs() < 0.05,
+        (crawling.position.y - high(GARAGES.y - 3.2)).abs() < 0.05,
         "{crawling:?}"
     );
-    assert!(crawling.position.z < GARAGES.z - 9.9, "{crawling:?}");
+    assert!(crawling.position.z < high(GARAGES.z - 9.9), "{crawling:?}");
 }

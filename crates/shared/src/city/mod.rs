@@ -37,7 +37,9 @@ pub use elements::{
     TRAINING_WALL_HEIGHTS, TREE_RADIUS, TownHall, TrainingYard, Tree, gentle_ramp, steep_ramp,
     training_wall_foot,
 };
-pub use fixture::{Emitter, FixtureGroup, FixtureKind, Hinge, Lamp, Layout, Piece, Slope};
+pub use fixture::{
+    Emitter, FIXTURE_SCALE, FixtureGroup, FixtureKind, Hinge, Lamp, Layout, Piece, Slope,
+};
 
 // The town square's dimensions, which its landmarks are laid out for.
 pub const SQUARE: Vec2 = Vec2::new(120.0, 86.0);
