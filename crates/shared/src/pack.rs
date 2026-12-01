@@ -99,6 +99,8 @@ pub enum PackError {
     Damaged(String),
     #[error("the map file unpacks to more than {} MiB", MAX_UNPACKED / (1024 * 1024))]
     TooBig,
+    #[error("the map file is over {} MiB packed: players couldn't download it", MAX_PACK_LEN / (1024 * 1024))]
+    TooLong,
     #[error("a map may bring at most {MAX_ASSETS} assets")]
     TooManyAssets,
     #[error(
@@ -111,6 +113,17 @@ pub enum PackError {
     Duplicate(String),
     #[error("the map uses {what} that it doesn't bring")]
     Missing { what: &'static str },
+}
+
+/// Refuses a pack that is too big, unpacked or packed.
+fn within_limits(unpacked: usize, packed: usize) -> Result<(), PackError> {
+    if unpacked as u64 > MAX_UNPACKED {
+        Err(PackError::TooBig)
+    } else if packed > MAX_PACK_LEN {
+        Err(PackError::TooLong)
+    } else {
+        Ok(())
+    }
 }
 
 /// Whether `name` can name an asset.
@@ -192,7 +205,10 @@ impl MapPack {
         let raw = postcard::to_stdvec(&body).map_err(|e| PackError::Damaged(e.to_string()))?;
         let mut encoder = DeflateEncoder::new(MAGIC.to_vec(), Compression::best());
         encoder.write_all(&raw)?;
-        Ok(encoder.finish()?)
+        let bytes = encoder.finish()?;
+        // The mistake is told where it is made, not by every player's client.
+        within_limits(raw.len(), bytes.len())?;
+        Ok(bytes)
     }
 
     /// Reads a container, or a plain RON map (what the maps were before).
@@ -200,7 +216,11 @@ impl MapPack {
         let Some(packed) = bytes.strip_prefix(MAGIC) else {
             let text = core::str::from_utf8(bytes)
                 .map_err(|_| PackError::Damaged("neither a pack nor RON text".into()))?;
-            return Ok(Self::of(Map::from_ron(text)?));
+            let pack = Self::of(Map::from_ron(text)?);
+            // The same checks as for a pack: a map that points at assets it doesn't bring is
+            // refused when it is read.
+            pack.check()?;
+            return Ok(pack);
         };
         let mut raw = Vec::new();
         DeflateDecoder::new(packed)
@@ -361,6 +381,30 @@ mod tests {
         pack.assets.push(texture("moss.png", 10));
         assert!(pack.check().is_ok());
         assert_eq!(pack.assets.len(), 2);
+    }
+
+    #[test]
+    fn a_pack_too_big_to_send_is_refused_where_it_is_made() {
+        assert!(within_limits(1_000, 1_000).is_ok());
+        assert!(matches!(
+            within_limits(MAX_UNPACKED as usize + 1, 10),
+            Err(PackError::TooBig)
+        ));
+        assert!(matches!(
+            within_limits(10, MAX_PACK_LEN + 1),
+            Err(PackError::TooLong)
+        ));
+    }
+
+    #[test]
+    fn a_ron_map_that_points_at_missing_assets_is_refused_when_read() {
+        let text = "#![enable(unwrap_variant_newtypes)]
+            (seed: 1, half_extent: (50.0, 50.0), spawns: [(0.0, 0.0, 0.0)], props: [],
+             elements: [Imported(asset: 0, at: (1.0, 2.0), min: (0.0, 0.0, 0.0), max: (1.0, 1.0, 1.0))])";
+        assert!(matches!(
+            MapPack::from_bytes(text.as_bytes()),
+            Err(PackError::Missing { .. })
+        ));
     }
 
     #[test]

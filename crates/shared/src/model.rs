@@ -48,6 +48,8 @@ pub enum ModelError {
     Empty,
     #[error("the model has {0} triangles: at most {MAX_TRIANGLES}")]
     TooHeavy(usize),
+    #[error("the model's nodes are nested more than {MAX_DEPTH} deep (or lead back to themselves)")]
+    TooDeep,
     #[error("the model has a value that isn't a finite number")]
     NotFinite,
 }
@@ -62,7 +64,7 @@ pub fn parse_glb(bytes: &[u8]) -> Result<ModelData, ModelError> {
     let mut parts = Vec::new();
     let mut triangles = 0;
     for node in scene.nodes() {
-        collect(&gltf, node, Mat4::IDENTITY, &mut parts, &mut triangles)?;
+        collect(&gltf, node, Mat4::IDENTITY, 0, &mut parts, &mut triangles)?;
     }
     let (mut min, mut max) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
     for position in parts.iter().flat_map(|part| &part.positions) {
@@ -78,13 +80,21 @@ pub fn parse_glb(bytes: &[u8]) -> Result<ModelData, ModelError> {
     Ok(ModelData { parts, min, max })
 }
 
+/// How deep the nodes of a model may be nested: a file whose nodes lead back to themselves would
+/// never end.
+const MAX_DEPTH: usize = 64;
+
 fn collect(
     gltf: &Gltf,
     node: Node<'_>,
     parent: Mat4,
+    depth: usize,
     parts: &mut Vec<Part>,
     triangles: &mut usize,
 ) -> Result<(), ModelError> {
+    if depth > MAX_DEPTH {
+        return Err(ModelError::TooDeep);
+    }
     let matrix = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
     let normal_matrix = Mat3::from_mat4(matrix).inverse().transpose();
     if let Some(mesh) = node.mesh() {
@@ -138,7 +148,7 @@ fn collect(
         }
     }
     for child in node.children() {
-        collect(gltf, child, matrix, parts, triangles)?;
+        collect(gltf, child, matrix, depth + 1, parts, triangles)?;
     }
     Ok(())
 }
@@ -177,8 +187,13 @@ pub fn sample_glb() -> Vec<u8> {
         "buffers":[{{"byteLength":{len}}}]}}"#,
         len = bin.len()
     );
-    let mut json = json.into_bytes();
-    while json.len() % 4 != 0 {
+    glb_of(&json, &bin)
+}
+
+/// A binary glTF made of a JSON description and a binary chunk.
+fn glb_of(json: &str, bin: &[u8]) -> Vec<u8> {
+    let mut json = json.as_bytes().to_vec();
+    while !json.len().is_multiple_of(4) {
         json.push(b' ');
     }
     let total = 12 + 8 + json.len() + 8 + bin.len();
@@ -191,7 +206,7 @@ pub fn sample_glb() -> Vec<u8> {
     glb.extend(&json);
     glb.extend((bin.len() as u32).to_le_bytes());
     glb.extend(b"BIN\0");
-    glb.extend(&bin);
+    glb.extend(bin);
     glb
 }
 
@@ -209,6 +224,13 @@ mod tests {
         assert_eq!(part.color, Vec4::new(1.0, 0.5, 0.25, 1.0));
         // No normals in the file: the face's own, which looks along +z or -z.
         assert!(part.normals.iter().all(|n| n.z.abs() > 0.99));
+    }
+
+    #[test]
+    fn nodes_that_lead_back_to_themselves_are_refused_not_followed_for_ever() {
+        let cycle = r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+                        "nodes":[{"children":[0]}]}"#;
+        assert_eq!(parse_glb(&glb_of(cycle, &[])), Err(ModelError::TooDeep));
     }
 
     #[test]

@@ -8,8 +8,9 @@
 //! The map is a resource. [`LoadMap`] inserts it together with the [`Arena`] derived from it (the
 //! colliders the simulation reads), and whenever the `Map` resource changes afterwards,
 //! [`MapPlugin`] rebuilds the arena: whatever edits the map, the rules follow. The server loads
-//! the map and sends it to every client with its connect token (see [`crate::auth`]), so both
-//! sides always simulate the same one, whatever files the client has.
+//! the map and sends it to every client, as a pack, right after its connect token (see
+//! [`crate::auth`] and [`crate::pack`]), so both sides always simulate the same one, whatever
+//! files the client has.
 
 use std::path::Path;
 
@@ -19,7 +20,7 @@ use core::f32::consts::FRAC_PI_2;
 use serde::{Deserialize, Serialize};
 
 use crate::arena::Arena;
-use crate::city::{Element, SCALES};
+use crate::city::Element;
 use crate::items::ItemKind;
 use crate::npc::NpcKind;
 use crate::pose::Pose;
@@ -287,16 +288,17 @@ impl Map {
             return Err(MapError::NotFinite);
         }
         for element in &self.elements {
-            if let Element::Imported(model) = element {
-                let sound = model.at.is_finite()
-                    && model.yaw.is_finite()
-                    && model.min.is_finite()
+            // Every number of every element, whatever kind it is: a value like these reaches the
+            // collision shapes, which panic on a negative size or one that isn't a number.
+            if !element.is_sound() {
+                return Err(MapError::NotFinite);
+            }
+            if let Element::Imported(model) = element
+                && !(model.min.is_finite()
                     && model.max.is_finite()
-                    && model.min.cmple(model.max).all()
-                    && SCALES.contains(&model.scale);
-                if !sound {
-                    return Err(MapError::BadModel);
-                }
+                    && model.min.cmple(model.max).all())
+            {
+                return Err(MapError::BadModel);
             }
         }
         Ok(())
@@ -404,6 +406,34 @@ mod tests {
         assert_eq!(map.elements[1], Element::TrainingYard(Default::default()));
         assert_eq!(at(&map.elements[2]), Vec2::new(5.0, 6.0));
         assert_eq!(Map::from_ron(&map.to_ron().unwrap()).unwrap(), map);
+    }
+
+    #[test]
+    fn elements_with_numbers_the_world_cannot_hold_are_refused() {
+        let with = |element: &str| {
+            Map::from_ron(&format!(
+                "#![enable(unwrap_variant_newtypes)]
+                (seed: 1, half_extent: (50.0, 50.0), spawns: [(0.0, 0.0, 0.0)], props: [],
+                 elements: [{element}])"
+            ))
+        };
+        assert!(with("Tree(at: (5.0, 5.0))").is_ok());
+        for bad in [
+            "Tree(at: (5.0, 5.0), scale: -1.0)",
+            "Tree(at: (5.0, 5.0), scale: 0.0)",
+            "Tree(at: (5.0, 5.0), scale: 100000.0)",
+            "Tree(at: (5.0, 5.0), scale: NaN)",
+            "Tree(at: (5.0, 5.0), yaw: inf)",
+            "Tree(at: (5.0, 5.0), height: NaN)",
+            "Fountain(at: (inf, 5.0))",
+            "Rooftops(x0: 0.0, x1: NaN, z0: 0.0, z1: 20.0)",
+            "Row(start: (0.0, 0.0), end: (inf, 0.0), facing: (0.0, 1.0))",
+        ] {
+            assert!(
+                matches!(with(bad), Err(MapError::NotFinite)),
+                "{bad} should be refused"
+            );
+        }
     }
 
     #[test]

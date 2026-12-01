@@ -201,6 +201,21 @@ impl Element {
         self.pose().map(|pose| pose.scale)
     }
 
+    /// Whether every number of the element is one a world can be made of: positions and angles
+    /// that are numbers, a scale within [`SCALES`], a height that is a number.
+    pub fn is_sound(&self) -> bool {
+        let geometry = match self {
+            Self::Row(Row {
+                start, end, facing, ..
+            }) => start.is_finite() && end.is_finite() && facing.is_finite(),
+            Self::Rooftops(Rooftops { x0, x1, z0, z1, .. }) => {
+                [x0, x1, z0, z1].into_iter().all(|v| v.is_finite())
+            }
+            element => element.pose().is_none_or(|pose| pose.is_sound()),
+        };
+        geometry && self.height().is_none_or(f32::is_finite)
+    }
+
     /// How high above the ground the element floats, in meters, if it can: everything but the
     /// four that cover the whole map.
     pub fn height(&self) -> Option<f32> {

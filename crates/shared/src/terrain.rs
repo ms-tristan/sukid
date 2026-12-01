@@ -3,8 +3,7 @@
 //! It is part of the [`Map`](crate::map::Map), so the server, the clients and the editor all read
 //! the same one, and movement stays a pure function of the [`Arena`](crate::arena::Arena) built
 //! from it. Heights are whole centimeters (`u16`), never below the old flat floor at 0: that keeps
-//! the file small (the map travels in the connect token's response, which is size-limited), and
-//! makes sampling exact on every machine.
+//! the file small (every player downloads it) and makes sampling exact on every machine.
 //!
 //! The grid is centered on the origin. Between two samples the ground is made of triangles, cut
 //! along the diagonal from the corner closest to the origin: the collision shape, the picture and
@@ -14,8 +13,8 @@ use bevy::math::{Vec2, Vec3};
 use core::fmt::Write;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// The most samples a terrain may have: its heights travel with the map, and a connect token's
-/// response is at most 64 KiB.
+/// The most samples a terrain may have: each one is a vertex of the collision mesh and of the drawn
+/// one (about 32,000 triangles at most), and a few bytes that every player downloads.
 pub const MAX_SAMPLES: usize = 16_384;
 
 /// How far apart two samples are by default, in meters.

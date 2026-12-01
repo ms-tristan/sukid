@@ -39,6 +39,9 @@ pub const MAX_RESPONSE_LEN: usize = u16::MAX as usize;
 /// Maximum duration of the transfer of the map, which may be big.
 pub const PACK_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// How long a transfer may go without the receiver taking anything.
+pub const PACK_STALL: Duration = Duration::from_secs(5);
+
 /// Maximum duration of each step of the handshake (connecting, then exchanging messages).
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -95,6 +98,23 @@ pub async fn send_blob(stream: &mut (impl AsyncWrite + Unpin), bytes: &[u8]) -> 
     stream.write_all(&len.to_be_bytes()).await?;
     stream.write_all(bytes).await?;
     stream.flush().await
+}
+
+/// Writes a blob like [`send_blob`], but a receiver that stops reading for `stall` is given up on,
+/// whatever the total time: a transfer must keep making progress, a slow one is welcome.
+pub async fn send_blob_while_reading(
+    stream: &mut (impl AsyncWrite + Unpin),
+    bytes: &[u8],
+    stall: Duration,
+) -> io::Result<()> {
+    /// Small enough that a few seconds of a slow link move one.
+    const CHUNK: usize = 64 * 1024;
+    let len = u32::try_from(bytes.len()).map_err(|_| invalid_data("blob too long"))?;
+    with_timeout(stall, stream.write_all(&len.to_be_bytes())).await?;
+    for chunk in bytes.chunks(CHUNK) {
+        with_timeout(stall, stream.write_all(chunk)).await?;
+    }
+    with_timeout(stall, stream.flush()).await
 }
 
 /// Reads a blob of at most [`MAX_PACK_LEN`] bytes. What the length says is not trusted: it is
