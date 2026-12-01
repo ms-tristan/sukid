@@ -489,6 +489,21 @@ def main():
     write("ambient_radio.wav", radio(10.0), peak=0.4)
     write("ambient_fire.wav", fire(6.0), peak=0.45)
     write("ambient_rapids.wav", rapids(10.0), peak=0.5)
+    # Glass breaking: the crash, then shards ringing as they fall.
+    write(
+        "glass_break.wav",
+        reverb(
+            mix(
+                noise(0.14, 0.035, 1.0, 0.08, seed=71),
+                noise(0.08, 0.02, 0.6, 0.3, seed=72),
+                *[sweep(f, f * 0.985, 0.2, decay=0.045, amplitude=0.3)
+                  for f in (3100, 4300, 2600, 5200, 3700, 4800, 2900)],
+                offsets=[0.0, 0.01, 0.03, 0.07, 0.1, 0.15, 0.2, 0.27, 0.35],
+            ),
+            0.15,
+        ),
+        peak=0.6,
+    )
     # Doors: a hinge creaking open and the latch, a slam, a locked handle shaken, a heavy steel
     # door or a gate groaning on its hinges.
     write(

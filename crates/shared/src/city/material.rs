@@ -24,6 +24,11 @@ macro_rules! materials {
                 }
             }
 
+            /// Whether it is glass, which breaks (see [`crate::glass`]).
+            pub const fn is_glass(self) -> bool {
+                matches!(self, Self::Glass | Self::GlassClear | Self::LitWindow)
+            }
+
             /// The material carrying this name, if there is one.
             pub fn named(name: &str) -> Option<Self> {
                 Self::ALL.iter().copied().find(|material| material.name() == name)

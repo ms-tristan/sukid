@@ -202,6 +202,19 @@ fn fields(ui: &mut egui::Ui, part: &mut Part) {
                 .changed()
             });
         }
+        PartShape::Swing { length, seat } => {
+            widgets::row(ui, "Chains", |ui| {
+                ui.add(
+                    egui::DragValue::new(length)
+                        .range(0.2..=sukid_shared::city::MAX_CHAIN)
+                        .speed(0.01)
+                        .suffix(" m"),
+                )
+                .on_hover_text("How far below its bar the seat hangs")
+                .changed()
+            });
+            widgets::row(ui, "Seat", |ui| size_fields(ui, seat, ["x", "y", "z"]));
+        }
         PartShape::Model { .. } | PartShape::Perch => {}
     }
 }

@@ -270,6 +270,15 @@ class Fixture:
         bpy.data.curves.remove(curve)
         self.mesh(mat, points, faces)
 
+    def swing(self, pivot, length, seat=(0.5, 0.05, 0.25), mat="planks", chain="metal_grey"):
+        """A seat hanging `length` below `pivot` on two chains, its bar along local x: a map's
+        parts swing it (see pieces.py); a whole fixture draws it hanging still."""
+        px, py, pz = pivot
+        for side in (-1, 1):
+            x = px + side * max(seat[0] / 2.0 - 0.04, 0.0)
+            self.box(chain, (x, py - length / 2.0, pz), (0.015, length, 0.015))
+        self.box(mat, (px, py - length, pz), seat)
+
     # --- What the rules read ---------------------------------------------------------------------
 
     def solid(self, center, size, yaw=0.0):

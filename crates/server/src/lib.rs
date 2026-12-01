@@ -15,6 +15,7 @@ mod discovery;
 mod doors;
 mod emotes;
 mod explosions;
+mod glass;
 mod grabs;
 mod items;
 mod level;
@@ -75,6 +76,7 @@ impl Plugin for ServerPlugin {
             doors::plugin,
         ))
         .add_plugins((
+            glass::plugin,
             allowance::plugin,
             chat::plugin,
             emotes::plugin,

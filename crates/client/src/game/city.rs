@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 use super::atmosphere::Atmosphere;
 use super::coronas::Corona;
+use super::glass::PaneVisual;
 use super::imported::{Imports, mesh_of};
 use super::materials::named_surfaces;
 use super::render::{Air, Lamp, Lighting, RetroMaterial, RetroWorld, bake_light};
@@ -21,7 +22,7 @@ use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use sukid_shared::city::{
     self, AmbientSound, Canvas, Element, FixtureKind, HouseKind, LampKind, Mark, Material, Model,
-    PLASTERS, Paint, Shape, Water,
+    PLASTERS, Paint, Shape, Swing, Water,
 };
 use sukid_shared::map::{Climate, Map};
 use sukid_shared::pack::{AssetKind, MapAssets};
@@ -83,7 +84,7 @@ struct CityModels {
 
 /// The city's entities, despawned when leaving the game.
 #[derive(Component)]
-struct CityPart;
+pub(super) struct CityPart;
 
 /// Inserted once the city of the map is drawn (and again after each change): what a tool waits
 /// for before looking at it.
@@ -278,6 +279,8 @@ fn build_city(
         sounds: Vec::new(),
         marks: Vec::new(),
         waters: Vec::new(),
+        panes: Vec::new(),
+        swings: Vec::new(),
     };
     let mut bringer = Bringer {
         assets: &assets,
@@ -294,6 +297,12 @@ fn build_city(
         materials: &mut materials,
     };
     canvas.draw_waters(&mut maker);
+    super::swings::spawn(
+        &core::mem::take(&mut canvas.swings),
+        &mut maker,
+        &mut meshes,
+        &mut commands,
+    );
     let atmosphere = air.atmosphere(map.climate);
     canvas.finish(&mut commands, &mut meshes, &atmosphere, *marks);
     commands.insert_resource(CityBuilt);
@@ -302,7 +311,7 @@ fn build_city(
 /// How a surface of the city looks.
 #[derive(Clone)]
 pub(super) struct Surface {
-    material: Handle<RetroMaterial>,
+    pub(super) material: Handle<RetroMaterial>,
     lighting: Lighting,
     /// How many meters one repetition of its texture covers.
     metres: f32,
@@ -779,6 +788,10 @@ struct CityCanvas {
     marks: Vec<(Mark, Transform, Vec3)>,
     /// The waters, drawn once the rest is (each flows its way: a material of its own).
     waters: Vec<Water>,
+    /// The panes of glass, each drawn on its own (it breaks), by their place among the arena's.
+    panes: Vec<(usize, Vec<(Material, [Vec3; 4])>)>,
+    /// The swings, drawn moving (see `swings`).
+    swings: Vec<Swing>,
 }
 
 impl CityCanvas {
@@ -881,6 +894,37 @@ impl CityCanvas {
                 MeshMaterial3d(surface.material),
             ));
         }
+        for (index, faces) in core::mem::take(&mut self.panes) {
+            let mut parts: HashMap<Material, Batch> = HashMap::new();
+            for (material, corners) in faces {
+                let metres = self.palette.by_name(material.name()).metres;
+                parts.entry(material).or_default().add_quad(corners, metres);
+            }
+            for (material, batch) in parts {
+                let surface = self.palette.by_name(material.name());
+                let light = (surface.lighting == Lighting::Prelit).then(|| {
+                    batch
+                        .positions
+                        .iter()
+                        .zip(&batch.normals)
+                        .map(|(p, n)| {
+                            let (p, n) = (Vec3::from(*p), Vec3::from(*n));
+                            bake_light(atmosphere, p, n, grid.near(p))
+                                .extend(1.0)
+                                .to_array()
+                        })
+                        .collect()
+                });
+                commands.spawn((
+                    Name::new("Pane"),
+                    CityPart,
+                    DespawnOnExit(AppState::InGame),
+                    PaneVisual(index),
+                    Mesh3d(meshes.add(batch.into_mesh(light))),
+                    MeshMaterial3d(surface.material.clone()),
+                ));
+            }
+        }
         for lamp in &self.lamps {
             commands.spawn((
                 CityPart,
@@ -956,6 +1000,14 @@ impl Canvas for CityCanvas {
 
     fn water(&mut self, water: &Water) {
         self.waters.push(*water);
+    }
+
+    fn pane(&mut self, index: usize, faces: &[(Material, [Vec3; 4])]) {
+        self.panes.push((index, faces.to_vec()));
+    }
+
+    fn swing(&mut self, swing: &Swing) {
+        self.swings.push(*swing);
     }
 
     fn mark(&mut self, mark: Mark, transform: Transform, size: Vec3) {

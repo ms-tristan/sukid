@@ -37,18 +37,16 @@ def rocket():
 
 
 def swings():
-    """Swings on an A-frame of tube, their seats hanging still under the snow."""
+    """Swings on an A-frame of tube: their seats hang on chains, and swing when someone walks into
+    them (a map's parts move them). Only the A-frames stop bodies."""
     f = Fixture("swings")
     for x in (-1.6, 1.6):
         for z in (-0.6, 0.6):
             f.tube("metal_blue", (x, 0.0, z), (x, 2.4, 0.0), 0.04, sides=5)
+        f.solid((x, 1.2, 0), (0.15, 2.4, 1.3))
     f.tube("metal_blue", (-1.6, 2.4, 0), (1.6, 2.4, 0), 0.05, sides=6)
     for x in (-0.7, 0.7):
-        for side in (-0.22, 0.22):
-            f.box("metal_grey", (x + side, 1.5, 0), (0.015, 1.8, 0.015))
-        f.block("planks", (x, 0.55, 0), (0.5, 0.05, 0.25))
-        f.box("snow", (x, 0.59, 0), (0.46, 0.03, 0.22), hide=("bottom",))
-    f.solid((0, 1.2, 0), (3.3, 2.4, 0.15))
+        f.swing((x, 2.4, 0), 1.85)
     f.perch((0, 2.45, 0))
     return f
 

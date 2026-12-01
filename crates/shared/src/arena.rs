@@ -283,6 +283,8 @@ pub struct Arena {
     doors: Vec<Doorway>,
     /// The waters that drown (see [`city::Water`]).
     waters: Vec<city::Water>,
+    /// The panes of glass, which break (see [`crate::glass`]).
+    panes: Vec<crate::glass::Pane>,
 }
 
 // A thousand obstacles say nothing: what tells arenas apart.
@@ -303,6 +305,7 @@ impl Arena {
             perches,
             doors,
             waters,
+            panes,
         } = city::frame(map);
         let terrain = map.terrain.clone();
         // Nobody appears under the ground.
@@ -332,7 +335,14 @@ impl Arena {
             terrain,
             doors,
             waters,
+            panes,
         }
+    }
+
+    /// The panes of glass of the map, in the order their bits are kept (see
+    /// [`crate::glass::BrokenPanes`]).
+    pub fn panes(&self) -> &[crate::glass::Pane] {
+        &self.panes
     }
 
     /// The water `point` is in, and how deep, if it is in one.

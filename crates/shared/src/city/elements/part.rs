@@ -15,8 +15,11 @@ use serde::{Deserialize, Serialize};
 
 use super::Build;
 use crate::city::builder::{CityBuilder, Group};
-use crate::city::{AmbientSound, FixtureKind, Hinge, LampKind, Mark, Material, Model, Water};
+use crate::city::{
+    AmbientSound, FixtureKind, Hinge, LampKind, MAX_CHAIN, Mark, Material, Model, Swing, Water,
+};
 use crate::doors::DoorStyle;
+use crate::glass::Pane;
 
 /// The biggest a part can be along any side, in meters: a map is a few hundred meters wide.
 pub const MAX_PART_SIZE: f32 = 1_000.0;
@@ -86,6 +89,9 @@ pub enum PartShape {
     /// Water flowing along the part's yaw, deadly (see [`Water`]): `size` is its length, depth
     /// and width, `at` the middle of its surface, which drops by `drop` along its length.
     Water { size: Vec3, drop: f32, speed: f32 },
+    /// A seat hanging `length` below the part's place (the middle of its bar), its bar along the
+    /// part's yaw: bodies push it (see [`Swing`]).
+    Swing { length: f32, seat: Vec3 },
     /// Where a bird can land.
     Perch,
     /// A sound looping where it is.
@@ -228,6 +234,7 @@ impl PartShape {
             Self::Model { .. } => "Shape",
             Self::Water { drop, size, .. } if *drop > size.x * 0.6 => "Waterfall",
             Self::Water { .. } => "River",
+            Self::Swing { .. } => "Swing",
             Self::Door { .. } => "Door",
             Self::Lamp { .. } => "Lamp",
             Self::Perch => "Perch",
@@ -239,7 +246,11 @@ impl PartShape {
     pub fn is_drawn(&self) -> bool {
         matches!(
             self,
-            Self::Box { .. } | Self::Model { .. } | Self::Door { .. } | Self::Water { .. }
+            Self::Box { .. }
+                | Self::Model { .. }
+                | Self::Door { .. }
+                | Self::Water { .. }
+                | Self::Swing { .. }
         )
     }
 
@@ -306,6 +317,10 @@ impl Part {
                 let half = self.shape.size().unwrap_or(Vec3::ONE) / 2.0;
                 (self.at, half, self.yaw)
             }
+            PartShape::Swing { length, seat } => {
+                let half = Vec3::new(seat.x / 2.0, length / 2.0 + seat.y, seat.z / 2.0 + 0.3);
+                (self.at - Vec3::Y * length / 2.0, half, self.yaw)
+            }
             PartShape::Lamp { .. } | PartShape::Perch | PartShape::Sound(_) => {
                 (self.at, Vec3::splat(0.25), self.yaw)
             }
@@ -336,6 +351,9 @@ impl Part {
             PartShape::Lamp {
                 intensity, range, ..
             } => intensity.is_finite() && intensity > 0.0 && range.is_finite() && range > 0.0,
+            PartShape::Swing { length, seat } => {
+                length.is_finite() && length > 0.0 && length <= MAX_CHAIN && size_ok(seat)
+            }
             PartShape::Door { .. } | PartShape::Perch | PartShape::Sound(_) => true,
         };
         shape && self.at.is_finite() && self.yaw.is_finite()
@@ -365,8 +383,25 @@ impl Build for Part {
                 tilt,
                 solid,
             } => {
-                for (material, corners) in box_faces(size, tilt, material, &faces) {
-                    b.quad(material, corners.map(|corner| self.at + turned * corner));
+                let drawn = box_faces(size, tilt, material, &faces)
+                    .map(|(material, corners)| (material, corners.map(|c| self.at + turned * c)));
+                if material.is_glass() {
+                    // Drawn on its own: it breaks.
+                    let faces: Vec<_> = drawn.collect();
+                    let (center, half, yaw) = self.bounds();
+                    b.pane(
+                        Pane {
+                            center,
+                            half,
+                            yaw,
+                            material,
+                        },
+                        &faces,
+                    );
+                } else {
+                    for (material, corners) in drawn {
+                        b.quad(material, corners);
+                    }
                 }
                 if solid && tilt == Vec2::ZERO {
                     b.turned_block(w, self.at, size, self.yaw);
@@ -430,6 +465,12 @@ impl Build for Part {
                 size,
                 drop,
                 speed,
+            }),
+            PartShape::Swing { length, seat } => b.swing(Swing {
+                pivot: self.at,
+                yaw: self.yaw,
+                length,
+                seat,
             }),
             PartShape::Perch => b.perch(w, self.at),
             PartShape::Sound(sound) => b.sound(w, self.at, sound),

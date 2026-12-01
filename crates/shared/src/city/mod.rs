@@ -21,6 +21,7 @@ mod elements;
 mod fixture;
 mod material;
 pub mod rng;
+mod swing;
 mod water;
 
 use bevy::math::{Vec2, Vec3};
@@ -43,6 +44,7 @@ pub use fixture::{
     Emitter, FIXTURE_SCALE, FixtureGroup, FixtureKind, Hinge, Lamp, Layout, Piece, Pieces, Slope,
 };
 pub use material::Material;
+pub use swing::{MAX_CHAIN, Swing};
 pub use water::{DROWNING_DEPTH, Water};
 
 // The town square's dimensions, which its landmarks are laid out for.
@@ -247,6 +249,11 @@ pub trait Canvas {
     fn mark(&mut self, _mark: Mark, _transform: Transform, _size: Vec3) {}
     /// Water flowing (see [`Water`]): its surface, drawn moving.
     fn water(&mut self, _water: &Water) {}
+    /// The `index`th pane of glass of the city (see [`crate::glass`]), drawn on its own: its
+    /// faces, each of a material, counter-clockwise from outside, in the world.
+    fn pane(&mut self, _index: usize, _faces: &[(Material, [Vec3; 4])]) {}
+    /// A swing (see [`Swing`]), drawn moving.
+    fn swing(&mut self, _swing: &Swing) {}
     /// The relief of the ground, drawn where the flat ground is (see [`Element::Ground`]).
     fn terrain(&mut self, _terrain: &Terrain) {}
 }
@@ -267,6 +274,8 @@ pub struct Frame {
     pub doors: Vec<Doorway>,
     /// The waters that flow, and drown whoever goes into them.
     pub waters: Vec<Water>,
+    /// The panes of glass, which break (see [`crate::glass`]).
+    pub panes: Vec<crate::glass::Pane>,
 }
 
 /// Builds the city of `map` onto `canvas`, and returns what it is made of.
@@ -281,6 +290,7 @@ pub fn build(map: &Map, canvas: &mut dyn Canvas) -> Frame {
         perches: builder.perches,
         doors: builder.doors,
         waters: builder.waters,
+        panes: builder.panes,
     }
 }
 

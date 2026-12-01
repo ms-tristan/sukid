@@ -23,7 +23,7 @@ KIT_FILES = {"kit.py", "pieces.py", "build.py"}
 # The calls that make geometry other than boxes: the outermost one is a model part.
 COMPOSITES = {"cylinder", "tube", "prism", "text", "mesh", "polygon"}
 # Every call of the kit that ends in a part.
-RECORDED = COMPOSITES | {"box", "solid", "clip", "slope", "lamp", "door", "perch", "sound"}
+RECORDED = COMPOSITES | {"box", "solid", "clip", "slope", "lamp", "door", "perch", "sound", "swing"}
 # The sides of a box as the Rust side names them, in the order of the kit's BOX_FACES.
 SIDES = ["west", "east", "bottom", "top", "north", "south"]
 
@@ -61,8 +61,14 @@ def _recording(method):
             result = method(self, *args, **kwargs)
         finally:
             calls.pop()
-        if capture:
+        if "swing" in calls:
+            # Drawn by the swing itself.
+            pass
+        elif capture:
             state.model(self, group, before)
+        elif name == "swing":
+            state.add(group, self.frame.point(a["pivot"]), self.frame.yaw, (
+                "Swing", {"length": a["length"], "seat": tuple(a["seat"])}))
         elif name == "box":
             tilt = a["tilt"] or (0.0, 0.0)
             faces = {}
@@ -240,6 +246,8 @@ def write(fixture, layouts, scale, r4, ron_vec):
         elif kind == "Door":
             shape = (f"Door(style: {data['style']}, locked: {str(data['locked']).lower()}, "
                      f"reverse: {str(data['reverse']).lower()})")
+        elif kind == "Swing":
+            shape = f"Swing(length: {r4(data['length'] * scale)!r}, seat: {ron_vec(grown(data['seat']))})"
         elif kind == "Perch":
             shape = "Perch"
         elif kind == "Sound":

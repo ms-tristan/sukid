@@ -16,7 +16,7 @@ use super::render;
 pub use super::render::Air;
 use super::textures;
 use super::world;
-use super::{coronas, decals, effects, snowfall, spray};
+use super::{coronas, decals, effects, snowfall, spray, swings};
 use crate::AppState;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{RenderTarget, ScalingMode};
@@ -57,6 +57,7 @@ impl Plugin for ScenePlugin {
             decals::plugin,
             effects::sprites,
             spray::plugin,
+            swings::plugin,
         ));
         // What the game hides, an editor shows.
         app.insert_resource(ShowMarks(true));

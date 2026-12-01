@@ -30,6 +30,7 @@ use std::collections::VecDeque;
 use sukid_shared::arena::Arena;
 use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::explosions::{BLAST_IMPULSE, EventChannel, blast_damage, blast_falloff};
+use sukid_shared::glass::BrokenPanes;
 use sukid_shared::hits::{HitConfirmed, Outcome};
 use sukid_shared::inventory::Inventory;
 use sukid_shared::items::{LastUse, UseKind, UseStyle};
@@ -236,6 +237,7 @@ fn hit_with_items(
     caster: PropCaster,
     doors: Query<(Entity, &Door, &DoorSwing)>,
     mut bodies: Query<(Forces, &ComputedMass)>,
+    mut glazing: Query<&mut BrokenPanes>,
     mut detonations: MessageWriter<Detonate>,
     mut confirmations: Query<&mut MessageSender<HitConfirmed>, (With<ClientOf>, With<Connected>)>,
 ) {
@@ -263,9 +265,8 @@ fn hit_with_items(
             (seen, overstep)
         };
         // Through nothing of the city, nor a door.
-        let range = arena
-            .raycast(eye, direction, usage.range)
-            .unwrap_or(usage.range);
+        let wall = arena.raycast(eye, direction, usage.range);
+        let range = wall.unwrap_or(usage.range);
         let range = doors::nearest(doors.iter(), arena.doors(), eye, direction, range)
             .map_or(range, |(_, door)| door);
         let player_hit = targets
@@ -278,6 +279,19 @@ fn hit_with_items(
             })
             .min_by(|(_, a), (_, b)| a.total_cmp(b));
         let prop_hit = caster.cast(eye, direction, range, usage.radius);
+        // The glass it goes through breaks, up to what it hits.
+        if let Ok(broken) = glazing.single() {
+            // A door nearer than the city stops it there; the city a little behind its surface.
+            let door = wall.is_none_or(|wall| range < wall - 1e-3) && range < usage.range;
+            let stop = player_hit
+                .map(|(_, distance)| distance)
+                .into_iter()
+                .chain(prop_hit.as_ref().map(|hit| hit.distance))
+                .fold(if door { range } else { usage.range }, f32::min);
+            let wall = wall.filter(|_| !door);
+            let panes = crate::glass::along(&arena, broken, eye, direction, stop, wall);
+            crate::glass::shatter(&mut glazing, &panes);
+        }
         match (player_hit, prop_hit) {
             (Some((target, distance)), prop)
                 if prop.is_none_or(|prop| distance <= prop.distance) =>
@@ -349,6 +363,7 @@ fn hit_by_creatures(
 fn hurt_by_blasts(
     arena: Res<Arena>,
     mut blasts: MessageReader<Blast>,
+    mut glazing: Query<&mut BrokenPanes>,
     mut bodies: Query<(
         &Position,
         Option<&Stance>,
@@ -359,6 +374,10 @@ fn hurt_by_blasts(
     )>,
 ) {
     for blast in blasts.read() {
+        if let Ok(broken) = glazing.single() {
+            let panes = crate::glass::around(&arena, broken, blast.at);
+            crate::glass::shatter(&mut glazing, &panes);
+        }
         for (feet, stance, npc, life, mut health, mut vitals) in &mut bodies {
             let Some(hitbox) = Hitbox::of(stance, npc) else {
                 continue;

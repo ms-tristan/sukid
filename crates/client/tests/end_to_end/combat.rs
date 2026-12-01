@@ -243,3 +243,65 @@ fn a_river_sweeps_away_who_wades_into_it() {
         Some(DeathCause::Drowned)
     );
 }
+
+#[test]
+fn a_shot_breaks_the_glass_of_a_window_for_everyone() {
+    use sukid_shared::city::{Element, Material, Part, PartShape};
+    use sukid_shared::glass::BrokenPanes;
+    use sukid_shared::map::Map;
+    use sukid_shared::pose::Pose;
+    let mut map = Map::empty(Vec2::splat(40.0));
+    let part = |at: Vec3, size: Vec3, material: Material, solid: bool| {
+        Element::Part(Part {
+            group: 0,
+            at,
+            yaw: 0.0,
+            shape: PartShape::Box {
+                size,
+                material,
+                faces: Default::default(),
+                tilt: Vec2::ZERO,
+                solid,
+            },
+        })
+    };
+    // A window: its pane in the middle of a wall, which is as solid as the wall around it.
+    let window = Vec3::new(0.0, 1.5, -5.0);
+    map.elements = vec![
+        Element::Ground,
+        part(
+            Vec3::new(0.0, 1.5, -5.0),
+            Vec3::new(4.0, 3.0, 0.3),
+            Material::Brick,
+            true,
+        ),
+        part(window, Vec3::new(1.2, 1.2, 0.01), Material::Glass, false),
+    ];
+    map.spawns = vec![Pose::at(Vec3::new(0.0, 0.0, 5.0))];
+    let mut harness = Harness::with_map(map);
+    let (a, peer_a) = harness.join();
+    assert_eq!(harness.arena().panes().len(), 1);
+    let broken = |h: &mut Harness, client: Option<usize>| {
+        let world = h.world_mut(client);
+        let mut glazing = world.query::<&BrokenPanes>();
+        glazing.iter(world).next().map(|panes| panes.is_broken(0))
+    };
+    harness.run_until("A to know the glass", |h| broken(h, Some(a)) == Some(false));
+    let (entity, _) = harness.server_player(peer_a).unwrap();
+    let mut inventory = Inventory::default();
+    inventory.insert(ItemKind::Pistol, slot(0));
+    harness
+        .server
+        .world_mut()
+        .entity_mut(entity)
+        .insert(inventory);
+    harness.run_until("A to hold the pistol", |h| {
+        h.held_item(Some(a), peer_a) == Some(ItemKind::Pistol)
+    });
+    harness.teleport(a, peer_a, Vec3::new(0.3, 0.0, 0.0));
+    let aim = harness.aiming_at(a, peer_a, window);
+    harness.press(a, aim, Actions::USE);
+    harness.run_until("everyone to see the window broken", |h| {
+        broken(h, None) == Some(true) && broken(h, Some(a)) == Some(true)
+    });
+}

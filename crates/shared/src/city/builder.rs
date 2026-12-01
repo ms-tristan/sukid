@@ -6,9 +6,10 @@ use bevy::transform::components::Transform;
 
 use super::rng::Rng;
 use super::{
-    AmbientSound, Canvas, HouseKind, LampKind, Mark, Material, Model, Paint, Shape, Water,
+    AmbientSound, Canvas, HouseKind, LampKind, Mark, Material, Model, Paint, Shape, Swing, Water,
 };
 use crate::doors::Doorway;
+use crate::glass::Pane;
 use crate::terrain::Terrain;
 
 /// An obstacle. Those standing on the ground ([`Solid::Box`], [`Solid::Cylinder`]) are too high
@@ -177,6 +178,7 @@ pub struct CityBuilder<'a> {
     pub perches: Vec<Vec3>,
     pub doors: Vec<Doorway>,
     pub waters: Vec<Water>,
+    pub panes: Vec<Pane>,
 }
 
 impl<'a> CityBuilder<'a> {
@@ -197,6 +199,7 @@ impl<'a> CityBuilder<'a> {
             perches: Vec::new(),
             doors: Vec::new(),
             waters: Vec::new(),
+            panes: Vec::new(),
         }
     }
 
@@ -406,6 +409,17 @@ impl<'a> CityBuilder<'a> {
     pub fn water(&mut self, water: Water) {
         self.canvas.water(&water);
         self.waters.push(water);
+    }
+
+    /// A pane of glass, in the world, with its faces (see [`Canvas::pane`]).
+    pub fn pane(&mut self, pane: Pane, faces: &[(Material, [Vec3; 4])]) {
+        self.canvas.pane(self.panes.len(), faces);
+        self.panes.push(pane);
+    }
+
+    /// A swing, in the world.
+    pub fn swing(&mut self, swing: Swing) {
+        self.canvas.swing(&swing);
     }
 
     /// What an editor shows of what the game doesn't draw, placed by `t` in the world.

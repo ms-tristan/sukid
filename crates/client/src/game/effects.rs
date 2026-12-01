@@ -92,10 +92,12 @@ enum Look {
     Tracer,
     /// White spray rising where water falls.
     Mist,
+    /// A glint of broken glass.
+    Shard,
 }
 
 impl Look {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::GunSmoke,
         Self::Soot,
         Self::Dust,
@@ -104,6 +106,7 @@ impl Look {
         Self::Spark,
         Self::Tracer,
         Self::Mist,
+        Self::Shard,
     ];
 
     /// Its color and opacity at the full step, its texture, and whether it's added to the picture
@@ -129,6 +132,7 @@ impl Look {
             Self::Flash => (Color::srgb(1.0, 0.9, 0.6), Some(Texture::Flash), true),
             Self::Spark => (Color::srgb(1.0, 0.8, 0.35), Some(Texture::Glow), true),
             Self::Tracer => (Color::srgba(0.82, 0.82, 0.8, 0.8), None, false),
+            Self::Shard => (Color::srgb(0.75, 0.85, 0.95), Some(Texture::Glow), true),
             Self::Mist => (
                 Color::srgba(0.88, 0.92, 0.95, 0.45),
                 Some(Texture::Smoke),
@@ -438,6 +442,33 @@ impl Effects<'_, '_> {
                     velocity,
                     acceleration: Vec3::NEG_Y * GRAVITY,
                     ..Sprite::new(Look::Spark, (0.06, 0.03), lifetime)
+                },
+            );
+        }
+    }
+
+    /// A pane breaking: shards falling from all over it, glinting. `half` is half its size along
+    /// its sides, turned by `yaw`.
+    pub fn shatter(&mut self, center: Vec3, half: Vec3, yaw: f32) {
+        let turn = Quat::from_rotation_y(yaw);
+        let count = (half.x * half.y * 30.0).clamp(8.0, 26.0) as usize;
+        for _ in 0..count {
+            let rng = self.rng();
+            let local = Vec3::new(
+                rng.range(-half.x, half.x),
+                rng.range(-half.y, half.y),
+                rng.range(-half.z, half.z),
+            );
+            let (lifetime, size) = (rng.range(0.5, 1.1), rng.range(0.05, 0.12));
+            let velocity = self
+                .scatter(turn * Vec3::Z * if local.z < 0.0 { -1.0 } else { 1.0 }, 1.2)
+                * self.rng().range(0.8, 3.0);
+            self.spawn_sprite(
+                center + turn * local,
+                Sprite {
+                    velocity,
+                    acceleration: Vec3::NEG_Y * GRAVITY,
+                    ..Sprite::new(Look::Shard, (size, size * 0.6), lifetime)
                 },
             );
         }

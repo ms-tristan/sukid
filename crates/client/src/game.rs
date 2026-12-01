@@ -17,6 +17,7 @@ mod doors;
 mod effects;
 mod emotes;
 mod gestures;
+mod glass;
 mod grips;
 mod held_items;
 mod hitmarker;
@@ -40,6 +41,7 @@ mod rumble;
 pub mod scene;
 mod snowfall;
 mod spray;
+mod swings;
 mod textures;
 mod voice;
 mod world;
@@ -127,6 +129,8 @@ pub(crate) fn plugin(app: &mut App) {
         doors::plugin,
         snowfall::plugin,
         spray::plugin,
+        glass::plugin,
+        swings::plugin,
     ))
     .add_plugins((
         name_tags::plugin,
