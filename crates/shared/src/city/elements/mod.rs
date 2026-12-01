@@ -5,24 +5,47 @@ mod drop_tower;
 mod ground;
 mod horizon;
 mod house;
+mod imported;
 mod monuments;
 mod street_furniture;
 mod training_yard;
 
 pub use drop_tower::{DROP_LEDGE_TOP, DROP_TOWER_TOP, DropTower};
-pub use ground::{Boundaries, Ground};
+pub use ground::{Boundaries, Ground, Plaza};
 pub use horizon::Horizon;
 pub use house::{Rooftops, Row};
+pub use imported::Imported;
 pub use monuments::{CouncilPalace, TownHall};
-pub use street_furniture::{Awning, Bench, Fountain, Lantern, Stall, Tree};
+pub use street_furniture::{
+    Awning, BENCH_RADIUS, Bench, FOUNTAIN_RADIUS, Fountain, LANTERN_RADIUS, Lantern, STALL_HALF,
+    Stall, TREE_RADIUS, Tree,
+};
 pub use training_yard::{
     GENTLE_RAMP_DEGREES, STEEP_RAMP_DEGREES, TRAINING_WALL_HEIGHTS, TrainingYard, gentle_ramp,
     steep_ramp, training_wall_foot,
 };
 
+use bevy::math::Vec2;
 use serde::{Deserialize, Serialize};
 
 use super::builder::CityBuilder;
+use crate::pose::{Freedom, Pose, Turns};
+use bevy::math::Vec3;
+
+pub use crate::pose::SCALES;
+
+/// The scale of an element that doesn't say (the files written before it existed).
+fn one() -> f32 {
+    1.0
+}
+
+/// What an element placed in one spot lets be changed of how it stands.
+struct Spot<'a> {
+    at: &'a mut Vec2,
+    height: &'a mut f32,
+    yaw: Option<&'a mut f32>,
+    scale: Option<&'a mut f32>,
+}
 
 /// How an element adds itself to the city.
 trait Build {
@@ -35,11 +58,14 @@ trait Build {
 /// the limits) are laid out for the town square: their geometry is still written in code.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Element {
+    /// The ground: the road everywhere, and the relief of the map's terrain.
     Ground,
+    /// The raised square of the town square, with its inlays, and the puddles.
+    Plaza,
     Boundaries,
     Horizon,
-    DropTower,
-    TrainingYard,
+    DropTower(DropTower),
+    TrainingYard(TrainingYard),
     TownHall(TownHall),
     CouncilPalace(CouncilPalace),
     Row(Row),
@@ -49,16 +75,183 @@ pub enum Element {
     Bench(Bench),
     Tree(Tree),
     Lantern(Lantern),
+    /// A model the map brings.
+    Imported(Imported),
 }
 
 impl Element {
+    /// What every element placed in one spot has: where it stands on the ground plane, and, for
+    /// most, how far it is turned around its middle (radians) and how many times bigger than it
+    /// is laid out (see [`SCALES`]). Rows of houses and blocks of rooftops are shaped by their own
+    /// geometry instead.
+    fn spot_mut(&mut self) -> Option<Spot<'_>> {
+        macro_rules! turning {
+            ($e:expr) => {
+                Spot {
+                    at: &mut $e.at,
+                    height: &mut $e.height,
+                    yaw: Some(&mut $e.yaw),
+                    scale: Some(&mut $e.scale),
+                }
+            };
+        }
+        match self {
+            Self::TownHall(e) => Some(turning!(e)),
+            Self::CouncilPalace(e) => Some(turning!(e)),
+            Self::Fountain(e) => Some(turning!(e)),
+            Self::Stall(e) => Some(turning!(e)),
+            Self::Bench(e) => Some(turning!(e)),
+            Self::Tree(e) => Some(turning!(e)),
+            Self::Lantern(e) => Some(turning!(e)),
+            Self::Imported(e) => Some(turning!(e)),
+            // Laid out along the axes, with ramps: they only move.
+            Self::DropTower(e) => Some(Spot {
+                at: &mut e.at,
+                height: &mut e.height,
+                yaw: None,
+                scale: None,
+            }),
+            Self::TrainingYard(e) => Some(Spot {
+                at: &mut e.at,
+                height: &mut e.height,
+                yaw: None,
+                scale: None,
+            }),
+            _ => None,
+        }
+    }
+
+    /// Where the element stands on the ground plane, if it's built in one place: it is lifted to
+    /// the height of the ground there. Houses and rooftops follow the ground one by one instead.
+    pub fn anchor(&self) -> Option<Vec2> {
+        self.pose().map(|pose| pose.ground_position())
+    }
+
+    /// How the element stands, if it is built in one place: its anchor, and its turn and size.
+    pub fn pose(&self) -> Option<Pose> {
+        let mut copy = *self;
+        let spot = copy.spot_mut()?;
+        // The `y` of the position is how high above the ground it floats.
+        Some(Pose {
+            yaw: spot.yaw.map_or(0.0, |yaw| *yaw),
+            scale: spot.scale.map_or(1.0, |scale| *scale),
+            position: Vec3::new(spot.at.x, *spot.height, spot.at.y),
+            ..Pose::default()
+        })
+    }
+
+    /// What can be changed of its pose.
+    pub fn freedom(&self) -> Freedom {
+        if matches!(self, Self::Row(_) | Self::Rooftops(_)) {
+            // Shaped by their own geometry, but floating like the rest.
+            return Freedom {
+                height: true,
+                ..Freedom::PLACED
+            };
+        }
+        let mut copy = *self;
+        match copy.spot_mut() {
+            Some(spot) => Freedom {
+                height: true,
+                turn: spot.yaw.map(|_| Turns::Free),
+                scale: spot.scale.is_some(),
+                ..Freedom::PLACED
+            },
+            None => Freedom::PLACED,
+        }
+    }
+
+    /// Stands the element as `pose` says, as far as it is free to: where, how turned, how big.
+    pub fn set_pose(&mut self, pose: Pose) {
+        if let Some(spot) = self.spot_mut() {
+            *spot.at = pose.ground_position();
+            *spot.height = pose.position.y;
+            if let Some(yaw) = spot.yaw {
+                *yaw = pose.yaw;
+            }
+            if let Some(scale) = spot.scale {
+                *scale = pose.scale.clamp(*SCALES.start(), *SCALES.end());
+            }
+        }
+    }
+
+    /// Moves the element by `by` on the ground plane, whatever it is made of.
+    pub fn translate(&mut self, by: Vec2) {
+        match self {
+            Self::Row(Row { start, end, .. }) => {
+                *start += by;
+                *end += by;
+            }
+            Self::Rooftops(Rooftops { x0, x1, z0, z1, .. }) => {
+                *x0 += by.x;
+                *x1 += by.x;
+                *z0 += by.y;
+                *z1 += by.y;
+            }
+            element => {
+                if let Some(spot) = element.spot_mut() {
+                    *spot.at += by;
+                }
+            }
+        }
+    }
+
+    /// How many times bigger than it is laid out an element is made, if it can be.
+    pub fn scale(&self) -> Option<f32> {
+        self.pose().map(|pose| pose.scale)
+    }
+
+    /// Whether every number of the element is one a world can be made of: positions and angles
+    /// that are numbers, a scale within [`SCALES`], a height that is a number.
+    pub fn is_sound(&self) -> bool {
+        let geometry = match self {
+            Self::Row(Row {
+                start, end, facing, ..
+            }) => start.is_finite() && end.is_finite() && facing.is_finite(),
+            Self::Rooftops(Rooftops { x0, x1, z0, z1, .. }) => {
+                [x0, x1, z0, z1].into_iter().all(|v| v.is_finite())
+            }
+            element => element.pose().is_none_or(|pose| pose.is_sound()),
+        };
+        geometry && self.height().is_none_or(f32::is_finite)
+    }
+
+    /// How high above the ground the element floats, in meters, if it can: everything but the
+    /// four that cover the whole map.
+    pub fn height(&self) -> Option<f32> {
+        match self {
+            Self::Row(row) => Some(row.height),
+            Self::Rooftops(roofs) => Some(roofs.height),
+            element => element.pose().map(|pose| pose.position.y),
+        }
+    }
+
+    /// Floats the element `height` meters above the ground.
+    pub fn set_height(&mut self, height: f32) {
+        match self {
+            Self::Row(row) => row.height = height,
+            Self::Rooftops(roofs) => roofs.height = height,
+            element => {
+                if let Some(spot) = element.spot_mut() {
+                    *spot.height = height;
+                }
+            }
+        }
+    }
+
     pub(super) fn build(&self, b: &mut CityBuilder) {
+        b.elevate(self.height().unwrap_or(0.0));
+        match self.anchor() {
+            Some(at) => b.stand_on_ground_at(at),
+            None => b.stand_on_the_floor(),
+        }
         match self {
             Self::Ground => Ground.build(b),
+            Self::Plaza => Plaza.build(b),
             Self::Boundaries => Boundaries.build(b),
             Self::Horizon => Horizon.build(b),
-            Self::DropTower => DropTower.build(b),
-            Self::TrainingYard => TrainingYard.build(b),
+            Self::DropTower(element) => element.build(b),
+            Self::TrainingYard(element) => element.build(b),
             Self::TownHall(element) => element.build(b),
             Self::CouncilPalace(element) => element.build(b),
             Self::Row(element) => element.build(b),
@@ -68,6 +261,7 @@ impl Element {
             Self::Bench(element) => element.build(b),
             Self::Tree(element) => element.build(b),
             Self::Lantern(element) => element.build(b),
+            Self::Imported(element) => element.build(b),
         }
     }
 }

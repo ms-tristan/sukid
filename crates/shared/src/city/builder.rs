@@ -6,24 +6,36 @@ use bevy::transform::components::Transform;
 
 use super::rng::Rng;
 use super::{Canvas, HouseKind, Model, Paint, Shape};
+use crate::terrain::Terrain;
 
 /// An obstacle. Those standing on the ground ([`Solid::Box`], [`Solid::Cylinder`]) are too high
-/// to jump over.
+/// to jump over. They stand on `base`, the height of the ground where they were built (0 on flat
+/// ground): they're solid from the lowest ground up.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Solid {
     /// A box on the ground, `half` its half size on the xz plane.
     Box {
         center: Vec2,
         half: Vec2,
+        base: f32,
+        /// How it is turned around the vertical axis, in radians (0 along the axes).
+        yaw: f32,
+        /// How high above the ground it floats: it is solid from there, not from the ground.
+        float: f32,
     },
     Cylinder {
         center: Vec2,
         radius: f32,
+        base: f32,
+        /// How high above the ground it floats: it is solid from there, not from the ground.
+        float: f32,
     },
     /// A box anywhere in space (the raised square, floors, galleries, steps).
     Block {
         center: Vec3,
         size: Vec3,
+        /// How it is turned around the vertical axis, in radians (0 along the axes).
+        yaw: f32,
     },
     /// A ramp standing on the ground: a box whose top slopes from `low` to `high` meters up,
     /// rising towards `rises`, a unit vector along `x` or `z`.
@@ -33,7 +45,65 @@ pub enum Solid {
         low: f32,
         high: f32,
         rises: Vec2,
+        base: f32,
+        /// How high above the ground it floats (see [`Solid::Cylinder`]).
+        float: f32,
     },
+}
+
+impl Solid {
+    /// The same obstacle, moved by `by`: along the ground, and up or down.
+    pub fn moved(self, by: Vec3) -> Self {
+        let flat = Vec2::new(by.x, by.z);
+        match self {
+            Self::Box {
+                center,
+                half,
+                base,
+                yaw,
+                float,
+            } => Self::Box {
+                center: center + flat,
+                half,
+                base: base + by.y,
+                yaw,
+                float: float + by.y,
+            },
+            Self::Cylinder {
+                center,
+                radius,
+                base,
+                float,
+            } => Self::Cylinder {
+                center: center + flat,
+                radius,
+                base: base + by.y,
+                float: float + by.y,
+            },
+            Self::Block { center, size, yaw } => Self::Block {
+                center: center + by,
+                size,
+                yaw,
+            },
+            Self::Ramp {
+                center,
+                half,
+                low,
+                high,
+                rises,
+                base,
+                float,
+            } => Self::Ramp {
+                center: center + flat,
+                half,
+                low,
+                high,
+                rises,
+                base: base + by.y,
+                float: float + by.y,
+            },
+        }
+    }
 }
 
 /// The dimensions of a ramp, in meters (see [`CityBuilder::ramp`]).
@@ -57,6 +127,21 @@ impl Group {
 pub struct CityBuilder<'a> {
     pub rng: Rng,
     canvas: &'a mut dyn Canvas,
+    terrain: Option<&'a Terrain>,
+    /// How high what is being built stands, in meters: the ground under the element (or the house)
+    /// being built, so that it sits on the relief instead of being buried in it or floating.
+    lift: f32,
+    /// How far along the ground plane what is being built is moved from where it is laid out, in
+    /// meters: a monument is laid out at `x = 0`, and its element says where it really stands.
+    shift: Vec2,
+    /// How far, around the vertical axis, what is being built is turned from where it is laid
+    /// out (radians), how many times bigger it is made, and around which point (in the layout's
+    /// own coordinates, before `shift`).
+    yaw: f32,
+    scale: f32,
+    pivot: Vec2,
+    /// How high above the ground what is being built floats, in meters.
+    elevation: f32,
     groups: Vec<Transform>,
     pub solids: Vec<Solid>,
     /// Where birds land: high edges and rims, in world space.
@@ -64,10 +149,17 @@ pub struct CityBuilder<'a> {
 }
 
 impl<'a> CityBuilder<'a> {
-    pub fn new(canvas: &'a mut dyn Canvas, seed: u64) -> Self {
+    pub fn new(canvas: &'a mut dyn Canvas, seed: u64, terrain: Option<&'a Terrain>) -> Self {
         Self {
             rng: Rng::new(seed),
             canvas,
+            terrain,
+            lift: 0.0,
+            shift: Vec2::ZERO,
+            yaw: 0.0,
+            scale: 1.0,
+            pivot: Vec2::ZERO,
+            elevation: 0.0,
             groups: vec![Transform::IDENTITY],
             solids: Vec::new(),
             perches: Vec::new(),
@@ -78,6 +170,65 @@ impl<'a> CityBuilder<'a> {
         self.canvas.houses()
     }
 
+    /// What is built from now on floats `height` meters above the ground it stands on (call it
+    /// before choosing where it stands).
+    pub fn elevate(&mut self, height: f32) {
+        self.elevation = height;
+    }
+
+    /// What is built from now on stands on the ground at `at` (on flat ground, nothing changes).
+    pub fn stand_on_ground_at(&mut self, at: Vec2) {
+        let ground = self.terrain.map_or(0.0, |terrain| terrain.height_at(at));
+        self.lift = ground + self.elevation;
+        self.shift = Vec2::ZERO;
+        self.yaw = 0.0;
+        self.scale = 1.0;
+    }
+
+    /// What is built from now on, laid out around the origin of the ground plane, is moved by
+    /// `by` (until the next element, which starts unmoved).
+    pub fn shift(&mut self, by: Vec2) {
+        self.shift = by;
+    }
+
+    /// What is built from now on, as laid out, is turned by `yaw` radians and made `scale` times
+    /// bigger, around `pivot` (a point of the layout, before the shift), until the next element:
+    /// its models, its colliders and its perches follow.
+    pub fn place(&mut self, yaw: f32, scale: f32, pivot: Vec2) {
+        self.yaw = yaw;
+        self.scale = scale;
+        self.pivot = pivot;
+    }
+
+    /// What is built from now on stands on the lowest ground.
+    pub fn stand_on_the_floor(&mut self) {
+        self.lift = self.elevation;
+        self.shift = Vec2::ZERO;
+        self.yaw = 0.0;
+        self.scale = 1.0;
+    }
+
+    /// A point of the ground plane as laid out, where it ends up once turned and scaled.
+    fn placed(&self, p: Vec2) -> Vec2 {
+        if self.yaw == 0.0 && self.scale == 1.0 {
+            return p;
+        }
+        self.pivot + turn_by(p - self.pivot, self.yaw) * self.scale
+    }
+
+    /// A point in space as laid out, where it ends up once turned and scaled.
+    fn placed_point(&self, p: Vec3) -> Vec3 {
+        let flat = self.placed(Vec2::new(p.x, p.z));
+        Vec3::new(flat.x, p.y * self.scale, flat.y)
+    }
+
+    /// Draws the relief of the ground, if the map has one.
+    pub fn terrain(&mut self) {
+        if let Some(terrain) = self.terrain {
+            self.canvas.terrain(terrain);
+        }
+    }
+
     /// A group of shapes placed together (a house, a monument).
     pub fn group(&mut self, t: Transform) -> Group {
         self.groups.push(t);
@@ -85,7 +236,14 @@ impl<'a> CityBuilder<'a> {
     }
 
     fn world(&self, group: Group, t: Transform) -> Transform {
-        self.groups[group.0].mul_transform(t)
+        let mut world = self.groups[group.0].mul_transform(t);
+        if self.yaw != 0.0 || self.scale != 1.0 {
+            world.translation = self.placed_point(world.translation);
+            world.rotation = Quat::from_rotation_y(self.yaw) * world.rotation;
+            world.scale *= self.scale;
+        }
+        world.translation += Vec3::new(self.shift.x, self.lift, self.shift.y);
+        world
     }
 
     /// A shape outlined in ink.
@@ -145,6 +303,12 @@ impl<'a> CityBuilder<'a> {
         }
     }
 
+    /// Places a model in a group, moved, turned and scaled by `t`.
+    pub fn model_at(&mut self, group: Group, model: Model, t: Transform) {
+        let world = self.world(group, t);
+        self.canvas.model(model, world);
+    }
+
     /// Places a Blender model in a group.
     pub fn model(&mut self, group: Group, model: Model) {
         let world = self.world(group, Transform::IDENTITY);
@@ -161,20 +325,29 @@ impl<'a> CityBuilder<'a> {
     /// A place where a bird can stand, `at` given in `group` coordinates: on a surface the models
     /// draw, as the colliders don't know their tops.
     pub fn perch(&mut self, group: Group, at: Vec3) {
-        let world = self.groups[group.0].transform_point(at);
+        let world = self.placed_point(self.groups[group.0].transform_point(at))
+            + Vec3::new(self.shift.x, self.lift, self.shift.y);
         self.perches.push(world);
     }
 
     pub fn solid(&mut self, center: Vec2, half: Vec2) {
-        self.solids.push(Solid::Box { center, half });
+        self.solids.push(Solid::Box {
+            center: self.placed(center) + self.shift,
+            half: half * self.scale,
+            base: self.lift,
+            yaw: self.yaw,
+            float: self.elevation,
+        });
     }
 
     /// A box obstacle anywhere in space, `center` given in `group` coordinates.
     pub fn solid_block(&mut self, group: Group, center: Vec3, size: Vec3) {
-        let world = self.groups[group.0].transform_point(center);
+        let world = self.placed_point(self.groups[group.0].transform_point(center))
+            + Vec3::new(self.shift.x, self.lift, self.shift.y);
         self.solids.push(Solid::Block {
             center: world,
-            size,
+            size: size * self.scale,
+            yaw: self.yaw,
         });
     }
 
@@ -189,6 +362,10 @@ impl<'a> CityBuilder<'a> {
             high,
         } = size;
         debug_assert!(rises.x == 0.0 || rises.y == 0.0, "ramps rise along an axis");
+        debug_assert!(
+            self.yaw == 0.0 && self.scale == 1.0,
+            "a ramp can't be turned or scaled with its element"
+        );
         let shape = Shape::Ramp {
             length,
             width,
@@ -202,21 +379,35 @@ impl<'a> CityBuilder<'a> {
         let along = rises.abs();
         let half = (along * length + along.perp().abs() * width) / 2.0;
         self.solids.push(Solid::Ramp {
-            center,
+            center: center + self.shift,
             half,
             low,
             high,
             rises,
+            base: self.lift,
+            float: self.elevation,
         });
     }
 
     /// A round obstacle (fountain basin, tree trunk, lamp post).
     pub fn round_solid(&mut self, center: Vec2, radius: f32) {
-        self.solids.push(Solid::Cylinder { center, radius });
+        self.solids.push(Solid::Cylinder {
+            center: self.placed(center) + self.shift,
+            radius: radius * self.scale,
+            base: self.lift,
+            float: self.elevation,
+        });
     }
 
     pub fn light(&mut self, group: Group, intensity: f32, range: f32, t: Transform) {
         let world = self.world(group, t);
         self.canvas.light(world, intensity, range);
     }
+}
+
+/// A vector of the ground plane (x, z) turned by `yaw` radians around the vertical axis, the way
+/// `Quat::from_rotation_y(yaw)` turns it.
+pub fn turn_by(v: Vec2, yaw: f32) -> Vec2 {
+    let (sin, cos) = yaw.sin_cos();
+    Vec2::new(v.x * cos + v.y * sin, -v.x * sin + v.y * cos)
 }

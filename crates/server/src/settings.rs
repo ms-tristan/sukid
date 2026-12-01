@@ -3,6 +3,7 @@ use bevy::prelude::*;
 use core::net::SocketAddr;
 use lightyear::netcode::{Key, PRIVATE_KEY_BYTES, generate_key};
 use sukid_shared::map::Map;
+use sukid_shared::pack::Asset;
 
 /// Environment variable holding the netcode private key, as 64 hexadecimal characters.
 pub const PRIVATE_KEY_ENV: &str = "SUKID_PRIVATE_KEY";
@@ -26,6 +27,8 @@ pub struct ServerSettings {
     pub npcs: Population,
     /// The map the server runs, and sends to every client.
     pub map: Map,
+    /// What the map brings along (models, textures): sent to every client with it.
+    pub assets: Vec<Asset>,
 }
 
 impl ServerSettings {
@@ -103,6 +106,7 @@ mod tests {
             private_key: [0xab; PRIVATE_KEY_BYTES],
             npcs: Population::none(),
             map: Map::empty(Vec2::splat(10.0)),
+            assets: Vec::new(),
         };
         assert!(!format!("{settings:?}").contains("171"));
     }

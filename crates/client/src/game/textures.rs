@@ -7,8 +7,10 @@
 //! computed here once a texture is loaded.
 
 use bevy::asset::AssetEvent;
+use bevy::asset::RenderAssetUsages;
 use bevy::image::{
-    ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor,
+    CompressedImageFormats, ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler,
+    ImageSamplerDescriptor, ImageType,
 };
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
@@ -25,6 +27,8 @@ pub(super) enum Texture {
     Cobbles,
     Flagstones,
     Foliage,
+    Dirt,
+    Sand,
     Bark,
     Iron,
     Canvas,
@@ -52,7 +56,7 @@ pub(super) enum Texture {
 }
 
 impl Texture {
-    const ALL: [Self; 24] = [
+    const ALL: [Self; 26] = [
         Self::Stone,
         Self::Plaster,
         Self::Wood,
@@ -62,6 +66,8 @@ impl Texture {
         Self::Cobbles,
         Self::Flagstones,
         Self::Foliage,
+        Self::Dirt,
+        Self::Sand,
         Self::Bark,
         Self::Iron,
         Self::Canvas,
@@ -91,6 +97,8 @@ impl Texture {
             Self::Cobbles => "textures/cobbles.png",
             Self::Flagstones => "textures/flagstones.png",
             Self::Foliage => "textures/foliage.png",
+            Self::Dirt => "textures/dirt.png",
+            Self::Sand => "textures/sand.png",
             Self::Bark => "textures/bark.png",
             Self::Iron => "textures/iron.png",
             Self::Canvas => "textures/canvas.png",
@@ -118,7 +126,7 @@ impl Texture {
             Self::Slate | Self::Tile => 2.0,
             Self::Cobbles => 2.5,
             Self::Flagstones => 4.0,
-            Self::Foliage => 2.0,
+            Self::Foliage | Self::Dirt | Self::Sand => 2.0,
             Self::Iron => 1.0,
             Self::Canvas => 2.0,
             Self::Window => 1.0,
@@ -182,6 +190,30 @@ impl FromWorld for TextureLibrary {
             .collect();
         Self(textures)
     }
+}
+
+/// An image of a map's own, from the bytes of a PNG file: sampled like the game's textures, with
+/// their mip levels. `None` if it is not a PNG, or not one the game can draw.
+pub(super) fn image_from_png(bytes: &[u8]) -> Option<Image> {
+    let mut image = Image::from_buffer(
+        bytes,
+        ImageType::Extension("png"),
+        CompressedImageFormats::NONE,
+        true,
+        ImageSampler::Descriptor(sampler()),
+        RenderAssetUsages::default(),
+    )
+    .ok()?;
+    if !matches!(
+        image.texture_descriptor.format,
+        TextureFormat::Rgba8UnormSrgb | TextureFormat::Rgba8Unorm
+    ) {
+        return None;
+    }
+    let (data, levels) = with_mip_levels(image.data.as_deref()?, image.size());
+    image.data = Some(data);
+    image.texture_descriptor.mip_level_count = levels;
+    Some(image)
 }
 
 /// Repeating, bilinear, nearest mip level.

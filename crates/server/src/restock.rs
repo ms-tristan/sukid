@@ -7,7 +7,7 @@ use lightyear::prelude::{LocalTimeline, Tick};
 use sukid_shared::config::TICK_RATE_HZ;
 use sukid_shared::life::Life;
 use sukid_shared::player;
-use sukid_shared::props::PropKind;
+use sukid_shared::props::{PropKind, PropScale};
 use sukid_shared::protocol::{PlayerId, Position};
 
 /// How long what was used up takes to come back, in ticks (30 seconds).
@@ -27,6 +27,7 @@ pub(crate) struct Restocks {
     kind: PropKind,
     position: Vec3,
     orientation: Quat,
+    scale: f32,
 }
 
 impl Restocks {
@@ -37,12 +38,14 @@ impl Restocks {
             kind: spawn.kind,
             position: spawn.position,
             orientation: spawn.orientation,
+            scale: spawn.scale,
         })
     }
 
     fn spawn(self) -> PropSpawn {
         PropSpawn {
             orientation: self.orientation,
+            scale: self.scale,
             ..PropSpawn::new(self.kind, self.position)
         }
     }
@@ -70,7 +73,7 @@ fn bring_back(
     timeline: Res<LocalTimeline>,
     mut restocking: ResMut<Restocking>,
     players: Query<(&Position, &Life), With<PlayerId>>,
-    props: Query<(&PropKind, &Position), Without<PlayerId>>,
+    props: Query<(&PropKind, Option<&PropScale>, &Position), Without<PlayerId>>,
     mut commands: Commands,
 ) {
     let now = timeline.tick();
@@ -78,15 +81,16 @@ fn bring_back(
         return;
     }
     for (tick, restocks) in core::mem::take(&mut restocking.0) {
-        let radius = restocks.kind.definition().shape.bounding_radius();
+        let radius = restocks.kind.definition().shape.bounding_radius() * restocks.scale;
         let occupied = || {
             let player_there = players.iter().any(|(feet, life)| {
                 let distance = feet.xz().distance(restocks.position.xz());
                 life.is_alive() && distance < radius + player::RADIUS
             });
             player_there
-                || props.iter().any(|(kind, position)| {
-                    let reach = radius + kind.definition().shape.bounding_radius();
+                || props.iter().any(|(kind, scale, position)| {
+                    let scale = scale.map_or(1.0, |scale| scale.0);
+                    let reach = radius + kind.definition().shape.bounding_radius() * scale;
                     position.distance(restocks.position) < reach
                 })
         };

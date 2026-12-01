@@ -9,13 +9,14 @@ use crate::aim::{Aim, Aiming};
 use crate::chat::{ChatChannel, ChatLine, SendChat};
 use crate::emotes::{Emote, PlayEmote};
 use crate::explosions::{EventChannel, Explosion};
+use crate::hits::HitConfirmed;
 use crate::inventory::{HotbarSlot, Inventory, SelectedSlot};
 use crate::items::{LastUse, Trigger};
 use crate::life::Life;
 use crate::names::PlayerName;
 use crate::npc::{Activity, Npc, Pats};
 use crate::player;
-use crate::props::{Grabbed, PropKind};
+use crate::props::{Grabbed, PropKind, PropScale};
 use crate::ragdoll::Corpse;
 use crate::voice::{VoiceChannel, VoiceFrame, VoicePacket};
 use bevy::curve::{Curve, Ease, FunctionCurve, Interval};
@@ -112,6 +113,7 @@ impl Plugin for ProtocolPlugin {
 
         // Props are simulated by the server alone: every client interpolates them.
         app.component::<PropKind>().replicate_once();
+        app.component::<PropScale>().replicate_once();
         app.component::<Orientation>()
             .replicate()
             .add_linear_interpolation();
@@ -139,6 +141,8 @@ impl Plugin for ProtocolPlugin {
         })
         .add_direction(NetworkDirection::ServerToClient);
         app.register_message::<Explosion>()
+            .add_direction(NetworkDirection::ServerToClient);
+        app.register_message::<HitConfirmed>()
             .add_direction(NetworkDirection::ServerToClient);
 
         // What players say to each other. Chat lines and emote requests must all arrive, in order.

@@ -4,7 +4,7 @@
 //! is. The grabbed prop says who grabs it ([`Grabbed`]): that's the only state there is.
 
 use crate::players::{JustPressed, PlayerActionSystems};
-use avian3d::prelude::{Collider, Forces, ReadRigidBodyForces, WriteRigidBodyForces};
+use avian3d::prelude::{Collider, ComputedMass, Forces, ReadRigidBodyForces, WriteRigidBodyForces};
 use bevy::prelude::*;
 use lightyear::prelude::PeerId;
 use lightyear::prelude::input::native::ActionState;
@@ -106,11 +106,11 @@ type Holders<'w, 's> = Query<
 >;
 
 fn pull_grabbed_props(
-    mut props: Query<(Entity, &PropKind, &Grabbed, Forces)>,
+    mut props: Query<(Entity, &Grabbed, Forces, &ComputedMass)>,
     players: Holders,
     mut commands: Commands,
 ) {
-    for (entity, kind, grabbed, mut forces) in &mut props {
+    for (entity, grabbed, mut forces, mass) in &mut props {
         let holder = held_by(grabbed.by, &players);
         let Some((eye, direction)) =
             holder.filter(|(eye, _)| eye.distance(forces.position()) <= SLIP_DISTANCE)
@@ -119,7 +119,7 @@ fn pull_grabbed_props(
             continue;
         };
         let offset = eye + direction * grabbed.distance - forces.position();
-        let force = pull_force(kind.definition().mass, offset, forces.linear_velocity());
+        let force = pull_force(mass.value(), offset, forces.linear_velocity());
         forces.apply_force(force);
         let slowdown = -forces.angular_velocity() / SPIN_TIME;
         forces.apply_angular_acceleration(slowdown);

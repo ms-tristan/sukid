@@ -10,7 +10,7 @@ use super::npcs::CreatureModels;
 use super::players::{Hand, PlayerVisuals};
 use crate::AppState;
 use bevy::prelude::*;
-use sukid_shared::props::{Grabbed, PropKind, PropShape};
+use sukid_shared::props::{Grabbed, PropKind, PropScale, PropShape};
 use sukid_shared::protocol::{Orientation, PlayerId, Position};
 use sukid_shared::ragdoll::{BodyPart, Corpse, HumanPart, Remains};
 
@@ -35,17 +35,27 @@ pub(super) fn plugin(app: &mut App) {
 /// little after being spawned, when the interpolation timeline reaches it).
 fn spawn_visuals(
     props: Query<
-        (Entity, &PropKind, &Position, &Orientation, Option<&Corpse>),
+        (
+            Entity,
+            &PropKind,
+            &Position,
+            &Orientation,
+            Option<&PropScale>,
+            Option<&Corpse>,
+        ),
         Without<PropVisuals>,
     >,
     models: Res<Models>,
     creatures: Res<CreatureModels>,
     mut commands: Commands,
 ) {
-    for (entity, kind, position, orientation, corpse) in &props {
+    for (entity, kind, position, orientation, scale, corpse) in &props {
+        let scale = scale.map_or(1.0, |scale| scale.0);
         commands.entity(entity).insert((
             PropVisuals,
-            Transform::from_translation(position.0).with_rotation(orientation.0),
+            Transform::from_translation(position.0)
+                .with_rotation(orientation.0)
+                .with_scale(Vec3::splat(scale)),
             Visibility::default(),
         ));
         // A body gets one shadow, under its trunk, not one per limb.
@@ -53,7 +63,7 @@ fn spawn_visuals(
             if *part != part.skeleton().root() && *part != BodyPart::Human(HumanPart::Torso));
         if !shadowless {
             commands.entity(entity).insert(BlobShadow {
-                radius: shadow_radius(*kind),
+                radius: shadow_radius(*kind) * scale,
             });
         }
         // An animal's body is drawn part by part; a human one with the character's model (see
@@ -83,10 +93,21 @@ fn shadow_radius(kind: PropKind) -> f32 {
     }
 }
 
-fn sync_transforms(mut props: Query<(&Position, &Orientation, &mut Transform), With<PropVisuals>>) {
-    for (position, orientation, mut transform) in &mut props {
-        // Interpolation writes the state on every frame, even of props at rest.
-        transform.set_if_neq(Transform::from_translation(position.0).with_rotation(orientation.0));
+fn sync_transforms(
+    mut props: Query<
+        (&Position, &Orientation, Option<&PropScale>, &mut Transform),
+        With<PropVisuals>,
+    >,
+) {
+    for (position, orientation, scale, mut transform) in &mut props {
+        // Interpolation writes the state on every frame, even of props at rest. The scale may
+        // arrive a little after the prop does.
+        let scale = scale.map_or(1.0, |scale| scale.0);
+        transform.set_if_neq(
+            Transform::from_translation(position.0)
+                .with_rotation(orientation.0)
+                .with_scale(Vec3::splat(scale)),
+        );
     }
 }
 

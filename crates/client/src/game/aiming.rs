@@ -11,6 +11,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::math::ops;
 use bevy::prelude::*;
 use sukid_shared::aim::Aim;
+use sukid_shared::arena::Arena;
 use sukid_shared::life::Life;
 use sukid_shared::npc::{NpcCaster, NpcHit, petted};
 use sukid_shared::obstacles;
@@ -36,7 +37,12 @@ pub(super) enum Target {
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Target>();
-    app.add_systems(Update, find_target.run_if(in_state(AppState::InGame)));
+    app.add_systems(
+        Update,
+        find_target
+            .run_if(in_state(AppState::InGame))
+            .run_if(resource_exists::<Arena>),
+    );
 }
 
 fn find_target(aiming: Aiming, mut target: ResMut<Target>) {

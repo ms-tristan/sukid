@@ -20,10 +20,12 @@ use lightyear::prelude::client::*;
 use lightyear::prelude::input::native::InputMarker;
 use lightyear::prelude::*;
 use std::io;
+use std::sync::Arc;
 use sukid_shared::auth::{self, DenyReason, HANDSHAKE_TIMEOUT, TokenRequest, TokenResponse};
 use sukid_shared::config::{DEFAULT_PORT, PROTOCOL_ID};
-use sukid_shared::map::{LoadMap, Map, MapError};
+use sukid_shared::map::LoadMap;
 use sukid_shared::names::PlayerName;
+use sukid_shared::pack::{MapAssets, MapPack, PackError};
 use sukid_shared::protocol::{PlayerId, PlayerInput};
 
 /// The address of a game server. As a resource: the server proposed in the menu.
@@ -93,7 +95,7 @@ pub enum JoinError {
     #[error("The server sent an invalid connect token")]
     InvalidToken,
     #[error("The server runs a broken map ({0})")]
-    InvalidMap(MapError),
+    InvalidMap(PackError),
 }
 
 pub(crate) struct ConnectionPlugin {
@@ -128,11 +130,12 @@ impl Plugin for ConnectionPlugin {
 #[derive(Component)]
 struct PendingToken(Task<Result<Ticket, JoinError>>);
 
-/// A connect token, the address of the game server it was issued for, and the map it runs.
+/// A connect token, the address of the game server it was issued for, and the map it runs with
+/// its assets.
 struct Ticket {
     token: ConnectToken,
     server_addr: SocketAddr,
-    map: Map,
+    pack: MapPack,
 }
 
 fn join(
@@ -195,7 +198,8 @@ fn finish_token_request(
         ) {
             Ok(netcode) => {
                 // Before the first tick: what the server simulates, the client predicts.
-                commands.queue(LoadMap(ticket.map));
+                commands.insert_resource(MapAssets(Arc::new(ticket.pack.assets)));
+                commands.queue(LoadMap(ticket.pack.map));
                 commands
                     .entity(client)
                     .insert((netcode, LocalAddr(unspecified_addr(ticket.server_addr))));
@@ -302,16 +306,18 @@ async fn request_token(server: ServerAddress, name: PlayerName) -> Result<Ticket
     .await
     .map_err(JoinError::Handshake)?;
     match response {
-        TokenResponse::Granted { connect_token, map }
-            if connect_token.len() == CONNECT_TOKEN_BYTES =>
-        {
+        TokenResponse::Granted { connect_token } if connect_token.len() == CONNECT_TOKEN_BYTES => {
             let token = ConnectToken::try_from_bytes(&connect_token)
                 .map_err(|_| JoinError::InvalidToken)?;
-            map.check().map_err(JoinError::InvalidMap)?;
+            // The map follows the token: it can be big (assets), so it has its own time.
+            let bytes = auth::with_timeout(auth::PACK_TIMEOUT, auth::receive_blob(&mut stream))
+                .await
+                .map_err(JoinError::Handshake)?;
+            let pack = MapPack::from_bytes(&bytes).map_err(JoinError::InvalidMap)?;
             Ok(Ticket {
                 token,
                 server_addr,
-                map,
+                pack,
             })
         }
         TokenResponse::Granted { .. } => Err(JoinError::InvalidToken),

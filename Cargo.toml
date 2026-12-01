@@ -14,12 +14,16 @@ publish = false
 [workspace.dependencies]
 sukid_shared = { path = "crates/shared" }
 sukid_server = { path = "crates/server" }
+sukid_client = { path = "crates/client" }
 
 # Each crate enables only the features it needs: the server must stay headless.
 bevy = { version = "0.20.1", default-features = false }
 lightyear = { version = "0.31.0", default-features = false, features = ["std"] }
 
 async-io = "2.6"
+# The editor's panels: an immediate-mode interface is the quickest way to a tool.
+# `default_fonts`: without them egui draws no text at all.
+bevy_egui = { version = "0.43.1", default-features = false, features = ["render", "default_fonts"] }
 async-net = "2.0"
 # Physics. Headless: no debug rendering, mesh colliders or picking. `enhanced-determinism` makes the
 # collision queries that client-side prediction relies on give the same result on every platform.
@@ -32,6 +36,10 @@ clap = { version = "4.5", features = ["derive", "env"] }
 ctrlc = "3.4"
 dirs = "7.0"
 futures-lite = "2.6"
+# Reads the models a map brings (positions, normals, colors: nothing that draws).
+gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
+# Deflate for the map files (pure Rust, no C library).
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 postcard = { version = "1.1", default-features = false, features = ["use-std"] }
 rand = "0.10"
 ron = "0.12"

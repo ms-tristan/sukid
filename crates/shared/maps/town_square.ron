@@ -12,6 +12,7 @@
     ],
     elements: [
         Ground,
+        Plaza,
         Row(start: (-56.0, -63.0), end: (-92.0, -63.0), facing: (0.0, 1.0)),
         Row(start: (-80.0, -12.0), end: (-80.0, -63.0), facing: (1.0, 0.0)),
         Row(start: (-12.0, -128.0), end: (-12.0, -220.0), facing: (1.0, 0.0)),
@@ -38,7 +39,7 @@
         Fountain(center: (30.0, 0.0)),
         Stall(at: (-21.0, 24.0), awning: Red),
         Stall(at: (-15.0, 24.0), awning: Ochre),
-        Stall(at: (-9.0, 24.0), awning: Red),
+        Stall(at: (-3.0, 31.0), awning: Red),
         Stall(at: (9.0, 24.0), awning: Ochre),
         Stall(at: (15.0, 24.0), awning: Red),
         Stall(at: (21.0, 24.0), awning: Ochre),
@@ -221,4 +222,6 @@
         (kind: HeavyCrate, position: (-46.7, 4.15, -18.2), yaw: 0.0),
         (kind: Barrel, position: (-46.6, 4.1, -19.5), yaw: 0.0),
     ],
+    creatures: [],
+    terrain: None,
 )

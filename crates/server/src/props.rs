@@ -2,17 +2,18 @@
 
 use crate::players::{Motion, PlayerActionSystems};
 use avian3d::prelude::{
-    AngularDamping, AngularVelocity, Collider, ColliderDensity, Forces, Friction, LinearDamping,
-    LinearVelocity, MaxAngularSpeed, MaxLinearSpeed, Position as BodyPosition, ReadRigidBodyForces,
-    Restitution, RigidBody, Rotation as BodyRotation, WriteRigidBodyForces,
+    AngularDamping, AngularVelocity, Collider, ColliderDensity, ComputedMass, Forces, Friction,
+    LinearDamping, LinearVelocity, MaxAngularSpeed, MaxLinearSpeed, Position as BodyPosition,
+    ReadRigidBodyForces, Restitution, RigidBody, Rotation as BodyRotation, WriteRigidBodyForces,
 };
 use bevy::prelude::*;
 use lightyear::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::life::Life;
+use sukid_shared::map::Placement;
 use sukid_shared::obstacles::Obstacle;
 use sukid_shared::player::{HEIGHT, STRENGTH};
-use sukid_shared::props::{Grabbed, PlayerContact, PropKind};
+use sukid_shared::props::{Grabbed, PlayerContact, PropKind, PropScale, collider_radius};
 use sukid_shared::protocol::{Orientation, PlayerId, Position, Stance};
 
 /// Speed limits keep the simulation stable, whatever happens to the props.
@@ -39,9 +40,21 @@ pub(crate) struct PropSpawn {
     pub orientation: Quat,
     pub velocity: Vec3,
     pub angular_velocity: Vec3,
+    /// How many times bigger than its definition it is.
+    pub scale: f32,
 }
 
 impl PropSpawn {
+    /// A prop of the map, as its pose and its scale say, at rest: the one way a placement becomes
+    /// a body, so that no part of it is forgotten.
+    pub fn of(placement: &Placement) -> Self {
+        Self {
+            orientation: placement.orientation(),
+            scale: placement.pose.scale,
+            ..Self::new(placement.kind, placement.pose.position)
+        }
+    }
+
     /// A prop at rest.
     pub fn new(kind: PropKind, position: Vec3) -> Self {
         Self {
@@ -50,6 +63,7 @@ impl PropSpawn {
             orientation: Quat::IDENTITY,
             velocity: Vec3::ZERO,
             angular_velocity: Vec3::ZERO,
+            scale: 1.0,
         }
     }
 
@@ -58,6 +72,7 @@ impl PropSpawn {
         (
             Name::new(definition.label),
             self.kind,
+            PropScale(self.scale),
             (
                 Position(self.position),
                 Orientation(self.orientation),
@@ -71,7 +86,8 @@ impl PropSpawn {
                 BodyRotation(self.orientation),
                 LinearVelocity(self.velocity),
                 AngularVelocity(self.angular_velocity),
-                // Unlike an explicit mass, the density also gives the right angular inertia.
+                // Unlike an explicit mass, the density also gives the right angular inertia, and
+                // it keeps a scaled prop as dense as it was: bigger means heavier.
                 ColliderDensity(definition.mass / definition.shape.volume()),
                 Friction::new(definition.friction),
                 Restitution::new(definition.restitution),
@@ -97,14 +113,14 @@ fn push_props(
         &Collider,
         Option<&Grabbed>,
         Forces,
+        &ComputedMass,
     )>,
 ) {
-    for (kind, position, orientation, collider, grabbed, mut forces) in &mut props {
+    for (kind, position, orientation, collider, grabbed, mut forces, mass) in &mut props {
         if kind.player_contact() != PlayerContact::Pushed {
             continue;
         }
-        let definition = kind.definition();
-        let reach = definition.shape.bounding_radius() + HEIGHT;
+        let reach = collider_radius(collider) + HEIGHT;
         let obstacle = Obstacle {
             collider,
             position: position.0,
@@ -124,7 +140,7 @@ fn push_props(
             let speed = motion.velocity.dot(away).max(0.0) + contact.penetration * SEPARATION_RATE;
             let missing = speed - forces.linear_velocity().dot(away);
             if missing > 0.0 {
-                let impulse = (missing * definition.mass).min(STRENGTH * time.delta_secs());
+                let impulse = (missing * mass.value()).min(STRENGTH * time.delta_secs());
                 forces.apply_linear_impulse(away * impulse);
             }
         }
@@ -300,5 +316,18 @@ mod tests {
         assert!(!is_inside(arena, Vec3::NEG_Y));
         assert!(!is_inside(arena, Vec3::NAN));
         assert!(!is_inside(arena, Vec3::INFINITY));
+    }
+
+    #[test]
+    fn a_placement_becomes_a_body_with_all_it_says() {
+        let mut placement = Placement::new(PropKind::Crate, Vec3::new(1.0, 2.0, 3.0), 0.7);
+        placement.pose.pitch = 0.3;
+        placement.pose.roll = -0.2;
+        placement.pose.scale = 2.5;
+        let spawn = PropSpawn::of(&placement);
+        assert_eq!(spawn.kind, PropKind::Crate);
+        assert_eq!(spawn.position, placement.pose.position);
+        assert!(spawn.orientation.angle_between(placement.orientation()) < 1e-6);
+        assert_eq!(spawn.scale, 2.5);
     }
 }

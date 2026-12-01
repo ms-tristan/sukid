@@ -1,4 +1,5 @@
-//! The ground: the road everywhere, the slightly raised square with its single stone inlay, and puddles; and the invisible walls at the ends of the avenues.
+//! The ground: the road everywhere and the relief of the terrain; the slightly raised square with
+//! its single stone inlay, and puddles; and the invisible walls at the ends of the avenues.
 
 use std::f32::consts::FRAC_PI_2;
 
@@ -14,9 +15,24 @@ pub struct Ground;
 
 impl Build for Ground {
     fn build(&self, b: &mut CityBuilder) {
-        let g = Group::WORLD;
         let road = Shape::Cuboid(Vec3::new(1600.0, 1.0, 1600.0));
-        b.flat_shape(g, Paint::Road, road, Transform::from_xyz(0.0, -0.5, 0.0));
+        b.flat_shape(
+            Group::WORLD,
+            Paint::Road,
+            road,
+            Transform::from_xyz(0.0, -0.5, 0.0),
+        );
+        b.terrain();
+    }
+}
+
+/// The raised square of the town square, with its inlays, and the puddles around it: laid out for
+/// that map, at the lowest ground.
+pub struct Plaza;
+
+impl Build for Plaza {
+    fn build(&self, b: &mut CityBuilder) {
+        let g = Group::WORLD;
         b.block(
             g,
             Paint::Square,

@@ -8,8 +8,9 @@
 //! - [`props`]: the physical objects of the world. Only the server simulates them. Some are
 //!   [`pickups`]; red barrels go off in [`explosions`].
 //! - [`npc`]: the creatures of the city (pigeons, cats, zombies). Only the server simulates them.
-//! - [`map`]: what the world is made of, as data: the [`city`] and the props lying around. Its
-//!   [`arena`] is what the rules collide with.
+//! - [`map`]: what the world is made of, as data: the [`city`], its [`terrain`], the props lying
+//!   around and where creatures start. Its [`arena`] is what the rules collide with.
+//! - [`hits`]: the server tells a shooter that a shot hurt someone, for the hitmarker.
 //! - [`life`] and [`ragdoll`]: damage, deaths, and the bodies the dead leave.
 //! - [`names`], [`chat`], [`emotes`] and [`voice`]: how players call themselves and talk to each
 //!   other.
@@ -28,20 +29,25 @@ pub mod config;
 pub mod discovery;
 pub mod emotes;
 pub mod explosions;
+pub mod hits;
 pub mod inventory;
 pub mod items;
 pub mod jump;
 pub mod life;
 pub mod map;
+pub mod model;
 pub mod names;
 pub mod npc;
 pub mod obstacles;
+pub mod pack;
 pub mod pickups;
 pub mod player;
+pub mod pose;
 pub mod props;
 pub mod protocol;
 pub mod ragdoll;
 pub mod slide;
+pub mod terrain;
 pub mod voice;
 
 use bevy::prelude::*;

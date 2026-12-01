@@ -18,7 +18,9 @@ lightyear = { workspace = true, features = [
   "input_native",
 ] }
 async-io.workspace = true
+flate2.workspace = true
 futures-lite.workspace = true
+gltf.workspace = true
 postcard.workspace = true
 ron.workspace = true
 serde.workspace = true

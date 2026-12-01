@@ -62,8 +62,20 @@ impl CreatureModels {
     /// Adds the model of a part of `npc`'s body to `parent`, posed as the part is (its rest pose
     /// at the parent's origin). Nothing for a body drawn otherwise.
     pub fn attach(&self, commands: &mut Commands, parent: Entity, part: BodyPart, npc: Npc) {
+        self.attach_styled(commands, parent, part, npc, &ModelStyle::default());
+    }
+
+    /// The same, drawn as `style` says.
+    pub fn attach_styled(
+        &self,
+        commands: &mut Commands,
+        parent: Entity,
+        part: BodyPart,
+        npc: Npc,
+        style: &ModelStyle,
+    ) {
         if let Some(parts) = self.0.get(&(part, npc.variant)) {
-            models::attach(commands, parent, parts, &ModelStyle::default());
+            models::attach(commands, parent, parts, style);
         }
     }
 }

@@ -11,6 +11,7 @@ use lightyear::prelude::*;
 use std::io;
 use sukid_shared::config::{PROTOCOL_ID, TICK_DURATION};
 use sukid_shared::map::Map;
+use sukid_shared::pack::MapPack;
 
 /// How often the server sends replication updates: every 2 ticks (32 Hz).
 ///
@@ -58,7 +59,19 @@ fn start(
             return;
         }
     };
-    let issuer = TokenIssuer::new(settings.private_key, addr, map.clone());
+    let pack = MapPack {
+        map: map.clone(),
+        assets: settings.assets.clone(),
+    };
+    let bytes = match pack.to_bytes() {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            error!("Cannot pack the map: {error}");
+            exit.write(AppExit::error());
+            return;
+        }
+    };
+    let issuer = TokenIssuer::new(settings.private_key, addr, bytes);
     commands.insert_resource(TokenEndpoint(
         IoTaskPool::get().spawn(auth::serve(listener, issuer)),
     ));

@@ -4,6 +4,7 @@
 use bevy::prelude::*;
 use core::time::Duration;
 use sukid_shared::city::DROP_TOWER_TOP;
+use sukid_shared::hits::Outcome;
 use sukid_shared::inventory::Inventory;
 use sukid_shared::items::ItemKind;
 use sukid_shared::life::{DeathCause, Life};
@@ -104,6 +105,55 @@ fn players_are_hurt_die_and_come_back() {
             .is_some_and(|(_, predicted, _)| predicted.distance(spawn) < 0.02)
     });
     assert_eq!(parts(&mut harness, Some(b)), Skeleton::Human.parts().len());
+}
+
+#[test]
+fn the_shooter_is_told_when_a_shot_hurts_and_when_it_kills() {
+    let mut harness = Harness::new();
+    let (a, peer_a) = harness.join();
+    let (b, peer_b) = harness.join();
+    harness.run_for(Duration::from_secs(1));
+    let (entity, _) = harness.server_player(peer_a).unwrap();
+    let mut inventory = Inventory::default();
+    inventory.insert(ItemKind::Pistol, slot(0));
+    harness
+        .server
+        .world_mut()
+        .entity_mut(entity)
+        .insert(inventory);
+    harness.run_until("A to hold the pistol", |h| {
+        h.held_item(Some(a), peer_a) == Some(ItemKind::Pistol)
+    });
+    let target = Vec3::new(20.0, 0.0, -25.0);
+    harness.teleport(a, peer_a, Vec3::new(20.0, 0.0, -20.0));
+    harness.teleport(b, peer_b, target);
+    let chest = target.with_y(harness.arena().ground(target) + 1.0);
+    let aim = harness.aiming_at(a, peer_a, chest);
+    assert!(harness.hit_confirmations(a).is_empty());
+
+    // A shot into the sky hurts no one: nothing to confirm.
+    let sky = harness.aiming_at(a, peer_a, Vec3::new(20.0, 60.0, -15.0));
+    harness.press(a, sky, Actions::USE);
+    harness.run_for(Duration::from_millis(300));
+    assert!(harness.hit_confirmations(a).is_empty());
+
+    // Each shot into B's chest is confirmed to A as a hit, and the last one, which kills, as such.
+    let shots = (MAX_HEALTH / ItemKind::Pistol.definition().usage.damage).ceil() as usize;
+    for _ in 0..shots {
+        harness.press(a, aim, Actions::USE);
+    }
+    harness.run_until("A to be told about every shot", |h| {
+        h.hit_confirmations(a).len() == shots
+    });
+    let outcomes: Vec<Outcome> = harness
+        .hit_confirmations(a)
+        .iter()
+        .map(|hit| hit.outcome)
+        .collect();
+    assert!(outcomes[..shots - 1].iter().all(|o| *o == Outcome::Hurt));
+    assert_eq!(outcomes[shots - 1], Outcome::Killed);
+    // B was only on the receiving end: it isn't told anything.
+    assert!(harness.hit_confirmations(b).is_empty());
 }
 
 #[test]

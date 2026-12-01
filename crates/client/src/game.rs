@@ -18,9 +18,11 @@ mod emotes;
 mod gestures;
 mod grips;
 mod held_items;
+mod hitmarker;
 mod hotbar;
 mod hud;
 mod impact_sounds;
+mod imported;
 mod input;
 mod item_icons;
 mod item_wheel;
@@ -33,6 +35,7 @@ mod players;
 mod props;
 mod render;
 mod rumble;
+pub mod scene;
 mod textures;
 mod voice;
 mod world;
@@ -99,6 +102,7 @@ pub(crate) fn plugin(app: &mut App) {
         input::plugin,
         hud::plugin,
         crosshair::plugin,
+        hitmarker::plugin,
         item_icons::plugin,
         item_wheel::plugin,
         hotbar::plugin,

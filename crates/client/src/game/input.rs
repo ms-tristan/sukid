@@ -13,6 +13,7 @@ use bevy::math::ops;
 use bevy::prelude::*;
 use lightyear::prelude::client::input::InputSystems;
 use lightyear::prelude::input::native::{ActionState, InputMarker};
+use sukid_shared::arena::Arena;
 use sukid_shared::life::Life;
 use sukid_shared::protocol::{Actions, PlayerInput};
 
@@ -28,7 +29,11 @@ pub(super) fn plugin(app: &mut App) {
     app.add_systems(OnEnter(GameState::Playing), ignore_held_pad_buttons);
     app.add_systems(
         FixedPreUpdate,
-        (stand_up_the_dead, write_input)
+        // The aim looks for props in the arena, which only a map gives: not in the menus.
+        (
+            stand_up_the_dead,
+            write_input.run_if(resource_exists::<Arena>),
+        )
             .chain()
             .in_set(InputSystems::WriteClientInputs),
     );

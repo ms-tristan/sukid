@@ -24,6 +24,7 @@ fn server_answers_probes() {
             npcs: Population::none(),
             // Nothing to see: only the network matters here.
             map: Map::empty(Vec2::splat(10.0)),
+            assets: Vec::new(),
         },
     });
     server.finish();

@@ -177,3 +177,58 @@ fn heavy_props_block_players_as_predicted() {
     let pushed = harness.server_prop(ball);
     assert!(pushed.x < start.x - 0.5, "{start} -> {pushed}");
 }
+
+#[test]
+fn a_prop_the_map_scales_and_tips_is_so_for_everyone() {
+    use avian3d::prelude::{Collider, ComputedMass};
+    use sukid_shared::map::{Map, Placement};
+    use sukid_shared::props::{PropScale, collider_radius};
+
+    let mut big = Placement::new(PropKind::Crate, Vec3::new(20.0, 5.0, 0.0), 0.0);
+    big.pose.scale = 3.0;
+    big.pose.pitch = core::f32::consts::FRAC_PI_2;
+    let normal = Placement::new(PropKind::Crate, Vec3::new(-20.0, 5.0, 0.0), 0.0);
+    let mut map = Map::empty(Vec2::splat(60.0));
+    map.props = vec![big, normal];
+    let mut harness = Harness::with_map(map);
+    let (a, _) = harness.join();
+    harness.run_for(Duration::from_secs(2));
+
+    // The server's bodies: three times the size is twenty-seven times the mass.
+    let masses = {
+        let world = harness.server.world_mut();
+        let mut props = world.query::<(&Position, &ComputedMass, &Collider, &PropScale)>();
+        let mut bodies: Vec<_> = props
+            .iter(world)
+            .map(|(position, mass, collider, scale)| {
+                (position.x, mass.value(), collider_radius(collider), scale.0)
+            })
+            .collect();
+        bodies.sort_by(|a, b| a.0.total_cmp(&b.0));
+        bodies
+    };
+    let [
+        (_, small, small_radius, small_scale),
+        (_, large, large_radius, large_scale),
+    ] = masses[..]
+    else {
+        panic!("two props: {masses:?}")
+    };
+    assert_eq!((small_scale, large_scale), (1.0, 3.0));
+    assert!(
+        (large / small - 27.0).abs() < 0.5,
+        "{small} kg and {large} kg"
+    );
+    assert!((large_radius / small_radius - 3.0).abs() < 0.05);
+
+    // The client agrees on the size, which came with the prop.
+    harness.run_until("the client to know the scale", |h| {
+        let world = h.world_mut(Some(a));
+        let mut props = world.query::<(&PropKind, &PropScale, &Collider)>();
+        let scales: Vec<f32> = props.iter(world).map(|(_, scale, _)| scale.0).collect();
+        scales.contains(&3.0)
+            && props.iter(world).any(|(_, scale, collider)| {
+                scale.0 == 3.0 && collider_radius(collider) > 2.0 * small_radius
+            })
+    });
+}

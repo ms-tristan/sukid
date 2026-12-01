@@ -28,6 +28,7 @@ impl Build for House {
             facing,
             width,
         } = *self;
+        b.stand_on_ground_at(foot);
         let half = if facing.x.abs() > 0.5 {
             Vec2::new(HOUSE_DEPTH, width) / 2.0
         } else {
@@ -64,6 +65,20 @@ pub struct Row {
     pub start: Vec2,
     pub end: Vec2,
     pub facing: Vec2,
+    /// How high above the ground it floats, in meters.
+    #[serde(default)]
+    pub height: f32,
+}
+
+impl Row {
+    /// Turns the row a quarter turn around its middle, its houses with it: they are lined up
+    /// along the axes.
+    pub fn quarter_turn(&mut self) {
+        let middle = (self.start + self.end) / 2.0;
+        self.start = middle + (self.start - middle).perp();
+        self.end = middle + (self.end - middle).perp();
+        self.facing = self.facing.perp();
+    }
 }
 
 impl Build for Row {
@@ -92,6 +107,9 @@ pub struct Rooftops {
     pub x1: f32,
     pub z0: f32,
     pub z1: f32,
+    /// How high above the ground it floats, in meters.
+    #[serde(default)]
+    pub height: f32,
 }
 
 impl Build for Rooftops {
@@ -103,6 +121,7 @@ impl Build for Rooftops {
             while z < self.z1 - 6.0 {
                 let depth = b.rng.range(8.0, 13.0);
                 let height = b.rng.range(9.0, 18.0);
+                b.stand_on_ground_at(Vec2::new(x + width / 2.0, z + depth / 2.0));
                 let g = b.group(Transform::from_xyz(x + width / 2.0, 0.0, z + depth));
                 let wall = Paint::Plaster(b.rng.pick(PLASTERS));
                 b.block(

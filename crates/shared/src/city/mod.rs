@@ -10,6 +10,11 @@
 //!
 //! The default map is the town square: a square of about 120 × 86 m, with a boulevard around it
 //! and four avenues lined with houses.
+//!
+//! On a map with a [`Terrain`](crate::terrain::Terrain), what the elements build stands on the
+//! ground under it: a house, a tree or a monument is lifted to the height of the ground at its
+//! foot (see [`CityBuilder::stand_on_ground_at`]). The landmarks laid out for the town square
+//! (the plaza, the drop tower, the training yard) stay at the lowest ground.
 
 mod builder;
 mod elements;
@@ -19,12 +24,14 @@ use bevy::math::{Vec2, Vec3};
 use bevy::transform::components::Transform;
 
 use crate::map::Map;
+use crate::terrain::Terrain;
 use builder::CityBuilder;
-pub use builder::Solid;
+pub use builder::{Solid, turn_by};
 pub use elements::{
-    Awning, Bench, CouncilPalace, DROP_LEDGE_TOP, DROP_TOWER_TOP, Element, Fountain,
-    GENTLE_RAMP_DEGREES, Lantern, Rooftops, Row, STEEP_RAMP_DEGREES, Stall, TRAINING_WALL_HEIGHTS,
-    TownHall, Tree, gentle_ramp, steep_ramp, training_wall_foot,
+    Awning, BENCH_RADIUS, Bench, CouncilPalace, DROP_LEDGE_TOP, DROP_TOWER_TOP, DropTower, Element,
+    FOUNTAIN_RADIUS, Fountain, GENTLE_RAMP_DEGREES, Imported, LANTERN_RADIUS, Lantern, Rooftops,
+    Row, SCALES, STALL_HALF, STEEP_RAMP_DEGREES, Stall, TRAINING_WALL_HEIGHTS, TREE_RADIUS,
+    TownHall, TrainingYard, Tree, gentle_ramp, steep_ramp, training_wall_foot,
 };
 
 // The town square's dimensions, which its landmarks are laid out for.
@@ -109,6 +116,9 @@ pub enum Model {
     House(usize),
     /// A prop or landmark, by name.
     Prop(&'static str),
+    /// A model the map brings (see [`crate::pack`]), by its place among the pack's models, and
+    /// the texture (by its place among the pack's textures) that covers it, if any.
+    Imported { asset: u8, texture: Option<u8> },
 }
 
 /// A house variant: its facade width, and whether it's all stone.
@@ -129,6 +139,8 @@ pub trait Canvas {
     fn model(&mut self, _model: Model, _transform: Transform) {}
     /// A warm lamp.
     fn light(&mut self, _transform: Transform, _intensity: f32, _range: f32) {}
+    /// The relief of the ground, drawn where the flat ground is (see [`Element::Ground`]).
+    fn terrain(&mut self, _terrain: &Terrain) {}
 }
 
 /// Draws nothing: for the colliders alone.
@@ -145,7 +157,7 @@ pub struct Frame {
 
 /// Builds the city of `map` onto `canvas`, and returns what it is made of.
 pub fn build(map: &Map, canvas: &mut dyn Canvas) -> Frame {
-    let mut builder = CityBuilder::new(canvas, map.seed);
+    let mut builder = CityBuilder::new(canvas, map.seed, map.terrain.as_ref());
     for element in &map.elements {
         element.build(&mut builder);
     }
@@ -186,6 +198,310 @@ mod tests {
         let mut canvas = WithHouses(houses, 0);
         assert_eq!(build(&map, &mut canvas).solids, frame(&map).solids);
         assert!(canvas.1 > 200, "only {} models", canvas.1);
+    }
+
+    /// A solid moved `dx` meters along `x`.
+    fn moved(solid: Solid, dx: f32) -> Solid {
+        solid.moved(Vec3::new(dx, 0.0, 0.0))
+    }
+
+    /// A solid moved by `by` on the ground plane.
+    fn moved_in_plane(solid: Solid, by: Vec2) -> Solid {
+        solid.moved(Vec3::new(by.x, 0.0, by.y))
+    }
+
+    #[test]
+    fn a_monument_stands_where_its_element_says_along_x_too() {
+        let frame_at = |x: f32| {
+            let mut map = Map::empty(Vec2::splat(400.0));
+            map.elements = vec![
+                Element::TownHall(TownHall {
+                    at: Vec2::new(x, -63.0),
+                    yaw: 0.0,
+                    scale: 1.0,
+                    height: 0.0,
+                }),
+                Element::CouncilPalace(CouncilPalace {
+                    at: Vec2::new(x, -240.0),
+                    yaw: 0.0,
+                    scale: 1.0,
+                    height: 0.0,
+                }),
+            ];
+            frame(&map)
+        };
+        let (home, away) = (frame_at(0.0), frame_at(75.0));
+        assert!(home.solids.len() > 20);
+        assert_eq!(home.solids.len(), away.solids.len());
+        // Every collider and perch is the same, 75 m along: the whole monument moved.
+        let close = |a: Vec3, b: Vec3| a.distance(b) < 1e-3;
+        for (a, b) in home.solids.iter().zip(&away.solids) {
+            let expected = moved(*a, 75.0);
+            assert_eq!(
+                core::mem::discriminant(&expected),
+                core::mem::discriminant(b)
+            );
+            let (want, got) = (format!("{expected:?}"), format!("{b:?}"));
+            // The same numbers, to float noise: compare what is printed to the centimeter.
+            let round = |text: &str| {
+                text.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+                    .filter_map(|n| n.parse::<f32>().ok())
+                    .map(|n| (n * 100.0).round() as i64)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(round(&want), round(&got), "{a:?}");
+        }
+        for (a, b) in home.perches.iter().zip(&away.perches) {
+            assert!(close(*a + Vec3::X * 75.0, *b), "{a} {b}");
+        }
+        // And what stands on `x` 0 is unchanged by the existence of the shift.
+        assert_eq!(frame_at(0.0).solids, home.solids);
+    }
+
+    #[test]
+    fn a_turned_monument_has_its_colliders_turned_around_its_middle() {
+        let frame_with = |yaw: f32| {
+            let mut map = Map::empty(Vec2::splat(400.0));
+            map.elements = vec![Element::CouncilPalace(CouncilPalace {
+                at: Vec2::new(10.0, -240.0),
+                yaw,
+                scale: 1.0,
+                height: 0.0,
+            })];
+            frame(&map)
+        };
+        let straight = frame_with(0.0);
+        let middle = Vec2::new(10.0, -240.0 - CouncilPalace::DEPTH / 2.0);
+        // Any angle works, not only quarters.
+        for yaw in [core::f32::consts::FRAC_PI_2, 0.6, -2.0, 3.0] {
+            let turned = frame_with(yaw);
+            assert_eq!(turned.solids.len(), straight.solids.len());
+            let near = |want: Vec2, got: Vec2| assert!(want.distance(got) < 1e-3, "{want} {got}");
+            let around = |p: Vec2| middle + turn_by(p - middle, yaw);
+            for (a, b) in straight.solids.iter().zip(&turned.solids) {
+                match (a, b) {
+                    (
+                        Solid::Block {
+                            center: a,
+                            size: sa,
+                            yaw: ya,
+                        },
+                        Solid::Block {
+                            center: b,
+                            size: sb,
+                            yaw: yb,
+                        },
+                    ) => {
+                        near(around(Vec2::new(a.x, a.z)), Vec2::new(b.x, b.z));
+                        assert_eq!((a.y, sa), (b.y, sb));
+                        assert!((yb - ya - yaw).abs() < 1e-5);
+                    }
+                    (
+                        Solid::Box {
+                            center: a,
+                            half: ha,
+                            yaw: ya,
+                            ..
+                        },
+                        Solid::Box {
+                            center: b,
+                            half: hb,
+                            yaw: yb,
+                            ..
+                        },
+                    ) => {
+                        near(around(*a), *b);
+                        assert_eq!(ha, hb);
+                        assert!((yb - ya - yaw).abs() < 1e-5);
+                    }
+                    (Solid::Cylinder { center: a, .. }, Solid::Cylinder { center: b, .. }) => {
+                        near(around(*a), *b);
+                    }
+                    _ => panic!("{a:?} became {b:?}"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_imported_model_is_solid_where_it_stands_and_turns_with_its_yaw() {
+        let frame_with = |yaw: f32| {
+            let mut map = Map::empty(Vec2::splat(100.0));
+            let mut model = Imported::new(
+                0,
+                Vec2::new(20.0, 10.0),
+                Vec3::new(-1.0, 0.0, -2.0),
+                Vec3::new(3.0, 5.0, 2.0),
+            );
+            model.yaw = yaw;
+            model.scale = 2.0;
+            map.elements = vec![Element::Imported(model)];
+            frame(&map)
+        };
+        let solids = frame_with(0.0).solids;
+        let [Solid::Block { center, size, yaw }] = solids[..] else {
+            panic!("one box for one model: {solids:?}")
+        };
+        // Twice the size of the box in the file, and its middle twice as far from the origin.
+        assert_eq!(size, Vec3::new(8.0, 10.0, 8.0));
+        assert_eq!(center, Vec3::new(22.0, 5.0, 10.0));
+        assert_eq!(yaw, 0.0);
+        // A quarter turn swings the middle of the box round the origin of the model.
+        let turned = frame_with(core::f32::consts::FRAC_PI_2).solids;
+        let [Solid::Block { center, yaw, .. }] = turned[..] else {
+            panic!()
+        };
+        assert!(
+            (center - Vec3::new(20.0, 5.0, 8.0)).length() < 1e-4,
+            "{center}"
+        );
+        assert!((yaw - core::f32::consts::FRAC_PI_2).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_scaled_element_has_its_colliders_scaled_around_its_middle() {
+        let frame_with = |scale: f32| {
+            let mut map = Map::empty(Vec2::splat(400.0));
+            map.elements = vec![
+                Element::CouncilPalace(CouncilPalace {
+                    at: Vec2::new(10.0, -240.0),
+                    yaw: 0.0,
+                    scale,
+                    height: 0.0,
+                }),
+                Element::Tree(Tree {
+                    at: Vec2::new(5.0, 5.0),
+                    yaw: 0.0,
+                    scale,
+                    height: 0.0,
+                }),
+            ];
+            frame(&map)
+        };
+        let (small, big) = (frame_with(1.0).solids, frame_with(2.0).solids);
+        assert_eq!(small.len(), big.len());
+        let middle = Vec3::new(10.0, 0.0, -240.0 - CouncilPalace::DEPTH / 2.0);
+        for (a, b) in small.iter().zip(&big) {
+            match (a, b) {
+                (
+                    Solid::Block {
+                        center: a,
+                        size: sa,
+                        ..
+                    },
+                    Solid::Block {
+                        center: b,
+                        size: sb,
+                        ..
+                    },
+                ) => {
+                    assert!((*sb - *sa * 2.0).length() < 1e-3);
+                    assert!(
+                        (*b - (middle + (*a - middle) * 2.0)).length() < 1e-3,
+                        "{a} {b}"
+                    );
+                }
+                (Solid::Cylinder { radius: a, .. }, Solid::Cylinder { radius: b, .. }) => {
+                    assert!((b - a * 2.0).abs() < 1e-4);
+                }
+                (Solid::Box { half: a, .. }, Solid::Box { half: b, .. }) => {
+                    assert!((*b - *a * 2.0).length() < 1e-4);
+                }
+                _ => panic!("{a:?} became {b:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_drop_tower_and_the_training_yard_move_with_their_element() {
+        let frame_with = |tower: Vec2, yard: Vec2| {
+            let mut map = Map::empty(Vec2::splat(400.0));
+            map.elements = vec![
+                Element::DropTower(DropTower {
+                    at: tower,
+                    height: 0.0,
+                }),
+                Element::TrainingYard(TrainingYard {
+                    at: yard,
+                    height: 0.0,
+                }),
+            ];
+            frame(&map)
+        };
+        let home = frame_with(DropTower::default().at, TrainingYard::default().at);
+        let by = Vec2::new(12.0, -7.0);
+        let away = frame_with(
+            DropTower::default().at + by,
+            TrainingYard::default().at + by,
+        );
+        assert!(home.solids.len() > 50);
+        assert_eq!(home.solids.len(), away.solids.len());
+        for (a, b) in home.solids.iter().zip(&away.solids) {
+            let moved_by = |dx: f32, dz: f32| moved_in_plane(*a, Vec2::new(dx, dz));
+            assert_eq!(moved_by(by.x, by.y), *b);
+        }
+        for (a, b) in home.perches.iter().zip(&away.perches) {
+            assert!((*a + Vec3::new(by.x, 0.0, by.y)).distance(*b) < 1e-3);
+        }
+    }
+
+    #[test]
+    fn a_floating_element_is_solid_from_where_it_floats() {
+        let frame_with = |height: f32| {
+            let mut map = Map::empty(Vec2::splat(100.0));
+            map.elements = vec![
+                Element::Tree(Tree {
+                    at: Vec2::new(5.0, 5.0),
+                    yaw: 0.0,
+                    scale: 1.0,
+                    height,
+                }),
+                Element::CouncilPalace(CouncilPalace {
+                    at: Vec2::new(0.0, -60.0),
+                    yaw: 0.0,
+                    scale: 1.0,
+                    height,
+                }),
+            ];
+            frame(&map)
+        };
+        let (grounded, floating) = (frame_with(0.0), frame_with(30.0));
+        assert_eq!(grounded.solids.len(), floating.solids.len());
+        let [Solid::Cylinder { float: on, .. }, ..] = grounded.solids[..] else {
+            panic!("a tree first")
+        };
+        let [Solid::Cylinder { float, base, .. }, ..] = floating.solids[..] else {
+            panic!("a tree first")
+        };
+        // Nothing under it stops anyone: it is solid from 30 m up.
+        assert_eq!((on, float, base), (0.0, 30.0, 30.0));
+        // What a building is made of goes up with it, perches included.
+        for (a, b) in grounded.solids.iter().zip(&floating.solids).skip(1) {
+            assert_eq!(a.moved(Vec3::Y * 30.0), *b);
+        }
+        for (a, b) in grounded.perches.iter().zip(&floating.perches) {
+            assert!((*a + Vec3::Y * 30.0).distance(*b) < 1e-3);
+        }
+    }
+
+    #[test]
+    fn the_town_square_keeps_its_monuments_in_the_middle() {
+        let map = Map::town_square();
+        assert!(map.elements.contains(&Element::TownHall(TownHall {
+            at: Vec2::new(0.0, -63.0),
+            yaw: 0.0,
+            scale: 1.0,
+            height: 0.0,
+        })));
+        assert!(
+            map.elements
+                .contains(&Element::CouncilPalace(CouncilPalace {
+                    at: Vec2::new(0.0, -240.0),
+                    yaw: 0.0,
+                    scale: 1.0,
+                    height: 0.0,
+                }))
+        );
     }
 
     #[test]

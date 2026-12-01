@@ -28,6 +28,12 @@ allow = [
 [licenses.private]
 ignore = true
 
+# The fonts that egui (the map editor's interface) embeds, under their own licenses: free to
+# use and ship, and only for this crate.
+[[licenses.exceptions]]
+crate = "epaint_default_fonts"
+allow = ["OFL-1.1", "Ubuntu-font-1.0"]
+
 [bans]
 # Bevy's tree pulls several versions of some crates: that's expected, not an error.
 multiple-versions = "allow"

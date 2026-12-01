@@ -16,11 +16,13 @@ use sukid_shared::aim::Aim;
 use sukid_shared::arena::Arena;
 use sukid_shared::chat::ChatLine;
 use sukid_shared::explosions::Explosion;
+use sukid_shared::hits::HitConfirmed;
 use sukid_shared::inventory::{HotbarSlot, Inventory, SelectedSlot};
 use sukid_shared::items::ItemKind;
 use sukid_shared::map::Map;
 use sukid_shared::names::PlayerName;
 use sukid_shared::npc::{Npc, NpcKind};
+use sukid_shared::pack::MapPack;
 use sukid_shared::player::eye_position;
 use sukid_shared::props::{Grabbed, PropKind};
 use sukid_shared::protocol::{Actions, Health, PlayerId, PlayerInput, Position, Stance};
@@ -73,15 +75,29 @@ impl Harness {
     }
 
     pub(crate) fn with_discovery(discovery: Option<std::net::SocketAddr>) -> Self {
-        Self::with(discovery, Population::none())
+        Self::with(
+            discovery,
+            Population::none(),
+            MapPack::of(Map::town_square()),
+        )
+    }
+
+    /// A server running another map, where no creature lives but those the map places.
+    pub(crate) fn with_map(map: Map) -> Self {
+        Self::with(None, Population::none(), MapPack::of(map))
+    }
+
+    /// A server running a map that brings assets.
+    pub(crate) fn with_pack(pack: MapPack) -> Self {
+        Self::with(None, Population::none(), pack)
     }
 
     /// A server where `npcs` live, nothing else.
     pub(crate) fn with_npcs(npcs: Population) -> Self {
-        Self::with(None, npcs)
+        Self::with(None, npcs, MapPack::of(Map::town_square()))
     }
 
-    fn with(discovery: Option<std::net::SocketAddr>, npcs: Population) -> Self {
+    fn with(discovery: Option<std::net::SocketAddr>, npcs: Population, pack: MapPack) -> Self {
         let mut server = App::new();
         server.add_plugins((MinimalPlugins, StatesPlugin));
         server.add_plugins(ServerPlugin {
@@ -92,7 +108,8 @@ impl Harness {
                 discovery,
                 private_key: generate_key(),
                 npcs,
-                map: Map::town_square(),
+                map: pack.map,
+                assets: pack.assets,
             },
         });
         server.finish();
@@ -130,12 +147,14 @@ impl Harness {
         client.init_resource::<Inbox<ChatLine>>();
         client.init_resource::<Inbox<VoiceFrame>>();
         client.init_resource::<Inbox<Explosion>>();
+        client.init_resource::<Inbox<HitConfirmed>>();
         client.add_systems(
             Update,
             (
                 collect::<ChatLine>,
                 collect::<VoiceFrame>,
                 collect::<Explosion>,
+                collect::<HitConfirmed>,
             ),
         );
         client.finish();
@@ -456,6 +475,14 @@ impl Harness {
         &self.clients[client]
             .world()
             .resource::<Inbox<Explosion>>()
+            .0
+    }
+
+    /// The hit confirmations a client received: the shots of its player that hurt someone.
+    pub(crate) fn hit_confirmations(&self, client: usize) -> &[HitConfirmed] {
+        &self.clients[client]
+            .world()
+            .resource::<Inbox<HitConfirmed>>()
             .0
     }
 

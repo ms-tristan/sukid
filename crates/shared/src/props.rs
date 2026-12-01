@@ -33,15 +33,69 @@ pub struct PropPlugin;
 
 impl Plugin for PropPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(add_collider);
+        app.add_observer(kind_added).add_observer(scale_added);
     }
 }
 
-fn add_collider(trigger: On<Add<PropKind>>, kinds: Query<&PropKind>, mut commands: Commands) {
-    if let Ok(kind) = kinds.get(trigger.entity) {
+/// How many times bigger than its definition a prop is, which a map can ask for: its collider
+/// follows, and so does its mass (the density stays the same). A prop without it is its normal
+/// size.
+#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Reflect)]
+#[component(immutable)]
+pub struct PropScale(pub f32);
+
+/// The radius of the smallest sphere around a prop's collider, whatever the prop's scale.
+pub fn collider_radius(collider: &Collider) -> f32 {
+    collider.shape().compute_local_bounding_sphere().radius()
+}
+
+impl PropShape {
+    /// The same shape, `scale` times bigger.
+    pub fn scaled(self, scale: f32) -> Self {
+        match self {
+            Self::Cuboid { size } => Self::Cuboid { size: size * scale },
+            Self::Sphere { radius } => Self::Sphere {
+                radius: radius * scale,
+            },
+            Self::Cylinder { radius, height } => Self::Cylinder {
+                radius: radius * scale,
+                height: height * scale,
+            },
+            Self::Capsule { radius, length } => Self::Capsule {
+                radius: radius * scale,
+                length: length * scale,
+            },
+        }
+    }
+}
+
+/// Gives a prop its collider once its kind is known, and again if its scale arrives after it.
+fn kind_added(
+    trigger: On<Add<PropKind>>,
+    props: Query<(&PropKind, Option<&PropScale>)>,
+    commands: Commands,
+) {
+    add_collider(trigger.entity, props, commands);
+}
+
+fn scale_added(
+    trigger: On<Add<PropScale>>,
+    props: Query<(&PropKind, Option<&PropScale>)>,
+    commands: Commands,
+) {
+    add_collider(trigger.entity, props, commands);
+}
+
+fn add_collider(
+    entity: Entity,
+    props: Query<(&PropKind, Option<&PropScale>)>,
+    mut commands: Commands,
+) {
+    if let Ok((kind, scale)) = props.get(entity) {
+        let scale = scale.map_or(1.0, |scale| scale.0);
         commands
-            .entity(trigger.entity)
-            .insert(kind.definition().shape.collider());
+            .entity(entity)
+            .insert(kind.definition().shape.scaled(scale).collider());
     }
 }
 

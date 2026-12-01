@@ -27,12 +27,39 @@ const STREET_LAMP_INTENSITY: f32 = 350_000.0;
 pub(super) const MAX_LIGHT: f32 = 2.0;
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_plugins(MaterialPlugin::<RetroMaterial>::default())
+    app.init_resource::<Air>()
+        .add_plugins(MaterialPlugin::<RetroMaterial>::default())
         .init_resource::<RetroWorld>()
         .add_systems(
             Update,
-            light_the_map.run_if(resource_exists_and_changed::<Map>),
+            light_the_map
+                .run_if(resource_exists_and_changed::<Map>.or_else(resource_changed::<Air>)),
         );
+}
+
+/// How far one sees: the game's haze, or clear air for whoever needs to see the whole map (an
+/// editor). The haze is part of the look of the game: only tools change it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Air {
+    /// The late-afternoon haze of the game (see [`super::atmosphere`]).
+    #[default]
+    Hazy,
+    /// No haze within the sky dome.
+    Clear,
+}
+
+impl Air {
+    /// The atmosphere as this air shows it.
+    fn atmosphere(self) -> Atmosphere {
+        match self {
+            Self::Hazy => ATMOSPHERE,
+            Self::Clear => Atmosphere {
+                fog_start: 2_000.0,
+                fog_end: 6_000.0,
+                ..ATMOSPHERE
+            },
+        }
+    }
 }
 
 /// Where a surface's light comes from.
@@ -189,7 +216,8 @@ impl FromWorld for RetroWorld {
             .get_resource::<Map>()
             .map(city_lamps)
             .unwrap_or_default();
-        let data = world_data(&ATMOSPHERE, &lamps);
+        let air = world.get_resource::<Air>().copied().unwrap_or_default();
+        let data = world_data(&air.atmosphere(), &lamps);
         let buffer = world
             .resource_mut::<Assets<ShaderBuffer>>()
             .add(ShaderBuffer::new(data, RenderAssetUsages::RENDER_WORLD));
@@ -199,8 +227,13 @@ impl FromWorld for RetroWorld {
 
 /// Puts the lamps of a new or edited map in the buffer every material reads. Bevy rebinds the
 /// materials if its size changes.
-fn light_the_map(world: Res<RetroWorld>, map: Res<Map>, mut buffers: ResMut<Assets<ShaderBuffer>>) {
-    let data = world_data(&ATMOSPHERE, &city_lamps(&map));
+fn light_the_map(
+    world: Res<RetroWorld>,
+    map: Res<Map>,
+    air: Res<Air>,
+    mut buffers: ResMut<Assets<ShaderBuffer>>,
+) {
+    let data = world_data(&air.atmosphere(), &city_lamps(&map));
     if let Some(mut buffer) = buffers.get_mut(&world.buffer) {
         *buffer = ShaderBuffer::new(data, RenderAssetUsages::RENDER_WORLD);
     }

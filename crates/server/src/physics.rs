@@ -36,7 +36,7 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_systems(FixedPostUpdate, publish_poses.in_set(PhysicsSystems::Last));
 }
 
-/// The static body of the city, of which there is one.
+/// A static body of the city: its buildings and flat ground, and its relief if it has one.
 #[derive(Component)]
 struct City;
 
@@ -44,14 +44,18 @@ fn spawn_city(mut commands: Commands, arena: Res<Arena>, cities: Query<Entity, W
     for city in &cities {
         commands.entity(city).despawn();
     }
-    commands.spawn((
-        Name::new("City"),
-        City,
-        RigidBody::Static,
-        arena.collider().clone(),
-        Friction::new(CITY_FRICTION),
-        BodyPosition(Vec3::ZERO),
-    ));
+    // The relief is a body of its own: its shape can't be part of the city's.
+    let shapes = core::iter::once(arena.collider()).chain(arena.relief());
+    for collider in shapes {
+        commands.spawn((
+            Name::new("City"),
+            City,
+            RigidBody::Static,
+            collider.clone(),
+            Friction::new(CITY_FRICTION),
+            BodyPosition(Vec3::ZERO),
+        ));
+    }
 }
 
 /// Replicates where the simulation put the props. Those at rest aren't re-sent.

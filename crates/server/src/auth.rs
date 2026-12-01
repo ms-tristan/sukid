@@ -12,20 +12,38 @@ use core::time::Duration;
 use lightyear::netcode::{ConnectToken, Key, USER_DATA_BYTES};
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use sukid_shared::auth::{self, DenyReason, HANDSHAKE_TIMEOUT, TokenRequest, TokenResponse};
+use sukid_shared::auth::{
+    self, DenyReason, HANDSHAKE_TIMEOUT, PACK_STALL, PACK_TIMEOUT, TokenRequest, TokenResponse,
+};
 use sukid_shared::config::PROTOCOL_ID;
-use sukid_shared::map::Map;
 use sukid_shared::names::PlayerName;
 
 /// Seconds without receiving any packet after which a connection is dropped (written in tokens).
 pub(crate) const CONNECTION_TIMEOUT_SECS: i32 = 5;
-/// A token must be used within this delay. Tokens are used immediately, so this can stay short.
-const TOKEN_EXPIRY_SECS: i32 = 30;
+/// A token must be used within this delay: the player gets it before the map, which may take up to
+/// [`PACK_TIMEOUT`] to arrive, and still has to connect afterwards.
+const TOKEN_EXPIRY_SECS: i32 = PACK_TIMEOUT.as_secs() as i32 + 30;
+
+/// How many of something one machine, and all of them, may hold at once.
+#[derive(Clone, Copy)]
+struct Limits {
+    total: usize,
+    per_source: usize,
+}
+
 /// Bounds the resources an attacker can tie up by opening connections without completing them.
-const MAX_CONCURRENT_HANDSHAKES: usize = 64;
-/// How many of those one source may hold, so that it can't keep everyone else out. Enough for
-/// players behind the same router, as a handshake only takes a moment.
-const MAX_HANDSHAKES_PER_SOURCE: usize = 8;
+/// Per source, enough for players behind the same router, as a handshake only takes a moment.
+const HANDSHAKES: Limits = Limits {
+    total: 64,
+    per_source: 8,
+};
+
+/// The transfers of the map, which last longer and send much more: they have their own, smaller
+/// share, so that they can't use up the handshakes, and no source can hold many.
+const TRANSFERS: Limits = Limits {
+    total: 16,
+    per_source: 2,
+};
 
 /// Generates connect tokens for this server.
 pub(crate) struct TokenIssuer {
@@ -33,16 +51,16 @@ pub(crate) struct TokenIssuer {
     /// The address the UDP game server is bound to. It is written in the encrypted part of every
     /// token, and the game server only accepts tokens carrying its own address.
     game_addr: SocketAddr,
-    /// The map the server runs, sent with every token.
-    map: Map,
+    /// The map the server runs with its assets, as a pack: sent after every token, as it is.
+    pack: Arc<[u8]>,
 }
 
 impl TokenIssuer {
-    pub(crate) fn new(private_key: Key, game_addr: SocketAddr, map: Map) -> Self {
+    pub(crate) fn new(private_key: Key, game_addr: SocketAddr, pack: Vec<u8>) -> Self {
         Self {
             private_key,
             game_addr,
-            map,
+            pack: pack.into(),
         }
     }
 
@@ -58,10 +76,7 @@ impl TokenIssuer {
         // game server would refuse a duplicate anyway).
         let client_id = rand::random();
         match self.connect_token(client_id, request.server_addr, &name) {
-            Ok(connect_token) => TokenResponse::Granted {
-                connect_token,
-                map: self.map.clone(),
-            },
+            Ok(connect_token) => TokenResponse::Granted { connect_token },
             Err(error) => {
                 error!("Failed to generate a connect token: {error}");
                 TokenResponse::Denied(DenyReason::ServerError)
@@ -90,6 +105,7 @@ impl TokenIssuer {
 pub(crate) async fn serve(listener: TcpListener, issuer: TokenIssuer) {
     let issuer = Arc::new(issuer);
     let handshakes = Arc::new(Mutex::new(Vec::new()));
+    let transfers = Arc::new(Mutex::new(Vec::new()));
     loop {
         let (stream, peer) = match listener.accept().await {
             Ok(connection) => connection,
@@ -100,15 +116,15 @@ pub(crate) async fn serve(listener: TcpListener, issuer: TokenIssuer) {
                 continue;
             }
         };
-        let Some(slot) = HandshakeSlot::acquire(&handshakes, peer.ip()) else {
+        let Some(slot) = Slot::acquire(&handshakes, peer.ip(), HANDSHAKES) else {
             debug!("Too many concurrent token requests, dropping {peer}");
             continue;
         };
         let issuer = issuer.clone();
+        let transfers = transfers.clone();
         IoTaskPool::get()
             .spawn(async move {
-                let _slot = slot;
-                match auth::with_timeout(HANDSHAKE_TIMEOUT, handshake(stream, &issuer)).await {
+                match handshake(stream, peer.ip(), slot, &issuer, &transfers).await {
                     Ok(()) => debug!("Answered the token request of {peer}"),
                     Err(error) => debug!("Token request from {peer} failed: {error}"),
                 }
@@ -117,10 +133,32 @@ pub(crate) async fn serve(listener: TcpListener, issuer: TokenIssuer) {
     }
 }
 
-async fn handshake(mut stream: TcpStream, issuer: &TokenIssuer) -> io::Result<()> {
-    let request: TokenRequest = auth::receive(&mut stream, auth::MAX_REQUEST_LEN).await?;
-    let response = issuer.respond(&request);
-    auth::send(&mut stream, &response).await
+async fn handshake(
+    mut stream: TcpStream,
+    peer: IpAddr,
+    slot: Slot,
+    issuer: &TokenIssuer,
+    transfers: &Arc<Slots>,
+) -> io::Result<()> {
+    let response = auth::with_timeout(HANDSHAKE_TIMEOUT, async {
+        let request: TokenRequest = auth::receive(&mut stream, auth::MAX_REQUEST_LEN).await?;
+        let response = issuer.respond(&request);
+        auth::send(&mut stream, &response).await?;
+        Ok(response)
+    })
+    .await?;
+    // The exchange of messages is over: its slot goes back, and the map has a slot of its own.
+    drop(slot);
+    if matches!(response, TokenResponse::Granted { .. }) {
+        let Some(_transfer) = Slot::acquire(transfers, peer, TRANSFERS) else {
+            return Err(io::Error::other("too many maps being sent"));
+        };
+        // The map can be big: it has more time than the exchange of messages, as long as the
+        // player keeps taking it.
+        let sending = auth::send_blob_while_reading(&mut stream, &issuer.pack, PACK_STALL);
+        auth::with_timeout(PACK_TIMEOUT, sending).await?;
+    }
+    Ok(())
 }
 
 /// Who a connection comes from, for the per-source limit. An IPv6 host usually has a whole /64 to
@@ -132,34 +170,34 @@ fn source_of(ip: IpAddr) -> IpAddr {
     }
 }
 
-/// The sources of the in-flight handshakes, one entry each: at most [`MAX_CONCURRENT_HANDSHAKES`].
-type Handshakes = Mutex<Vec<IpAddr>>;
+/// The sources of what is in flight, one entry each.
+type Slots = Mutex<Vec<IpAddr>>;
 
-/// Counts an in-flight handshake for as long as it is alive.
-struct HandshakeSlot {
-    handshakes: Arc<Handshakes>,
+/// Counts something in flight (a handshake, a transfer) for as long as it is alive.
+struct Slot {
+    slots: Arc<Slots>,
     source: IpAddr,
 }
 
-impl HandshakeSlot {
-    fn acquire(handshakes: &Arc<Handshakes>, peer: IpAddr) -> Option<Self> {
+impl Slot {
+    fn acquire(slots: &Arc<Slots>, peer: IpAddr, limits: Limits) -> Option<Self> {
         let source = source_of(peer);
-        let mut held = lock(handshakes);
+        let mut held = lock(slots);
         let from_source = held.iter().filter(|&&other| other == source).count();
-        if held.len() >= MAX_CONCURRENT_HANDSHAKES || from_source >= MAX_HANDSHAKES_PER_SOURCE {
+        if held.len() >= limits.total || from_source >= limits.per_source {
             return None;
         }
         held.push(source);
         Some(Self {
-            handshakes: handshakes.clone(),
+            slots: slots.clone(),
             source,
         })
     }
 }
 
-impl Drop for HandshakeSlot {
+impl Drop for Slot {
     fn drop(&mut self) {
-        let mut held = lock(&self.handshakes);
+        let mut held = lock(&self.slots);
         if let Some(index) = held.iter().position(|&other| other == self.source) {
             held.swap_remove(index);
         }
@@ -167,18 +205,21 @@ impl Drop for HandshakeSlot {
 }
 
 /// The list stays consistent even if a thread panicked while holding it: each change is one call.
-fn lock(handshakes: &Handshakes) -> MutexGuard<'_, Vec<IpAddr>> {
-    handshakes.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock(slots: &Slots) -> MutexGuard<'_, Vec<IpAddr>> {
+    slots.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use lightyear::netcode::generate_key;
+    use sukid_shared::map::Map;
+    use sukid_shared::pack::MapPack;
 
     fn issuer() -> TokenIssuer {
-        let map = Map::empty(Vec2::splat(10.0));
-        TokenIssuer::new(generate_key(), "0.0.0.0:7777".parse().unwrap(), map)
+        let pack = MapPack::of(Map::empty(Vec2::splat(10.0)));
+        let bytes = pack.to_bytes().unwrap();
+        TokenIssuer::new(generate_key(), "0.0.0.0:7777".parse().unwrap(), bytes)
     }
 
     fn request(protocol_id: u64) -> TokenRequest {
@@ -191,12 +232,13 @@ mod tests {
 
     #[test]
     fn grants_compatible_clients_a_token_for_their_address() {
-        let TokenResponse::Granted { connect_token, map } = issuer().respond(&request(PROTOCOL_ID))
+        let TokenResponse::Granted { connect_token } = issuer().respond(&request(PROTOCOL_ID))
         else {
             panic!("token denied");
         };
         assert!(ConnectToken::try_from_bytes(&connect_token).is_ok());
-        assert_eq!(map, Map::empty(Vec2::splat(10.0)));
+        let pack = MapPack::from_bytes(&issuer().pack).unwrap();
+        assert_eq!(pack.map, Map::empty(Vec2::splat(10.0)));
     }
 
     #[test]
@@ -222,19 +264,38 @@ mod tests {
         let handshakes = Arc::default();
         let ip = |host: u8| IpAddr::from([203, 0, 113, host]);
         // One source can only take its share...
-        let mut slots: Vec<_> = (0..MAX_HANDSHAKES_PER_SOURCE)
-            .map(|_| HandshakeSlot::acquire(&handshakes, ip(1)).unwrap())
+        let mut slots: Vec<_> = (0..HANDSHAKES.per_source)
+            .map(|_| Slot::acquire(&handshakes, ip(1), HANDSHAKES).unwrap())
             .collect();
-        assert!(HandshakeSlot::acquire(&handshakes, ip(1)).is_none());
+        assert!(Slot::acquire(&handshakes, ip(1), HANDSHAKES).is_none());
         // ... which leaves room for others, up to the total.
         slots.extend(
-            (MAX_HANDSHAKES_PER_SOURCE..MAX_CONCURRENT_HANDSHAKES)
-                .map(|i| HandshakeSlot::acquire(&handshakes, ip(2 + i as u8)).unwrap()),
+            (HANDSHAKES.per_source..HANDSHAKES.total)
+                .map(|i| Slot::acquire(&handshakes, ip(2 + i as u8), HANDSHAKES).unwrap()),
         );
-        assert!(HandshakeSlot::acquire(&handshakes, ip(200)).is_none());
+        assert!(Slot::acquire(&handshakes, ip(200), HANDSHAKES).is_none());
         drop(slots);
         assert!(lock(&handshakes).is_empty());
-        assert!(HandshakeSlot::acquire(&handshakes, ip(1)).is_some());
+        assert!(Slot::acquire(&handshakes, ip(1), HANDSHAKES).is_some());
+    }
+
+    #[test]
+    fn maps_being_sent_cannot_use_up_the_handshakes() {
+        let (handshakes, transfers) = (Arc::default(), Arc::default());
+        let ip = |host: u8| IpAddr::from([203, 0, 113, host]);
+        let held: Vec<_> = (0..TRANSFERS.total)
+            .map(|i| Slot::acquire(&transfers, ip(1 + i as u8), TRANSFERS).unwrap())
+            .collect();
+        assert!(Slot::acquire(&transfers, ip(100), TRANSFERS).is_none());
+        // Every transfer taken, a new player can still be answered.
+        assert!(Slot::acquire(&handshakes, ip(100), HANDSHAKES).is_some());
+        // And one source holds only a couple of them.
+        drop(held);
+        let mine: Vec<_> = (0..TRANSFERS.per_source)
+            .map(|_| Slot::acquire(&transfers, ip(7), TRANSFERS).unwrap())
+            .collect();
+        assert!(Slot::acquire(&transfers, ip(7), TRANSFERS).is_none());
+        drop(mine);
     }
 
     #[test]
