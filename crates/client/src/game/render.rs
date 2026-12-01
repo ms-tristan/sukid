@@ -10,14 +10,14 @@
 //! lamps sit in one small storage buffer ([`RetroWorld`]) that every material shares. Shadows are
 //! blobs (see `blob_shadows`).
 
-use super::atmosphere::{ATMOSPHERE, Atmosphere};
+use super::atmosphere::{ATMOSPHERE, Atmosphere, lamp_color};
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::render::storage::ShaderBuffer;
 use bevy::shader::ShaderRef;
-use sukid_shared::city::{self, Canvas};
-use sukid_shared::map::Map;
+use sukid_shared::city::{self, Canvas, LampKind};
+use sukid_shared::map::{Climate, Map};
 
 const SHADER: &str = "shaders/retro.wesl";
 /// The brightness of the city's street lamps, which other lamps are compared to.
@@ -32,8 +32,11 @@ pub(super) fn plugin(app: &mut App) {
         .init_resource::<RetroWorld>()
         .add_systems(
             Update,
-            light_the_map
-                .run_if(resource_exists_and_changed::<Map>.or_else(resource_changed::<Air>)),
+            // In the menu, the air is set before any map has come.
+            light_the_map.run_if(
+                resource_exists::<Map>
+                    .and_then(resource_changed::<Map>.or_else(resource_changed::<Air>)),
+            ),
         );
 }
 
@@ -49,14 +52,17 @@ pub enum Air {
 }
 
 impl Air {
-    /// The atmosphere as this air shows it.
-    fn atmosphere(self) -> Atmosphere {
+    /// The atmosphere of `climate` as this air shows it.
+    pub(super) fn atmosphere(self, climate: Climate) -> Atmosphere {
+        let atmosphere = Atmosphere::of(climate);
         match self {
-            Self::Hazy => ATMOSPHERE,
+            Self::Hazy => Atmosphere { ..*atmosphere },
+            // Clear, and lit enough to work in, whatever the hour.
             Self::Clear => Atmosphere {
                 fog_start: 2_000.0,
                 fog_end: 6_000.0,
-                ..ATMOSPHERE
+                ambient: brightest(atmosphere.ambient, ATMOSPHERE.ambient * 0.8),
+                ..*atmosphere
             },
         }
     }
@@ -152,19 +158,21 @@ pub(super) struct Lamp {
     pub range: f32,
     /// Compared to a street lamp.
     pub brightness: f32,
+    pub kind: LampKind,
 }
 
 impl Lamp {
-    pub fn new(transform: &Transform, intensity: f32, range: f32) -> Self {
+    pub fn new(transform: &Transform, intensity: f32, range: f32, kind: LampKind) -> Self {
         Self {
             position: transform.translation,
             range,
             brightness: intensity / STREET_LAMP_INTENSITY,
+            kind,
         }
     }
 
     /// The light it gives to a point at `position` facing `normal`.
-    pub fn light(&self, atmosphere: &Atmosphere, position: Vec3, normal: Vec3) -> Vec3 {
+    pub fn light(&self, position: Vec3, normal: Vec3) -> Vec3 {
         let to_lamp = self.position - position;
         let distance = to_lamp.length();
         if distance >= self.range {
@@ -177,7 +185,7 @@ impl Lamp {
         } else {
             1.0
         };
-        rgb(atmosphere.lamp) * (self.brightness * falloff * falloff * facing)
+        rgb(lamp_color(self.kind)) * (self.brightness * falloff * falloff * facing)
     }
 }
 
@@ -186,8 +194,8 @@ impl Lamp {
 struct LampCanvas(Vec<Lamp>);
 
 impl Canvas for LampCanvas {
-    fn light(&mut self, transform: Transform, intensity: f32, range: f32) {
-        self.0.push(Lamp::new(&transform, intensity, range));
+    fn light(&mut self, transform: Transform, intensity: f32, range: f32, kind: LampKind) {
+        self.0.push(Lamp::new(&transform, intensity, range, kind));
     }
 }
 
@@ -212,12 +220,11 @@ pub(super) struct RetroWorld {
 impl FromWorld for RetroWorld {
     fn from_world(world: &mut World) -> Self {
         // No map yet before joining a game: no lamps.
-        let lamps = world
-            .get_resource::<Map>()
-            .map(city_lamps)
-            .unwrap_or_default();
+        let map = world.get_resource::<Map>();
+        let lamps = map.map(city_lamps).unwrap_or_default();
+        let climate = map.map_or(Climate::default(), |map| map.climate);
         let air = world.get_resource::<Air>().copied().unwrap_or_default();
-        let data = world_data(&air.atmosphere(), &lamps);
+        let data = world_data(&air.atmosphere(climate), &lamps);
         let buffer = world
             .resource_mut::<Assets<ShaderBuffer>>()
             .add(ShaderBuffer::new(data, RenderAssetUsages::RENDER_WORLD));
@@ -233,7 +240,7 @@ fn light_the_map(
     air: Res<Air>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
 ) {
-    let data = world_data(&air.atmosphere(), &city_lamps(&map));
+    let data = world_data(&air.atmosphere(map.climate), &city_lamps(&map));
     if let Some(mut buffer) = buffers.get_mut(&world.buffer) {
         *buffer = ShaderBuffer::new(data, RenderAssetUsages::RENDER_WORLD);
     }
@@ -269,10 +276,15 @@ fn world_data(atmosphere: &Atmosphere, lamps: &[Lamp]) -> Vec<[f32; 4]> {
     ];
     for lamp in lamps {
         data.push(lamp.position.extend(lamp.range).to_array());
-        let color = rgb(atmosphere.lamp) * lamp.brightness;
+        let color = rgb(lamp_color(lamp.kind)) * lamp.brightness;
         data.push(color.extend(0.0).to_array());
     }
     data
+}
+
+/// The brighter of two colors, channel by channel.
+fn brightest(a: LinearRgba, b: LinearRgba) -> LinearRgba {
+    LinearRgba::rgb(a.red.max(b.red), a.green.max(b.green), a.blue.max(b.blue))
 }
 
 fn rgb(color: LinearRgba) -> Vec3 {
@@ -291,7 +303,7 @@ pub(super) fn bake_light<'a>(
     let sun = normal.dot(atmosphere.sun_direction()).max(0.0);
     let mut light = rgb(atmosphere.ambient) + rgb(atmosphere.sun) * sun;
     for lamp in lamps {
-        light += lamp.light(atmosphere, position, normal);
+        light += lamp.light(position, normal);
     }
     if normal.y.abs() < 0.5 {
         let height = position.y.clamp(0.0, 3.0) / 3.0;
@@ -309,6 +321,7 @@ mod tests {
             position,
             range: 10.0,
             brightness: 1.0,
+            kind: LampKind::Lantern,
         }
     }
 
@@ -325,9 +338,9 @@ mod tests {
     #[test]
     fn lamps_light_what_is_close() {
         let lamp = lamp_at(Vec3::new(0.0, 4.0, 0.0));
-        let near = lamp.light(&ATMOSPHERE, Vec3::new(0.0, 0.0, 1.0), Vec3::Y);
-        let far = lamp.light(&ATMOSPHERE, Vec3::new(0.0, 0.0, 8.0), Vec3::Y);
-        let out_of_range = lamp.light(&ATMOSPHERE, Vec3::new(0.0, 0.0, 20.0), Vec3::Y);
+        let near = lamp.light(Vec3::new(0.0, 0.0, 1.0), Vec3::Y);
+        let far = lamp.light(Vec3::new(0.0, 0.0, 8.0), Vec3::Y);
+        let out_of_range = lamp.light(Vec3::new(0.0, 0.0, 20.0), Vec3::Y);
         assert!(near.element_sum() > far.element_sum());
         assert!(far.element_sum() > 0.0);
         assert_eq!(out_of_range, Vec3::ZERO);

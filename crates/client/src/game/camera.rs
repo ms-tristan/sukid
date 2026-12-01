@@ -1,6 +1,12 @@
 //! Third-person camera, over the shoulder of the local player. Blasts shake it.
 
-use super::atmosphere::ATMOSPHERE;
+use super::atmosphere::Atmosphere;
+use sukid_shared::map::Map;
+
+/// The camera the world is seen through: the game's, an editor's, a tool's. Lamps' coronas turn
+/// towards it, the snow falls around it.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Viewer;
 use super::item_wheel::ItemWheel;
 use super::players::{BodyHeight, LocalPlayer};
 use super::{GameState, PresentationSystems};
@@ -33,6 +39,11 @@ const FOCUS_BELOW_TOP: f32 = 0.2;
 const SHOULDER_OFFSET: f32 = 0.75;
 /// Keeps the camera above the ground when looking up.
 const MIN_CAMERA_HEIGHT: f32 = 0.3;
+/// How far the camera keeps from the walls behind it, in meters, so that its picture never shows
+/// their inside.
+const WALL_MARGIN: f32 = 0.3;
+/// The closest a wall brings the camera to the player, in meters.
+const MIN_DISTANCE: f32 = 0.6;
 /// While aiming, the field of view narrows to this fraction of the setting's, and the mouse turns
 /// the camera this much slower: aiming at a distant target stays as precise as close up.
 const AIM_FIELD_OF_VIEW: f32 = 0.6;
@@ -79,6 +90,7 @@ impl CameraShake {
 
 /// Where the camera orbits around the local player.
 #[derive(Component, Debug)]
+#[require(Viewer)]
 pub(super) struct OrbitCamera {
     /// Rotation around the vertical axis, in radians (0 looks towards `-Z`).
     pub yaw: f32,
@@ -101,20 +113,34 @@ impl Default for OrbitCamera {
 impl OrbitCamera {
     /// Where the camera is, and how it's turned, when looking over the shoulder of a player.
     ///
-    /// `ground` is the height of the ground under the player.
-    fn transform(&self, feet: Vec3, height: f32, ground: f32) -> Transform {
-        let shoulder = Quat::from_rotation_y(self.yaw) * Vec3::X * SHOULDER_OFFSET;
-        let focus = feet + Vec3::Y * (height - FOCUS_BELOW_TOP) + shoulder;
+    /// `ground` is the height of the ground under the player; `walls` says how far a line goes
+    /// before it meets the city (from where, which way, how far at most).
+    fn transform(
+        &self,
+        feet: Vec3,
+        height: f32,
+        ground: f32,
+        walls: impl Fn(Vec3, Vec3, f32) -> Option<f32>,
+    ) -> Transform {
+        let head = feet + Vec3::Y * (height - FOCUS_BELOW_TOP);
+        // In a narrow place, over the shoulder is in the wall: closer to the head then.
+        let side = Quat::from_rotation_y(self.yaw) * Vec3::X;
+        let shoulder = walls(head, side, SHOULDER_OFFSET + WALL_MARGIN)
+            .map_or(SHOULDER_OFFSET, |wall| (wall - WALL_MARGIN).max(0.0));
+        let focus = head + side * shoulder;
         let rotation = Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch, 0.0);
         let backwards = rotation * Vec3::Z;
-        // The ground brings the camera closer instead of lifting it: the crosshair must stay where
-        // the player points it.
+        // The ground and the walls bring the camera closer instead of moving it aside: the
+        // crosshair must stay where the player points it.
         let distance = if backwards.y < 0.0 {
             let until_ground = (focus.y - ground - MIN_CAMERA_HEIGHT).max(0.0) / -backwards.y;
             DISTANCE.min(until_ground)
         } else {
             DISTANCE
         };
+        let distance = walls(focus, backwards, distance + WALL_MARGIN).map_or(distance, |wall| {
+            (wall - WALL_MARGIN).clamp(MIN_DISTANCE.min(distance), distance)
+        });
         Transform::from_translation(focus + backwards * distance).with_rotation(rotation)
     }
 }
@@ -155,7 +181,8 @@ fn follow_picture(
     }
 }
 
-fn spawn_camera(pictures: Res<Pictures>, mut commands: Commands) {
+fn spawn_camera(pictures: Res<Pictures>, map: Option<Res<Map>>, mut commands: Commands) {
+    let fog = Atmosphere::of_map(map.as_deref()).fog;
     commands.spawn((
         // Drawn in a small picture, put on screen by `crate::screen`.
         pictures.world_target(),
@@ -164,7 +191,7 @@ fn spawn_camera(pictures: Res<Pictures>, mut commands: Commands) {
         Camera3d::default(),
         Camera {
             // Behind the sky dome, only seen if it fails to load.
-            clear_color: ClearColorConfig::Custom(ATMOSPHERE.fog),
+            clear_color: ClearColorConfig::Custom(fog),
             ..default()
         },
         // The materials compute final colors themselves (see `render`): no HDR, no tone mapping,
@@ -241,7 +268,8 @@ fn follow_local_player(
         Ok((player, height, _)) => (player.translation, height.0),
         Err(_) => (Vec3::ZERO, sukid_shared::player::HEIGHT),
     };
-    *transform = orbit.transform(feet, height, arena.ground(feet));
+    let walls = |from, towards, range| arena.raycast(from, towards, range);
+    *transform = orbit.transform(feet, height, arena.ground(feet), walls);
     transform.translation += shake.advance(time.delta_secs());
 }
 
@@ -330,7 +358,7 @@ mod tests {
                 pitch: -0.2,
                 ..default()
             }
-            .transform(Vec3::ZERO, HEIGHT, 0.0);
+            .transform(Vec3::ZERO, HEIGHT, 0.0, |_, _, _| None);
             // In the space of the camera, the line of the crosshair is the -Z axis.
             let head = camera
                 .to_matrix()
@@ -339,6 +367,29 @@ mod tests {
             assert!(head.x < -RADIUS, "{head}");
             assert!(head.z < 0.0, "{head}");
         }
+    }
+
+    #[test]
+    fn a_wall_behind_brings_the_camera_closer_without_turning_it() {
+        let camera = OrbitCamera {
+            yaw: 0.0,
+            pitch: 0.0,
+            ..default()
+        };
+        let open = camera.transform(Vec3::ZERO, HEIGHT, 0.0, |_, _, _| None);
+        // A wall 2 m behind the player's back (the camera looks along -Z).
+        let wall = |from: Vec3, towards: Vec3, range: f32| {
+            let distance = (2.0 - from.z) / towards.z;
+            (towards.z > 0.0 && distance <= range).then_some(distance)
+        };
+        let closed = camera.transform(Vec3::ZERO, HEIGHT, 0.0, wall);
+        assert!(
+            closed.translation.z <= 2.0 - WALL_MARGIN + 1e-4,
+            "{closed:?}"
+        );
+        assert!(closed.translation.z < open.translation.z);
+        assert_eq!(closed.rotation, open.rotation);
+        assert_eq!(closed.translation.x, open.translation.x);
     }
 
     #[test]
@@ -351,7 +402,7 @@ mod tests {
                     ..default()
                 };
                 // As on the floor of a building.
-                let transform = camera.transform(Vec3::Y * 61.0, height, 61.0);
+                let transform = camera.transform(Vec3::Y * 61.0, height, 61.0, |_, _, _| None);
                 assert!(transform.translation.y >= 61.0 + MIN_CAMERA_HEIGHT - 1e-3);
                 let expected = Quat::from_euler(EulerRot::YXZ, 0.7, pitch, 0.0) * Vec3::NEG_Z;
                 assert!(transform.forward().distance(expected) < 1e-5);

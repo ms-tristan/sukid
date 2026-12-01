@@ -1,0 +1,161 @@
+//! The doors of the map: the server hangs one in each doorway the arena lists, opens and closes
+//! them for the players who use them (see [`crate::items`]), and swings them, never through a
+//! body in their way. A locked door doesn't open: it rattles.
+//!
+//! A door is a kinematic body of the physics simulation, so props bump into it; players and
+//! creatures meet it through the movement rules (see [`sukid_shared::doors`]).
+
+use avian3d::prelude::{Position as BodyPosition, RigidBody, Rotation as BodyRotation};
+use bevy::prelude::*;
+use lightyear::prelude::*;
+use sukid_shared::arena::Arena;
+use sukid_shared::doors::{CLOSED, Door, DoorKnocks, DoorSwing, Doorway};
+use sukid_shared::life::Life;
+use sukid_shared::obstacles::{self, CONTACT_MARGIN};
+use sukid_shared::player::PlayerMovementSystems;
+use sukid_shared::protocol::{Position, Stance};
+
+/// Where the server swings a door to.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Opening {
+    target: f32,
+}
+
+pub(crate) fn plugin(app: &mut App) {
+    app.add_systems(
+        PreUpdate,
+        hang_doors.run_if(resource_exists_and_changed::<Arena>),
+    );
+    app.add_systems(FixedUpdate, swing_doors.after(PlayerMovementSystems));
+}
+
+/// One entity per doorway of the arena, closed.
+fn hang_doors(arena: Res<Arena>, doors: Query<Entity, With<Door>>, mut commands: Commands) {
+    for door in &doors {
+        commands.entity(door).despawn();
+    }
+    for (index, doorway) in arena.doors().iter().enumerate() {
+        let Ok(index) = u16::try_from(index) else {
+            warn!("the map has more doors than the game can tell apart: the last ones stay open");
+            break;
+        };
+        let (middle, rotation) = doorway.leaf(0.0);
+        commands.spawn((
+            Name::new("Door"),
+            Door(index),
+            DoorSwing(0.0),
+            DoorKnocks(0),
+            Opening::default(),
+            Replicate::to_clients(NetworkTarget::All),
+            InterpolationTarget::to_clients(NetworkTarget::All),
+            RigidBody::Kinematic,
+            doorway.style.collider().clone(),
+            BodyPosition(middle),
+            BodyRotation(rotation),
+        ));
+    }
+}
+
+/// What a player using a door does to it: opens it away from `from` (its eyes) if it is closed,
+/// closes it otherwise. A locked door rattles instead.
+pub(crate) fn use_door(
+    doorway: &Doorway,
+    swing: DoorSwing,
+    opening: &mut Opening,
+    knocks: &mut DoorKnocks,
+    from: Vec3,
+) {
+    if doorway.locked {
+        knocks.0 = knocks.0.wrapping_add(1);
+    } else if swing.0.abs() < CLOSED && opening.target == 0.0 {
+        opening.target = doorway.opening_from(from);
+    } else {
+        opening.target = 0.0;
+    }
+}
+
+/// Swings every door towards where it goes, unless a living body is in the way.
+fn swing_doors(
+    time: Res<Time<Fixed>>,
+    arena: Res<Arena>,
+    mut doors: Query<(
+        &Door,
+        &Opening,
+        &mut DoorSwing,
+        &mut BodyPosition,
+        &mut BodyRotation,
+    )>,
+    bodies: Query<(&Position, Option<&Stance>, &Life), Without<Door>>,
+) {
+    let dt = time.delta_secs();
+    for (door, opening, mut swing, mut body_position, mut body_rotation) in &mut doors {
+        if swing.0 == opening.target {
+            continue;
+        }
+        let Some(doorway) = arena.doors().get(usize::from(door.0)) else {
+            continue;
+        };
+        let next = doorway.swung(swing.0, opening.target, dt);
+        // How deep the leaf is in the bodies around it, at a swing: it must not go deeper.
+        let depth = |swing: f32| {
+            let leaf = doorway.obstacle(swing);
+            bodies
+                .iter()
+                .filter(|(feet, _, life)| life.is_alive() && doorway.is_near(feet.0))
+                .filter_map(|(feet, stance, _)| {
+                    let stance = stance.copied().unwrap_or_default();
+                    let (body, center) = obstacles::player_body(feet.0, stance);
+                    leaf.touch(body, center, 0.0)
+                })
+                .map(|contact| contact.penetration)
+                .fold(0.0_f32, f32::max)
+        };
+        let blocked = depth(next) > CONTACT_MARGIN.max(depth(swing.0) + 1e-4);
+        if blocked {
+            continue;
+        }
+        swing.0 = next;
+        let (middle, rotation) = doorway.leaf(next);
+        body_position.0 = middle;
+        body_rotation.0 = rotation;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sukid_shared::doors::DoorStyle;
+
+    fn doorway(locked: bool) -> Doorway {
+        Doorway {
+            hinge: Vec3::ZERO,
+            yaw: 0.0,
+            style: DoorStyle::Flat,
+            locked,
+            reverse: false,
+        }
+    }
+
+    #[test]
+    fn using_a_door_opens_it_away_then_closes_it() {
+        let door = doorway(false);
+        let (mut opening, mut knocks) = (Opening::default(), DoorKnocks(0));
+        let eye = Vec3::new(0.4, 1.6, 1.0);
+        use_door(&door, DoorSwing(0.0), &mut opening, &mut knocks, eye);
+        assert!(opening.target > 0.0);
+        use_door(&door, DoorSwing(0.5), &mut opening, &mut knocks, eye);
+        assert_eq!(opening.target, 0.0);
+        assert_eq!(knocks.0, 0);
+    }
+
+    #[test]
+    fn a_locked_door_only_rattles() {
+        let door = doorway(true);
+        let (mut opening, mut knocks) = (Opening::default(), DoorKnocks(0));
+        for _ in 0..3 {
+            use_door(&door, DoorSwing(0.0), &mut opening, &mut knocks, Vec3::Z);
+        }
+        assert_eq!(opening.target, 0.0);
+        assert_eq!(knocks.0, 3);
+    }
+}

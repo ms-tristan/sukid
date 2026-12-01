@@ -2,7 +2,8 @@
 //! problems and everything it holds.
 
 use bevy_egui::egui::{self, RichText};
-use sukid_shared::city::{Awning, Element};
+use sukid_shared::city::{AmbientSound, Awning, Element, FixtureKind};
+use sukid_shared::map::Climate;
 use sukid_shared::npc::NpcKind;
 use sukid_shared::pack::AssetKind;
 use sukid_shared::props::PropKind;
@@ -204,7 +205,13 @@ fn element_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, chosen: Selection,
     let mut element = original;
     let particular = matches!(
         element,
-        Element::Row(_) | Element::Stall(_) | Element::Lantern(_) | Element::Imported(_)
+        Element::Row(_)
+            | Element::Stall(_)
+            | Element::Lantern(_)
+            | Element::Imported(_)
+            | Element::Fixture(_)
+            | Element::Clip(_)
+            | Element::Ambient(_)
     );
     // The names of what the map brings, to choose from.
     let textures: Vec<String> = editor
@@ -248,6 +255,58 @@ fn element_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, chosen: Selection,
             widgets::row(ui, "Light", |ui| {
                 ui.checkbox(&mut lantern.lit, "Lights its surroundings")
                     .changed()
+            });
+        }
+        Element::Fixture(fixture) => {
+            widgets::row(ui, "Kind", |ui| {
+                // Another of the same use: a lamp for a lamp, a building for a building.
+                let mut changed = false;
+                egui::ComboBox::from_id_salt("fixture-kind")
+                    .selected_text(fixture.kind.label())
+                    .show_ui(ui, |ui| {
+                        let group = fixture.kind.group();
+                        for &kind in FixtureKind::ALL.iter().filter(|k| k.group() == group) {
+                            changed |= ui
+                                .selectable_value(&mut fixture.kind, kind, kind.label())
+                                .changed();
+                        }
+                    });
+                changed
+            });
+        }
+        Element::Ambient(ambient) => {
+            widgets::row(ui, "Sound", |ui| {
+                let mut changed = false;
+                egui::ComboBox::from_id_salt("ambient-sound")
+                    .selected_text(ambient.sound.label())
+                    .show_ui(ui, |ui| {
+                        for sound in AmbientSound::ALL {
+                            changed |= ui
+                                .selectable_value(&mut ambient.sound, sound, sound.label())
+                                .changed();
+                        }
+                    });
+                changed
+            });
+        }
+        Element::Clip(clip) => {
+            widgets::row(ui, "Size", |ui| {
+                let mut changed = false;
+                for (value, name) in [
+                    (&mut clip.size.x, "long"),
+                    (&mut clip.size.y, "high"),
+                    (&mut clip.size.z, "thick"),
+                ] {
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(value)
+                                .range(0.1..=500.0)
+                                .speed(0.1)
+                                .suffix(format!(" m {name}")),
+                        )
+                        .changed();
+                }
+                changed
             });
         }
         Element::Imported(imported) => {
@@ -454,6 +513,23 @@ fn map(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
                 editor.document.checkpoint_now();
                 editor.document.resize(half);
             }
+            widgets::row(ui, "Climate", |ui| {
+                let mut climate = editor.document.map.climate;
+                egui::ComboBox::from_id_salt("climate")
+                    .selected_text(climate.label())
+                    .show_ui(ui, |ui| {
+                        for choice in Climate::ALL {
+                            ui.selectable_value(&mut climate, choice, choice.label());
+                        }
+                    });
+                let changed = climate != editor.document.map.climate;
+                if changed {
+                    editor.document.checkpoint_now();
+                    editor.document.map.climate = climate;
+                    editor.document.touch_city();
+                }
+                changed
+            });
         });
         terrain_section(ui, editor);
         ui.separator();

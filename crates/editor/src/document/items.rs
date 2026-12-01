@@ -328,6 +328,9 @@ pub fn element_label(element: &Element) -> String {
         Element::Tree(_) => "Tree".into(),
         Element::Lantern(_) => "Lantern".into(),
         Element::Imported(_) => "Imported model".into(),
+        Element::Fixture(fixture) => fixture.kind.label().into(),
+        Element::Clip(_) => "Invisible wall".into(),
+        Element::Ambient(ambient) => format!("Sound: {}", ambient.sound.label()),
     }
 }
 

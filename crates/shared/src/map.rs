@@ -52,6 +52,32 @@ pub struct Map {
     /// The relief of the ground. Without one, the ground is flat at height 0.
     #[serde(default)]
     pub terrain: Option<Terrain>,
+    /// The time of day and the weather: the light, the sky, what falls from it, the ambience.
+    #[serde(default)]
+    pub climate: Climate,
+}
+
+/// The time of day and the weather of a map. The rules don't depend on it: only how the world
+/// looks and sounds does (see the client's atmosphere).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Climate {
+    /// A hazy late afternoon in a southern town.
+    #[default]
+    Afternoon,
+    /// A winter night: dark, snowing, lit by sodium lamps and windows.
+    WinterNight,
+}
+
+impl Climate {
+    pub const ALL: [Self; 2] = [Self::Afternoon, Self::WinterNight];
+
+    /// What the editor calls it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Afternoon => "Afternoon",
+            Self::WinterNight => "Winter night",
+        }
+    }
 }
 
 /// A creature of the map, as it stands when the server starts: its feet are on the ground at the
@@ -243,6 +269,7 @@ impl Map {
             props: Vec::new(),
             creatures: Vec::new(),
             terrain: None,
+            climate: Climate::default(),
         }
     }
 
@@ -461,6 +488,7 @@ mod tests {
             props: vec![],
             creatures: vec![],
             terrain: None,
+            climate: Climate::default(),
         };
         assert!(matches!(empty.check(), Err(MapError::NoSpawn)));
         let flat = Map {
@@ -534,6 +562,7 @@ mod tests {
             props: vec![],
             creatures: vec![],
             terrain: None,
+            climate: Climate::default(),
         };
         LoadMap(empty).apply(app.world_mut());
         app.update();

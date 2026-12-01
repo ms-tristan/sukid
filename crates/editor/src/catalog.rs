@@ -5,9 +5,10 @@
 //! its card to the drawer, as long as it is listed here.
 
 use bevy::math::Vec2;
+use bevy::math::Vec3;
 use sukid_shared::city::{
-    Awning, Bench, CouncilPalace, DropTower, Element, Fountain, Lantern, Stall, TownHall,
-    TrainingYard, Tree,
+    Ambient, AmbientSound, Awning, Bench, Clip, CouncilPalace, DropTower, Element, Fixture,
+    FixtureGroup, FixtureKind, Fountain, Lantern, Stall, TownHall, TrainingYard, Tree,
 };
 use sukid_shared::npc::NpcKind;
 use sukid_shared::props::PropKind;
@@ -93,6 +94,12 @@ pub enum Entry {
     Prop(PropKind),
     Creature(NpcKind),
     PlayerSpawn,
+    /// A building or piece of street furniture of the game.
+    Fixture(FixtureKind),
+    /// A wall only players and creatures meet.
+    Clip,
+    /// A sound looping in one place.
+    Ambient(AmbientSound),
     /// The `n`th model the map brings, placed as a static object.
     Model(u8),
     /// The `n`th texture the map brings: it paints the ground, or covers a model.
@@ -120,7 +127,10 @@ impl Entry {
             Self::Horizon,
             Self::DropTower,
             Self::TrainingYard,
+            Self::Clip,
         ];
+        entries.extend(FixtureKind::ALL.iter().map(|&kind| Self::Fixture(kind)));
+        entries.extend(AmbientSound::ALL.map(Self::Ambient));
         entries.extend(PropKind::all().map(Self::Prop));
         entries.extend(NpcKind::ALL.map(Self::Creature));
         entries.push(Self::PlayerSpawn);
@@ -136,12 +146,21 @@ impl Entry {
             Self::Tree | Self::Lantern { .. } | Self::Bench | Self::Stall(_) | Self::Fountain => {
                 Category::Scenery
             }
+            Self::Fixture(kind) => match kind.group() {
+                FixtureGroup::Building => Category::Buildings,
+                FixtureGroup::Street | FixtureGroup::Yard | FixtureGroup::Nature => {
+                    Category::Scenery
+                }
+                FixtureGroup::Backdrop => Category::Landmarks,
+            },
             Self::Ground
             | Self::Plaza
             | Self::Boundaries
             | Self::Horizon
             | Self::DropTower
-            | Self::TrainingYard => Category::Landmarks,
+            | Self::TrainingYard
+            | Self::Clip
+            | Self::Ambient(_) => Category::Landmarks,
             Self::Prop(PropKind::Item(_)) => Category::Items,
             Self::Prop(PropKind::Pickup(_)) => Category::Supplies,
             Self::Prop(_) => Category::Props,
@@ -171,6 +190,9 @@ impl Entry {
             Self::Horizon => "Horizon".into(),
             Self::DropTower => "Drop tower".into(),
             Self::TrainingYard => "Training yard".into(),
+            Self::Fixture(kind) => kind.label().into(),
+            Self::Clip => "Invisible wall".into(),
+            Self::Ambient(sound) => format!("Sound: {}", sound.label()),
             Self::Prop(kind) => kind.definition().label.into(),
             Self::Creature(kind) => kind.definition().label.into(),
             Self::PlayerSpawn => "Player spawn".into(),
@@ -202,6 +224,12 @@ impl Entry {
             Self::Horizon => "The far hills and skyline around the map.",
             Self::DropTower => "A tower to fall from. Click where its staircase starts.",
             Self::TrainingYard => "Walls and ramps to practise on. Click where its middle stands.",
+            Self::Fixture(kind) => kind.hint(),
+            Self::Clip => {
+                "A wall that stops players and creatures, not shots: the game doesn't draw it. \
+                 Keep them out of where the terrain could be climbed. Q and E turn it."
+            }
+            Self::Ambient(_) => "A sound looping where it stands, louder the closer one is.",
             Self::Prop(PropKind::Item(_)) => "An item lying on the ground, for players to pick up.",
             Self::Prop(PropKind::Pickup(_)) => "Supplies, which come back after being taken.",
             Self::Prop(_) => "A physical object: players push, drag and climb it.",
@@ -291,6 +319,24 @@ impl Entry {
                 yaw,
                 scale: 1.0,
                 height: 0.0,
+            }),
+            Self::Fixture(kind) => Element::Fixture(Fixture {
+                kind,
+                at,
+                yaw,
+                height: 0.0,
+            }),
+            Self::Clip => Element::Clip(Clip {
+                at,
+                yaw,
+                scale: 1.0,
+                height: 0.0,
+                size: Vec3::new(8.0, 12.0, 0.5),
+            }),
+            Self::Ambient(sound) => Element::Ambient(Ambient {
+                sound,
+                at,
+                height: 1.5,
             }),
             _ => return None,
         })

@@ -2,13 +2,14 @@
 //! corona (see [`super::coronas`]); its light is in the materials (see [`super::render`]). The city
 //! itself is drawn by [`super::city`].
 
-use super::atmosphere::ATMOSPHERE;
+use super::atmosphere::Atmosphere;
 use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
 use bevy::math::Affine2;
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 use bevy::render::render_resource::Face;
+use sukid_shared::map::{Climate, Map};
 
 /// Radius of the sky dome, in meters: beyond the far scenery.
 const SKY_RADIUS: f32 = 2500.0;
@@ -20,19 +21,30 @@ const CLOUD_REPEAT: Vec2 = Vec2::new(6.0, 3.0);
 const CLOUD_DRIFT: f32 = 0.0015;
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(OnEnter(AppState::InGame), spawn_sky);
-    app.add_systems(Update, drift_clouds.run_if(in_state(AppState::InGame)));
+    app.add_systems(
+        Update,
+        (
+            spawn_sky.run_if(resource_exists_and_changed::<Map>),
+            drift_clouds,
+        )
+            .chain()
+            .run_if(in_state(AppState::InGame)),
+    );
 }
 
 /// The cloud layer.
 #[derive(Component)]
 struct Clouds;
 
+/// The sky's dome and its clouds, for the climate they show.
+#[derive(Component)]
+struct Sky(Climate);
+
 /// The color of the sky at height `h` on a unit sphere (0 at the horizon, 1 at the zenith).
-fn sky_color(h: f32) -> LinearRgba {
-    let zenith = LinearRgba::from(ATMOSPHERE.sky_zenith);
-    let middle = LinearRgba::from(ATMOSPHERE.sky_middle);
-    let horizon = LinearRgba::from(ATMOSPHERE.sky_horizon);
+fn sky_color(atmosphere: &Atmosphere, h: f32) -> LinearRgba {
+    let zenith = LinearRgba::from(atmosphere.sky_zenith);
+    let middle = LinearRgba::from(atmosphere.sky_middle);
+    let horizon = LinearRgba::from(atmosphere.sky_horizon);
     let h = h.max(0.0);
     if h < 0.15 {
         horizon.mix(&middle, h / 0.15)
@@ -54,16 +66,29 @@ fn dome(radius: f32, color: impl Fn(f32) -> [f32; 4]) -> Mesh {
     mesh
 }
 
+/// Spawns the sky of the map's climate, again when it changes.
 fn spawn_sky(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     textures: Res<TextureLibrary>,
+    map: Res<Map>,
+    skies: Query<(Entity, &Sky)>,
 ) {
+    if skies.iter().any(|(_, sky)| sky.0 == map.climate) {
+        return;
+    }
+    for (sky, _) in &skies {
+        commands.entity(sky).despawn();
+    }
+    let atmosphere = Atmosphere::of(map.climate);
     commands.spawn((
         Name::new("Sky"),
+        Sky(map.climate),
         DespawnOnExit(AppState::InGame),
-        Mesh3d(meshes.add(dome(SKY_RADIUS, |h| sky_color(h).to_f32_array()))),
+        Mesh3d(meshes.add(dome(SKY_RADIUS, |h| {
+            sky_color(atmosphere, h).to_f32_array()
+        }))),
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: Color::WHITE,
             unlit: true,
@@ -73,18 +98,20 @@ fn spawn_sky(
         })),
     ));
     // Thickest a little above the horizon; gone at the zenith and below the horizon.
+    let cover = atmosphere.clouds;
     let cloud_cover = |h: f32| {
         let rise = (h / 0.08).clamp(0.0, 1.0);
         let fade = 1.0 - ((h - 0.25) / 0.5).clamp(0.0, 1.0);
-        [1.0, 1.0, 1.0, rise * fade * 0.85]
+        [1.0, 1.0, 1.0, rise * fade * cover]
     };
     commands.spawn((
         Name::new("Clouds"),
         Clouds,
+        Sky(map.climate),
         DespawnOnExit(AppState::InGame),
         Mesh3d(meshes.add(dome(CLOUD_RADIUS, cloud_cover))),
         MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::srgb(1.0, 0.92, 0.84),
+            base_color: atmosphere.cloud_color,
             base_color_texture: Some(textures.get(Texture::Clouds)),
             uv_transform: Affine2::from_scale(CLOUD_REPEAT),
             unlit: true,
@@ -116,8 +143,9 @@ mod tests {
 
     #[test]
     fn the_sky_goes_from_the_horizon_to_the_zenith() {
-        assert_eq!(sky_color(0.0), LinearRgba::from(ATMOSPHERE.sky_horizon));
-        assert_eq!(sky_color(-0.5), LinearRgba::from(ATMOSPHERE.sky_horizon));
-        assert_eq!(sky_color(1.0), LinearRgba::from(ATMOSPHERE.sky_zenith));
+        let a = Atmosphere::of(Climate::Afternoon);
+        assert_eq!(sky_color(a, 0.0), LinearRgba::from(a.sky_horizon));
+        assert_eq!(sky_color(a, -0.5), LinearRgba::from(a.sky_horizon));
+        assert_eq!(sky_color(a, 1.0), LinearRgba::from(a.sky_zenith));
     }
 }

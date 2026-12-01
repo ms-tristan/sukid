@@ -17,6 +17,7 @@ use bevy::render::view::{DebandDither, Tonemapping};
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use bevy_egui::PrimaryEguiContext;
 use core::f32::consts::FRAC_PI_2;
+use sukid_client::scene::Viewer;
 
 use crate::document::Document;
 use crate::picking::ground_hit;
@@ -130,6 +131,7 @@ fn spawn_camera(document: Res<Document>, mut commands: Commands) {
         // The interface is drawn by this camera, and no other: the thumbnail studio's is gone
         // after a few seconds.
         PrimaryEguiContext,
+        Viewer,
         transform,
         camera,
     ));

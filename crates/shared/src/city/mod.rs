@@ -18,21 +18,26 @@
 
 mod builder;
 mod elements;
+mod fixture;
 pub mod rng;
 
 use bevy::math::{Vec2, Vec3};
 use bevy::transform::components::Transform;
+use serde::{Deserialize, Serialize};
 
+use crate::doors::Doorway;
 use crate::map::Map;
 use crate::terrain::Terrain;
 use builder::CityBuilder;
 pub use builder::{Solid, turn_by};
 pub use elements::{
-    Awning, BENCH_RADIUS, Bench, CouncilPalace, DROP_LEDGE_TOP, DROP_TOWER_TOP, DropTower, Element,
-    FOUNTAIN_RADIUS, Fountain, GENTLE_RAMP_DEGREES, Imported, LANTERN_RADIUS, Lantern, Rooftops,
-    Row, SCALES, STALL_HALF, STEEP_RAMP_DEGREES, Stall, TRAINING_WALL_HEIGHTS, TREE_RADIUS,
-    TownHall, TrainingYard, Tree, gentle_ramp, steep_ramp, training_wall_foot,
+    Ambient, Awning, BENCH_RADIUS, Bench, Clip, CouncilPalace, DROP_LEDGE_TOP, DROP_TOWER_TOP,
+    DropTower, Element, FOUNTAIN_RADIUS, Fixture, Fountain, GENTLE_RAMP_DEGREES, Imported,
+    LANTERN_RADIUS, Lantern, Rooftops, Row, SCALES, STALL_HALF, STEEP_RAMP_DEGREES, Stall,
+    TRAINING_WALL_HEIGHTS, TREE_RADIUS, TownHall, TrainingYard, Tree, gentle_ramp, steep_ramp,
+    training_wall_foot,
 };
+pub use fixture::{Emitter, FixtureGroup, FixtureKind, Hinge, Lamp, Layout, Piece, Slope};
 
 // The town square's dimensions, which its landmarks are laid out for.
 pub const SQUARE: Vec2 = Vec2::new(120.0, 86.0);
@@ -119,6 +124,76 @@ pub enum Model {
     /// A model the map brings (see [`crate::pack`]), by its place among the pack's models, and
     /// the texture (by its place among the pack's textures) that covers it, if any.
     Imported { asset: u8, texture: Option<u8> },
+    /// A building or a piece of street furniture of the game (see [`FixtureKind`]).
+    Fixture(FixtureKind),
+}
+
+/// What kind of light a lamp gives: each has its color, in the client's atmosphere.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LampKind {
+    /// The warm lanterns of the town square.
+    #[default]
+    Lantern,
+    /// An orange sodium street lamp.
+    Sodium,
+    /// A bare incandescent bulb, yellow.
+    Bulb,
+    /// A fluorescent tube, cold and pale.
+    Tube,
+    /// A flame, red and orange.
+    Flame,
+}
+
+impl LampKind {
+    /// Every kind, in the order of their declaration.
+    pub const ALL: [Self; 5] = [
+        Self::Lantern,
+        Self::Sodium,
+        Self::Bulb,
+        Self::Tube,
+        Self::Flame,
+    ];
+}
+
+/// A sound a place makes on its own, looping where it is (see [`Canvas::sound`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AmbientSound {
+    /// The hum of a transformer.
+    Hum,
+    /// The drone of boilers and pumps.
+    Boiler,
+    /// Water dripping in a cellar.
+    Drip,
+    /// The wind blowing through a tunnel.
+    Draught,
+    /// A radio murmuring behind a wall.
+    Radio,
+    /// The crackle of a fire.
+    Fire,
+}
+
+impl AmbientSound {
+    /// Every one, in the order of the editor's list.
+    pub const ALL: [Self; 6] = [
+        Self::Hum,
+        Self::Boiler,
+        Self::Drip,
+        Self::Draught,
+        Self::Radio,
+        Self::Fire,
+    ];
+
+    /// What the editor calls it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Hum => "Transformer hum",
+            Self::Boiler => "Boiler drone",
+            Self::Drip => "Dripping water",
+            Self::Draught => "Tunnel draught",
+            Self::Radio => "Radio",
+            Self::Fire => "Fire",
+        }
+    }
 }
 
 /// A house variant: its facade width, and whether it's all stone.
@@ -137,8 +212,13 @@ pub trait Canvas {
     /// `outlined`: inked and casting shadows if big enough; otherwise flat (ground, water, haze).
     fn shape(&mut self, _paint: Paint, _shape: Shape, _transform: Transform, _outlined: bool) {}
     fn model(&mut self, _model: Model, _transform: Transform) {}
-    /// A warm lamp.
-    fn light(&mut self, _transform: Transform, _intensity: f32, _range: f32) {}
+    /// A lamp of some kind (its color), as bright as `intensity` (a street lamp gives 350,000) and
+    /// lighting what is within `range` meters.
+    fn light(&mut self, _transform: Transform, _intensity: f32, _range: f32, _kind: LampKind) {}
+    /// A sound looping at `at`, heard around it.
+    fn sound(&mut self, _at: Vec3, _sound: AmbientSound) {}
+    /// A wall only players and creatures meet, which an editor shows and the game doesn't.
+    fn clip(&mut self, _transform: Transform, _size: Vec3) {}
     /// The relief of the ground, drawn where the flat ground is (see [`Element::Ground`]).
     fn terrain(&mut self, _terrain: &Terrain) {}
 }
@@ -151,8 +231,12 @@ impl Canvas for NoCanvas {}
 /// What a map's city is made of, besides its looks.
 pub struct Frame {
     pub solids: Vec<Solid>,
+    /// Walls only bodies meet (players and creatures): props and shots go through them.
+    pub clips: Vec<Solid>,
     /// Where birds can land: high edges and rims of the city.
     pub perches: Vec<Vec3>,
+    /// The doors of the city, closed, in the order its elements list them.
+    pub doors: Vec<Doorway>,
 }
 
 /// Builds the city of `map` onto `canvas`, and returns what it is made of.
@@ -163,7 +247,9 @@ pub fn build(map: &Map, canvas: &mut dyn Canvas) -> Frame {
     }
     Frame {
         solids: builder.solids,
+        clips: builder.clips,
         perches: builder.perches,
+        doors: builder.doors,
     }
 }
 

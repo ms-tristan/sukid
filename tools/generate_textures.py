@@ -403,6 +403,244 @@ def scorch(u, v):
     return (light, light * 0.95, light * 0.9, 1.0)
 
 
+# --- A Siberian settlement (the fixtures of tools/blender/fixtures) -----------------------------------
+
+
+def concrete(u, v):
+    # Cast concrete, neutral: blotches of curing, pores, the faint lines of the formwork boards
+    # (3 m across, boards of 30 cm), and rust run down from the rebar here and there.
+    blotch = fbm(301, u, v, 5)
+    grain = value_noise(302, u, v, 96, 96)
+    tone = 0.66 + 0.14 * blotch + 0.06 * grain
+    board = (v * 10) % 1.0
+    if board < 0.04:
+        tone *= 0.9
+    pores = value_noise(303, u, v, 48, 48)
+    if pores > 0.86:
+        tone *= 0.78
+    stain = fbm(304, u * 0.3, v * 0.08, 10, octaves=2)
+    color = (tone, tone * 0.99, tone * 0.97)
+    if stain > 0.66:
+        color = mix(color, (0.52, 0.42, 0.34), min(1.0, (stain - 0.66) * 5) * 0.5)
+    return color
+
+
+def bricks(u, v):
+    # Courses of bricks (2 m across: 8 courses of 25 cm... a little bigger than life, for the
+    # resolution), pale and neutral: the city tints them red or white (silicate bricks).
+    d, brick = courses(311, u, v, rows=16, min_length=0.11, max_length=0.13)
+    base = 0.78 + 0.16 * shade(311, brick)
+    grain = fbm(312, u, v, 24, octaves=2)
+    tone = base * (0.86 + 0.2 * grain)
+    color = (tone, tone * 0.97, tone * 0.94)
+    if fbm(313, u, v, 6) > 0.7:
+        color = scale(color, 0.88)
+    return mix(color, (0.55, 0.54, 0.52), joint(d, 0.006))
+
+
+def snow(u, v):
+    # Snow lying: soft undulations, blue in their hollows, a few sparkles.
+    swell = fbm(321, u, v, 6)
+    tone = 0.86 + 0.12 * swell
+    color = (tone * 0.95, tone * 0.97, tone)
+    sparkle = value_noise(322, u, v, 128, 128)
+    if sparkle > 0.94:
+        color = (1.0, 1.0, 1.0)
+    return color
+
+
+def asphalt(u, v):
+    # Dark tarmac with pale grit, and a crack or two.
+    grain = value_noise(331, u, v, 128, 128)
+    tone = 0.2 + 0.08 * fbm(332, u, v, 6) + 0.05 * grain
+    if value_noise(333, u, v, 96, 96) > 0.82:
+        tone += 0.12
+    d, _ = cells(334, u, v, 3, 3, jitter=1.0)
+    if d < 0.008 and fbm(335, u, v, 3) > 0.62:
+        tone *= 0.65
+    return (tone, tone, tone * 1.02)
+
+
+def paint(u, v):
+    # Paint over steel or wood, neutral (tinted by the city): blotchy, scratched, chipped.
+    tone = 0.8 + 0.1 * fbm(341, u, v, 5) + 0.04 * value_noise(342, u, v, 64, 64)
+    color = (tone, tone, tone)
+    scratch = abs(math.sin((u * 7 + v * 2 + fbm(343, u, v, 4) * 2) * math.pi))
+    if scratch < 0.02:
+        color = scale(color, 0.82)
+    chip = fbm(344, u, v, 24, octaves=2)
+    if chip > 0.8:
+        color = mix(color, (0.32, 0.22, 0.16), 0.8)
+    return color
+
+
+def rust(u, v):
+    blotch = fbm(351, u, v, 6)
+    flake = value_noise(352, u, v, 64, 64)
+    color = mix((0.36, 0.17, 0.08), (0.62, 0.32, 0.14), blotch)
+    if flake > 0.8:
+        color = scale(color, 0.7)
+    return color
+
+
+def corrugated(u, v):
+    # Galvanised sheet: ridges along v, white rust on their crests.
+    wave = 0.5 + 0.5 * math.sin(u * 20 * 2 * math.pi)
+    tone = 0.62 + 0.24 * wave + 0.06 * fbm(361, u, v, 6)
+    color = (tone, tone * 1.01, tone * 1.03)
+    if fbm(362, u, v * 0.5, 8) > 0.7:
+        color = mix(color, (0.5, 0.4, 0.32), 0.4)
+    return color
+
+
+def linoleum(u, v):
+    # A Soviet linoleum imitating tiles: squares of two browns, worn lighter in places.
+    cx, cy = int(u * 4), int(v * 4)
+    light = (cx + cy) % 2 == 0
+    base = (0.6, 0.42, 0.28) if light else (0.48, 0.32, 0.22)
+    tone = 0.9 + 0.15 * fbm(371, u, v, 8)
+    color = scale(base, tone)
+    if ((u * 4) % 1.0 < 0.02) or ((v * 4) % 1.0 < 0.02):
+        color = scale(color, 0.75)
+    return color
+
+
+def parquet(u, v):
+    # Oak blocks in a basket weave: squares of three slats, turned a quarter each time.
+    cx, cy = int(u * 4), int(v * 4)
+    fx, fy = (u * 4) % 1.0, (v * 4) % 1.0
+    across = fy if (cx + cy) % 2 == 0 else fx
+    slat = int(across * 3)
+    edge = min((across * 3) % 1.0, 1.0 - (across * 3) % 1.0)
+    base = mix((0.52, 0.34, 0.18), (0.66, 0.46, 0.26), shade(381, cx * 31 + cy * 7 + slat))
+    along = fx if (cx + cy) % 2 == 0 else fy
+    grain = 0.5 + 0.5 * math.sin((along * 18 + fbm(382, u, v, 8) * 3) * math.pi)
+    color = scale(base, 0.86 + 0.16 * grain)
+    if edge < 0.04 or fx < 0.015 or fy < 0.015:
+        color = scale(color, 0.62)
+    return color
+
+
+def wallpaper(u, v):
+    # Beige paper with stripes of small flowers, a little faded.
+    base = (0.82, 0.74, 0.58)
+    stripe = (u * 6) % 1.0
+    color = base
+    if 0.45 < stripe < 0.55:
+        color = (0.72, 0.62, 0.46)
+    fx, fy = (u * 6) % 1.0, (v * 8) % 1.0
+    if fy > 0.5:
+        fx = (fx + 0.5) % 1.0
+    r = math.hypot(fx - 0.5 if stripe < 0.45 or stripe > 0.55 else 9, (fy * 2) % 1.0 - 0.5)
+    if r < 0.12:
+        color = (0.62, 0.38, 0.3) if r > 0.05 else (0.82, 0.62, 0.3)
+    return scale(color, 0.92 + 0.1 * fbm(391, u, v, 6))
+
+
+def wallpaper_alt(u, v):
+    # Pale green paper with a lattice of diamonds.
+    base = (0.62, 0.7, 0.58)
+    x, y = (u * 8) % 1.0, (v * 8) % 1.0
+    diamond = abs(x - 0.5) + abs(y - 0.5)
+    color = base
+    if 0.42 < diamond < 0.48:
+        color = (0.46, 0.54, 0.44)
+    if diamond < 0.08:
+        color = (0.8, 0.76, 0.6)
+    return scale(color, 0.92 + 0.1 * fbm(401, u, v, 6))
+
+
+def carpet(u, v):
+    # A Soviet carpet: red field, a border, medallions of dark blue and cream.
+    x, y = (u * 2) % 1.0, (v * 2) % 1.0
+    dx, dy = abs(x - 0.5), abs(y - 0.5)
+    ring = max(dx, dy)
+    diamond = dx + dy
+    color = (0.56, 0.1, 0.08)
+    if ring > 0.46:
+        color = (0.12, 0.1, 0.22)
+    elif ring > 0.42:
+        color = (0.82, 0.72, 0.52)
+    elif diamond < 0.12:
+        color = (0.82, 0.72, 0.52)
+    elif diamond < 0.2:
+        color = (0.12, 0.14, 0.3)
+    elif 0.3 < diamond < 0.34:
+        color = (0.86, 0.5, 0.2)
+    weave = 0.9 + 0.12 * value_noise(411, u, v, 96, 96)
+    return scale(color, weave)
+
+
+def small_tiles(u, v):
+    # Square tiles of 10 cm (1 m across), neutral: tinted white or terracotta.
+    fx, fy = (u * 10) % 1.0, (v * 10) % 1.0
+    tile_id = int(u * 10) + int(v * 10) * 10
+    tone = 0.84 + 0.1 * shade(421, tile_id) + 0.04 * fbm(422, u, v, 16, octaves=2)
+    color = (tone, tone, tone)
+    if min(fx, fy, 1 - fx, 1 - fy) < 0.05:
+        color = (0.55, 0.55, 0.54)
+    return color
+
+
+def fabric(u, v):
+    weave = 0.5 + 0.25 * math.sin(u * 128 * math.pi) * math.sin(v * 128 * math.pi)
+    tone = 0.72 + 0.16 * weave + 0.1 * fbm(431, u, v, 6)
+    return (tone, tone, tone)
+
+
+def coal(u, v):
+    d, lump = cells(441, u, v, 12, 12)
+    tone = 0.08 + 0.08 * shade(441, lump) + 0.18 * max(0.0, 0.5 - d * 6) * shade(442, lump)
+    return (tone, tone, tone * 1.05)
+
+
+def needles(u, v):
+    # Pine needles in tufts, dark green with lighter tips.
+    d, tuft = cells(451, u, v, 9, 9, jitter=1.0)
+    streak = 0.5 + 0.5 * math.sin((u * 3 + v) * 60 + shade(451, tuft) * 6)
+    color = mix((0.06, 0.16, 0.1), (0.16, 0.3, 0.16), 0.5 * streak + 0.5 * shade(452, tuft))
+    if d < 0.05:
+        color = scale(color, 0.55)
+    return color
+
+
+def birch(u, v):
+    # A birch's white bark, black dashes across it, darker scars.
+    tone = 0.84 + 0.1 * fbm(461, u, v, 6)
+    color = (tone, tone, tone * 0.97)
+    dash = value_noise(462, u * 0.5, v, 8, 40)
+    if dash > 0.78:
+        color = (0.12, 0.11, 0.1)
+    if fbm(463, u, v, 5) > 0.72:
+        color = scale(color, 0.45)
+    return color
+
+
+def curtain(u, v):
+    # Curtains drawn: folds hanging down, the weave of the cloth.
+    fold = 0.5 + 0.5 * math.sin((u * 10 + 0.3 * fbm(471, u, v, 4)) * 2 * math.pi)
+    tone = 0.62 + 0.3 * fold + 0.05 * value_noise(472, u, v, 64, 64)
+    return (tone, tone * 0.96, tone * 0.9)
+
+
+def snowflakes(u, v):
+    # Flakes on nothing: some big and soft, many small, white with a blue rim. Transparent around.
+    alpha = 0.0
+    for layer, (count, radius) in enumerate(((6, 0.03), (11, 0.017), (17, 0.01))):
+        x, y = u * count, v * count
+        ix, iy = math.floor(x), math.floor(y)
+        best = 9.0
+        for j in (-1, 0, 1):
+            for i in (-1, 0, 1):
+                cx, cy = ix + i, iy + j
+                px = cx + lattice(481 + layer, cx, cy, count, count)
+                py = cy + lattice(491 + layer, cx, cy, count, count)
+                if lattice(501 + layer, cx, cy, count, count) < 0.3:
+                    best = min(best, math.hypot(px - x, py - y) / count)
+        alpha = max(alpha, max(0.0, 1.0 - best / radius) ** 0.8)
+    return (0.96, 0.97, 1.0, min(1.0, alpha))
+
+
 TEXTURES = [
     ("stone", stone, 128, 128),
     ("plaster", plaster, 128, 128),
@@ -430,7 +668,89 @@ TEXTURES = [
     ("smoke", smoke, 64, 64),
     ("flash", flash, 64, 64),
     ("scorch", scorch, 64, 64),
+    ("concrete", concrete, 128, 128),
+    ("bricks", bricks, 128, 128),
+    ("snow", snow, 128, 128),
+    ("asphalt", asphalt, 128, 128),
+    ("paint", paint, 128, 128),
+    ("rust", rust, 64, 64),
+    ("corrugated", corrugated, 64, 64),
+    ("linoleum", linoleum, 128, 128),
+    ("parquet", parquet, 128, 128),
+    ("wallpaper", wallpaper, 128, 128),
+    ("wallpaper_alt", wallpaper_alt, 128, 128),
+    ("carpet", carpet, 128, 128),
+    ("small_tiles", small_tiles, 128, 128),
+    ("fabric", fabric, 64, 64),
+    ("coal", coal, 64, 64),
+    ("needles", needles, 64, 64),
+    ("birch", birch, 64, 64),
+    ("curtain", curtain, 64, 64),
+    ("snowflakes", snowflakes, 128, 128),
 ]
+
+
+# --- The ground of Kedrovy, which the map brings in its pack (crates/shared/maps/kedrovy_assets) ---
+
+
+def snow_ground(u, v):
+    # Snow lying deep: soft drifts shaped by the wind, a blue shade in their troughs.
+    drift = fbm(601, u, v, 3, aspect=2)
+    ridge = 0.5 + 0.5 * math.sin((v * 5 + drift * 3) * math.pi * 2)
+    tone = 0.84 + 0.1 * drift + 0.04 * ridge
+    color = (tone * 0.94, tone * 0.96, tone)
+    if value_noise(602, u, v, 128, 128) > 0.95:
+        color = (1.0, 1.0, 1.0)
+    return color
+
+
+def packed_snow(u, v):
+    # The road: snow packed by tyres, two ruts darker and greyer, tarmac showing through in them.
+    tone = 0.66 + 0.12 * fbm(611, u, v, 6)
+    # Along u, as the road runs along x.
+    rut = min(abs(v - 0.3), abs(v - 0.7))
+    color = (tone, tone * 1.0, tone * 1.04)
+    if rut < 0.07:
+        wear = 1.0 - rut / 0.07
+        color = mix(color, (0.32, 0.31, 0.32), 0.55 * wear * (0.6 + 0.4 * fbm(612, u, v, 12)))
+    tread = math.sin(u * 160) > 0.6 and rut < 0.05
+    if tread:
+        color = scale(color, 0.85)
+    return color
+
+
+def ice(u, v):
+    # River ice: dark blue-grey, cracks, a dusting of snow blown across it.
+    tone = 0.36 + 0.1 * fbm(621, u, v, 4)
+    color = (tone * 0.85, tone * 0.98, tone * 1.15)
+    d, _ = cells(622, u, v, 4, 4, jitter=1.0)
+    if d < 0.01:
+        color = (0.75, 0.82, 0.88)
+    dust = fbm(623, u * 0.6, v, 8)
+    if dust > 0.55:
+        color = mix(color, (0.86, 0.9, 0.95), min(1.0, (dust - 0.55) * 4))
+    return color
+
+
+def forest_snow(u, v):
+    # Snow under the trees: thinner, needles and twigs fallen on it, the earth showing in places.
+    tone = 0.78 + 0.1 * fbm(631, u, v, 5)
+    color = (tone * 0.95, tone * 0.97, tone)
+    if fbm(632, u, v, 6) > 0.68:
+        color = mix(color, (0.3, 0.26, 0.22), 0.7)
+    needle = value_noise(633, u, v, 96, 96)
+    if needle > 0.88:
+        color = (0.2, 0.24, 0.16)
+    return color
+
+
+TERRAIN = [
+    ("snow_ground", snow_ground, 128, 128),
+    ("packed_snow", packed_snow, 128, 128),
+    ("ice", ice, 128, 128),
+    ("forest_snow", forest_snow, 128, 128),
+]
+TERRAIN_OUTPUT = Path(__file__).resolve().parent.parent / "crates" / "shared" / "maps" / "kedrovy_assets"
 
 
 # --- Palette and PNG -----------------------------------------------------------------------------------
@@ -488,9 +808,11 @@ def render(function, width, height):
 
 def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    for name, function, width, height in TEXTURES:
+    TERRAIN_OUTPUT.mkdir(parents=True, exist_ok=True)
+    jobs = [(OUTPUT, *t) for t in TEXTURES] + [(TERRAIN_OUTPUT, *t) for t in TERRAIN]
+    for folder, name, function, width, height in jobs:
         pixels = render(function, width, height)
-        path = OUTPUT / f"{name}.png"
+        path = folder / f"{name}.png"
         write_png(path, width, height, pixels)
         colors = len(set(pixels))
         print(f"{path.relative_to(OUTPUT.parent.parent.parent.parent)}: {width}x{height}, {colors} colors")

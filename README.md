@@ -22,6 +22,7 @@ cats and zombies live in the city.
 - [Features](#features)
 - [Getting started](#getting-started)
 - [Playing](#playing)
+- [Kedrovy](#kedrovy)
 - [Look and sound](#look-and-sound)
 - [Map editor](#map-editor)
 - [Configuration](#configuration)
@@ -50,6 +51,11 @@ cats and zombies live in the city.
 - **Slides and climbs.** Crouching while running slides on, feet first, with a low hitbox; steep
   ramps slide players down on their own. Jumping towards a wall within reach climbs onto it, also
   by catching its ledge during a jump. Both are predicted like the rest of the movement.
+- **Doors.** Doors swing open away from whoever uses them, stop players, creatures, props and
+  shots, and some are locked (they rattle). See [Playing](#playing).
+- **Kedrovy, a winter night.** A second map: a Siberian mining settlement of 1979 under falling
+  snow, its panel block, garages, boiler house, shop, militia post and road tunnel to be entered,
+  climbed and crossed by the roofs, and a forgotten shelter. See [Kedrovy](#kedrovy).
 - **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
   close; cats stroll, sit and nap, run from running players, and can be petted; zombies shamble
   after the closest player and hit it. They're hurt like players, and leave a ragdoll too.
@@ -64,8 +70,9 @@ cats and zombies live in the city.
   network, with their name and player count: click one to join it, no address to type; *Direct
   connect* takes an address. See [Playing](#playing).
 - **Map editor.** A visual editor in its own binary: place buildings, scenery, props, items,
-  supplies and creatures from a content drawer, set where players appear, and sculpt the terrain
-  with brushes. It saves the RON map the server loads. See [Map editor](#map-editor).
+  supplies and creatures from a content drawer, invisible walls and sounds, choose the climate,
+  set where players appear, and sculpt the terrain with brushes. It saves the map the server
+  loads. See [Map editor](#map-editor).
 - **PS2-era look and sound.** 448-line picture, per-vertex lighting, small palettized textures,
   low-poly models, ADPCM-crunched sounds and a chunky console-style interface.
   See [Look and sound](#look-and-sound).
@@ -125,7 +132,7 @@ button.
 | Reload the gun in hand | <kbd>R</kbd> |
 | Drag a prop, with empty hands | Hold left click |
 | Pet a cat, with empty hands | Left click it |
-| Pick up the item aimed at / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
+| Pick up the item aimed at, or open or close the door aimed at / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
 | Select a hotbar slot | <kbd>1</kbd> to <kbd>5</kbd>, or the wheel |
 | Chat: open the line, send it / close it | <kbd>T</kbd>, then <kbd>Enter</kbd> / <kbd>Esc</kbd> |
 | Emotes: open the list, play one | <kbd>G</kbd>, then <kbd>1</kbd> to <kbd>5</kbd> |
@@ -202,6 +209,13 @@ ledge during a jump; the 4 m one is out of reach. A climb needs room for a stand
 and can't catch a ledge while falling fast. During a climb, the hands hold the edge of the wall,
 whatever its height.
 
+**Doors** open with the pick-up button (<kbd>E</kbd>), aimed at within reach: a door opens away
+from you (a garage's gate and a shelter's armoured door only open one way), and the same button
+shuts it. Nothing goes through a door: players, creatures, props and shots stop at it, and a door
+doesn't swing through someone standing in its way, it waits. A locked door rattles and stays shut.
+Low doors are crouched through: a crouching or sliding player stays down where there's no room to
+stand, and a jump stops under a ceiling instead of going through it.
+
 Menus work with the keyboard alone: <kbd>Tab</kbd>/<kbd>Shift+Tab</kbd> or the up/down arrows move
 the focus, left/right adjust values and switch tabs (the bindings are a grid: up/down stay in a
 column, left/right in a row), <kbd>Enter</kbd>/<kbd>Space</kbd> activate,
@@ -259,6 +273,38 @@ what you use, the gamepad vibrates when you get hurt, die, fire a gun or a blast
 (*Gamepad vibration*,
 0 % turns it off).
 
+## Kedrovy
+
+```sh
+cargo run -p sukid_server -- --map crates/shared/maps/kedrovy.sukmap
+```
+
+A closed mining settlement in the taiga, a January night of 1979. The only road comes from the
+west, where the militia has closed it for the blizzard, crosses the settlement and goes into the
+mountain through a tunnel, closed by a rockfall. In between:
+
+- **The panel block** (1962): entrance 1's stairwell climbs four floors to the roof exit; three of
+  its flats are open: a grandmother's on the first floor (the radio is on in the kitchen), one
+  being redone on the third (its balcony over the road), a hunter's room on the fourth.
+- **The courtyard**: a hockey box, the rocket and the swings of the playground, laundry frozen on
+  its line, a snowman.
+- **The garages**, built into the slope, their roofs a runway level with the ground behind them;
+  garage 6 is a workshop; garage 3, its pit, and what is under the slope.
+- **The boiler house** and its 40 m chimney (red lights for the aeroplanes): the hall, its catwalk,
+  the operator's booth, the coal store (its roof from the coal heap), a fire escape to the roof.
+- **The shop** "Produkty" under its red neon, its counters and back store; its roof from the
+  dumpster in the yard, and from its front, the heating pipes over the road.
+- The bus stop and its mosaic, the newspaper kiosk, the telephone, the war memorial and its flame,
+  the humming substation, the frozen river to the south.
+
+Weapons and supplies lie where they would be: the pistol and its rounds in the militia's post, a
+hammer on the workshop's bench and another in the flat being redone, rounds in the hunter's room,
+first aid in the booth, the shop's office and the post. The rest is for whoever finds the shelter.
+
+The map was laid out by an example program (`cargo run -p sukid_shared --example kedrovy`); the
+editor is its source since, and running it again would overwrite the editor's changes. The design
+is in `.10x/specs/2026-12-01-kedrovy-map.md`.
+
 ## Look and sound
 
 The game imitates a PS2-era open-world game, with the techniques of the time:
@@ -277,8 +323,13 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   after big triangles are cut so light and haze can vary across a street. Players and props get
   Gouraud shading from the same sun and lamps. The haze is computed per vertex too. No shadow maps:
   players and props cast blob shadows; lamps and the sun glow with coronas.
-- **Atmosphere.** Sky, haze, sun, ambient, lamps and the colour filter are one table of values
-  (`game/atmosphere.rs`).
+- **Atmosphere.** Sky, haze, sun, ambient and the colour filter are one table of values per
+  climate of the map (`game/atmosphere.rs`): the town square's hazy afternoon, Kedrovy's winter
+  night (blue moonlight through low clouds lit orange from below). Lamps are of a kind: lanterns,
+  sodium street lamps, bulbs, fluorescent tubes, flames, each its colour.
+- **Snow** falls as the consoles drew weather: three cylinders of flakes around the camera, their
+  texture sliding down at their own speed; walls hide the far ones, so it snows through windows,
+  and the near ones are put away under a roof.
 - **Textures** are small, tiling and limited to 256 colors, filtered bilinearly with the nearest mip
   level. The city's are projected on its surfaces by position, so its models need no UVs.
 - **Models** are low-poly: about 2,500 triangles for the character, which zombies wear in rags.
@@ -288,7 +339,9 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   cat's head, which squashes and widens under it over the GIF's ten 20 ms frames.
 - **Sound** is 22 kHz, passed through the console's 4-bit ADPCM compression, with a touch of street
   reverb on the world's sounds; footsteps play where the feet land in the walk and run clips; other players' sounds are panned from where they are, and the
-  city's ambience loops in the background. Props knock, clank or thud when they hit something:
+  ambience of the map's climate loops in the background; places that make a sound of their own (a
+  transformer, a boiler house, a radio, dripping water, a tunnel's draught, a fire) loop it where
+  they are, louder the closer one stands. Doors creak open, shut, and rattle when locked. Props knock, clank or thud when they hit something:
   the client hears it from how they move (`game/impact_sounds.rs`), the server sends nothing more.
   Creatures are heard the same way, from what they do: pigeons coo and clatter off, cats meow,
   hiss and purr under pats, zombies groan, drag their feet and snarl as they strike.
@@ -321,7 +374,18 @@ blender -b --factory-startup --python tools/blender/crouch_clips.py -- \
 # Then its slide and climb clips, key poses made from its idle one:
 blender -b --factory-startup --python tools/blender/traversal_clips.py -- \
     crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
+# The fixtures (buildings, street furniture, trees) and the doors' leaves, all or some of them:
+blender -b --factory-startup --python tools/blender/fixtures/build.py -- panel_block garages
+# A map as players see it, from places listed in a file, without playing it:
+cargo run -p sukid_client --example photo -- crates/shared/maps/kedrovy.sukmap shots.ron out/
 ```
+
+A **fixture** is a model and its layout written by the same script (`tools/blender/fixtures/`):
+the script that draws a wall writes its collider, so the walls players bump into are the walls
+they see. Its layout (`crates/shared/fixtures/<name>.ron`) also lists its doors, lamps, perches,
+sounds, the clips its stairs need and the slopes bodies walk its stairs on (steps shallower than a
+body is wide would catch it). Its materials are named after the client's palette
+(`game/materials.rs`), and a test checks every name.
 
 ## Map editor
 
@@ -393,6 +457,12 @@ Things worth knowing:
 - **Problems** lists what a player would run into (a place to appear inside a wall, a prop under
   the ground, no ground element, a terrain that doesn't reach the map's limits). The map is checked
   on save, on open, and when asked; clicking a problem goes to it.
+- **Fixtures** (the drawer's buildings and street furniture of the game, by kind) turn freely but
+  keep their size: their stairs and doors are made for a player's. *Invisible walls* stop players
+  and creatures (not props nor shots) and are only drawn in the editor, orange; place them where
+  the terrain could be climbed out. They mark the end of play: the population never brings a
+  creature in where every way to a place to appear crosses one. *Sounds* loop where they stand. The Map section chooses the
+  climate. Doors are shown closed.
 - **Creatures** placed on the map stand where it says when the server starts, besides those the
   server's population adds (`--npcs zombie=0,cat=0,pigeon=0` leaves only yours). Nothing replaces
   them when they die.
@@ -411,7 +481,7 @@ Things worth knowing:
 | `--name` | `SUKID_NAME` | `Sukid server` | Name shown in clients' LAN server list (32 bytes at most) |
 | `--no-lan` | `SUKID_NO_LAN` | off | Don't answer LAN discovery probes |
 | `--npcs` | `SUKID_NPCS` | 18 pigeons, 6 cats, 4 zombies | Creatures of the city, changing the default: `kind=count` pairs, such as `zombie=0,cat=10` |
-| `--map` | `SUKID_MAP` | the town square | A map file (`.sukmap` pack, or RON: see `crates/shared/maps/`): clients receive it when they join |
+| `--map` | `SUKID_MAP` | the town square | A map file (`.sukmap` pack, or RON: see `crates/shared/maps/`, such as `kedrovy.sukmap`): clients receive it when they join |
 | — | `SUKID_PRIVATE_KEY` | random per process | 64 hex characters, shared with a token backend |
 
 The server needs **UDP and TCP on the same port**: TCP is only used to hand out connect tokens.
@@ -529,7 +599,8 @@ crates/
 │   ├── life.rs       alive or dead, causes of death, how much falls and impacts hurt
 │   ├── ragdoll/      the parts and joints of the bodies the dead leave: human, cat, pigeon
 │   ├── map.rs        the map as data (RON): the city's elements, spawn points, limits, props,
-│   │                 creatures, terrain; loading it, and keeping the arena in step with it
+│   │                 creatures, terrain, climate; loading it, and keeping the arena in step with it
+│   ├── doors.rs      doors: their styles, where a leaf is at a swing, which way it opens
 │   ├── terrain.rs    the relief: a grid of heights (centimeters) and what each cell is painted with
 │   ├── pose.rs       how a thing of the map stands (position, yaw, pitch, roll, scale) and
 │   │                 which of that it is free to change
@@ -544,10 +615,14 @@ crates/
 │   ├── voice.rs      voice packets, PS-ADPCM codec
 │   ├── discovery.rs  LAN discovery packets (probe and announce), their wire format
 │   ├── city/         the elements a map lists (houses, monuments, street furniture, the drop
-│   │                 tower, the training yard), building them into colliders (boxes,
-│   │                 cylinders, blocks, ramps), perches of birds and what a canvas draws
+│   │                 tower, the training yard, fixtures, invisible walls, sounds), building them
+│   │                 into colliders (boxes, cylinders, blocks, ramps, slopes), clips, doorways,
+│   │                 perches of birds and what a canvas draws; `fixture.rs` reads the fixtures'
+│   │                 layouts (`fixtures/`, written by `tools/blender/fixtures`)
 │   ├── auth.rs       connect-token handshake (wire format)
-│   └── maps/         map files: town_square.ron, the default, built into both binaries
+│   ├── maps/         map files: town_square.ron, the default, built into both binaries;
+│   │                 kedrovy.sukmap and the textures of its ground (kedrovy_assets/)
+│   └── examples/     kedrovy.rs, which laid Kedrovy out
 ├── server/     headless, authoritative server
 │   ├── network.rs    netcode server, token endpoint, links, graceful shutdown
 │   ├── netcode_log.rs  why connections fail, reported at a bounded rate
@@ -559,6 +634,7 @@ crates/
 │   ├── items.rs      picking up and throwing items, taking supplies
 │   ├── explosions.rs barrels going off, one setting off the next, props blown away
 │   ├── restock.rs    supplies and barrels used up come back where they were
+│   ├── doors.rs      hangs the map's doors, swings them, never through a body
 │   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, blasts, first aid,
 │   │                 deaths and respawns
 │   ├── npcs/         creatures: senses, behaviors (pigeon, cat, zombie), locomotion, population,
@@ -606,8 +682,9 @@ crates/
     ├── screen.rs     the 448-line picture, colour filter, composite-video pass, death and hurt
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
     │                 creatures, thumbnails of them
-    ├── game/         city, players, creatures (npcs/: looks, posed parts, zombies, sounds,
-    │                 petting), props and held items (posed arms, reloads), bodies of the dead,
+    ├── game/         city (and the fixtures' materials), doors, snowfall, players, creatures
+    │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
+    │                 (posed arms, reloads), bodies of the dead,
     │                 wounds, hitmarker, effects (gunfire, explosions), decals, death screen, camera, aiming,
     │                 input, HUD, ammunition counter, player list, item wheel, vibrations, hands
     │                 holding ledges (grips), rendering (render, textures, atmosphere, coronas,
@@ -670,6 +747,10 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   predicted `Inventory`, and `Trigger` remembers whether the trigger was let go, for a rollback to
   replay presses (a pistol fires once per press). What the use does to the world, picking up,
   throwing and taking supplies are decided by the server.
+- **Doors.** The server hangs one entity per doorway the arena lists (`Door`, its place there),
+  swings it (`DoorSwing`, interpolated by every client like a prop) and counts the tries of a
+  locked one (`DoorKnocks`). Where a leaf is follows from its doorway and its swing, so the owner's
+  prediction collides with the door it sees; a moving door may be mispredicted, like a prop.
 - **Explosions.** The server decides when a barrel goes off and what the blast does, and tells every
   client where it happened (`Explosion`, reliable but unordered, on its own channel) for them to
   show and hear it. The rest is replicated as usual: the barrel gone, props flying, health lost.
@@ -732,7 +813,7 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   starts an emote only for a living player standing still, and forwards voice packets only of whole
   blocks, from the living, to those within earshot. Each client's chat lines, emotes and voice
   packets are rate-limited (`allowance.rs`).
-- **Actions are checked by the server.** It finds what players aim at (and pet) itself, and enforces reach,
+- **Actions are checked by the server.** It finds what players aim at (and pet, and open) itself, and enforces reach,
   strength, cooldowns, inventory sizes and damage, the rounds in magazines and carried, and who
   needs supplies; it alone decides what a blast reaches. The interpolation delay a client reports for lag
   compensation is capped at 250 ms. An item is only picked up once, even when two players go
@@ -782,6 +863,10 @@ Before going to production:
   rendered from its model: only choose how it's turned, in `game/item_icons.rs`.
 - **New supplies:** a `PickupKind` and what it gives in `pickups.rs`, its model, and its place in
   the map: it comes back after being taken (`restock.rs`).
+- **New fixtures:** a function in `tools/blender/fixtures/models/` building it with the kit
+  (`kit.py`, `arch.py`), registered in its module's `FIXTURES`; then a line in the `fixtures!` list
+  of `city/fixture.rs`. Every collider, door, lamp and sound comes from the script; the editor
+  lists it at once. A new material needs its line in `game/materials.rs`.
 - **Maps:** a map is a RON file listing elements, spawn points, limits, props, creatures and an
   optional terrain (`map.rs`); an editor changes the `Map` resource and the arena, the server's
   city body and the client's scenery follow. The [map editor](#map-editor) writes these files:

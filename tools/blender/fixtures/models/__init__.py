@@ -1,0 +1,7 @@
+"""Every fixture, by the name of its files. Each module builds a few of them."""
+
+from . import doors, garages, industry, nature, panel, public, street, yard
+
+REGISTRY = {}
+for module in (doors, garages, industry, nature, panel, public, street, yard):
+    REGISTRY.update(module.FIXTURES)

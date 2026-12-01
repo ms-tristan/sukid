@@ -7,6 +7,7 @@
 //!   same code to predict its own player.
 //! - [`props`]: the physical objects of the world. Only the server simulates them. Some are
 //!   [`pickups`]; red barrels go off in [`explosions`].
+//! - [`doors`]: the doors of the city, which players open and close. The server swings them.
 //! - [`npc`]: the creatures of the city (pigeons, cats, zombies). Only the server simulates them.
 //! - [`map`]: what the world is made of, as data: the [`city`], its [`terrain`], the props lying
 //!   around and where creatures start. Its [`arena`] is what the rules collide with.
@@ -27,6 +28,7 @@ pub mod city;
 pub mod climb;
 pub mod config;
 pub mod discovery;
+pub mod doors;
 pub mod emotes;
 pub mod explosions;
 pub mod hits;

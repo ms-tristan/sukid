@@ -5,6 +5,7 @@
 
 use crate::aim::Aiming;
 use crate::arena::Arena;
+use crate::doors::{self, Door, DoorSwing};
 use crate::life::Life;
 use crate::obstacles::{self, CONTACT_MARGIN, Obstacle};
 use crate::props::collider_radius;
@@ -137,6 +138,7 @@ fn move_players(
         &Collider,
         Option<&Grabbed>,
     )>,
+    doors: Query<(&Door, &DoorSwing)>,
 ) {
     for (
         id,
@@ -163,7 +165,9 @@ fn move_players(
             traversal: *traversal,
             jump: *jump,
         };
-        let obstacles = blocking_props(props.iter(), state.position.0, Some(id.0));
+        let feet = state.position.0;
+        let obstacles = blocking_props(props.iter(), feet, Some(id.0))
+            .chain(doors::blocking_doors(doors.iter(), arena.doors(), feet));
         let next = step(input.0, state, &arena, obstacles, time.delta_secs());
         // Only write actual changes: unchanged components are not re-sent over the network.
         position.set_if_neq(next.position);
@@ -274,6 +278,16 @@ pub fn step<'a>(
     } else {
         Stance::Standing
     };
+    // Under something low, a crouching or sliding player stays down until there's room.
+    let stance = if stance == Stance::Standing
+        && state.stance != Stance::Standing
+        && !has_room(arena, state.position.0, Stance::Standing, obstacles.clone())
+    {
+        Stance::Crouching
+    } else {
+        stance
+    };
+    let height = body_height(stance);
     let velocity = slide.unwrap_or_else(|| {
         direction
             * match stance {
@@ -293,19 +307,29 @@ pub fn step<'a>(
         state.vertical_velocity.0 - GRAVITY * dt
     };
     let mut vertical_velocity = state.jump.cut(held, jumps, vertical_velocity);
-    let target = state.position.0 + Vec3::new(velocity.x, vertical_velocity, velocity.y) * dt;
-    let moved = arena.clamp(target);
+    let mut target = state.position.0 + Vec3::new(velocity.x, vertical_velocity, velocity.y) * dt;
+    // A head going up stops under a ceiling, a lintel, a stair above: it doesn't go through it,
+    // nor is it pushed aside.
+    let mut bumped = false;
+    if vertical_velocity > 0.0
+        && let Some(ceiling) = arena.ceiling(target.xz(), state.position.0.y, height)
+        && target.y + height > ceiling
+    {
+        target.y = (ceiling - height).max(state.position.0.y);
+        bumped = true;
+    }
+    let moved = arena.clamp_body(target, height);
     let pushed = obstacles::push_out(obstacles.clone(), moved, stance);
     // Obstacles may have pushed the player into a wall or the ground.
     let mut position = if pushed == moved {
         moved
     } else {
-        arena.clamp(pushed)
+        arena.clamp_body(pushed, height)
     };
 
     if vertical_velocity > 0.0 {
         // Bumping into something overhead ends the jump: the player starts falling.
-        if pushed.y < moved.y - CONTACT_MARGIN {
+        if bumped || pushed.y < moved.y - CONTACT_MARGIN {
             vertical_velocity = -GRAVITY * dt;
         }
     } else {
@@ -379,6 +403,17 @@ fn climbing(input: PlayerInput, state: PlayerState, climb: Climb, dt: f32) -> Pl
             ..JumpTiming::default()
         },
     }
+}
+
+/// Whether a player standing in `stance` with its feet at `feet` fits there: nothing of the city
+/// nor a heavy prop is in its body.
+pub fn has_room<'a>(
+    arena: &Arena,
+    feet: Vec3,
+    stance: Stance,
+    obstacles: impl Iterator<Item = Obstacle<'a>>,
+) -> bool {
+    arena.has_room(feet, body_height(stance)) && !obstacles::overlaps(obstacles, feet, stance)
 }
 
 /// Where a player faces after `dt` seconds going `towards` (on the ground plane): its aim at once

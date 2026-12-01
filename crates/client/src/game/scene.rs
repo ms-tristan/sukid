@@ -5,7 +5,10 @@
 //! the sky, in the same retro look as the game (see [`super::render`]). [`Looks`] gives props and
 //! creatures their models, so that what an editor places looks like what players will meet.
 
+pub use super::camera::Viewer;
 use super::city;
+pub use super::city::{CityBuilt, ShowMarks};
+use super::doors;
 use super::item_icons;
 use super::models::{self, Look, ModelStyle, Models, Part, PartAssets, PartShape};
 use super::npcs::CreatureModels;
@@ -13,6 +16,7 @@ use super::render;
 pub use super::render::Air;
 use super::textures;
 use super::world;
+use super::{coronas, snowfall};
 use crate::AppState;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{RenderTarget, ScalingMode};
@@ -21,6 +25,8 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::{DebandDither, Tonemapping};
 use core::time::Duration;
+use sukid_shared::arena::Arena;
+use sukid_shared::doors::{Door, DoorSwing};
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::props::PropKind;
 use sukid_shared::ragdoll::Skeleton;
@@ -44,12 +50,41 @@ impl Plugin for ScenePlugin {
             textures::plugin,
             city::plugin,
             world::plugin,
+            doors::plugin,
+            coronas::plugin,
+            snowfall::plugin,
         ));
+        // What the game hides, an editor shows.
+        app.insert_resource(ShowMarks(true));
+        app.add_systems(
+            PreUpdate,
+            preview_doors.run_if(resource_exists_and_changed::<Arena>),
+        );
         app.init_resource::<Models>()
             .init_resource::<CreatureModels>()
             .init_resource::<ZombieLook>();
         app.add_systems(Startup, build_studio);
         app.add_systems(Update, dismantle_studio);
+    }
+}
+
+/// A door of the map shown closed: in an editor, no server swings them.
+#[derive(Component)]
+struct DoorPreview;
+
+fn preview_doors(
+    arena: Res<Arena>,
+    previews: Query<Entity, With<DoorPreview>>,
+    mut commands: Commands,
+) {
+    for preview in &previews {
+        commands.entity(preview).despawn();
+    }
+    for index in 0..arena.doors().len() {
+        let Ok(index) = u16::try_from(index) else {
+            break;
+        };
+        commands.spawn((Name::new("Door"), DoorPreview, Door(index), DoorSwing(0.0)));
     }
 }
 

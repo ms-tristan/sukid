@@ -7,6 +7,7 @@
 
 use crate::aim::{Aim, Aiming};
 use crate::chat::{ChatChannel, ChatLine, SendChat};
+use crate::doors::{Door, DoorKnocks, DoorSwing};
 use crate::emotes::{Emote, PlayEmote};
 use crate::explosions::{EventChannel, Explosion};
 use crate::hits::HitConfirmed;
@@ -128,6 +129,14 @@ impl Plugin for ProtocolPlugin {
             .add_interpolation_with(Activity::interpolate);
         // Shown as they come, like emotes: each one plays a pat.
         app.component::<Pats>().replicate();
+
+        // Doors are swung by the server alone: every client interpolates them, like props. Which
+        // door it is never changes; a rattle of a locked one is shown as it comes, like a pat.
+        app.component::<Door>().replicate_once();
+        app.component::<DoorSwing>()
+            .replicate()
+            .add_linear_interpolation();
+        app.component::<DoorKnocks>().replicate();
 
         // Gestures are decided by the server, and shown as they come: nobody predicts them.
         app.component::<Emote>().replicate();

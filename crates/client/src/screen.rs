@@ -13,7 +13,7 @@
 //! whatever the window's size: it's as big on screen as it was on a TV. As it isn't drawn in the
 //! window, the mouse reaches it through a virtual pointer (see [`drive_interface_pointer`]).
 
-use crate::game::atmosphere::ATMOSPHERE;
+use crate::game::atmosphere::{ATMOSPHERE, Atmosphere};
 use crate::settings::{Resolution, ScreenFilter, Settings};
 use bevy::camera::{ImageRenderTarget, NormalizedRenderTarget, RenderTarget};
 use bevy::input::ButtonState;
@@ -29,6 +29,7 @@ use bevy::render::view::Tonemapping;
 use bevy::shader::ShaderRef;
 use bevy::ui_render::prelude::{MaterialNode, UiMaterial, UiMaterialPlugin};
 use bevy::window::PrimaryWindow;
+use sukid_shared::map::Map;
 
 /// The height of the picture at the authentic resolution, in lines.
 const AUTHENTIC_LINES: u32 = 448;
@@ -221,8 +222,10 @@ fn fit_pictures(
     screen: Single<&MaterialNode<ScreenMaterial>, With<Screen>>,
     mut materials: ResMut<Assets<ScreenMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    map: Option<Res<Map>>,
 ) {
     let video = &settings.video;
+    let colour_filter = Atmosphere::of_map(map.as_deref()).colour_filter;
     let size = picture_size(window.physical_size(), video.resolution);
     if pictures.size != size {
         pictures.size = size;
@@ -243,6 +246,7 @@ fn fit_pictures(
             || material.show_world != u32::from(show_world)
             || material.death != effects.death
             || material.hurt != effects.hurt
+            || material.colour_filter != colour_filter
     });
     // Only touched when it changes: a modified material is sent to the GPU again.
     if changed && let Some(mut material) = materials.get_mut(&screen.0) {
@@ -253,6 +257,7 @@ fn fit_pictures(
         material.show_world = u32::from(show_world);
         material.death = effects.death;
         material.hurt = effects.hurt;
+        material.colour_filter = colour_filter;
     }
 }
 

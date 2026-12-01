@@ -1,10 +1,14 @@
 //! What players do with items: picking them up and throwing them back, and taking the supplies
 //! they aim at. What using items does is in [`crate::combat`].
 //!
+//! Picking up is also how players use what they aim at: a door nearer than any prop opens or
+//! closes instead (see [`crate::doors`]).
+//!
 //! None of it is predicted by clients, as it depends on props, which only the server simulates.
 //! A gun keeps the rounds left in it when it's put back in the world ([`Loaded`]).
 
 use crate::combat::Heal;
+use crate::doors::{Opening, use_door};
 use crate::players::{JustPressed, Motion, PlayerActionSystems};
 use crate::props::PropSpawn;
 use bevy::math::ops;
@@ -12,6 +16,7 @@ use bevy::prelude::*;
 use core::f32::consts::TAU;
 use lightyear::prelude::input::native::ActionState;
 use sukid_shared::arena::Arena;
+use sukid_shared::doors::{self, Door, DoorKnocks, DoorSwing};
 use sukid_shared::inventory::{Carried, Inventory, SelectedSlot};
 use sukid_shared::life::Life;
 use sukid_shared::pickups::Supply;
@@ -32,6 +37,9 @@ const THROW_CLEARANCE: f32 = 0.4;
 const SCATTER_SPEED: f32 = 1.5;
 /// A hit never changes the speed of a prop by more than this, in meters per second, however light.
 const MAX_HIT_SPEED: f32 = 14.0;
+/// How far behind the city's surface a door may be and still be aimed at, in meters: its frame
+/// stands around it.
+const DOOR_FRAME: f32 = 0.15;
 
 /// The rounds left in a gun lying in the world. One without it is new, and full.
 #[derive(Component, Clone, Copy, Debug)]
@@ -63,6 +71,8 @@ fn pick_up_items(
     caster: PropCaster,
     grabbed: Query<&Grabbed>,
     loaded: Query<&Loaded>,
+    arena: Res<Arena>,
+    mut doors: Query<(Entity, &Door, &DoorSwing, &mut Opening, &mut DoorKnocks)>,
     mut heals: MessageWriter<Heal>,
     mut commands: Commands,
 ) {
@@ -75,7 +85,31 @@ fn pick_up_items(
             continue;
         }
         let eye = player::eye_position(feet.0, *stance);
-        let Some(hit) = caster.target(eye, input.0.aim()) else {
+        let prop = caster.target(eye, input.0.aim());
+        // A door, if it is nearer than the prop and nothing of the city is in front of it (its
+        // frame, a little).
+        let direction = input.0.aim().direction();
+        let wall = arena.raycast(eye, direction, player::REACH);
+        let door = doors::nearest(
+            doors
+                .iter()
+                .map(|(entity, door, swing, ..)| (entity, door, swing)),
+            arena.doors(),
+            eye,
+            direction,
+            player::REACH,
+        )
+        .filter(|&(_, distance)| wall.is_none_or(|wall| distance <= wall + DOOR_FRAME))
+        .filter(|&(_, distance)| prop.as_ref().is_none_or(|prop| distance < prop.distance));
+        if let Some((entity, _)) = door {
+            if let Ok((_, door, swing, mut opening, mut knocks)) = doors.get_mut(entity)
+                && let Some(doorway) = arena.doors().get(usize::from(door.0))
+            {
+                use_door(doorway, *swing, &mut opening, &mut knocks, eye);
+            }
+            continue;
+        }
+        let Some(hit) = prop else {
             continue;
         };
         let held_by_another = grabbed

@@ -53,10 +53,40 @@ pub(super) enum Texture {
     Flash,
     /// The mark a blast leaves on the ground (see `effects`).
     Scorch,
+    /// Cast concrete: panels, slabs, poles.
+    Concrete,
+    /// Courses of bricks, pale: tinted red or white.
+    Bricks,
+    /// Snow lying on things.
+    Snow,
+    Asphalt,
+    /// Painted steel or wood, a little worn: tinted.
+    Paint,
+    Rust,
+    /// Galvanised corrugated sheet.
+    Corrugated,
+    Linoleum,
+    Parquet,
+    Wallpaper,
+    WallpaperAlt,
+    /// A carpet hung on a wall, or on the floor.
+    Carpet,
+    /// Small square tiles: tinted white or terracotta.
+    SmallTiles,
+    Fabric,
+    Coal,
+    /// The needles of a pine.
+    Needles,
+    /// A birch's bark.
+    Birch,
+    /// Curtains drawn across a window.
+    Curtain,
+    /// Falling snow (see `snowfall`).
+    Snowflakes,
 }
 
 impl Texture {
-    const ALL: [Self; 26] = [
+    const ALL: [Self; 45] = [
         Self::Stone,
         Self::Plaster,
         Self::Wood,
@@ -83,6 +113,25 @@ impl Texture {
         Self::Smoke,
         Self::Flash,
         Self::Scorch,
+        Self::Concrete,
+        Self::Bricks,
+        Self::Snow,
+        Self::Asphalt,
+        Self::Paint,
+        Self::Rust,
+        Self::Corrugated,
+        Self::Linoleum,
+        Self::Parquet,
+        Self::Wallpaper,
+        Self::WallpaperAlt,
+        Self::Carpet,
+        Self::SmallTiles,
+        Self::Fabric,
+        Self::Coal,
+        Self::Needles,
+        Self::Birch,
+        Self::Curtain,
+        Self::Snowflakes,
     ];
 
     /// The file, relative to the `assets` folder.
@@ -114,6 +163,25 @@ impl Texture {
             Self::Smoke => "textures/smoke.png",
             Self::Flash => "textures/flash.png",
             Self::Scorch => "textures/scorch.png",
+            Self::Concrete => "textures/concrete.png",
+            Self::Bricks => "textures/bricks.png",
+            Self::Snow => "textures/snow.png",
+            Self::Asphalt => "textures/asphalt.png",
+            Self::Paint => "textures/paint.png",
+            Self::Rust => "textures/rust.png",
+            Self::Corrugated => "textures/corrugated.png",
+            Self::Linoleum => "textures/linoleum.png",
+            Self::Parquet => "textures/parquet.png",
+            Self::Wallpaper => "textures/wallpaper.png",
+            Self::WallpaperAlt => "textures/wallpaper_alt.png",
+            Self::Carpet => "textures/carpet.png",
+            Self::SmallTiles => "textures/small_tiles.png",
+            Self::Fabric => "textures/fabric.png",
+            Self::Coal => "textures/coal.png",
+            Self::Needles => "textures/needles.png",
+            Self::Birch => "textures/birch.png",
+            Self::Curtain => "textures/curtain.png",
+            Self::Snowflakes => "textures/snowflakes.png",
         }
     }
 
@@ -138,8 +206,20 @@ impl Texture {
             | Self::Blood
             | Self::Smoke
             | Self::Flash
-            | Self::Scorch => 1.0,
+            | Self::Scorch
+            | Self::Snowflakes => 1.0,
             Self::Fur | Self::Feathers => 0.25,
+            Self::Concrete | Self::Snow => 3.0,
+            Self::Bricks
+            | Self::Paint
+            | Self::Rust
+            | Self::Linoleum
+            | Self::Carpet
+            | Self::Coal
+            | Self::Needles => 2.0,
+            Self::Asphalt => 4.0,
+            Self::Corrugated | Self::Parquet | Self::Birch | Self::Curtain => 1.5,
+            Self::Wallpaper | Self::WallpaperAlt | Self::SmallTiles | Self::Fabric => 1.0,
         }
     }
 }

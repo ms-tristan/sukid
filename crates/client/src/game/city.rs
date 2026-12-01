@@ -8,18 +8,22 @@
 
 use std::collections::HashMap;
 
-use super::atmosphere::ATMOSPHERE;
+use super::atmosphere::Atmosphere;
 use super::coronas::Corona;
 use super::imported::{Imports, mesh_of};
-use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld, bake_light};
+use super::materials::named_surfaces;
+use super::render::{Air, Lamp, Lighting, RetroMaterial, RetroWorld, bake_light};
 use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
 use bevy::asset::RenderAssetUsages;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
-use sukid_shared::city::{self, Canvas, Element, HouseKind, Model, PLASTERS, Paint, Shape};
-use sukid_shared::map::Map;
+use sukid_shared::city::{
+    self, AmbientSound, Canvas, Element, FixtureKind, HouseKind, LampKind, Model, PLASTERS, Paint,
+    Shape,
+};
+use sukid_shared::map::{Climate, Map};
 use sukid_shared::pack::{AssetKind, MapAssets};
 use sukid_shared::terrain::{self, Terrain};
 
@@ -45,6 +49,7 @@ const PROPS: [(&str, &str); 13] = [
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(Startup, load_models);
     app.init_resource::<Imports>();
+    app.init_resource::<ShowMarks>();
     app.add_systems(
         Update,
         (
@@ -71,11 +76,25 @@ struct HouseSheet {
 struct CityModels {
     houses: Vec<(HouseKind, Handle<Gltf>)>,
     props: Vec<(&'static str, Handle<Gltf>)>,
+    fixtures: Vec<(FixtureKind, Handle<Gltf>)>,
 }
 
 /// The city's entities, despawned when leaving the game.
 #[derive(Component)]
 struct CityPart;
+
+/// Inserted once the city of the map is drawn (and again after each change): what a tool waits
+/// for before looking at it.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct CityBuilt;
+
+/// Whether to show what the game hides: invisible walls and where sounds come from. Editors do.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ShowMarks(pub bool);
+
+/// A sound of the city looping where it is (see [`crate::audio`]).
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct AmbientEmitter(pub AmbientSound);
 
 fn load_models(mut commands: Commands, assets: Res<AssetServer>) {
     let sheets: Vec<HouseSheet> =
@@ -95,11 +114,23 @@ fn load_models(mut commands: Commands, assets: Res<AssetServer>) {
         .iter()
         .map(|&(name, file)| (name, assets.load(format!("models/{file}.glb"))))
         .collect();
-    commands.insert_resource(CityModels { houses, props });
+    let fixtures = FixtureKind::ALL
+        .iter()
+        .map(|&kind| {
+            let path = format!("models/fixtures/{}.glb", kind.name());
+            (kind, assets.load(path))
+        })
+        .collect();
+    commands.insert_resource(CityModels {
+        houses,
+        props,
+        fixtures,
+    });
 }
 
 /// A new or edited map: the city is built again.
 fn forget_city(parts: Query<Entity, With<CityPart>>, mut commands: Commands) {
+    commands.remove_resource::<CityBuilt>();
     for part in &parts {
         commands.entity(part).despawn();
     }
@@ -117,6 +148,7 @@ fn models_ready(
             .iter()
             .map(|(_, h)| h)
             .chain(models.props.iter().map(|(_, h)| h))
+            .chain(models.fixtures.iter().map(|(_, h)| h))
             .all(|h| assets.is_loaded_with_dependencies(h))
 }
 
@@ -166,6 +198,8 @@ fn build_city(
     assets: Option<Res<MapAssets>>,
     mut imports: ResMut<Imports>,
     mut images: ResMut<Assets<Image>>,
+    air: Res<Air>,
+    marks: Res<ShowMarks>,
 ) {
     let assets = assets.as_deref().cloned().unwrap_or_default();
     let mut canvas = CityCanvas {
@@ -180,12 +214,19 @@ fn build_city(
             .iter()
             .map(|(name, h)| (*name, model_parts(h, &gltfs, &gltf_meshes, &meshes)))
             .collect(),
-        palette: Palette::create(&world, &textures, &mut materials),
+        fixtures: models
+            .fixtures
+            .iter()
+            .map(|(kind, h)| (*kind, model_parts(h, &gltfs, &gltf_meshes, &meshes)))
+            .collect(),
+        palette: Palette::create(&world, &textures, &mut materials, map.climate),
         imported: HashMap::new(),
         custom_ground: HashMap::new(),
         shapes: HashMap::new(),
         batches: HashMap::new(),
         lamps: Vec::new(),
+        sounds: Vec::new(),
+        clips: Vec::new(),
     };
     let mut bringer = Bringer {
         assets: &assets,
@@ -196,12 +237,14 @@ fn build_city(
     };
     bringer.prepare(&map, &mut canvas);
     city::build(&map, &mut canvas);
-    canvas.finish(&mut commands, &mut meshes);
+    let atmosphere = air.atmosphere(map.climate);
+    canvas.finish(&mut commands, &mut meshes, &atmosphere, *marks);
+    commands.insert_resource(CityBuilt);
 }
 
 /// How a surface of the city looks.
 #[derive(Clone)]
-struct Surface {
+pub(super) struct Surface {
     material: Handle<RetroMaterial>,
     lighting: Lighting,
     /// How many meters one repetition of its texture covers.
@@ -234,17 +277,26 @@ struct Palette {
     lit_window: Surface,
     lantern: Surface,
     stained_glass: Surface,
+    /// The materials of the fixtures, by name (see [`MATERIALS`]).
+    named: HashMap<&'static str, Surface>,
+    /// What shows the walls only bodies meet, to an editor.
+    clip: Surface,
 }
 
 /// Makes the surfaces of the palette.
-struct SurfaceMaker<'a> {
-    world: &'a RetroWorld,
+pub(super) struct SurfaceMaker<'a> {
+    pub(super) world: &'a RetroWorld,
     textures: &'a TextureLibrary,
     materials: &'a mut Assets<RetroMaterial>,
 }
 
 impl SurfaceMaker<'_> {
-    fn make(&mut self, tint: Color, texture: Option<Texture>, lighting: Lighting) -> Surface {
+    pub(super) fn make(
+        &mut self,
+        tint: Color,
+        texture: Option<Texture>,
+        lighting: Lighting,
+    ) -> Surface {
         let material = self
             .world
             .material(tint, lighting)
@@ -257,7 +309,7 @@ impl SurfaceMaker<'_> {
         self.make(tint, Some(texture), Lighting::Prelit)
     }
 
-    fn add(
+    pub(super) fn add(
         &mut self,
         material: RetroMaterial,
         lighting: Lighting,
@@ -276,6 +328,7 @@ impl Palette {
         world: &RetroWorld,
         textures: &TextureLibrary,
         materials: &mut Assets<RetroMaterial>,
+        climate: Climate,
     ) -> Self {
         let mut s = SurfaceMaker {
             world,
@@ -308,7 +361,11 @@ impl Palette {
             tile: s.prelit(Color::WHITE, Texture::Tile),
             square: s.prelit(Color::WHITE, Texture::Cobbles),
             ground_inlay: s.prelit(srgb(0.55, 0.55, 0.58), Texture::Flagstones),
-            road: s.prelit(Color::WHITE, Texture::Flagstones),
+            // Under the snow in winter.
+            road: match climate {
+                Climate::Afternoon => s.prelit(Color::WHITE, Texture::Flagstones),
+                Climate::WinterNight => s.prelit(srgb(0.9, 0.92, 0.98), Texture::Snow),
+            },
             ground: terrain::Surface::BUILT_IN
                 .map(|surface| match surface {
                     terrain::Surface::Grass => s.prelit(srgb(0.62, 0.74, 0.5), Texture::Foliage),
@@ -340,6 +397,14 @@ impl Palette {
                 Some(Texture::Window),
                 Lighting::Fullbright,
             ),
+            named: named_surfaces(&mut s),
+            clip: s.add(
+                world
+                    .material(Color::srgba(1.0, 0.45, 0.1, 0.35), Lighting::Fullbright)
+                    .with_alpha_mode(AlphaMode::Blend),
+                Lighting::Fullbright,
+                None,
+            ),
         }
     }
 
@@ -363,6 +428,9 @@ impl Palette {
 
     /// The surface of the material carrying this name in Blender.
     fn by_name(&self, name: &str) -> &Surface {
+        if let Some(surface) = self.named.get(name) {
+            return surface;
+        }
         match name {
             "stone" => &self.stone,
             "dark_stone" => &self.dark_stone,
@@ -489,7 +557,7 @@ impl Batch {
 /// Texture coordinates projected on a surface from its position and normal, in meters: u
 /// horizontal along the face, v downwards (or down the slope). Seen from the side, flat ground
 /// uses x and z.
-fn surface_uv(p: Vec3, n: Vec3) -> Vec2 {
+pub(super) fn surface_uv(p: Vec3, n: Vec3) -> Vec2 {
     if n.y.abs() > 0.97 {
         return Vec2::new(p.x, p.z);
     }
@@ -590,6 +658,7 @@ struct CityCanvas {
     houses: Vec<HouseKind>,
     house_parts: Vec<ModelParts>,
     props: HashMap<&'static str, ModelParts>,
+    fixtures: HashMap<FixtureKind, ModelParts>,
     palette: Palette,
     /// The models the map brings, by their place among its models and the texture covering them:
     /// each part with its surface.
@@ -600,6 +669,9 @@ struct CityCanvas {
     shapes: HashMap<String, Mesh>,
     batches: HashMap<BatchKey, (Surface, Batch)>,
     lamps: Vec<Lamp>,
+    sounds: Vec<(Vec3, AmbientSound)>,
+    /// The walls only bodies meet, to show them when asked.
+    clips: Vec<(Transform, Vec3)>,
 }
 
 impl CityCanvas {
@@ -620,8 +692,22 @@ impl CityCanvas {
             .add(mesh, t, metres);
     }
 
-    /// Bakes the light into the merged meshes, and spawns them with the lamps' glows.
-    fn finish(self, commands: &mut Commands, meshes: &mut Assets<Mesh>) {
+    /// Bakes the light into the merged meshes, and spawns them with the lamps' glows and the
+    /// city's sounds.
+    fn finish(
+        mut self,
+        commands: &mut Commands,
+        meshes: &mut Assets<Mesh>,
+        atmosphere: &Atmosphere,
+        marks: ShowMarks,
+    ) {
+        if marks.0 {
+            let clip = self.palette.clip.clone();
+            let cube = Cuboid::from_size(Vec3::ONE).into();
+            for (t, size) in core::mem::take(&mut self.clips) {
+                self.add(clip.clone(), &cube, &t.with_scale(size));
+            }
+        }
         let grid = LampGrid::new(&self.lamps);
         for (surface, batch) in self.batches.into_values() {
             let light = (surface.lighting == Lighting::Prelit).then(|| {
@@ -631,7 +717,7 @@ impl CityCanvas {
                     .zip(&batch.normals)
                     .map(|(p, n)| {
                         let (p, n) = (Vec3::from(*p), Vec3::from(*n));
-                        bake_light(&ATMOSPHERE, p, n, grid.near(p))
+                        bake_light(atmosphere, p, n, grid.near(p))
                             .extend(1.0)
                             .to_array()
                     })
@@ -648,7 +734,16 @@ impl CityCanvas {
             commands.spawn((
                 CityPart,
                 DespawnOnExit(AppState::InGame),
-                Corona::lamp(lamp.position, lamp.brightness),
+                Corona::lamp(lamp.position, lamp.brightness, lamp.kind),
+            ));
+        }
+        for (at, sound) in self.sounds {
+            commands.spawn((
+                Name::new("Ambient sound"),
+                CityPart,
+                DespawnOnExit(AppState::InGame),
+                AmbientEmitter(sound),
+                Transform::from_translation(at),
             ));
         }
     }
@@ -684,6 +779,7 @@ impl Canvas for CityCanvas {
         let parts = match model {
             Model::House(i) => self.house_parts.get(i),
             Model::Prop(name) => self.props.get(name),
+            Model::Fixture(kind) => self.fixtures.get(&kind),
             Model::Imported { .. } => None,
         };
         for (name, mesh) in parts.cloned().unwrap_or_default() {
@@ -692,8 +788,17 @@ impl Canvas for CityCanvas {
         }
     }
 
-    fn light(&mut self, transform: Transform, intensity: f32, range: f32) {
-        self.lamps.push(Lamp::new(&transform, intensity, range));
+    fn light(&mut self, transform: Transform, intensity: f32, range: f32, kind: LampKind) {
+        self.lamps
+            .push(Lamp::new(&transform, intensity, range, kind));
+    }
+
+    fn sound(&mut self, at: Vec3, sound: AmbientSound) {
+        self.sounds.push((at, sound));
+    }
+
+    fn clip(&mut self, transform: Transform, size: Vec3) {
+        self.clips.push((transform, size));
     }
 
     fn terrain(&mut self, terrain: &Terrain) {
@@ -1034,6 +1139,7 @@ mod tests {
             position: Vec3::new(30.0, 4.0, 30.0),
             range: 14.0,
             brightness: 1.0,
+            kind: LampKind::Lantern,
         };
         let grid = LampGrid::new(&[lamp]);
         assert_eq!(grid.near(Vec3::new(40.0, 0.0, 25.0)), &[lamp]);

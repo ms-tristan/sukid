@@ -12,6 +12,7 @@ use core::f32::consts::TAU;
 use sukid_shared::aim::Aim;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::{self, rng::Rng};
+use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::life::Life;
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::obstacles;
@@ -119,6 +120,7 @@ fn move_creatures(
         ),
         Without<Npc>,
     >,
+    doors: Query<(&Door, &DoorSwing)>,
 ) {
     let dt = time.delta_secs();
     for (npc, intent, life, mut locomotion, mut position, mut heading, mut footing) in
@@ -128,7 +130,8 @@ fn move_creatures(
             continue;
         }
         let feet = position.0;
-        let obstacles = player::blocking_props(props.iter(), feet, None);
+        let obstacles = player::blocking_props(props.iter(), feet, None)
+            .chain(doors::blocking_doors(doors.iter(), arena.doors(), feet));
         let (next, facing, blocked) = match (&mut *locomotion, intent.goal) {
             (Locomotion::Wings(flight), Goal::Fly(to)) => {
                 let (next, facing) = fly(flight, feet, *heading, to, dt);

@@ -3,13 +3,15 @@
 //! its corona: it's depth tested, a little in front of the lamp.
 
 use super::PresentationSystems;
-use super::atmosphere::ATMOSPHERE;
-use super::camera::OrbitCamera;
+use super::atmosphere::{Atmosphere, lamp_color};
+use super::camera::Viewer;
 use super::render::{Lighting, RetroMaterial, RetroWorld};
 use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
+use sukid_shared::city::LampKind;
+use sukid_shared::map::Map;
 
 /// How far the sun's corona is: inside the sky dome, beyond the farthest scenery.
 const SUN_DISTANCE: f32 = 2000.0;
@@ -27,15 +29,15 @@ pub(super) struct Corona {
 
 #[derive(Clone, Copy, Debug)]
 enum CoronaKind {
-    Lamp { position: Vec3 },
+    Lamp { position: Vec3, kind: LampKind },
     Sun,
 }
 
 impl Corona {
     /// The glow of a lamp at `position`, `brightness` times as bright as a street lamp.
-    pub fn lamp(position: Vec3, brightness: f32) -> Self {
+    pub fn lamp(position: Vec3, brightness: f32, kind: LampKind) -> Self {
         Self {
-            kind: CoronaKind::Lamp { position },
+            kind: CoronaKind::Lamp { position, kind },
             size: 1.4 * brightness.sqrt().clamp(0.5, 2.0),
         }
     }
@@ -52,7 +54,8 @@ impl Corona {
 #[derive(Resource)]
 struct CoronaAssets {
     quad: Handle<Mesh>,
-    lamp: Handle<RetroMaterial>,
+    /// One per kind of lamp, in the order of [`LampKind::ALL`].
+    lamps: Vec<Handle<RetroMaterial>>,
     sun: Handle<RetroMaterial>,
 }
 
@@ -69,14 +72,15 @@ impl FromWorld for CoronaAssets {
                 .with_texture(Some(glow.clone()))
                 .with_alpha_mode(AlphaMode::Add)
         };
-        let (lamp, sun) = (
-            material((ATMOSPHERE.lamp * 0.8).into()),
-            material(Color::srgb(1.0, 0.86, 0.62)),
-        );
+        let lamps: Vec<RetroMaterial> = LampKind::ALL
+            .iter()
+            .map(|&kind| material((lamp_color(kind) * 0.8).into()))
+            .collect();
+        let sun = material(Color::srgb(1.0, 0.86, 0.62));
         let mut materials = world.resource_mut::<Assets<RetroMaterial>>();
         Self {
             quad,
-            lamp: materials.add(lamp),
+            lamps: lamps.into_iter().map(|lamp| materials.add(lamp)).collect(),
             sun: materials.add(sun),
         }
     }
@@ -94,7 +98,10 @@ pub(super) fn plugin(app: &mut App) {
     );
 }
 
-fn spawn_sun(mut commands: Commands) {
+fn spawn_sun(map: Option<Res<Map>>, mut commands: Commands) {
+    if !Atmosphere::of_map(map.as_deref()).sun_corona {
+        return;
+    }
     commands.spawn((
         Name::new("Sun"),
         DespawnOnExit(AppState::InGame),
@@ -112,7 +119,7 @@ fn draw_corona(
         return;
     };
     let material = match corona.kind {
-        CoronaKind::Lamp { .. } => assets.lamp.clone(),
+        CoronaKind::Lamp { kind, .. } => assets.lamps[kind as usize].clone(),
         CoronaKind::Sun => assets.sun.clone(),
     };
     commands
@@ -121,18 +128,23 @@ fn draw_corona(
 }
 
 fn face_camera(
-    camera: Single<&Transform, (With<OrbitCamera>, Without<Corona>)>,
+    camera: Option<Single<&Transform, (With<Viewer>, Without<Corona>)>>,
     mut coronas: Query<(&Corona, &mut Transform)>,
+    map: Option<Res<Map>>,
 ) {
+    let Some(camera) = camera else {
+        return;
+    };
     let eye = camera.translation;
+    let atmosphere = Atmosphere::of_map(map.as_deref());
     for (corona, mut transform) in &mut coronas {
         let (position, scale) = match corona.kind {
-            CoronaKind::Lamp { position } => {
+            CoronaKind::Lamp { position, .. } => {
                 let distance = position.distance(eye);
                 let lifted = position + (eye - position).normalize_or_zero() * LIFT;
-                (lifted, corona.size * lamp_scale(distance))
+                (lifted, corona.size * lamp_scale(distance, atmosphere))
             }
-            CoronaKind::Sun => (eye + ATMOSPHERE.sun_direction() * SUN_DISTANCE, corona.size),
+            CoronaKind::Sun => (eye + atmosphere.sun_direction() * SUN_DISTANCE, corona.size),
         };
         *transform = Transform::from_translation(position)
             .with_rotation(camera.rotation)
@@ -142,22 +154,24 @@ fn face_camera(
 
 /// How much bigger than its size a lamp's corona is drawn at `distance`: it grows with the distance
 /// (so it stays visible on screen), fades out close by (where it would blind) and in the haze.
-fn lamp_scale(distance: f32) -> f32 {
+fn lamp_scale(distance: f32, atmosphere: &Atmosphere) -> f32 {
     let near = (distance / 3.0).clamp(0.0, 1.0);
-    let far =
-        1.0 - ((distance - ATMOSPHERE.fog_end * 0.4) / (ATMOSPHERE.fog_end * 0.4)).clamp(0.0, 1.0);
+    let fade = atmosphere.fog_end * 0.4;
+    let far = 1.0 - ((distance - fade) / fade).clamp(0.0, 1.0);
     (1.0 + distance / 30.0) * near * far
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::atmosphere::ATMOSPHERE;
 
     #[test]
     fn lamp_coronas_fade_close_by_and_far_away() {
-        assert_eq!(lamp_scale(0.0), 0.0);
-        assert!(lamp_scale(10.0) > 1.0);
-        assert!(lamp_scale(60.0) > lamp_scale(10.0));
-        assert_eq!(lamp_scale(ATMOSPHERE.fog_end), 0.0);
+        let a = &ATMOSPHERE;
+        assert_eq!(lamp_scale(0.0, a), 0.0);
+        assert!(lamp_scale(10.0, a) > 1.0);
+        assert!(lamp_scale(60.0, a) > lamp_scale(10.0, a));
+        assert_eq!(lamp_scale(ATMOSPHERE.fog_end, a), 0.0);
     }
 }

@@ -7,12 +7,13 @@ pub(crate) mod atmosphere;
 mod blob_shadows;
 mod camera;
 mod chat;
-mod city;
+pub(crate) mod city;
 mod coronas;
 mod corpses;
 mod crosshair;
 mod death;
 mod decals;
+mod doors;
 mod effects;
 mod emotes;
 mod gestures;
@@ -26,6 +27,7 @@ mod imported;
 mod input;
 mod item_icons;
 mod item_wheel;
+mod materials;
 mod models;
 mod name_tags;
 mod npcs;
@@ -36,6 +38,7 @@ mod props;
 mod render;
 mod rumble;
 pub mod scene;
+mod snowfall;
 mod textures;
 mod voice;
 mod world;
@@ -120,6 +123,8 @@ pub(crate) fn plugin(app: &mut App) {
         rumble::plugin,
         npcs::plugin,
         wounds::plugin,
+        doors::plugin,
+        snowfall::plugin,
     ))
     .add_plugins((
         name_tags::plugin,

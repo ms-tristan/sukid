@@ -3,7 +3,7 @@
 
 use bevy_egui::egui::Painter;
 use bevy_egui::egui::{Color32, Pos2, Rect, Shape, Stroke, vec2};
-use sukid_shared::city::Awning;
+use sukid_shared::city::{Awning, FixtureGroup};
 
 use crate::catalog::{Category, Entry};
 
@@ -19,6 +19,12 @@ const GLOW: Color32 = Color32::from_rgb(255, 214, 110);
 /// Draws what `entry` is in `area`, a square.
 pub fn paint(painter: &Painter, area: Rect, entry: Entry) {
     let pen = Pen { painter, area };
+    match entry {
+        Entry::Fixture(kind) => return fixture(&pen, kind.group()),
+        Entry::Clip => return clip(&pen),
+        Entry::Ambient(_) => return sound(&pen),
+        _ => {}
+    }
     match entry.category() {
         Category::Buildings => buildings(&pen, entry),
         Category::Scenery => scenery(&pen, entry),
@@ -183,6 +189,103 @@ fn landmarks(pen: &Pen<'_>, entry: Entry) {
             );
         }
         _ => {}
+    }
+}
+
+/// A fixture shows its group: there are too many of them for a picture each, and the label says
+/// which one it is.
+fn fixture(pen: &Pen<'_>, group: FixtureGroup) {
+    match group {
+        // A panel block: rows of windows, a few lit.
+        FixtureGroup::Building => {
+            pen.rect(0.18, 0.12, 0.82, 0.9, STONE);
+            for row in 0..5 {
+                for column in 0..4 {
+                    let lit = (row * 3 + column) % 5 == 1;
+                    let (x, y) = (0.25 + 0.14 * column as f32, 0.18 + 0.14 * row as f32);
+                    pen.rect(x, y, x + 0.08, y + 0.08, if lit { GLOW } else { DARK });
+                }
+            }
+        }
+        // A street lamp and its pool of light.
+        FixtureGroup::Street => {
+            pen.ellipse(0.5, 0.86, 0.3, 0.07, GLOW.gamma_multiply(0.35));
+            pen.rect(0.28, 0.2, 0.33, 0.88, DARK);
+            pen.line([(0.3, 0.2), (0.62, 0.2)], DARK, 3.0);
+            pen.rect(0.56, 0.2, 0.7, 0.26, DARK);
+            pen.circle(0.63, 0.3, 0.05, GLOW);
+        }
+        // A swing.
+        FixtureGroup::Yard => {
+            pen.line([(0.12, 0.88), (0.3, 0.16)], WOOD, 3.0);
+            pen.line([(0.88, 0.88), (0.7, 0.16)], WOOD, 3.0);
+            pen.line([(0.26, 0.16), (0.74, 0.16)], DARK, 3.0);
+            pen.line([(0.42, 0.17), (0.42, 0.66)], STONE, 1.5);
+            pen.line([(0.58, 0.17), (0.58, 0.66)], STONE, 1.5);
+            pen.rect(0.38, 0.66, 0.62, 0.71, ROOF);
+        }
+        // A fir under snow.
+        FixtureGroup::Nature => {
+            pen.rect(0.46, 0.76, 0.54, 0.9, WOOD);
+            for (top, bottom, half) in [(0.1, 0.42, 0.18), (0.26, 0.6, 0.26), (0.42, 0.8, 0.34)] {
+                pen.triangle(
+                    [(0.5 - half, bottom), (0.5, top), (0.5 + half, bottom)],
+                    LEAF.gamma_multiply(0.7),
+                );
+                pen.triangle(
+                    [
+                        (0.5 - half * 0.35, top + 0.1),
+                        (0.5, top),
+                        (0.5 + half * 0.35, top + 0.1),
+                    ],
+                    Color32::WHITE,
+                );
+            }
+        }
+        // Blocks far away at night: silhouettes and lit windows.
+        FixtureGroup::Backdrop => {
+            pen.rect(0.06, 0.35, 0.4, 0.86, DARK);
+            pen.rect(0.46, 0.2, 0.94, 0.86, DARK.gamma_multiply(0.8));
+            for (x, y) in [
+                (0.14, 0.45),
+                (0.28, 0.6),
+                (0.54, 0.3),
+                (0.8, 0.42),
+                (0.66, 0.66),
+            ] {
+                pen.rect(x, y, x + 0.06, y + 0.05, GLOW);
+            }
+        }
+    }
+}
+
+/// An invisible wall: dashed, and a body bouncing off it.
+fn clip(pen: &Pen<'_>) {
+    for i in 0..6 {
+        let y = 0.12 + 0.13 * i as f32;
+        pen.line([(0.62, y), (0.62, y + 0.08)], WATER, 2.0);
+        pen.line([(0.82, y), (0.82, y + 0.08)], WATER, 2.0);
+    }
+    pen.circle(0.3, 0.3, 0.07, STONE);
+    pen.rect(0.25, 0.4, 0.35, 0.66, STONE);
+    pen.line([(0.4, 0.52), (0.56, 0.52)], STONE, 2.0);
+    pen.triangle([(0.42, 0.46), (0.36, 0.52), (0.42, 0.58)], STONE);
+}
+
+/// A loudspeaker and its waves.
+fn sound(pen: &Pen<'_>) {
+    pen.rect(0.16, 0.4, 0.3, 0.6, DARK);
+    pen.quad([(0.3, 0.4), (0.46, 0.24), (0.46, 0.76), (0.3, 0.6)], DARK);
+    for radius in [0.16_f32, 0.28, 0.4] {
+        let points: Vec<(f32, f32)> = (0..=6)
+            .map(|i| {
+                let angle = -0.7 + 1.4 * i as f32 / 6.0;
+                (0.46 + radius * angle.cos(), 0.5 + radius * angle.sin())
+            })
+            .collect();
+        for pair in points.windows(2) {
+            pen.line([pair[0], pair[1]], STONE, 2.0);
+        }
     }
 }
 

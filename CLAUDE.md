@@ -7,8 +7,9 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
 
 - `crates/shared` (`sukid_shared`): everything both sides must agree on: protocol, movement
   rules (`player::step`, with `jump`, `slide` and `climb`), props, items (guns, rounds, reloads),
-  inventory, supplies (`pickups`), explosions, creatures (`npc`), ragdoll skeletons, the map
-  (`map`, files in `maps/`) and its `arena`, auth wire format, constants.
+  inventory, supplies (`pickups`), explosions, creatures (`npc`), ragdoll skeletons, doors, the map
+  (`map`, files in `maps/`) and its `arena`, the fixtures' layouts (`fixtures/`), auth wire
+  format, constants.
 - `crates/server` (`sukid_server`): headless authoritative server. Library + small `main.rs`.
 - `crates/client` (`sukid_client`): game client (menus, rendering, audio, HUD). Library + small
   `main.rs`. `ClientNetworkPlugin` runs headless, which the end-to-end test uses.
@@ -25,6 +26,9 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
 cargo run -p sukid_server                     # 0.0.0.0:7777, UDP game + TCP tokens
 cargo run -p sukid_client                     # menu; `-- --connect` joins 127.0.0.1:7777
 cargo run -p sukid_editor                     # map editor; `-- <map>` opens a .sukmap or .ron map
+cargo run -p sukid_server -- --map crates/shared/maps/kedrovy.sukmap   # the winter map
+cargo run -p sukid_client --example photo -- <map> <shots.ron> <dir>  # look at a map, no input
+blender -b --factory-startup --python tools/blender/fixtures/build.py [-- names]  # fixtures
 cargo test --workspace                        # unit + end-to-end (real sockets on localhost)
 cargo test -p sukid_client --test end_to_end  # end-to-end only
 cargo clippy --workspace --all-targets -- -D warnings
@@ -87,6 +91,20 @@ README).
   gizmo `drag`, camera math, brushes, picking, `validate`); the panels in `ui/` only draw. Letter
   shortcuts use logical keys (`ButtonInput<Key>`, see `interaction::letter`) so AZERTY works; keep
   every `.rs` file under 1,000 lines.
+- **Fixtures are one source.** A building or piece of furniture of the game is a Blender script in
+  `tools/blender/fixtures/models/` (the kit `kit.py`, walls/stairs in `arch.py`): the same call
+  draws a box and writes its collider, so never hand-copy collider sizes from a model. The script
+  writes the `.glb` (client) and the layout `.ron` (shared): commit both, rebuild after a change.
+  Fixtures don't scale. Stairs are walked as a `Solid::Slope` (treads shallower than a body's
+  radius would catch it); doors, lamps, sounds and clips come from the layout too.
+- **Doors** are server entities (`server/doors.rs`) indexed by the arena's doorways; they're
+  obstacles of every body's movement (players and creatures) and stop shots. Using one is the
+  pick-up press (nearest of an item and a door wins). Locked doors never swing.
+- **Underground needs a raised ground.** Nothing is below y = 0: Kedrovy stands on a 3.5 m datum
+  and digs its shelter and pits below it, every dug slope hidden under a floor or in solid earth
+  (see the garages' and the tunnel's docstrings for what the terrain under them must be).
+- **Bodies stop at ceilings** (`Arena::ceiling`), and a crouching or sliding player stays down
+  where a standing body has no room (`player::has_room`). Clips stop bodies only.
 - New replicated state: component in `shared/src/protocol.rs`, registered with `replicate` (and
   `predict` if the client simulates it). New props/items/creatures: see "Extending" in the README.
 - **Creatures placed by the map** (`Map::creatures`) are spawned once by the server at start
@@ -188,6 +206,11 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
 - `tools/generate_textures.py`: regenerates the PNG files in `crates/client/assets/textures`.
 - `tools/generate_button_font.py`: regenerates `SukidButtons.ttf`, the gamepad symbols. Text that
   names gamepad buttons is written through `ui::GlyphText`.
+- `tools/blender/fixtures/`: builds the fixtures and the doors' leaves (see the rule above).
+- `crates/shared/examples/kedrovy.rs`: laid Kedrovy out once; the editor is its source since.
+  `crates/shared/tests/kedrovy.rs` checks it as players meet it (spawns, props, doors' swings,
+  the stairwell, the way into the shelter): run it after editing the map.
+- `tools/generate_textures.py` also writes Kedrovy's ground textures (`maps/kedrovy_assets/`).
 - `tools/blender/lowpoly_character.py`: lightens the character (`blender -b --python ...`).
 - `tools/blender/crouch_clips.py`: adds the crouching clips to the character (run it after the
   low-poly script).

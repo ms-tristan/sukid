@@ -27,6 +27,7 @@ use lightyear::prelude::{
 };
 use std::collections::VecDeque;
 use sukid_shared::arena::Arena;
+use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::explosions::{BLAST_IMPULSE, EventChannel, blast_damage, blast_falloff};
 use sukid_shared::hits::{HitConfirmed, Outcome};
 use sukid_shared::inventory::Inventory;
@@ -231,6 +232,7 @@ fn hit_with_items(
     targets: Query<(Entity, &PoseHistory, &Life)>,
     mut victims: Query<(&mut Health, &mut Vitals)>,
     caster: PropCaster,
+    doors: Query<(Entity, &Door, &DoorSwing)>,
     mut bodies: Query<(Forces, &ComputedMass)>,
     mut detonations: MessageWriter<Detonate>,
     mut confirmations: Query<&mut MessageSender<HitConfirmed>, (With<ClientOf>, With<Connected>)>,
@@ -258,10 +260,12 @@ fn hit_with_items(
         } else {
             (seen, overstep)
         };
-        // Through nothing of the city.
+        // Through nothing of the city, nor a door.
         let range = arena
             .raycast(eye, direction, usage.range)
             .unwrap_or(usage.range);
+        let range = doors::nearest(doors.iter(), arena.doors(), eye, direction, range)
+            .map_or(range, |(_, door)| door);
         let player_hit = targets
             .iter()
             .filter(|(target, _, life)| *target != shooter && life.is_alive())

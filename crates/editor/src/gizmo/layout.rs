@@ -298,8 +298,12 @@ fn single_limitation(document: &Document, selection: Selection, mode: Mode) -> O
                     document.element(selection),
                     Some(Element::Row(_) | Element::Rooftops(_))
                 );
-            (!resizable).then(|| match selection {
-                Selection::Spawn(_) => format!("{name} is a point: it has no size"),
+            (!resizable).then(|| match (selection, document.element(selection)) {
+                (Selection::Spawn(_), _) => format!("{name} is a point: it has no size"),
+                (_, Some(Element::Fixture(_))) => format!(
+                    "{name} is made for a player's size: its stairs and doors would stop fitting"
+                ),
+                (_, Some(Element::Ambient(_))) => format!("{name} is a sound: it has no size"),
                 _ => format!("{name} can't be resized: its size is part of the game's physics"),
             })
         }
