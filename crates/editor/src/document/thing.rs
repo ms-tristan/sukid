@@ -18,6 +18,10 @@ impl Document {
         Some(match self.slot(selection)? {
             Slot::Element(i) => {
                 let element = self.map.elements.get(i)?;
+                if let Element::Part(part) = element {
+                    // Where it is in the world, whatever the ground.
+                    return Some(Pose::at(part.at).facing(part.yaw));
+                }
                 let middle = footprint::of(element)?.center();
                 let floating = element.height().unwrap_or(0.0);
                 let pose = match element {
@@ -78,6 +82,14 @@ impl Document {
         let turned = free.turn.is_some() && pose.yaw != old.yaw;
         match slot {
             Slot::Element(i) => {
+                if let Element::Part(part) = &mut self.map.elements[i] {
+                    part.at = pose.position;
+                    if free.turn.is_some() {
+                        part.yaw = pose.yaw;
+                    }
+                    self.touch_city();
+                    return;
+                }
                 let ground = self.ground(pose.ground_position());
                 let element = &mut self.map.elements[i];
                 element.translate(moved);

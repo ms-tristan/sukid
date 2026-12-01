@@ -14,7 +14,7 @@ use crate::brush::Mode as BrushMode;
 use crate::camera::CameraRequest;
 use crate::document::{Selection, element_label, rest_height};
 use crate::gizmo::{Mode, limitation};
-use crate::interaction::{delete_selection, duplicate_selection};
+use crate::interaction::{delete_selection, duplicate_selection, select_group};
 use crate::state::Tool;
 use crate::validate::{self, Severity};
 
@@ -99,6 +99,9 @@ fn one(ui: &mut egui::Ui, editor: &mut Editor<'_>, chosen: Selection) {
     let gesture = gesture(chosen);
     transform::show(ui, editor, chosen, gesture);
     match chosen {
+        Selection::Element(_) if editor.document.part(chosen).is_some() => {
+            super::part_fields::show(ui, editor, chosen, gesture);
+        }
         Selection::Element(_) => element_fields(ui, editor, chosen, gesture),
         Selection::Prop(_) => prop_fields(ui, editor, chosen, gesture),
         Selection::Creature(_) => creature_fields(ui, editor, chosen, gesture),
@@ -120,6 +123,14 @@ fn many(ui: &mut egui::Ui, editor: &mut Editor<'_>, items: &[Selection]) {
         selection_buttons(ui, editor);
         if ui.button("Select none").on_hover_text("Esc").clicked() {
             editor.selected.clear();
+        }
+        if editor.document.widened(items).is_some()
+            && ui
+                .button("Select their group")
+                .on_hover_text("G: the group the selected parts are in, then the one above")
+                .clicked()
+        {
+            select_group(editor.document, editor.selected, editor.status);
         }
     });
     if items.iter().any(|item| item.is_prop())
@@ -181,6 +192,20 @@ fn breakdown(items: &[Selection]) -> String {
 fn actions(ui: &mut egui::Ui, editor: &mut Editor<'_>, chosen: Selection) {
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| selection_buttons(ui, editor));
+    if matches!(editor.document.element(chosen), Some(Element::Fixture(_))) {
+        let apart = ui.button("Break apart").on_hover_text(
+            "Makes each wall, door, lamp and collider of it a part of its own, to move, turn \
+             and size; G then selects its groups",
+        );
+        if apart.clicked() {
+            editor.document.checkpoint_now();
+            let parts = editor.document.break_apart(chosen);
+            editor
+                .status
+                .say(format!("Broken apart into {} parts", parts.len()));
+            editor.selected.select_all(parts);
+        }
+    }
     if editor.document.map.terrain.is_some() && editor.document.footprint(chosen).is_some() {
         let level = ui
             .button("Level the ground under it")

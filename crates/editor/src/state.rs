@@ -73,6 +73,14 @@ impl Selected {
         }
     }
 
+    /// Selects these, and nothing else.
+    pub fn select_all(&mut self, items: impl IntoIterator<Item = Selection>) {
+        self.items.clear();
+        self.items.extend(items);
+        let mut seen = std::collections::HashSet::new();
+        self.items.retain(|item| seen.insert(*item));
+    }
+
     /// Adds it, unless it's already selected.
     pub fn add(&mut self, selection: Selection) {
         if !self.contains(selection) {

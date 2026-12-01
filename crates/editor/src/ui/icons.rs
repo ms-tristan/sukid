@@ -5,7 +5,7 @@ use bevy_egui::egui::Painter;
 use bevy_egui::egui::{Color32, Pos2, Rect, Shape, Stroke, vec2};
 use sukid_shared::city::{Awning, FixtureGroup};
 
-use crate::catalog::{Category, Entry};
+use crate::catalog::{Category, Entry, PartCard};
 
 const ROOF: Color32 = Color32::from_rgb(176, 84, 64);
 const WALL: Color32 = Color32::from_rgb(214, 190, 150);
@@ -23,6 +23,7 @@ pub fn paint(painter: &Painter, area: Rect, entry: Entry) {
         Entry::Fixture(kind) => return fixture(&pen, kind.group()),
         Entry::Clip => return clip(&pen),
         Entry::Ambient(_) => return sound(&pen),
+        Entry::Part(card) => return part(&pen, card),
         _ => {}
     }
     match entry.category() {
@@ -30,6 +31,7 @@ pub fn paint(painter: &Painter, area: Rect, entry: Entry) {
         Category::Scenery => scenery(&pen, entry),
         Category::Landmarks => landmarks(&pen, entry),
         Category::Spawns => spawn(&pen),
+        Category::Parts => {}
         Category::Imported => imported(&pen, entry),
         // Drawn from their models.
         Category::Props | Category::Items | Category::Supplies | Category::Creatures => {}
@@ -270,6 +272,54 @@ fn clip(pen: &Pen<'_>) {
     pen.rect(0.25, 0.4, 0.35, 0.66, STONE);
     pen.line([(0.4, 0.52), (0.56, 0.52)], STONE, 2.0);
     pen.triangle([(0.42, 0.46), (0.36, 0.52), (0.42, 0.58)], STONE);
+}
+
+/// A piece to build with.
+fn part(pen: &Pen<'_>, card: PartCard) {
+    match card {
+        PartCard::Block => {
+            pen.quad([(0.2, 0.4), (0.5, 0.25), (0.85, 0.4), (0.55, 0.55)], STONE);
+            pen.quad(
+                [(0.2, 0.4), (0.55, 0.55), (0.55, 0.8), (0.2, 0.65)],
+                STONE.gamma_multiply(0.8),
+            );
+            pen.quad(
+                [(0.55, 0.55), (0.85, 0.4), (0.85, 0.65), (0.55, 0.8)],
+                STONE.gamma_multiply(0.6),
+            );
+        }
+        PartCard::Collider => {
+            for (a, b) in [
+                ((0.2, 0.3), (0.8, 0.3)),
+                ((0.8, 0.3), (0.8, 0.75)),
+                ((0.8, 0.75), (0.2, 0.75)),
+                ((0.2, 0.75), (0.2, 0.3)),
+            ] {
+                pen.line([a, b], WATER, 2.0);
+            }
+        }
+        PartCard::Stairs => {
+            for step in 0..4 {
+                let x = 0.15 + 0.17 * step as f32;
+                let y = 0.8 - 0.15 * step as f32;
+                pen.rect(x, y - 0.15, x + 0.17, 0.8, STONE.gamma_multiply(0.9));
+            }
+            pen.line([(0.15, 0.8), (0.83, 0.2)], LEAF, 2.0);
+        }
+        PartCard::Door => {
+            pen.rect(0.3, 0.15, 0.7, 0.85, WOOD);
+            pen.circle(0.62, 0.52, 0.04, GLOW);
+        }
+        PartCard::Lamp => {
+            pen.line([(0.5, 0.15), (0.5, 0.45)], DARK, 2.0);
+            pen.circle(0.5, 0.55, 0.12, GLOW);
+        }
+        PartCard::Perch => {
+            pen.line([(0.15, 0.7), (0.85, 0.7)], DARK, 3.0);
+            pen.circle(0.5, 0.55, 0.1, STONE);
+            pen.triangle([(0.58, 0.52), (0.7, 0.55), (0.58, 0.58)], GLOW);
+        }
+    }
 }
 
 /// A loudspeaker and its waves.

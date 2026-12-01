@@ -1,7 +1,8 @@
 //! What the mouse points at: the ground under it, and what stands there.
 
-use bevy::math::{Vec2, Vec3, Vec3Swizzles};
+use bevy::math::{Quat, Vec2, Vec3, Vec3Swizzles};
 use bevy::prelude::Ray3d;
+use sukid_shared::city::{Element, turn_by};
 use sukid_shared::terrain::Terrain;
 
 use crate::document::{Document, Selection};
@@ -55,8 +56,73 @@ fn sphere_hit(ray: Ray3d, center: Vec3, radius: f32) -> Option<f32> {
     (t >= 0.0 || along >= 0.0).then_some(t.max(0.0))
 }
 
+/// Where the ray enters and leaves a box around `center`, `half` its size along its sides, turned
+/// by `yaw` around the vertical axis: the distances along the ray.
+fn box_hit(ray: Ray3d, center: Vec3, half: Vec3, yaw: f32) -> Option<(f32, f32)> {
+    let unturn = Quat::from_rotation_y(-yaw);
+    let origin = unturn * (ray.origin - center);
+    let direction = unturn * *ray.direction;
+    let (mut enter, mut leave) = (f32::NEG_INFINITY, f32::INFINITY);
+    for axis in 0..3 {
+        let (o, d, h) = (origin[axis], direction[axis], half[axis]);
+        if d.abs() < 1e-9 {
+            if o.abs() > h {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = ((-h - o) / d, (h - o) / d);
+        enter = enter.max(a.min(b));
+        leave = leave.min(a.max(b));
+    }
+    (leave >= enter.max(0.0)).then_some((enter.max(0.0), leave))
+}
+
+/// The box around an element that is picked in space, as [`box_hit`] takes it, and whether the
+/// game draws it: the parts of the map, and its fixtures.
+fn element_box(document: &Document, element: &Element) -> Option<(Vec3, Vec3, f32, bool)> {
+    match element {
+        Element::Part(part) => {
+            let (center, half, yaw) = part.bounds();
+            Some((center, half, yaw, part.shape.is_drawn()))
+        }
+        Element::Fixture(fixture) => {
+            let layout = fixture.kind.layout();
+            let middle = (layout.min + layout.max) / 2.0;
+            let flat = fixture.at + turn_by(middle.xz(), fixture.yaw);
+            let base = document.ground(fixture.at) + fixture.height;
+            let center = Vec3::new(flat.x, base + middle.y, flat.y);
+            Some((center, (layout.max - layout.min) / 2.0, fixture.yaw, true))
+        }
+        _ => None,
+    }
+}
+
+/// The part or fixture the ray meets first. A drawn one inside an undrawn one (a swing inside
+/// the box that stops bodies around it) wins over it: the undrawn one is taken where nothing
+/// drawn is inside it.
+fn first_in_space(document: &Document, ray: Ray3d) -> Option<Selection> {
+    let hits: Vec<(f32, f32, Selection, bool)> = document
+        .elements()
+        .filter_map(|(selection, element)| {
+            let (center, half, yaw, drawn) = element_box(document, element)?;
+            let (enter, leave) = box_hit(ray, center, half, yaw)?;
+            Some((enter, leave, selection, drawn))
+        })
+        .collect();
+    let nearest = hits.iter().min_by(|a, b| a.0.total_cmp(&b.0))?;
+    if nearest.3 {
+        return Some(nearest.2);
+    }
+    hits.iter()
+        .filter(|hit| hit.3 && hit.0 <= nearest.1)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map_or(Some(nearest.2), |hit| Some(hit.2))
+}
+
 /// What the ray points at: first the small things (props, creatures, spawn points), the closest
-/// one; otherwise the smallest element whose footprint is under the ground hit.
+/// one; then the parts and the fixtures it meets in space; otherwise the smallest element whose
+/// footprint is under the ground hit.
 pub fn pick(document: &Document, ray: Ray3d, ground: Option<Vec3>) -> Option<Selection> {
     let mut best: Option<(f32, Selection)> = None;
     let mut consider = |t: Option<f32>, selection: Selection| {
@@ -80,9 +146,14 @@ pub fn pick(document: &Document, ray: Ray3d, ground: Option<Vec3>) -> Option<Sel
     if let Some((_, selection)) = best {
         return Some(selection);
     }
+    if let Some(selection) = first_in_space(document, ray) {
+        return Some(selection);
+    }
     let point = ground?.xz();
     document
         .elements()
+        // Parts are only taken where the ray meets them: under a floor are the rooms below.
+        .filter(|(_, element)| !matches!(element, Element::Part(_)))
         .filter_map(|(id, element)| Some((id, footprint::of(element)?)))
         .filter(|(_, footprint)| footprint.distance(point) <= 0.0)
         .min_by(|(_, a), (_, b)| a.area().total_cmp(&b.area()))
@@ -217,6 +288,95 @@ mod tests {
         assert_eq!(all.len(), 5, "{all:?}");
         // Behind the camera: nothing.
         assert!(inside_box(&document, &|_| None, Vec2::splat(-1e4), Vec2::splat(1e4)).is_empty());
+    }
+
+    #[test]
+    fn rays_meet_turned_boxes_where_they_are() {
+        let ray = Ray3d::new(Vec3::new(0.0, 1.0, 10.0), Dir3::NEG_Z);
+        // A box 2 m deep along z: met 1 m before its middle, left 1 m after.
+        let (enter, leave) = box_hit(ray, Vec3::Y, Vec3::new(0.5, 0.5, 1.0), 0.0).unwrap();
+        assert!((enter - 9.0).abs() < 1e-5 && (leave - 11.0).abs() < 1e-5);
+        // Turned a quarter, its depth is along x: the ray goes through 1 m of it.
+        let (enter, leave) = box_hit(
+            ray,
+            Vec3::Y,
+            Vec3::new(0.5, 0.5, 1.0),
+            core::f32::consts::FRAC_PI_2,
+        )
+        .unwrap();
+        assert!((enter - 9.5).abs() < 1e-4 && (leave - 10.5).abs() < 1e-4);
+        assert_eq!(
+            box_hit(ray, Vec3::new(5.0, 1.0, 0.0), Vec3::splat(0.5), 0.0),
+            None
+        );
+        // Behind the ray: nothing.
+        assert_eq!(
+            box_hit(ray, Vec3::new(0.0, 1.0, 20.0), Vec3::splat(0.5), 0.0),
+            None
+        );
+    }
+
+    #[test]
+    fn parts_are_picked_in_space_and_what_is_drawn_wins_inside_a_collider() {
+        use sukid_shared::city::{Material, Part, PartShape};
+        let mut document = Document::blank(Vec2::splat(50.0), false);
+        let part = |at: Vec3, shape: PartShape| {
+            Element::Part(Part {
+                group: 0,
+                at,
+                yaw: 0.0,
+                shape,
+            })
+        };
+        let hull = document.add_element(part(
+            Vec3::new(-10.0, 1.5, 0.0),
+            PartShape::Collider {
+                size: Vec3::new(4.0, 3.0, 4.0),
+                clip: false,
+            },
+        ));
+        let seat = document.add_element(part(
+            Vec3::new(-10.0, 0.6, 0.0),
+            PartShape::Box {
+                size: Vec3::new(0.6, 0.1, 0.3),
+                material: Material::Planks,
+                faces: Default::default(),
+                tilt: bevy::math::Vec2::ZERO,
+                solid: false,
+            },
+        ));
+        // A floor above, and a box under it: a ray from above meets the floor first.
+        let floor = document.add_element(part(
+            Vec3::new(20.0, 3.0, 0.0),
+            PartShape::Box {
+                size: Vec3::new(6.0, 0.2, 6.0),
+                material: Material::Concrete,
+                faces: Default::default(),
+                tilt: bevy::math::Vec2::ZERO,
+                solid: true,
+            },
+        ));
+        document.add_element(part(
+            Vec3::new(20.0, 0.5, 0.0),
+            PartShape::Box {
+                size: Vec3::ONE,
+                material: Material::Concrete,
+                faces: Default::default(),
+                tilt: bevy::math::Vec2::ZERO,
+                solid: true,
+            },
+        ));
+        let towards =
+            |target: Vec3| ray_towards(target + Vec3::new(0.0, 2.0, 8.0), target).unwrap();
+        assert_eq!(
+            pick(&document, towards(Vec3::new(-10.0, 0.6, 0.0)), None),
+            Some(seat)
+        );
+        assert_eq!(
+            pick(&document, towards(Vec3::new(-8.5, 2.5, 0.0)), None),
+            Some(hull)
+        );
+        assert_eq!(pick(&document, down(20.0, 0.0), None), Some(floor));
     }
 
     #[test]

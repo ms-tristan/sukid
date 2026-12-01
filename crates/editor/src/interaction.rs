@@ -380,6 +380,11 @@ fn place(
                     }
                 },
                 _ => match entry.element(at, turn.yaw) {
+                    // A part stands where it says: on the ground where it is put.
+                    Some(Element::Part(mut part)) => {
+                        part.at.y += document.ground(at);
+                        document.add_element(Element::Part(part))
+                    }
                     Some(element) => document.add_element(element),
                     None => return,
                 },
@@ -686,6 +691,22 @@ fn edit_keys(
         || keys.physical.just_pressed(KeyCode::Backspace);
     if pressed {
         delete_selection(document, selected, status);
+    }
+    if keys.letter('g') {
+        select_group(document, selected, status);
+    }
+}
+
+/// Selects the group of the selected parts, or the group above it if it is all selected (G):
+/// a window, then the wall it is in, then the whole building.
+pub(crate) fn select_group(document: &Document, selected: &mut Selected, status: &mut Status) {
+    match document.widened(selected.items()) {
+        Some((path, members)) => {
+            status.say(format!("{path}: {} parts", members.len()));
+            selected.select_all(members);
+        }
+        None if selected.is_empty() => status.say("Select a part first"),
+        None => status.say("No wider group: parts of a fixture broken apart are in groups"),
     }
 }
 

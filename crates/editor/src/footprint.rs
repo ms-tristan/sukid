@@ -209,6 +209,14 @@ pub fn of(element: &Element) -> Option<Footprint> {
             yaw: clip.yaw,
         },
         Element::Ambient(ambient) => disc(ambient.at, 1.0, 1.0),
+        Element::Part(part) => {
+            let (center, half, yaw) = part.bounds();
+            Footprint::Turned {
+                center: Vec2::new(center.x, center.z),
+                half: Vec2::new(half.x, half.z).max(Vec2::splat(0.05)),
+                yaw,
+            }
+        }
         Element::Fountain(Fountain { at, scale, .. }) => disc(at, FOUNTAIN_RADIUS, scale),
         Element::Stall(Stall { at, scale, .. }) => disc(at, STALL_HALF.length(), scale),
         Element::Bench(Bench { at, scale, .. }) => disc(at, BENCH_RADIUS, scale),

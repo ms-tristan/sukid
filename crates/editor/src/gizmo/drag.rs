@@ -6,7 +6,7 @@
 use bevy::prelude::*;
 use core::f32::consts::{FRAC_PI_2, TAU};
 
-use super::layout::{Handle, tilt_frames};
+use super::layout::{Handle, part_axis, tilt_frames};
 use crate::document::{Document, Edge, RowEnd, Selection, Turns};
 use crate::picking::ground_hit;
 use crate::state::Grid;
@@ -77,8 +77,28 @@ impl Grab {
                 ground_hit(document.map.terrain.as_ref(), ray)
             }
             Handle::Free | Handle::AxisX | Handle::AxisZ | Handle::Ring => plane(Vec3::Y),
+            Handle::Face { axis, .. } => {
+                // The point of the face's axis, through the part's middle, nearest the ray.
+                let item = *self.items.first()?;
+                let along = part_axis(document.part(item)?.yaw, axis);
+                Some(nearest_on_line(ray, self.anchor, along))
+            }
         }
     }
+}
+
+/// The point of the line through `point` along `along` (a unit vector) nearest to the ray.
+fn nearest_on_line(ray: Ray3d, point: Vec3, along: Vec3) -> Vec3 {
+    let direction = *ray.direction;
+    let between = ray.origin - point;
+    let (a, b) = (along.dot(direction), along.dot(between));
+    let c = direction.dot(between);
+    let denominator = 1.0 - a * a;
+    if denominator.abs() < 1e-6 {
+        // Looking along the line: it doesn't move.
+        return point + along * b;
+    }
+    point + along * ((b - a * c) / denominator)
 }
 
 /// A change to the document that a drag asks for.
@@ -103,6 +123,12 @@ pub(super) enum Edit {
         roll: f32,
     },
     Edges([Option<(Edge, f32)>; 2]),
+    /// A part's new size along one of its axes, and where its middle goes: its other face stays.
+    Face {
+        axis: u8,
+        length: f32,
+        at: Vec3,
+    },
 }
 
 /// What dragging the handle of `grab` to where the mouse is (`hit`) changes, if anything.
@@ -134,7 +160,12 @@ pub(super) fn plan(
             if grid.snap > 0.0 {
                 y = (y / HEIGHT_STEP).round() * HEIGHT_STEP;
             }
-            let lift = y.max(document.ground(at_xz)) - at.y;
+            let floor = grab
+                .items
+                .iter()
+                .map(|&item| document.lowest(item, at_xz))
+                .fold(f32::INFINITY, f32::min);
+            let lift = y.max(floor) - at.y;
             (lift.abs() > 1e-4).then_some(Edit::Lift(lift))
         }
         Handle::Ring => turn(grab, document, hit, at, free_angle),
@@ -187,6 +218,29 @@ pub(super) fn plan(
             let to = coordinate(edge, grid.snapped(target_xz));
             let value = document.edge_target(element_of(grab)?, edge, to)?;
             Some(Edit::Edges([Some((edge, value)), None]))
+        }
+        Handle::Face { axis, positive } => {
+            let item = *grab.items.first()?;
+            let part = document.part(item)?;
+            let size = part.shape.size()?;
+            let along = part_axis(part.yaw, axis);
+            let sign = if positive { 1.0 } else { -1.0 };
+            let length = size[usize::from(axis)];
+            // The face that stays, and how far the dragged one is from it.
+            let opposite = part.at - along * sign * length / 2.0;
+            let reach = (target - opposite).dot(along) * sign;
+            // To the centimeter, or the grid's step when it is finer than a meter.
+            let step = if grid.snap > 0.0 && grid.snap < 1.0 {
+                grid.snap
+            } else {
+                0.01
+            };
+            let new = ((reach / step).round() * step).max(0.01);
+            ((new - length).abs() > 1e-4).then_some(Edit::Face {
+                axis,
+                length: new,
+                at: opposite + along * sign * new / 2.0,
+            })
         }
         Handle::Corner(across, down) => {
             let snapped = grid.snapped(target_xz);
@@ -336,6 +390,23 @@ impl Edit {
                 }
                 first.map_or_else(String::new, |item| document.describe(item))
             }
+            Self::Face { axis, length, at } => {
+                let Some(item) = first else {
+                    return String::new();
+                };
+                if let Some(mut part) = document.part(item)
+                    && let Some(mut size) = part.shape.size()
+                {
+                    size[usize::from(axis)] = length;
+                    part.shape.set_size(size);
+                    part.at = at;
+                    document.set_part(item, part);
+                }
+                let size = document.part(item).and_then(|part| part.shape.size());
+                size.map_or_else(String::new, |s| {
+                    format!("{:.2} x {:.2} x {:.2} m", s.x, s.y, s.z)
+                })
+            }
             Self::Edges(edges) => {
                 let Some(element @ Selection::Element(_)) = first else {
                     return String::new();
@@ -387,6 +458,48 @@ mod tests {
 
     fn whole_meters() -> Grid {
         Grid::default()
+    }
+
+    #[test]
+    fn dragging_a_face_sizes_a_part_and_keeps_the_other_face() {
+        use sukid_shared::city::{Material, Part, PartShape};
+        let mut document = Document::blank(Vec2::splat(100.0), false);
+        // A wall 4 m long along x, turned a quarter: its length runs along -z.
+        let wall = document.add_element(Element::Part(Part {
+            group: 0,
+            at: Vec3::new(10.0, 1.5, 10.0),
+            yaw: core::f32::consts::FRAC_PI_2,
+            shape: PartShape::Box {
+                size: Vec3::new(4.0, 3.0, 0.3),
+                material: Material::Brick,
+                faces: Default::default(),
+                tilt: Vec2::ZERO,
+                solid: true,
+            },
+        }));
+        let handle = Handle::Face {
+            axis: 0,
+            positive: true,
+        };
+        let grab = grab(handle, wall, &document, 2.0);
+        // The +x face is at z = 8: dragged a meter further, to z = 7.
+        let edit = plan(&grab, &document, Vec3::new(10.0, 1.5, 7.0), &off(), false).unwrap();
+        edit.apply(&mut document, &[wall]);
+        let part = document.part(wall).unwrap();
+        assert!((part.shape.size().unwrap().x - 5.0).abs() < 1e-3);
+        // The other face, at z = 12, stayed.
+        assert!(
+            (part.at - Vec3::new(10.0, 1.5, 9.5)).length() < 1e-3,
+            "{}",
+            part.at
+        );
+        // The line the face slides on is met where the mouse's ray passes nearest.
+        let ray = Ray3d::new(Vec3::new(30.0, 1.5, 6.0), Dir3::NEG_X);
+        let point = grab.point_under(&document, ray, Vec3::ZERO).unwrap();
+        assert!(
+            (point - Vec3::new(10.0, 1.5, 6.0)).length() < 1e-3,
+            "{point}"
+        );
     }
 
     #[test]

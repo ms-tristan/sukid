@@ -141,3 +141,37 @@ fn a_gate_opens_towards_who_opens_it_and_pushes_them_back() {
         "A wasn't pushed out of the gate's way: {after:?}"
     );
 }
+
+/// The militia post broken apart into its parts, as a map editor does it.
+fn post_in_parts() -> Map {
+    let mut map = post_and_substation();
+    let Element::Fixture(post) = map.elements[1] else {
+        panic!("the post comes second");
+    };
+    let parts = post.broken_apart(0.0, "Militia post", &mut map.groups);
+    map.elements = vec![Element::Ground];
+    map.elements.extend(parts.into_iter().map(Element::Part));
+    map
+}
+
+#[test]
+fn a_fixture_broken_apart_stops_players_and_opens_its_doors_the_same() {
+    let mut harness = Harness::with_map(post_in_parts());
+    let (a, peer_a) = harness.join();
+    harness.run_until("A to see the door", |h| door(h, Some(a), 0).is_some());
+    // Its walls and its shut door stop A, as the whole post's do.
+    let outside = Vec3::new(3.6, 0.0, 0.85);
+    harness.teleport(a, peer_a, outside);
+    harness.set_input(a, Vec2::NEG_X);
+    harness.run_for(Duration::from_secs(1));
+    let stopped: Position = harness.player(None, peer_a).unwrap();
+    assert!(stopped.x > 2.3, "walked through a shut door: {stopped:?}");
+    harness.set_input(a, Vec2::ZERO);
+    harness.run_for(Duration::from_millis(300));
+    let leaf = Vec3::new(2.075, 1.2, 0.85);
+    let input = harness.aiming_at(a, peer_a, leaf);
+    harness.press(a, input, Actions::PICK_UP);
+    harness.run_until("the door of the parts to open", |h| {
+        door(h, Some(a), 0).is_some_and(|(swing, _)| swing.abs() > 1.0)
+    });
+}

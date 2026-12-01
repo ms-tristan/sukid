@@ -65,7 +65,7 @@ impl Document {
             let Some(pose) = self.pose(item).filter(|_| self.freedom(item).height) else {
                 continue;
             };
-            let y = (pose.position.y + dy).max(self.ground(pose.ground_position()));
+            let y = (pose.position.y + dy).max(self.lowest(item, pose.ground_position()));
             self.set_height(item, y);
             moved += 1;
         }

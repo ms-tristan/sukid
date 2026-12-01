@@ -160,6 +160,18 @@ fn markers(gizmos: &mut Gizmos, document: &Document) {
 /// Outlines something: its footprint, the box of its shape, or a ring at its feet.
 fn mark(gizmos: &mut Gizmos, document: &Document, selection: Selection, color: Color) {
     match selection {
+        Selection::Element(_) if document.part(selection).is_some() => {
+            // A part is where it is in space: its box, not its footprint on the ground.
+            if let Some(part) = document.part(selection) {
+                let (center, half, yaw) = part.bounds();
+                gizmos.cube(
+                    Transform::from_translation(center)
+                        .with_rotation(Quat::from_rotation_y(yaw))
+                        .with_scale(half * 2.0 + Vec3::splat(0.04)),
+                    color,
+                );
+            }
+        }
         Selection::Element(_) => {
             if let Some(footprint) = document.element(selection).and_then(footprint::of) {
                 gizmos.linestrip(outline(document, &footprint, 0.4), color);

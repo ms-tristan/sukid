@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 use bevy::math::Vec3;
 use serde::{Deserialize, Serialize};
 
-use super::{AmbientSound, LampKind};
+use super::{AmbientSound, Fixture, LampKind, Part};
 use crate::doors::DoorStyle;
 
 /// How many times bigger than the numbers they were designed with the fixtures are built (the
@@ -75,6 +75,12 @@ macro_rules! fixtures {
             fn layout_file(self) -> &'static str {
                 match self {
                     $(Self::$kind => include_str!(concat!("../../fixtures/", $name, ".ron")),)*
+                }
+            }
+
+            fn pieces_file(self) -> &'static str {
+                match self {
+                    $(Self::$kind => include_str!(concat!("../../fixtures/", $name, ".parts.ron")),)*
                 }
             }
         }
@@ -164,6 +170,82 @@ impl FixtureKind {
                 .collect()
         });
         &LAYOUTS[self as usize]
+    }
+
+    /// The fixture piece by piece, in its own coordinates (see [`Part`]).
+    pub fn pieces(self) -> &'static Pieces {
+        static PIECES: LazyLock<Vec<Pieces>> = LazyLock::new(|| {
+            FixtureKind::ALL
+                .iter()
+                .map(|kind| {
+                    ron::from_str(kind.pieces_file()).unwrap_or_else(|error| {
+                        // The tests read every file: this is a build that skipped them.
+                        bevy::log::error!("the parts of {} are broken: {error}", kind.name());
+                        Pieces::default()
+                    })
+                })
+                .collect()
+        });
+        &PIECES[self as usize]
+    }
+
+    /// Whether some of its parts are models (see [`crate::city::PartShape::Model`]): the
+    /// client then has a file of them.
+    pub fn has_part_models(self) -> bool {
+        self.pieces()
+            .parts
+            .iter()
+            .any(|part| matches!(part.shape, crate::city::PartShape::Model { .. }))
+    }
+}
+
+/// A fixture piece by piece (`fixtures/<name>.parts.ron`, written with its layout): its parts in
+/// its own coordinates, and the groups they are in, as paths of the model's functions that made
+/// them (`flat 2/sofa`).
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct Pieces {
+    pub groups: Vec<String>,
+    pub parts: Vec<Part>,
+}
+
+impl Fixture {
+    /// The fixture broken apart: its parts where they stand once it stands where it does, on
+    /// ground `ground` meters high. Each part is in the group named `name` (the fixture itself)
+    /// or in one of its groups under it (`Shop/wall 3`), which `groups`, the map's, gains if it
+    /// doesn't have them.
+    pub fn broken_apart(&self, ground: f32, name: &str, groups: &mut Vec<String>) -> Vec<Part> {
+        let pieces = self.kind.pieces();
+        let mut number = |path: String| {
+            let index = match groups.iter().position(|group| *group == path) {
+                Some(index) => index,
+                None => {
+                    groups.push(path);
+                    groups.len() - 1
+                }
+            };
+            u16::try_from(index + 1).unwrap_or(0)
+        };
+        let root = number(name.to_owned());
+        let inner: Vec<u16> = pieces
+            .groups
+            .iter()
+            .map(|group| number(format!("{name}/{group}")))
+            .collect();
+        let pivot = Vec3::new(self.at.x, ground + self.height, self.at.y);
+        pieces
+            .parts
+            .iter()
+            .map(|part| {
+                let group = match part.group {
+                    0 => root,
+                    n => inner.get(usize::from(n) - 1).copied().unwrap_or(root),
+                };
+                Part {
+                    group,
+                    ..part.placed(pivot, self.yaw)
+                }
+            })
+            .collect()
     }
 }
 
@@ -264,6 +346,22 @@ mod tests {
                 assert!(lamp.intensity > 0.0 && lamp.range > 0.0, "{kind:?}");
             }
             assert_eq!(FixtureKind::ALL[kind as usize], kind);
+        }
+    }
+
+    #[test]
+    fn every_fixture_has_its_parts() {
+        for &kind in FixtureKind::ALL {
+            let pieces: Pieces = ron::from_str(kind.pieces_file())
+                .unwrap_or_else(|error| panic!("{}: {error}", kind.name()));
+            assert!(!pieces.parts.is_empty(), "{kind:?}");
+            for part in &pieces.parts {
+                assert!(part.is_sound(), "{kind:?}: {part:?}");
+                assert!(usize::from(part.group) <= pieces.groups.len(), "{kind:?}");
+                if let crate::city::PartShape::Model { fixture, .. } = part.shape {
+                    assert_eq!(fixture, kind, "a model of another fixture");
+                }
+            }
         }
     }
 

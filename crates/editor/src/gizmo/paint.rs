@@ -87,6 +87,10 @@ pub(super) fn draw(
                 let size = Vec3::splat(knob * 1.6);
                 gizmos.cube(Transform::from_translation(spec.at).with_scale(size), color);
             }
+            Handle::Face { .. } => {
+                gizmos.line(at, spec.at, color.with_alpha(0.5));
+                gizmos.sphere(Isometry3d::from_translation(spec.at), knob * 0.9, color);
+            }
         }
     }
 }

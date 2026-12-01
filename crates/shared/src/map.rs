@@ -43,6 +43,10 @@ pub struct Map {
     pub spawns: Vec<Pose>,
     /// What the city is made of, built in this order (it draws on the random details in turn).
     pub elements: Vec<Element>,
+    /// The groups the parts of the city are in (see [`crate::city::Part::group`]), as paths:
+    /// `Shop/wall 3` is in `Shop`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<String>,
     /// The props lying around when the server starts.
     pub props: Vec<Placement>,
     /// The creatures standing around when the server starts, besides the ones it spawns on its
@@ -266,6 +270,7 @@ impl Map {
             half_extent,
             spawns: vec![Pose::default()],
             elements: Vec::new(),
+            groups: Vec::new(),
             props: Vec::new(),
             creatures: Vec::new(),
             terrain: None,
@@ -485,6 +490,7 @@ mod tests {
             half_extent: Vec2::splat(10.0),
             spawns: vec![],
             elements: vec![],
+            groups: vec![],
             props: vec![],
             creatures: vec![],
             terrain: None,
@@ -559,6 +565,7 @@ mod tests {
             half_extent: Vec2::splat(10.0),
             spawns: vec![Pose::default()],
             elements: vec![],
+            groups: vec![],
             props: vec![],
             creatures: vec![],
             terrain: None,

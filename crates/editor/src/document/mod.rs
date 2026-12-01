@@ -91,6 +91,41 @@ struct Ids {
     spawns: Vec<Id>,
     /// The next one to give.
     next: u32,
+    /// Where each element is in the list, worked out when asked: a map broken into parts has
+    /// thousands of them.
+    places: Places,
+}
+
+/// Where each element is, by its id (see [`Ids::places`]): forgotten whenever the list changes.
+#[derive(Clone, Debug, Default)]
+struct Places(std::sync::OnceLock<std::collections::HashMap<Id, usize>>);
+
+impl PartialEq for Places {
+    /// What is worked out from the list isn't part of it.
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Places {}
+
+impl Ids {
+    /// Where the element named `id` is in the list.
+    fn element_place(&self, id: Id) -> Option<usize> {
+        let places = self.places.0.get_or_init(|| {
+            self.elements
+                .iter()
+                .enumerate()
+                .map(|(place, &id)| (id, place))
+                .collect()
+        });
+        places.get(&id).copied()
+    }
+
+    /// The elements' list changed: their places are worked out again when asked.
+    fn moved(&mut self) {
+        self.places = Places::default();
+    }
 }
 
 impl Ids {
@@ -393,11 +428,13 @@ mod assets;
 mod group;
 mod identity;
 mod items;
+mod parts;
 mod thing;
 
 pub use assets::{MAX_TEXTURE_SIDE, check_png, describe_bounds};
 
 pub use items::{element_label, rest_height};
+pub use parts::parent_group;
 
 #[cfg(test)]
 mod tests {

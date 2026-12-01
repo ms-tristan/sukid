@@ -5,7 +5,7 @@ use bevy::math::{Quat, Vec2, Vec3};
 use bevy::transform::components::Transform;
 
 use super::rng::Rng;
-use super::{AmbientSound, Canvas, HouseKind, LampKind, Model, Paint, Shape};
+use super::{AmbientSound, Canvas, HouseKind, LampKind, Mark, Material, Model, Paint, Shape};
 use crate::doors::Doorway;
 use crate::terrain::Terrain;
 
@@ -388,9 +388,19 @@ impl<'a> CityBuilder<'a> {
         let solid = self.block_solid(group, center, size, yaw);
         if let Solid::Block { center, size, yaw } = solid {
             let t = Transform::from_translation(center).with_rotation(Quat::from_rotation_y(yaw));
-            self.canvas.clip(t, size);
+            self.canvas.mark(Mark::Clip, t, size);
         }
         self.clips.push(solid);
+    }
+
+    /// A face of a part, through `corners` in the world (see [`Canvas::quad`]).
+    pub fn quad(&mut self, material: Material, corners: [Vec3; 4]) {
+        self.canvas.quad(material, corners);
+    }
+
+    /// What an editor shows of what the game doesn't draw, placed by `t` in the world.
+    pub fn mark(&mut self, mark: Mark, t: Transform, size: Vec3) {
+        self.canvas.mark(mark, t, size);
     }
 
     fn block_solid(&self, group: Group, center: Vec3, size: Vec3, yaw: f32) -> Solid {

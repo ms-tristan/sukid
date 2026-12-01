@@ -20,8 +20,8 @@ use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use sukid_shared::city::{
-    self, AmbientSound, Canvas, Element, FixtureKind, HouseKind, LampKind, Model, PLASTERS, Paint,
-    Shape,
+    self, AmbientSound, Canvas, Element, FixtureKind, HouseKind, LampKind, Mark, Material, Model,
+    PLASTERS, Paint, Shape,
 };
 use sukid_shared::map::{Climate, Map};
 use sukid_shared::pack::{AssetKind, MapAssets};
@@ -77,6 +77,8 @@ struct CityModels {
     houses: Vec<(HouseKind, Handle<Gltf>)>,
     props: Vec<(&'static str, Handle<Gltf>)>,
     fixtures: Vec<(FixtureKind, Handle<Gltf>)>,
+    /// The models of the fixtures' parts that aren't boxes (see [`Model::Part`]).
+    part_models: Vec<(FixtureKind, Handle<Gltf>)>,
 }
 
 /// The city's entities, despawned when leaving the game.
@@ -121,10 +123,19 @@ fn load_models(mut commands: Commands, assets: Res<AssetServer>) {
             (kind, assets.load(path))
         })
         .collect();
+    let part_models = FixtureKind::ALL
+        .iter()
+        .filter(|kind| kind.has_part_models())
+        .map(|&kind| {
+            let path = format!("models/fixtures/{}.parts.glb", kind.name());
+            (kind, assets.load(path))
+        })
+        .collect();
     commands.insert_resource(CityModels {
         houses,
         props,
         fixtures,
+        part_models,
     });
 }
 
@@ -149,6 +160,7 @@ fn models_ready(
             .map(|(_, h)| h)
             .chain(models.props.iter().map(|(_, h)| h))
             .chain(models.fixtures.iter().map(|(_, h)| h))
+            .chain(models.part_models.iter().map(|(_, h)| h))
             .all(|h| assets.is_loaded_with_dependencies(h))
 }
 
@@ -164,14 +176,27 @@ fn model_parts(
     let Some(gltf) = gltfs.get(handle) else {
         return Vec::new();
     };
+    gltf.meshes
+        .iter()
+        .flat_map(|m| mesh_parts(gltf, m, gltf_meshes, meshes))
+        .collect()
+}
+
+/// The primitives of one mesh of a Blender model, each with the name of its material.
+fn mesh_parts(
+    gltf: &Gltf,
+    mesh: &Handle<GltfMesh>,
+    gltf_meshes: &Assets<GltfMesh>,
+    meshes: &Assets<Mesh>,
+) -> ModelParts {
     let names: HashMap<AssetId<GltfMaterial>, String> = gltf
         .named_materials
         .iter()
         .map(|(name, m)| (m.id(), name.to_string()))
         .collect();
-    gltf.meshes
-        .iter()
-        .filter_map(|m| gltf_meshes.get(m))
+    gltf_meshes
+        .get(mesh)
+        .into_iter()
         .flat_map(|m| &m.primitives)
         .filter_map(|p| {
             let name = p
@@ -181,6 +206,26 @@ fn model_parts(
                 .cloned()
                 .unwrap_or_default();
             Some((name, meshes.get(&p.mesh)?.clone()))
+        })
+        .collect()
+}
+
+/// The models of a fixture's parts, by their number (the meshes `part<n>` of its file).
+fn part_models(
+    kind: FixtureKind,
+    handle: &Handle<Gltf>,
+    gltfs: &Assets<Gltf>,
+    gltf_meshes: &Assets<GltfMesh>,
+    meshes: &Assets<Mesh>,
+) -> HashMap<(FixtureKind, u16), ModelParts> {
+    let Some(gltf) = gltfs.get(handle) else {
+        return HashMap::new();
+    };
+    gltf.named_meshes
+        .iter()
+        .filter_map(|(name, mesh)| {
+            let index = name.strip_prefix("part")?.parse().ok()?;
+            Some(((kind, index), mesh_parts(gltf, mesh, gltf_meshes, meshes)))
         })
         .collect()
 }
@@ -219,6 +264,11 @@ fn build_city(
             .iter()
             .map(|(kind, h)| (*kind, model_parts(h, &gltfs, &gltf_meshes, &meshes)))
             .collect(),
+        part_models: models
+            .part_models
+            .iter()
+            .flat_map(|(kind, h)| part_models(*kind, h, &gltfs, &gltf_meshes, &meshes))
+            .collect(),
         palette: Palette::create(&world, &textures, &mut materials, map.climate),
         imported: HashMap::new(),
         custom_ground: HashMap::new(),
@@ -226,7 +276,7 @@ fn build_city(
         batches: HashMap::new(),
         lamps: Vec::new(),
         sounds: Vec::new(),
-        clips: Vec::new(),
+        marks: Vec::new(),
     };
     let mut bringer = Bringer {
         assets: &assets,
@@ -279,8 +329,11 @@ struct Palette {
     stained_glass: Surface,
     /// The materials of the fixtures, by name (see [`MATERIALS`]).
     named: HashMap<&'static str, Surface>,
-    /// What shows the walls only bodies meet, to an editor.
+    /// What shows an editor the walls only bodies meet, the colliders without a drawing, and the
+    /// stairs as bodies walk them.
     clip: Surface,
+    solid_mark: Surface,
+    slope_mark: Surface,
 }
 
 /// Makes the surfaces of the palette.
@@ -405,6 +458,20 @@ impl Palette {
                 Lighting::Fullbright,
                 None,
             ),
+            solid_mark: s.add(
+                world
+                    .material(Color::srgba(0.2, 0.55, 1.0, 0.3), Lighting::Fullbright)
+                    .with_alpha_mode(AlphaMode::Blend),
+                Lighting::Fullbright,
+                None,
+            ),
+            slope_mark: s.add(
+                world
+                    .material(Color::srgba(0.3, 1.0, 0.4, 0.3), Lighting::Fullbright)
+                    .with_alpha_mode(AlphaMode::Blend),
+                Lighting::Fullbright,
+                None,
+            ),
         }
     }
 
@@ -488,11 +555,11 @@ impl Batch {
         };
         let matrix = t.to_matrix();
         let inverse_scale = t.scale.recip();
-        let mut positions: Vec<Vec3> = pos
+        let positions: Vec<Vec3> = pos
             .iter()
             .map(|p| matrix.transform_point3(Vec3::from(*p)))
             .collect();
-        let mut normals: Vec<Vec3> = nor
+        let normals: Vec<Vec3> = nor
             .iter()
             .map(|n| (t.rotation * (Vec3::from(*n) * inverse_scale)).normalize_or_zero())
             .collect();
@@ -502,6 +569,35 @@ impl Batch {
             None => (0..pos.len() as u32).collect(),
         };
         let triangles = indices.as_chunks::<3>().0.to_vec();
+        self.add_triangles(positions, normals, triangles, metres);
+    }
+
+    /// Adds a flat face through four corners in the world, counter-clockwise seen from its
+    /// front.
+    fn add_quad(&mut self, corners: [Vec3; 4], metres: f32) {
+        let [a, b, c, d] = corners;
+        let normal = (b - a).cross(c - a).normalize_or_zero();
+        let normal = if normal == Vec3::ZERO {
+            (c - a).cross(d - a).normalize_or_zero()
+        } else {
+            normal
+        };
+        self.add_triangles(
+            corners.to_vec(),
+            vec![normal; 4],
+            vec![[0, 1, 2], [0, 2, 3]],
+            metres,
+        );
+    }
+
+    /// Adds triangles over vertices in the world, cutting the big ones first (see [`max_edge`]).
+    fn add_triangles(
+        &mut self,
+        mut positions: Vec<Vec3>,
+        mut normals: Vec<Vec3>,
+        triangles: Vec<[u32; 3]>,
+        metres: f32,
+    ) {
         let triangles = subdivide(&mut positions, &mut normals, triangles, max_edge);
         let base = self.positions.len() as u32;
         for (p, n) in positions.iter().zip(&normals) {
@@ -659,6 +755,8 @@ struct CityCanvas {
     house_parts: Vec<ModelParts>,
     props: HashMap<&'static str, ModelParts>,
     fixtures: HashMap<FixtureKind, ModelParts>,
+    /// The models of the fixtures' parts, by fixture and number.
+    part_models: HashMap<(FixtureKind, u16), ModelParts>,
     palette: Palette,
     /// The models the map brings, by their place among its models and the texture covering them:
     /// each part with its surface.
@@ -670,8 +768,8 @@ struct CityCanvas {
     batches: HashMap<BatchKey, (Surface, Batch)>,
     lamps: Vec<Lamp>,
     sounds: Vec<(Vec3, AmbientSound)>,
-    /// The walls only bodies meet, to show them when asked.
-    clips: Vec<(Transform, Vec3)>,
+    /// What the game doesn't draw, to show it when asked.
+    marks: Vec<(Mark, Transform, Vec3)>,
 }
 
 impl CityCanvas {
@@ -702,10 +800,14 @@ impl CityCanvas {
         marks: ShowMarks,
     ) {
         if marks.0 {
-            let clip = self.palette.clip.clone();
             let cube = Cuboid::from_size(Vec3::ONE).into();
-            for (t, size) in core::mem::take(&mut self.clips) {
-                self.add(clip.clone(), &cube, &t.with_scale(size));
+            for (mark, t, size) in core::mem::take(&mut self.marks) {
+                let surface = match mark {
+                    Mark::Clip => self.palette.clip.clone(),
+                    Mark::Solid => self.palette.solid_mark.clone(),
+                    Mark::Slope => self.palette.slope_mark.clone(),
+                };
+                self.add(surface, &cube, &t.with_scale(size));
             }
         }
         let grid = LampGrid::new(&self.lamps);
@@ -780,6 +882,7 @@ impl Canvas for CityCanvas {
             Model::House(i) => self.house_parts.get(i),
             Model::Prop(name) => self.props.get(name),
             Model::Fixture(kind) => self.fixtures.get(&kind),
+            Model::Part { fixture, index } => self.part_models.get(&(fixture, index)),
             Model::Imported { .. } => None,
         };
         for (name, mesh) in parts.cloned().unwrap_or_default() {
@@ -797,8 +900,27 @@ impl Canvas for CityCanvas {
         self.sounds.push((at, sound));
     }
 
-    fn clip(&mut self, transform: Transform, size: Vec3) {
-        self.clips.push((transform, size));
+    fn quad(&mut self, material: Material, corners: [Vec3; 4]) {
+        let middle = corners.iter().sum::<Vec3>() / 4.0;
+        let surface = self.palette.by_name(material.name()).clone();
+        let zone = (
+            (middle.x / ZONE).floor() as i32,
+            (middle.z / ZONE).floor() as i32,
+        );
+        let key = BatchKey {
+            material: surface.material.id(),
+            zone,
+        };
+        let metres = surface.metres;
+        self.batches
+            .entry(key)
+            .or_insert_with(|| (surface, Batch::default()))
+            .1
+            .add_quad(corners, metres);
+    }
+
+    fn mark(&mut self, mark: Mark, transform: Transform, size: Vec3) {
+        self.marks.push((mark, transform, size));
     }
 
     fn terrain(&mut self, terrain: &Terrain) {

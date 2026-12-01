@@ -8,8 +8,10 @@ use bevy::math::Vec2;
 use bevy::math::Vec3;
 use sukid_shared::city::{
     Ambient, AmbientSound, Awning, Bench, Clip, CouncilPalace, DropTower, Element, Fixture,
-    FixtureGroup, FixtureKind, Fountain, Lantern, Stall, TownHall, TrainingYard, Tree,
+    FixtureGroup, FixtureKind, Fountain, LampKind, Lantern, Material, Part, PartShape, Stall,
+    TownHall, TrainingYard, Tree,
 };
+use sukid_shared::doors::DoorStyle;
 use sukid_shared::npc::NpcKind;
 use sukid_shared::props::PropKind;
 
@@ -24,13 +26,15 @@ pub enum Category {
     Supplies,
     Creatures,
     Spawns,
+    /// Pieces to build with, as the fixtures broken apart are made of.
+    Parts,
     /// What the map brings: its models and textures.
     Imported,
 }
 
 impl Category {
     /// Every tab, in the order of the drawer.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Buildings,
         Self::Scenery,
         Self::Landmarks,
@@ -39,6 +43,7 @@ impl Category {
         Self::Supplies,
         Self::Creatures,
         Self::Spawns,
+        Self::Parts,
         Self::Imported,
     ];
 
@@ -53,6 +58,7 @@ impl Category {
             Self::Supplies => "Supplies",
             Self::Creatures => "Creatures",
             Self::Spawns => "Spawns",
+            Self::Parts => "Parts",
             Self::Imported => "Imported",
         }
     }
@@ -100,10 +106,90 @@ pub enum Entry {
     Clip,
     /// A sound looping in one place.
     Ambient(AmbientSound),
+    /// A piece to build with (see [`PartCard`]).
+    Part(PartCard),
     /// The `n`th model the map brings, placed as a static object.
     Model(u8),
     /// The `n`th texture the map brings: it paints the ground, or covers a model.
     Texture(u8),
+}
+
+/// The kinds of parts the drawer has a card for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartCard {
+    /// A box of concrete, solid: a wall, a floor, a step.
+    Block,
+    /// A box that stops bodies, props and shots, not drawn.
+    Collider,
+    /// A flight of stairs as bodies walk it, not drawn: under steps drawn with blocks.
+    Stairs,
+    Door,
+    Lamp,
+    Perch,
+}
+
+impl PartCard {
+    pub const ALL: [Self; 6] = [
+        Self::Block,
+        Self::Collider,
+        Self::Stairs,
+        Self::Door,
+        Self::Lamp,
+        Self::Perch,
+    ];
+
+    /// The part, standing on flat ground at `at`, facing `yaw`.
+    fn part(self, at: Vec2, yaw: f32) -> Part {
+        let (shape, middle) = match self {
+            Self::Block => (
+                PartShape::Box {
+                    size: Vec3::new(2.0, 1.0, 0.3),
+                    material: Material::Concrete,
+                    faces: Default::default(),
+                    tilt: Vec2::ZERO,
+                    solid: true,
+                },
+                0.5,
+            ),
+            Self::Collider => (
+                PartShape::Collider {
+                    size: Vec3::new(2.0, 2.0, 0.3),
+                    clip: false,
+                },
+                1.0,
+            ),
+            Self::Stairs => (
+                PartShape::Slope {
+                    size: Vec3::new(3.0, 0.3, 1.2),
+                    rise: 1.7,
+                },
+                1.0,
+            ),
+            Self::Door => (
+                PartShape::Door {
+                    style: DoorStyle::Flat,
+                    locked: false,
+                    reverse: false,
+                },
+                0.0,
+            ),
+            Self::Lamp => (
+                PartShape::Lamp {
+                    kind: LampKind::Bulb,
+                    intensity: 140_000.0,
+                    range: 6.0,
+                },
+                2.5,
+            ),
+            Self::Perch => (PartShape::Perch, 0.0),
+        };
+        Part {
+            group: 0,
+            at: Vec3::new(at.x, middle, at.y),
+            yaw,
+            shape,
+        }
+    }
 }
 
 impl Entry {
@@ -134,6 +220,7 @@ impl Entry {
         entries.extend(PropKind::all().map(Self::Prop));
         entries.extend(NpcKind::ALL.map(Self::Creature));
         entries.push(Self::PlayerSpawn);
+        entries.extend(PartCard::ALL.map(Self::Part));
         entries
     }
 
@@ -166,6 +253,7 @@ impl Entry {
             Self::Prop(_) => Category::Props,
             Self::Creature(_) => Category::Creatures,
             Self::PlayerSpawn => Category::Spawns,
+            Self::Part(_) => Category::Parts,
             Self::Model(_) | Self::Texture(_) => Category::Imported,
         }
     }
@@ -196,6 +284,12 @@ impl Entry {
             Self::Prop(kind) => kind.definition().label.into(),
             Self::Creature(kind) => kind.definition().label.into(),
             Self::PlayerSpawn => "Player spawn".into(),
+            Self::Part(PartCard::Block) => "Block".into(),
+            Self::Part(PartCard::Collider) => "Collider".into(),
+            Self::Part(PartCard::Stairs) => "Stairs (walked)".into(),
+            Self::Part(PartCard::Door) => "Door".into(),
+            Self::Part(PartCard::Lamp) => "Lamp".into(),
+            Self::Part(PartCard::Perch) => "Perch".into(),
             Self::Model(n) => format!("Model {}", n + 1),
             Self::Texture(n) => format!("Texture {}", n + 1),
         }
@@ -237,6 +331,26 @@ impl Entry {
                 "A creature standing here when the server starts. Q and E turn it as you place it."
             }
             Self::PlayerSpawn => "Where players appear (one is picked at random).",
+            Self::Part(PartCard::Block) => {
+                "A solid box: a wall, a floor, a step. Size it by its faces (Scale), choose its \
+                 material in the inspector."
+            }
+            Self::Part(PartCard::Collider) => {
+                "A box that stops bodies, props and shots without being drawn: a hitbox for a \
+                 shape. The inspector makes it stop bodies only."
+            }
+            Self::Part(PartCard::Stairs) => {
+                "How bodies walk a flight of stairs: a smooth slope, not drawn. Put it under steps \
+                 drawn with blocks; it rises along its length."
+            }
+            Self::Part(PartCard::Door) => {
+                "A door hung where you click (its hinge), closed along its direction: players \
+                 open it with the pick-up button."
+            }
+            Self::Part(PartCard::Lamp) => {
+                "A lamp: it lights what is around it when the map is built."
+            }
+            Self::Part(PartCard::Perch) => "Where a bird can land: on a roof's edge, a lamp.",
             Self::Model(_) => {
                 "A model of the map: a static object, solid from its bounds. Q and E turn it."
             }
@@ -267,6 +381,7 @@ impl Entry {
             Category::Supplies => [220, 110, 100],
             Category::Creatures => [190, 130, 200],
             Category::Spawns => [100, 220, 220],
+            Category::Parts => [200, 200, 210],
             Category::Imported => [230, 200, 120],
         }
     }
@@ -274,6 +389,7 @@ impl Entry {
     /// The element a click at `at` builds, for the entries placed with one click, turned by `yaw`.
     pub fn element(self, at: Vec2, yaw: f32) -> Option<Element> {
         Some(match self {
+            Self::Part(card) => Element::Part(card.part(at, yaw)),
             Self::TownHall => Element::TownHall(TownHall {
                 at,
                 yaw,
