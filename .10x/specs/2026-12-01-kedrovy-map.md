@@ -121,3 +121,25 @@ the boiler house and in the shelter, a box of rounds in a hunter's flat.
   by the same script (one source, no drift). Fixtures turn but don't scale.
 - Doors are entities: the server swings them, every body collides with them.
 - The `.sukmap` is generated once by an example program, then the editor is its source of truth.
+
+## Polish (2026-12-02), after a first playtest
+
+- **Size.** Everything was felt a little small: the fixtures, the terrain and the layout are built
+  1.15 times bigger than the numbers above (the kit's `SCALE`, `FIXTURE_SCALE`); the player and
+  the props keep theirs. The coal heap was raised so that the store's roof stays within a climb;
+  the garage fronts (3.45 m) are now out of a standing ledge's catch, but a running jump still
+  reaches them.
+- **Weather.** Snow didn't fall in a joined game (the client got the map before the game started);
+  the haze, nearly black, is a cold grey fog now.
+- **Doors.** The gates and the blast door opened towards their user and stopped against them: a
+  leaf now pushes players aside unless it would pin them to a wall.
+- **Pieces.** The buildings and street furniture are broken apart into parts (5,880, in 508
+  groups), so that what clips or stands wrong is fixed in the editor piece by piece; trees, rocks
+  and the far scenery stay fixtures.
+- **The river** is open water, fast, fed by a 22 m waterfall down a gully of the mountain, where the
+  river's ice was painted up its side. It takes whoever wades in: the south needs no invisible
+  wall.
+- **Glass and swings.** Windows break (shots, blows, blasts); a broken window stays as solid as its
+  wall. The swings' seats swing when someone walks into them, and only their A-frames stop bodies.
+- **Vehicles.** The Zhiguli of garage 3 and the tunnel's lorry are props (remade models), with two
+  more cars parked; a blast moves them, and wears them down until they go off and burn.
