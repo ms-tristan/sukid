@@ -137,7 +137,7 @@ fn prepare_models(
                         };
                         // Glass is gone from a wreck; what glowed is out; the rest is burnt.
                         let burnt = (!glass).then(|| {
-                            let charred = Color::from(tint.to_linear() * CHARRED);
+                            let charred = Color::from(tint.to_linear() * CHARRED).with_alpha(1.0);
                             materials.add(
                                 world
                                     .material(charred, Lighting::Dynamic)
