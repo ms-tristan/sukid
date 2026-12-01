@@ -1,5 +1,5 @@
-//! Hurting and killing: shots, falls and the blasts of barrels, which only the server decides,
-//! the bodies the dead leave, and their coming back.
+//! Hurting and killing: shots, falls, the blasts of barrels and the currents of rivers, which only
+//! the server decides, the bodies the dead leave, and their coming back.
 
 use bevy::prelude::*;
 use core::time::Duration;
@@ -201,4 +201,45 @@ fn shot_barrels_go_off_and_hurt_who_is_around() {
         })
     });
     assert_eq!(harness.server_health(peer_a), Some(MAX_HEALTH));
+}
+
+#[test]
+fn a_river_sweeps_away_who_wades_into_it() {
+    use sukid_shared::city::{Element, Part, PartShape};
+    use sukid_shared::map::Map;
+    use sukid_shared::pose::Pose;
+    let mut map = Map::empty(Vec2::splat(40.0));
+    // A river across the map, 0.6 m deep over flat ground: deeper than a wade.
+    map.elements = vec![
+        Element::Ground,
+        Element::Part(Part {
+            group: 0,
+            at: Vec3::new(0.0, 0.6, 10.0),
+            yaw: 0.0,
+            shape: PartShape::Water {
+                size: Vec3::new(80.0, 2.0, 8.0),
+                drop: 0.0,
+                speed: 4.0,
+            },
+        }),
+    ];
+    map.spawns = vec![Pose::at(Vec3::new(0.0, 0.0, -10.0))];
+    let mut harness = Harness::with_map(map);
+    let (a, peer_a) = harness.join();
+    // On the bank, A lives; walking in, the current takes it, and everyone sees how.
+    harness.teleport(a, peer_a, Vec3::new(0.0, 0.0, 4.0));
+    harness.run_for(Duration::from_millis(300));
+    assert!(harness.player::<Life>(None, peer_a).unwrap().is_alive());
+    harness.set_input(a, Vec2::Y);
+    harness.run_until("A to drown", |h| {
+        h.player::<Life>(Some(a), peer_a)
+            .and_then(|life| life.death().copied())
+            .is_some_and(|death| death.cause == DeathCause::Drowned)
+    });
+    harness.set_input(a, Vec2::ZERO);
+    let life: Life = harness.player(None, peer_a).unwrap();
+    assert_eq!(
+        life.death().map(|death| death.cause),
+        Some(DeathCause::Drowned)
+    );
 }

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Build;
 use crate::city::builder::{CityBuilder, Group};
-use crate::city::{AmbientSound, FixtureKind, Hinge, LampKind, Mark, Material, Model};
+use crate::city::{AmbientSound, FixtureKind, Hinge, LampKind, Mark, Material, Model, Water};
 use crate::doors::DoorStyle;
 
 /// The biggest a part can be along any side, in meters: a map is a few hundred meters wide.
@@ -83,6 +83,9 @@ pub enum PartShape {
         intensity: f32,
         range: f32,
     },
+    /// Water flowing along the part's yaw, deadly (see [`Water`]): `size` is its length, depth
+    /// and width, `at` the middle of its surface, which drops by `drop` along its length.
+    Water { size: Vec3, drop: f32, speed: f32 },
     /// Where a bird can land.
     Perch,
     /// A sound looping where it is.
@@ -223,6 +226,8 @@ impl PartShape {
             Self::Collider { clip: true, .. } => "Invisible wall",
             Self::Slope { .. } => "Stairs (as walked)",
             Self::Model { .. } => "Shape",
+            Self::Water { drop, size, .. } if *drop > size.x * 0.6 => "Waterfall",
+            Self::Water { .. } => "River",
             Self::Door { .. } => "Door",
             Self::Lamp { .. } => "Lamp",
             Self::Perch => "Perch",
@@ -234,16 +239,17 @@ impl PartShape {
     pub fn is_drawn(&self) -> bool {
         matches!(
             self,
-            Self::Box { .. } | Self::Model { .. } | Self::Door { .. }
+            Self::Box { .. } | Self::Model { .. } | Self::Door { .. } | Self::Water { .. }
         )
     }
 
     /// Its size along each of its sides, if it is sized that way.
     pub fn size(&self) -> Option<Vec3> {
         match *self {
-            Self::Box { size, .. } | Self::Collider { size, .. } | Self::Slope { size, .. } => {
-                Some(size)
-            }
+            Self::Box { size, .. }
+            | Self::Collider { size, .. }
+            | Self::Slope { size, .. }
+            | Self::Water { size, .. } => Some(size),
             Self::Model { size, scale, .. } => Some(size * scale),
             _ => None,
         }
@@ -254,6 +260,11 @@ impl PartShape {
         let new = new.clamp(Vec3::splat(0.001), Vec3::splat(MAX_PART_SIZE));
         match self {
             Self::Box { size, .. } | Self::Collider { size, .. } => *size = new,
+            Self::Water { size, drop, .. } => {
+                // It keeps its steepness.
+                *drop *= new.x / size.x;
+                *size = new;
+            }
             Self::Slope { size, rise } => {
                 // The flight keeps its steepness.
                 *rise *= new.x / size.x;
@@ -281,6 +292,10 @@ impl Part {
             PartShape::Slope { size, rise } => {
                 let half = Vec3::new(size.x, size.y + rise.abs(), size.z) / 2.0;
                 (self.at, half, self.yaw)
+            }
+            PartShape::Water { size, drop, .. } => {
+                let half = Vec3::new(size.x, size.y + drop.abs(), size.z) / 2.0;
+                (self.at - Vec3::Y * size.y / 2.0, half, self.yaw)
             }
             PartShape::Door { style, .. } => {
                 let size = style.size();
@@ -311,6 +326,13 @@ impl Part {
                 size_ok(size) && rise.is_finite() && rise.abs() <= MAX_PART_SIZE
             }
             PartShape::Model { size, scale, .. } => size_ok(size) && size_ok(size * scale),
+            PartShape::Water { size, drop, speed } => {
+                size_ok(size)
+                    && drop.is_finite()
+                    && drop.abs() <= MAX_PART_SIZE
+                    && speed.is_finite()
+                    && speed.abs() <= 100.0
+            }
             PartShape::Lamp {
                 intensity, range, ..
             } => intensity.is_finite() && intensity > 0.0 && range.is_finite() && range > 0.0,
@@ -402,6 +424,13 @@ impl Build for Part {
                 Transform::from_translation(self.at),
                 kind,
             ),
+            PartShape::Water { size, drop, speed } => b.water(Water {
+                at: self.at,
+                yaw: self.yaw,
+                size,
+                drop,
+                speed,
+            }),
             PartShape::Perch => b.perch(w, self.at),
             PartShape::Sound(sound) => b.sound(w, self.at, sound),
         }

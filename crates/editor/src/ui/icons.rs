@@ -314,6 +314,13 @@ fn part(pen: &Pen<'_>, card: PartCard) {
             pen.line([(0.5, 0.15), (0.5, 0.45)], DARK, 2.0);
             pen.circle(0.5, 0.55, 0.12, GLOW);
         }
+        PartCard::Water => {
+            pen.rect(0.1, 0.45, 0.9, 0.8, WATER);
+            for y in [0.55, 0.68] {
+                pen.line([(0.2, y), (0.45, y)], STONE, 2.0);
+                pen.line([(0.55, y + 0.04), (0.8, y + 0.04)], STONE, 2.0);
+            }
+        }
         PartCard::Perch => {
             pen.line([(0.15, 0.7), (0.85, 0.7)], DARK, 3.0);
             pen.circle(0.5, 0.55, 0.1, STONE);

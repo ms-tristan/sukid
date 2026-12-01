@@ -180,6 +180,28 @@ fn fields(ui: &mut egui::Ui, part: &mut Part) {
                 changed
             });
         }
+        PartShape::Water { drop, speed, .. } => {
+            widgets::row(ui, "Drops", |ui| {
+                ui.add(
+                    egui::DragValue::new(drop)
+                        .range(-MAX_PART_SIZE..=MAX_PART_SIZE)
+                        .speed(0.05)
+                        .suffix(" m"),
+                )
+                .on_hover_text("From where it comes in to where it goes out: steep, it falls")
+                .changed()
+            });
+            widgets::row(ui, "Flows", |ui| {
+                ui.add(
+                    egui::DragValue::new(speed)
+                        .range(0.0..=30.0)
+                        .speed(0.05)
+                        .suffix(" m/s"),
+                )
+                .on_hover_text("Along its length: whoever goes in deeper than a wade drowns")
+                .changed()
+            });
+        }
         PartShape::Model { .. } | PartShape::Perch => {}
     }
 }

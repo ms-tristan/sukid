@@ -126,16 +126,19 @@ pub enum PartCard {
     Door,
     Lamp,
     Perch,
+    /// Water flowing: deadly, where a map would otherwise need an invisible wall.
+    Water,
 }
 
 impl PartCard {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Block,
         Self::Collider,
         Self::Stairs,
         Self::Door,
         Self::Lamp,
         Self::Perch,
+        Self::Water,
     ];
 
     /// The part, standing on flat ground at `at`, facing `yaw`.
@@ -182,6 +185,14 @@ impl PartCard {
                 2.5,
             ),
             Self::Perch => (PartShape::Perch, 0.0),
+            Self::Water => (
+                PartShape::Water {
+                    size: Vec3::new(20.0, 2.0, 8.0),
+                    drop: 0.5,
+                    speed: 3.0,
+                },
+                0.3,
+            ),
         };
         Part {
             group: 0,
@@ -290,6 +301,7 @@ impl Entry {
             Self::Part(PartCard::Door) => "Door".into(),
             Self::Part(PartCard::Lamp) => "Lamp".into(),
             Self::Part(PartCard::Perch) => "Perch".into(),
+            Self::Part(PartCard::Water) => "Flowing water".into(),
             Self::Model(n) => format!("Model {}", n + 1),
             Self::Texture(n) => format!("Texture {}", n + 1),
         }
@@ -351,6 +363,10 @@ impl Entry {
                 "A lamp: it lights what is around it when the map is built."
             }
             Self::Part(PartCard::Perch) => "Where a bird can land: on a roof's edge, a lamp.",
+            Self::Part(PartCard::Water) => {
+                "A river's rapids, or a waterfall when its drop is steep: whoever goes in deeper \
+                 than a wade drowns. Nothing stops bodies at its edge."
+            }
             Self::Model(_) => {
                 "A model of the map: a static object, solid from its bounds. Q and E turn it."
             }

@@ -60,6 +60,8 @@ pub enum DeathCause {
     Attacked(NpcKind),
     /// It was caught in an explosion (see [`crate::explosions`]).
     Exploded,
+    /// It went into flowing water, which took it (see [`crate::city::Water`]).
+    Drowned,
 }
 
 impl Life {

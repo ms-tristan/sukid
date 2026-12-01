@@ -281,6 +281,8 @@ pub struct Arena {
     /// The relief of the ground, if the map has one: flat at height 0 otherwise.
     terrain: Option<Terrain>,
     doors: Vec<Doorway>,
+    /// The waters that drown (see [`city::Water`]).
+    waters: Vec<city::Water>,
 }
 
 // A thousand obstacles say nothing: what tells arenas apart.
@@ -300,6 +302,7 @@ impl Arena {
             clips,
             perches,
             doors,
+            waters,
         } = city::frame(map);
         let terrain = map.terrain.clone();
         // Nobody appears under the ground.
@@ -328,7 +331,26 @@ impl Arena {
             half_extent: map.half_extent,
             terrain,
             doors,
+            waters,
         }
+    }
+
+    /// The water `point` is in, and how deep, if it is in one.
+    pub fn water(&self, point: Vec3) -> Option<(&city::Water, f32)> {
+        self.waters
+            .iter()
+            .find_map(|water| Some((water, water.depth(point)?)))
+    }
+
+    /// The waters of the map.
+    pub fn waters(&self) -> &[city::Water] {
+        &self.waters
+    }
+
+    /// Whether a body with its feet at `feet` is taken by a current: deeper than a wade (see
+    /// [`city::DROWNING_DEPTH`]).
+    pub fn drowns(&self, feet: Vec3) -> bool {
+        self.water(feet + Vec3::Y * city::DROWNING_DEPTH).is_some()
     }
 
     /// The obstacles that may matter at `p`, in the order of the city: each query reads the

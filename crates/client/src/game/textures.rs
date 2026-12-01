@@ -83,10 +83,12 @@ pub(super) enum Texture {
     Curtain,
     /// Falling snow (see `snowfall`).
     Snowflakes,
+    /// Fast water and its foam, streaked along the flow (see `city`'s waters).
+    Rapids,
 }
 
 impl Texture {
-    const ALL: [Self; 45] = [
+    const ALL: [Self; 46] = [
         Self::Stone,
         Self::Plaster,
         Self::Wood,
@@ -132,6 +134,7 @@ impl Texture {
         Self::Birch,
         Self::Curtain,
         Self::Snowflakes,
+        Self::Rapids,
     ];
 
     /// The file, relative to the `assets` folder.
@@ -182,6 +185,7 @@ impl Texture {
             Self::Birch => "textures/birch.png",
             Self::Curtain => "textures/curtain.png",
             Self::Snowflakes => "textures/snowflakes.png",
+            Self::Rapids => "textures/rapids.png",
         }
     }
 
@@ -199,6 +203,7 @@ impl Texture {
             Self::Canvas => 2.0,
             Self::Window => 1.0,
             Self::Water => 3.0,
+            Self::Rapids => 4.0,
             Self::Clouds
             | Self::Glow
             | Self::Blob

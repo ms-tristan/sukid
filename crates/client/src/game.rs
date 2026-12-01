@@ -39,6 +39,7 @@ mod render;
 mod rumble;
 pub mod scene;
 mod snowfall;
+mod spray;
 mod textures;
 mod voice;
 mod world;
@@ -125,6 +126,7 @@ pub(crate) fn plugin(app: &mut App) {
         wounds::plugin,
         doors::plugin,
         snowfall::plugin,
+        spray::plugin,
     ))
     .add_plugins((
         name_tags::plugin,

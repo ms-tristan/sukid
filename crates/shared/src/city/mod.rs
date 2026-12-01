@@ -21,6 +21,7 @@ mod elements;
 mod fixture;
 mod material;
 pub mod rng;
+mod water;
 
 use bevy::math::{Vec2, Vec3};
 use bevy::transform::components::Transform;
@@ -42,6 +43,7 @@ pub use fixture::{
     Emitter, FIXTURE_SCALE, FixtureGroup, FixtureKind, Hinge, Lamp, Layout, Piece, Pieces, Slope,
 };
 pub use material::Material;
+pub use water::{DROWNING_DEPTH, Water};
 
 // The town square's dimensions, which its landmarks are laid out for.
 pub const SQUARE: Vec2 = Vec2::new(120.0, 86.0);
@@ -187,17 +189,20 @@ pub enum AmbientSound {
     Radio,
     /// The crackle of a fire.
     Fire,
+    /// Water rushing down rapids, or a fall.
+    Rapids,
 }
 
 impl AmbientSound {
     /// Every one, in the order of the editor's list.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Hum,
         Self::Boiler,
         Self::Drip,
         Self::Draught,
         Self::Radio,
         Self::Fire,
+        Self::Rapids,
     ];
 
     /// What the editor calls it.
@@ -209,6 +214,7 @@ impl AmbientSound {
             Self::Draught => "Tunnel draught",
             Self::Radio => "Radio",
             Self::Fire => "Fire",
+            Self::Rapids => "Rushing water",
         }
     }
 }
@@ -239,6 +245,8 @@ pub trait Canvas {
     fn quad(&mut self, _material: Material, _corners: [Vec3; 4]) {}
     /// What the game doesn't draw and an editor shows: a box of `size`, placed by `transform`.
     fn mark(&mut self, _mark: Mark, _transform: Transform, _size: Vec3) {}
+    /// Water flowing (see [`Water`]): its surface, drawn moving.
+    fn water(&mut self, _water: &Water) {}
     /// The relief of the ground, drawn where the flat ground is (see [`Element::Ground`]).
     fn terrain(&mut self, _terrain: &Terrain) {}
 }
@@ -257,6 +265,8 @@ pub struct Frame {
     pub perches: Vec<Vec3>,
     /// The doors of the city, closed, in the order its elements list them.
     pub doors: Vec<Doorway>,
+    /// The waters that flow, and drown whoever goes into them.
+    pub waters: Vec<Water>,
 }
 
 /// Builds the city of `map` onto `canvas`, and returns what it is made of.
@@ -270,6 +280,7 @@ pub fn build(map: &Map, canvas: &mut dyn Canvas) -> Frame {
         clips: builder.clips,
         perches: builder.perches,
         doors: builder.doors,
+        waters: builder.waters,
     }
 }
 

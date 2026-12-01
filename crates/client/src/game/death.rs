@@ -117,6 +117,7 @@ fn describe(cause: DeathCause) -> String {
             ItemKind::Rifle => "Gunned down".into(),
         },
         DeathCause::Exploded => "Blown to pieces".into(),
+        DeathCause::Drowned => "Swept away by the river".into(),
         DeathCause::Attacked(NpcKind::Zombie) => "Mauled by a zombie".into(),
         DeathCause::Attacked(kind) => {
             format!("Attacked by a {}", kind.definition().label.to_lowercase())

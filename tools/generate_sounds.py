@@ -488,6 +488,7 @@ def main():
     write("ambient_draught.wav", draught(12.0), peak=0.5)
     write("ambient_radio.wav", radio(10.0), peak=0.4)
     write("ambient_fire.wav", fire(6.0), peak=0.45)
+    write("ambient_rapids.wav", rapids(10.0), peak=0.5)
     # Doors: a hinge creaking open and the latch, a slam, a locked handle shaken, a heavy steel
     # door or a gate groaning on its hinges.
     write(
@@ -697,6 +698,24 @@ def draught(duration):
         mid = 0.985 * mid + 0.015 * rng.uniform(-1, 1)
         tone = math.sin(2 * math.pi * 62.5 * i / SAMPLE_RATE) * 0.08 * swell
         out.append((low * 14.0 + mid * 2.0) * swell + tone)
+    return seamless(out, count)
+
+
+def rapids(duration):
+    """Water rushing over rocks: a deep roar, the hiss of spray, gurgles coming and going."""
+    rng = random.Random(57)
+    count = int(duration * SAMPLE_RATE)
+    out, low, mid, phase = [], 0.0, 0.0, 0.0
+    for i in range(count):
+        t = i / count
+        swell = 0.8 + 0.2 * math.sin(2 * math.pi * 2 * t) * math.sin(2 * math.pi * 5 * t + 1.0)
+        white = rng.uniform(-1, 1)
+        low = 0.992 * low + 0.008 * white
+        mid = 0.9 * mid + 0.1 * white
+        hiss = white - mid
+        phase += 2 * math.pi * (180 + 60 * math.sin(2 * math.pi * 7 * t)) / SAMPLE_RATE
+        gurgle = math.sin(phase) * 0.05 * max(0.0, math.sin(2 * math.pi * 9 * t))
+        out.append((low * 9.0 + mid * 1.2 + hiss * 0.25) * swell + gurgle)
     return seamless(out, count)
 
 

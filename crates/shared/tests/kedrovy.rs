@@ -360,3 +360,28 @@ fn the_shelter_is_reached_crawling_from_the_pit() {
     );
     assert!(crawling.position.z < high(GARAGES.z - 9.9), "{crawling:?}");
 }
+
+#[test]
+fn the_river_takes_whoever_wades_in_before_the_edge_of_the_map() {
+    let map = kedrovy();
+    let arena = Arena::new(&map);
+    let edge = map.half_extent.y;
+    for x in [-90.0, -60.0, -30.0, 0.0, 30.0, 55.0] {
+        let start = Vec3::new(x, 0.0, 45.0);
+        let mut state = PlayerState {
+            position: Position(start.with_y(arena.floor(start.xz()))),
+            ..Default::default()
+        };
+        let input = PlayerInput::new(Vec2::Y, Actions::RUN);
+        let mut drowned = None;
+        for _ in 0..(8.0 / DT) as usize {
+            state = step(input, state, &arena, core::iter::empty(), DT);
+            if arena.drowns(state.position.0) {
+                drowned = Some(state.position.0);
+                break;
+            }
+        }
+        let at = drowned.unwrap_or_else(|| panic!("from x = {x}, walked to {state:?}"));
+        assert!(at.z < edge - 2.0, "from x = {x}: only drowned at {at}");
+    }
+}

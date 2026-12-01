@@ -16,7 +16,7 @@ use super::render;
 pub use super::render::Air;
 use super::textures;
 use super::world;
-use super::{coronas, snowfall};
+use super::{coronas, decals, effects, snowfall, spray};
 use crate::AppState;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{RenderTarget, ScalingMode};
@@ -53,6 +53,10 @@ impl Plugin for ScenePlugin {
             doors::plugin,
             coronas::plugin,
             snowfall::plugin,
+            // The spray of falling water: sprites of the effects, on marks of their own.
+            decals::plugin,
+            effects::sprites,
+            spray::plugin,
         ));
         // What the game hides, an editor shows.
         app.insert_resource(ShowMarks(true));

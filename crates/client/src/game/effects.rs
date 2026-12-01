@@ -7,7 +7,7 @@
 //! of the time, sprites fade in steps: each one takes one of a few materials of decreasing opacity.
 
 use super::PresentationSystems;
-use super::camera::{CameraShake, OrbitCamera};
+use super::camera::{CameraShake, OrbitCamera, Viewer};
 use super::decals::DecalMesh;
 use super::players::LocalPlayer;
 use super::render::{Lighting, RetroMaterial, RetroWorld};
@@ -45,10 +45,22 @@ const SHAKE_DISTANCE: f32 = BLAST_RADIUS * 4.0;
 const SCORCH_LIFETIME: f32 = 40.0;
 
 pub(super) fn plugin(app: &mut App) {
+    sprites(app);
+    app.add_systems(
+        Update,
+        (receive_explosions, emit_barrel_smoke)
+            .chain()
+            .before(animate)
+            .run_if(in_state(AppState::InGame)),
+    );
+}
+
+/// The sprites alone, without what a server sends them: for a scene with none (an editor's).
+pub(super) fn sprites(app: &mut App) {
     app.init_resource::<EffectAssets>();
     app.add_systems(
         Update,
-        (receive_explosions, emit_barrel_smoke, animate, fly_streaks)
+        (animate, fly_streaks)
             .chain()
             .run_if(in_state(AppState::InGame)),
     );
@@ -78,10 +90,12 @@ enum Look {
     Spark,
     /// The pale gray trail of a bullet.
     Tracer,
+    /// White spray rising where water falls.
+    Mist,
 }
 
 impl Look {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::GunSmoke,
         Self::Soot,
         Self::Dust,
@@ -89,6 +103,7 @@ impl Look {
         Self::Flash,
         Self::Spark,
         Self::Tracer,
+        Self::Mist,
     ];
 
     /// Its color and opacity at the full step, its texture, and whether it's added to the picture
@@ -114,6 +129,11 @@ impl Look {
             Self::Flash => (Color::srgb(1.0, 0.9, 0.6), Some(Texture::Flash), true),
             Self::Spark => (Color::srgb(1.0, 0.8, 0.35), Some(Texture::Glow), true),
             Self::Tracer => (Color::srgba(0.82, 0.82, 0.8, 0.8), None, false),
+            Self::Mist => (
+                Color::srgba(0.88, 0.92, 0.95, 0.45),
+                Some(Texture::Smoke),
+                false,
+            ),
         }
     }
 }
@@ -423,6 +443,30 @@ impl Effects<'_, '_> {
         }
     }
 
+    /// A puff of spray thrown up where water falls, `across` meters either side of `at` along
+    /// `side`: it rises, swells and fades.
+    pub fn mist(&mut self, at: Vec3, side: Vec3, across: f32) {
+        let rng = self.rng();
+        let (offset, lifetime, size, spin) = (
+            rng.range(-across, across),
+            rng.range(1.6, 2.8),
+            rng.range(2.0, 3.5),
+            rng.range(0.0, TAU),
+        );
+        let velocity = self.scatter(Vec3::Y, 0.8) * self.rng().range(1.0, 2.6);
+        self.spawn_sprite(
+            at + side * offset,
+            Sprite {
+                velocity,
+                acceleration: Vec3::Y * 0.4,
+                drag: 0.9,
+                spin,
+                spin_speed: 0.3,
+                ..Sprite::new(Look::Mist, (size, size * 2.2), lifetime)
+            },
+        );
+    }
+
     /// A barrel going off at `at`: a flash, a ball of fire, a column of soot, pieces of the barrel
     /// and sparks flying, and a scorch mark left on the ground.
     pub fn explosion(&mut self, at: Vec3) {
@@ -666,7 +710,7 @@ fn fly_streaks(
 
 /// Turns sprites to the camera, after it has moved.
 fn face_camera(
-    camera: Single<&Transform, (With<OrbitCamera>, Without<Sprite>)>,
+    camera: Single<&Transform, (With<Viewer>, Without<Sprite>)>,
     mut sprites: Query<(&Sprite, &mut Transform)>,
 ) {
     let eye = camera.translation;

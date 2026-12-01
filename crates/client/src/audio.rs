@@ -55,6 +55,7 @@ fn ambient_sound(sound: AmbientSound) -> (&'static str, f32, f32) {
         AmbientSound::Draught => ("sounds/ambient_draught.wav", 40.0, 0.9),
         AmbientSound::Radio => ("sounds/ambient_radio.wav", 11.0, 0.5),
         AmbientSound::Fire => ("sounds/ambient_fire.wav", 14.0, 0.7),
+        AmbientSound::Rapids => ("sounds/ambient_rapids.wav", 60.0, 0.9),
     }
 }
 

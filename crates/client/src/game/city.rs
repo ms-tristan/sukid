@@ -21,7 +21,7 @@ use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use sukid_shared::city::{
     self, AmbientSound, Canvas, Element, FixtureKind, HouseKind, LampKind, Mark, Material, Model,
-    PLASTERS, Paint, Shape,
+    PLASTERS, Paint, Shape, Water,
 };
 use sukid_shared::map::{Climate, Map};
 use sukid_shared::pack::{AssetKind, MapAssets};
@@ -277,6 +277,7 @@ fn build_city(
         lamps: Vec::new(),
         sounds: Vec::new(),
         marks: Vec::new(),
+        waters: Vec::new(),
     };
     let mut bringer = Bringer {
         assets: &assets,
@@ -287,6 +288,12 @@ fn build_city(
     };
     bringer.prepare(&map, &mut canvas);
     city::build(&map, &mut canvas);
+    let mut maker = SurfaceMaker {
+        world: &world,
+        textures: &textures,
+        materials: &mut materials,
+    };
+    canvas.draw_waters(&mut maker);
     let atmosphere = air.atmosphere(map.climate);
     canvas.finish(&mut commands, &mut meshes, &atmosphere, *marks);
     commands.insert_resource(CityBuilt);
@@ -770,9 +777,51 @@ struct CityCanvas {
     sounds: Vec<(Vec3, AmbientSound)>,
     /// What the game doesn't draw, to show it when asked.
     marks: Vec<(Mark, Transform, Vec3)>,
+    /// The waters, drawn once the rest is (each flows its way: a material of its own).
+    waters: Vec<Water>,
 }
 
 impl CityCanvas {
+    /// Draws the waters, each with its rapids flowing along it: the texture slides the way the
+    /// current goes, as fast.
+    fn draw_waters(&mut self, maker: &mut SurfaceMaker) {
+        for water in core::mem::take(&mut self.waters) {
+            let corners = water.surface_corners();
+            let [a, b, c, _] = corners;
+            let normal = (b - a).cross(c - a).normalize_or(Vec3::Y);
+            let metres = Texture::Rapids.metres();
+            // The texture coordinates are projected from the position (see `surface_uv`), so a
+            // move along the current moves them by its projection; the shader adds the scroll.
+            let scroll = -surface_uv(water.current(), normal) / metres;
+            let material = maker
+                .world
+                .material(Color::WHITE, Lighting::Prelit)
+                .with_texture(Some(maker.textures.get(Texture::Rapids)))
+                .with_scroll(scroll);
+            let surface = maker.add(material, Lighting::Prelit, Some(Texture::Rapids));
+            self.add_quad(surface, corners);
+        }
+    }
+
+    /// Adds a face through four corners in the world, of `surface`.
+    fn add_quad(&mut self, surface: Surface, corners: [Vec3; 4]) {
+        let middle = corners.iter().sum::<Vec3>() / 4.0;
+        let zone = (
+            (middle.x / ZONE).floor() as i32,
+            (middle.z / ZONE).floor() as i32,
+        );
+        let key = BatchKey {
+            material: surface.material.id(),
+            zone,
+        };
+        let metres = surface.metres;
+        self.batches
+            .entry(key)
+            .or_insert_with(|| (surface, Batch::default()))
+            .1
+            .add_quad(corners, metres);
+    }
+
     fn add(&mut self, surface: Surface, mesh: &Mesh, t: &Transform) {
         let zone = (
             (t.translation.x / ZONE).floor() as i32,
@@ -901,22 +950,12 @@ impl Canvas for CityCanvas {
     }
 
     fn quad(&mut self, material: Material, corners: [Vec3; 4]) {
-        let middle = corners.iter().sum::<Vec3>() / 4.0;
         let surface = self.palette.by_name(material.name()).clone();
-        let zone = (
-            (middle.x / ZONE).floor() as i32,
-            (middle.z / ZONE).floor() as i32,
-        );
-        let key = BatchKey {
-            material: surface.material.id(),
-            zone,
-        };
-        let metres = surface.metres;
-        self.batches
-            .entry(key)
-            .or_insert_with(|| (surface, Batch::default()))
-            .1
-            .add_quad(corners, metres);
+        self.add_quad(surface, corners);
+    }
+
+    fn water(&mut self, water: &Water) {
+        self.waters.push(*water);
     }
 
     fn mark(&mut self, mark: Mark, transform: Transform, size: Vec3) {

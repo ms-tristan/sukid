@@ -265,6 +265,20 @@ def water(u, v):
     return color
 
 
+def rapids(u, v):
+    # Fast water seen from above: dark and cold, white streaks of foam drawn out along the flow
+    # (u), and glints where it breaks.
+    # Noise with more features across (v) than along (u): the axes swapped.
+    body = fbm(661, v, u, 2, aspect=2)
+    streaks = fbm(662, v, u, 4, octaves=3, aspect=4)
+    color = mix((0.06, 0.11, 0.15), (0.2, 0.31, 0.37), body)
+    foam = max(0.0, min(1.0, (streaks - 0.52) * 3.5))
+    color = mix(color, (0.82, 0.88, 0.92), foam)
+    if value_noise(663, u, v, 64, 64) > 0.95:
+        color = mix(color, (0.95, 0.97, 1.0), 0.6)
+    return color
+
+
 def clouds(u, v):
     # Wide, flat streaks: tiles across u, and fades at the top and bottom of the image anyway.
     density = fbm(151, u, v, 4, octaves=5, aspect=2)
@@ -658,6 +672,7 @@ TEXTURES = [
     ("canvas", canvas, 64, 64),
     ("window", window, 64, 64),
     ("water", water, 128, 128),
+    ("rapids", rapids, 128, 128),
     ("clouds", clouds, 256, 128),
     ("glow", glow, 64, 64),
     ("blob", blob, 32, 32),

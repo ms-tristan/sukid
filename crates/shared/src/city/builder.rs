@@ -5,7 +5,9 @@ use bevy::math::{Quat, Vec2, Vec3};
 use bevy::transform::components::Transform;
 
 use super::rng::Rng;
-use super::{AmbientSound, Canvas, HouseKind, LampKind, Mark, Material, Model, Paint, Shape};
+use super::{
+    AmbientSound, Canvas, HouseKind, LampKind, Mark, Material, Model, Paint, Shape, Water,
+};
 use crate::doors::Doorway;
 use crate::terrain::Terrain;
 
@@ -174,6 +176,7 @@ pub struct CityBuilder<'a> {
     /// Where birds land: high edges and rims, in world space.
     pub perches: Vec<Vec3>,
     pub doors: Vec<Doorway>,
+    pub waters: Vec<Water>,
 }
 
 impl<'a> CityBuilder<'a> {
@@ -193,6 +196,7 @@ impl<'a> CityBuilder<'a> {
             clips: Vec::new(),
             perches: Vec::new(),
             doors: Vec::new(),
+            waters: Vec::new(),
         }
     }
 
@@ -396,6 +400,12 @@ impl<'a> CityBuilder<'a> {
     /// A face of a part, through `corners` in the world (see [`Canvas::quad`]).
     pub fn quad(&mut self, material: Material, corners: [Vec3; 4]) {
         self.canvas.quad(material, corners);
+    }
+
+    /// Water flowing, in the world (see [`Water`]).
+    pub fn water(&mut self, water: Water) {
+        self.canvas.water(&water);
+        self.waters.push(water);
     }
 
     /// What an editor shows of what the game doesn't draw, placed by `t` in the world.

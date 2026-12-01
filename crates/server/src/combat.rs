@@ -7,6 +7,7 @@
 //! - Props: one coming at a player too fast, as a heavy crate falling on its head.
 //! - Creatures: a zombie's blow ([`Strike`]).
 //! - Explosions: a red barrel going off ([`Blast`], see [`crate::explosions`]). A shot sets one off.
+//! - Water: going into a current deeper than a wade (see [`sukid_shared::city::Water`]).
 //!
 //! First aid ([`Heal`]) gives health back: whatever changes health goes through here.
 //!
@@ -68,6 +69,7 @@ pub(crate) fn plugin(app: &mut App) {
             hurt_by_blasts,
             hurt_by_falls,
             hurt_by_props,
+            drown,
             kill,
             respawn,
         )
@@ -406,6 +408,27 @@ fn hurt_by_falls(mut players: Query<(&VerticalVelocity, &Life, &mut Health, &mut
         vitals.fall_speed = velocity.0;
     }
 }
+
+/// A current takes whoever goes into it deeper than a wade, player or creature: its body is
+/// swept along.
+fn drown(arena: Res<Arena>, mut bodies: Query<(&Position, &Life, &mut Health, &mut Vitals)>) {
+    for (feet, life, mut health, mut vitals) in &mut bodies {
+        if !life.is_alive() || !arena.drowns(feet.0) {
+            continue;
+        }
+        let current = arena
+            .water(feet.0 + Vec3::Y * sukid_shared::city::DROWNING_DEPTH)
+            .map_or(Vec3::ZERO, |(water, _)| water.current());
+        health.damage(player::MAX_HEALTH);
+        vitals.last_hit = Some(Hit {
+            cause: DeathCause::Drowned,
+            push: Some((feet.0 + Vec3::Y, current * SWEPT)),
+        });
+    }
+}
+
+/// How hard a current throws a drowned body, in newton-seconds per meter per second of it.
+const SWEPT: f32 = 25.0;
 
 /// Props coming at players and creatures too fast hurt them.
 ///
