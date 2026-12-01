@@ -324,9 +324,12 @@ mod tests {
     }
 
     #[test]
-    fn the_town_square_pack_is_the_town_square() {
+    fn the_town_square_pack_opens() {
+        // A map to try the pack with: it is edited like any other, so it only has to be sound.
         let pack = MapPack::from_bytes(include_bytes!("../maps/town_square.sukmap")).unwrap();
-        assert_eq!(pack, MapPack::of(Map::town_square()));
+        assert!(pack.check().is_ok());
+        assert!(pack.map.elements.contains(&Element::Ground));
+        assert!(!pack.map.spawns.is_empty());
     }
 
     #[test]
