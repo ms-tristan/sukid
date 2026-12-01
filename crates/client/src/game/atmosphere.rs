@@ -91,13 +91,15 @@ pub(crate) const ATMOSPHERE: Atmosphere = Atmosphere {
 pub(crate) const WINTER_NIGHT: Atmosphere = Atmosphere {
     sky_zenith: Color::srgb(0.03, 0.035, 0.07),
     sky_middle: Color::srgb(0.09, 0.09, 0.14),
-    sky_horizon: Color::srgb(0.2, 0.16, 0.17),
+    sky_horizon: Color::srgb(0.25, 0.23, 0.27),
     clouds: 0.55,
     cloud_color: Color::srgb(0.32, 0.24, 0.22),
-    fog: Color::srgb(0.17, 0.155, 0.19),
-    fog_start: 14.0,
-    fog_end: 165.0,
-    fog_max: 0.96,
+    // A slight fog: snow in the air, lit by the town's lamps from below. It fades the far
+    // buildings into the horizon instead of into the dark.
+    fog: Color::srgb(0.25, 0.24, 0.3),
+    fog_start: 8.0,
+    fog_end: 150.0,
+    fog_max: 0.9,
     // A moon high in the south-east, behind the clouds.
     sun_direction: Vec3::new(0.45, 0.8, 0.5),
     sun: LinearRgba::rgb(0.14, 0.17, 0.27),

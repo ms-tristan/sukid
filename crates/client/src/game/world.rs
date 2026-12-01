@@ -24,7 +24,8 @@ pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         Update,
         (
-            spawn_sky.run_if(resource_exists_and_changed::<Map>),
+            // Every frame: the map came while connecting, before the game started.
+            spawn_sky.run_if(resource_exists::<Map>),
             drift_clouds,
         )
             .chain()

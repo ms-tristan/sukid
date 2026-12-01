@@ -30,8 +30,10 @@ const BELOW: f32 = 0.35;
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         Update,
+        // Every frame, not when the map changes: a client loads the map while it connects,
+        // before the game starts, and would miss that change.
         spawn_snow
-            .run_if(resource_exists_and_changed::<Map>.or_else(resource_changed::<Air>))
+            .run_if(resource_exists::<Map>)
             .run_if(in_state(AppState::InGame)),
     );
     app.add_systems(PostUpdate, follow_camera.after(PresentationSystems::Camera));
