@@ -64,9 +64,11 @@ cats and zombies live in the city.
   network, with their name and player count: click one to join it, no address to type; *Direct
   connect* takes an address. See [Playing](#playing).
 - **Day, night and weather.** A day lasts 20 minutes (`--day-minutes`): the sun crosses the sky and
-  sets, the moon takes over, the street lamps come on, and it clouds over, rains or fogs
-  over now and then, with the sound of the rain. The server keeps the clock and the weather; a map can set the time it
-  starts at, its weather, and keep them for good (a night map, a rainy one).
+  sets, the moon takes over, the street lamps come on, and it clouds over, rains, fogs
+  over or snows now and then, with the sound of the rain or the wind. The snow whitens the ground
+  that faces up (roofs too, the less steep the whiter), then melts away once the weather turns. The
+  server keeps the clock and the weather; a map can set the time it starts at, its weather, and keep
+  them for good (a night map, a rainy one), and can keep its ground under snow for good, which never melts.
 - **Map editor.** A visual editor in its own binary: place buildings, scenery, props, items,
   supplies and creatures from a content drawer, set where players appear, sculpt the terrain
   with brushes, and choose the time of day and the weather the map starts with. It saves the RON map the server loads. See [Map editor](#map-editor).
@@ -283,11 +285,14 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   players and props cast blob shadows; lamps and the sun glow with coronas.
 - **Atmosphere.** Sky, haze, sun, ambient, lamps and the colour filter are one table of values
   per moment of the day (`game/atmosphere.rs`), mixed with the weather: the sun goes down, the
-  moon lights the night from the same place, lamps come on, clouds, rain and fog thicken the haze (fog shrinks the view to a few dozen meters). The
+  moon lights the night from the same place, lamps come on, clouds, rain, fog and snow thicken the haze (fog shrinks the view to a few dozen meters). The
   city's baked light is the late afternoon's: the shader scales it by how much the sun and
   ambient light (and, apart, the lamps: their share of each vertex's light is baked in its alpha)
-  differ from it, so a facade doesn't change sides with the sun. Rain is streaks around the
-  camera (`game/rain.rs`) and a loop whose volume follows it.
+  differ from it, so a facade doesn't change sides with the sun. Rain is streaks and snow is flakes around the
+  camera (`game/rain.rs`), each with a loop whose volume follows it. The snow on the ground is a
+  value of the atmosphere that the shader reads (in the fog's entry): it whitens the prelit city's
+  surfaces facing up, slowly settling and melting (`SkyClock::cover`), or staying for good on a map
+  that keeps its snow.
 - **Textures** are small, tiling and limited to 256 colors, filtered bilinearly with the nearest mip
   level. The city's are projected on its surfaces by position, so its models need no UVs.
 - **Models** are low-poly: about 2,500 triangles for the character, which zombies wear in rags.
@@ -297,7 +302,7 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   cat's head, which squashes and widens under it over the GIF's ten 20 ms frames.
 - **Sound** is 22 kHz, passed through the console's 4-bit ADPCM compression, with a touch of street
   reverb on the world's sounds; footsteps play where the feet land in the walk and run clips; other players' sounds are panned from where they are, and the
-  city's ambience loops in the background, with the rain's as loud as it rains. Props knock, clank or thud when they hit something:
+  city's ambience loops in the background, with the rain's and the snow's wind as loud as it rains or snows. Props knock, clank or thud when they hit something:
   the client hears it from how they move (`game/impact_sounds.rs`), the server sends nothing more.
   Creatures are heard the same way, from what they do: pigeons coo and clatter off, cats meow,
   hiss and purr under pats, zombies groan, drag their feet and snarl as they strike.
@@ -403,8 +408,8 @@ Things worth knowing:
   the ground, no ground element, a terrain that doesn't reach the map's limits). The map is checked
   on save, on open, and when asked; clicking a problem goes to it.
 - **Sky.** The Map section sets the time of day and the weather the server starts with, shown in
-  the view as they will be (the rain's streaks are only drawn in the game), and whether to keep
-  them: otherwise the day goes by and the weather changes from there. A map written before skies
+  the view as they will be (the rain's streaks and the snow's flakes are only drawn in the game, but the white ground is), and whether to keep
+  them, and the snow on the ground for good (a map made for the snow): otherwise the day goes by and the weather changes from there. A map written before skies
   existed starts in the late afternoon.
 - **Creatures** placed on the map stand where it says when the server starts, besides those the
   server's population adds (`--npcs zombie=0,cat=0,pigeon=0` leaves only yours). Nothing replaces

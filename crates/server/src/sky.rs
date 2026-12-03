@@ -53,15 +53,16 @@ fn weather_duration(roll: f32) -> f32 {
 }
 
 /// What the weather becomes after `weather`, given a `roll` between 0 and 1: it never goes from
-/// clear to rain, or the other way, without clouding over first, and fog only comes from clouds.
+/// clear to rain, or the other way, without clouding over first, and fog and snow only come from clouds.
 fn next_weather(weather: Weather, roll: f32) -> Weather {
     match weather {
-        Weather::Clear | Weather::Rain => Weather::Overcast,
+        Weather::Clear | Weather::Rain | Weather::Snow => Weather::Overcast,
         // The fog lifts, it doesn't turn to rain.
         Weather::Fog => Weather::Clear,
-        Weather::Overcast if roll < 0.4 => Weather::Clear,
-        Weather::Overcast if roll < 0.75 => Weather::Rain,
-        Weather::Overcast => Weather::Fog,
+        Weather::Overcast if roll < 0.3 => Weather::Clear,
+        Weather::Overcast if roll < 0.55 => Weather::Rain,
+        Weather::Overcast if roll < 0.75 => Weather::Fog,
+        Weather::Overcast => Weather::Snow,
     }
 }
 
@@ -110,8 +111,10 @@ mod tests {
             assert_eq!(next_weather(Weather::Rain, roll), Weather::Overcast);
         }
         assert_eq!(next_weather(Weather::Overcast, 0.1), Weather::Clear);
-        assert_eq!(next_weather(Weather::Overcast, 0.6), Weather::Rain);
-        assert_eq!(next_weather(Weather::Overcast, 0.9), Weather::Fog);
+        assert_eq!(next_weather(Weather::Overcast, 0.4), Weather::Rain);
+        assert_eq!(next_weather(Weather::Overcast, 0.7), Weather::Fog);
+        assert_eq!(next_weather(Weather::Overcast, 0.9), Weather::Snow);
+        assert_eq!(next_weather(Weather::Snow, 0.9), Weather::Overcast);
         assert_eq!(next_weather(Weather::Fog, 0.9), Weather::Clear);
     }
 

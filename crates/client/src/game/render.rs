@@ -276,7 +276,7 @@ fn world_data(atmosphere: &Atmosphere, lamps: &[Lamp]) -> Vec<[f32; 4]> {
         atmosphere.sun_direction().extend(0.0).to_array(),
         atmosphere.sun.to_f32_array(),
         atmosphere.ambient.to_f32_array(),
-        fog.to_f32_array(),
+        [fog.red, fog.green, fog.blue, atmosphere.snow_cover],
         [
             atmosphere.fog_start,
             atmosphere.fog_end,
@@ -403,6 +403,12 @@ mod tests {
         let lamps = city_lamps(&Map::town_square());
         assert!(!lamps.is_empty());
         let data = world_data(&ATMOSPHERE, &lamps);
+        assert_eq!(data[3][3], 0.0, "bare ground, by default");
+        let snowy = Atmosphere {
+            snow_cover: 1.0,
+            ..ATMOSPHERE
+        };
+        assert_eq!(world_data(&snowy, &lamps)[3][3], 1.0);
         assert_eq!(data.len(), FIRST_LAMP + 2 * lamps.len());
         assert_eq!(data[4][2] as usize, lamps.len());
     }

@@ -467,11 +467,12 @@ fn map(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
 
 /// The time of day and the weather the map starts with, shown in the view as they will be.
 fn sky_section(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
-    const WEATHERS: [(Weather, &str); 4] = [
+    const WEATHERS: [(Weather, &str); 5] = [
         (Weather::Clear, "Clear"),
         (Weather::Overcast, "Overcast"),
         (Weather::Rain, "Rain"),
         (Weather::Fog, "Fog"),
+        (Weather::Snow, "Snow"),
     ];
     ui.label("Sky");
     let mut sky = editor.document.map.sky;
@@ -501,7 +502,12 @@ fn sky_section(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
     });
     ui.checkbox(&mut sky.frozen, "Keep this time and weather")
         .on_hover_text("Otherwise the day goes by and the weather changes, from this start.");
-    widgets::hint(ui, "Rain is only drawn in the game, not here.");
+    ui.checkbox(&mut sky.permanent_snow, "Snow stays on the ground")
+        .on_hover_text(
+            "For a map made for the snow: the ground is white whatever the weather, and never melts. \
+             Otherwise the snow that falls melts away when the weather changes.",
+        );
+    widgets::hint(ui, "Rain and snow are only drawn in the game, not here.");
     if sky != editor.document.map.sky {
         editor.document.checkpoint(SKY_GESTURE, editor.now);
         editor.document.map.sky = sky;

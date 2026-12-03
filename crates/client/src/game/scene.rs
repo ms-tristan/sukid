@@ -5,7 +5,7 @@
 //! the sky, in the same retro look as the game (see [`super::render`]). [`Looks`] gives props and
 //! creatures their models, so that what an editor places looks like what players will meet.
 
-use super::atmosphere::{Atmosphere, levels};
+use super::atmosphere::{Atmosphere, levels, snow_cover};
 use super::city;
 use super::item_icons;
 use super::models::{self, Look, ModelStyle, Models, Part, PartAssets, PartShape};
@@ -63,8 +63,8 @@ impl Plugin for ScenePlugin {
 pub struct SkyPreview(pub MapSky);
 
 fn show_the_sky(preview: Res<SkyPreview>, mut atmosphere: ResMut<Atmosphere>) {
-    let (overcast, rain, fog) = levels(preview.0.weather);
-    *atmosphere = Atmosphere::at(preview.0.time).weathered(overcast, rain, fog);
+    let cover = snow_cover(preview.0.weather, preview.0.permanent_snow);
+    *atmosphere = Atmosphere::at(preview.0.time).weathered(levels(preview.0.weather), cover);
 }
 
 /// How zombies are shown where there's no character to dress: a stooped figure with its arms out.

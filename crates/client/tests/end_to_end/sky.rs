@@ -35,8 +35,9 @@ fn a_map_sets_the_time_and_the_weather_for_good() {
     let mut map = Map::empty(Vec2::splat(30.0));
     map.sky = MapSky {
         time: 0.02,
-        weather: Weather::Rain,
+        weather: Weather::Snow,
         frozen: true,
+        permanent_snow: true,
     };
     let mut harness = Harness::with_map(map);
     let (client, _) = harness.join();
@@ -44,7 +45,9 @@ fn a_map_sets_the_time_and_the_weather_for_good() {
         !h.skies(client).is_empty()
     });
     let sky = harness.skies(client)[0];
-    assert_eq!((sky.weather, sky.frozen), (Weather::Rain, true));
+    assert_eq!((sky.weather, sky.frozen), (Weather::Snow, true));
+    // And the snow on its ground never melts.
+    assert!(sky.permanent_snow);
     // Time doesn't pass on a map that keeps its night.
     assert_eq!(sky.time, 0.02);
 }

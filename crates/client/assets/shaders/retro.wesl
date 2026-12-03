@@ -21,7 +21,7 @@ struct Retro {
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> material: Retro;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var base_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var base_sampler: sampler;
-// sun direction, sun color, ambient, fog color, (fog start, fog end, lamp count, fog max),
+// sun direction, sun color, ambient, (fog color, how much snow covers the ground), (fog start, fog end, lamp count, fog max),
 // how much the sun and the ambient light, then the lamps, light the prelit city compared to when it was baked,
 // then per lamp: (position, range), (color, 0)
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var<storage, read> world: array<vec4<f32>>;
@@ -34,6 +34,8 @@ struct Varyings {
     @location(0) uv: vec2<f32>,
     @location(1) light: vec3<f32>,
     @location(2) fog: f32,
+    // How white the snow makes this vertex: only the prelit city, and the more it faces up.
+    @location(3) snow: f32,
 }
 
 fn dynamic_light(position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
@@ -86,6 +88,10 @@ fn vertex(v: Vertex) -> Varyings {
         light = vertex_color * mix(world[5].rgb, world[6].rgb, lamp_share);
     }
     out.light = min(light, vec3<f32>(MAX_LIGHT));
+    out.snow = 0.0;
+    if material.lighting == 1u {
+        out.snow = world[3].w * smoothstep(0.5, 0.85, normal.y);
+    }
 
     out.uv = vec2<f32>(0.0);
 @if(VERTEX_UVS_A)
@@ -106,7 +112,12 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     if material.alpha_cutoff > 0.0 && colour.a < material.alpha_cutoff {
         discard;
     }
-    let lit = colour.rgb * in.light;
+    var base = colour.rgb;
+    if in.snow > 0.0 {
+        // Not flat white: a little of the ground's texture shows through.
+        base = mix(base, vec3<f32>(0.93, 0.95, 1.0) * (0.8 + 0.2 * base.g), in.snow * 0.92);
+    }
+    let lit = base * in.light;
     if material.lighting == 3u {
         // Added to what's behind (Bevy's additive blending expects a zero alpha).
         return vec4<f32>(lit * colour.a, 0.0);

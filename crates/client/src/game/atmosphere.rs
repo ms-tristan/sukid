@@ -48,6 +48,8 @@ pub(crate) struct Atmosphere {
     pub cloud_tint: Color,
     /// How much of the sky the clouds cover, from patches (0) to a solid ceiling (1).
     pub cloud_cover: f32,
+    /// How much of the ground facing up the snow covers, from bare (0) to white (1).
+    pub snow_cover: f32,
 }
 
 impl Atmosphere {
@@ -77,6 +79,7 @@ impl Atmosphere {
             colour_filter: self.colour_filter.mix(&other.colour_filter, t),
             cloud_tint: self.cloud_tint.mix(&other.cloud_tint, t),
             cloud_cover: lerp(self.cloud_cover, other.cloud_cover),
+            snow_cover: lerp(self.snow_cover, other.snow_cover),
         }
     }
 
@@ -93,9 +96,15 @@ impl Atmosphere {
         atmosphere
     }
 
-    /// The same, with clouds (`overcast` from 0 to 1), rain (`rain`) and fog (`fog`) on top: less
-    /// sun, greyer colors, and the distance gone sooner.
-    pub fn weathered(&self, overcast: f32, rain: f32, fog: f32) -> Self {
+    /// The same, with the weather (see [`Levels`]) on top: less sun, greyer colors, and the distance
+    /// gone sooner. `cover` is how white the snow has made the ground, from 0 to 1.
+    pub fn weathered(&self, levels: Levels, cover: f32) -> Self {
+        let Levels {
+            overcast,
+            rain,
+            fog,
+            snow,
+        } = levels;
         let grey = |color: Color, grey: f32, dark: f32| -> Color {
             let color = LinearRgba::from(color);
             let luma = color.luminance();
@@ -104,29 +113,32 @@ impl Atmosphere {
                 .with_luminance(color.luminance() * dark)
                 .into()
         };
-        let dark = (1.0 - 0.25 * overcast) * (1.0 - 0.25 * rain);
+        // Snow lights the grey sky up from below: a snowy day is bright.
+        let dark = (1.0 - 0.25 * overcast) * (1.0 - 0.25 * rain) * (1.0 + 0.3 * snow);
         let sky = |color: Color| {
             grey(
                 color,
-                (0.7 * overcast + 0.2 * rain + 0.3 * fog).min(1.0),
+                (0.7 * overcast + 0.2 * rain + 0.3 * fog + 0.1 * snow).min(1.0),
                 dark,
             )
         };
-        let sun = (1.0 - 0.75 * overcast - 0.2 * rain) * (1.0 - 0.5 * fog);
+        let sun = (1.0 - 0.75 * overcast - 0.2 * rain) * (1.0 - 0.5 * fog) * (1.0 - 0.2 * snow);
         Self {
             sky_zenith: sky(self.sky_zenith),
             sky_middle: sky(self.sky_middle),
             sky_horizon: sky(self.sky_horizon),
             fog: sky(self.fog),
-            fog_start: self.fog_start * (1.0 - 0.8 * fog),
+            fog_start: self.fog_start * (1.0 - 0.8 * fog) * (1.0 - 0.5 * snow),
             fog_end: self.fog_end
                 * (1.0 - 0.35 * overcast)
                 * (1.0 - 0.4 * rain)
-                * (1.0 - 0.88 * fog),
-            fog_max: self.fog_max + (0.97 - self.fog_max).max(0.0) * rain.max(fog),
+                * (1.0 - 0.88 * fog)
+                * (1.0 - 0.75 * snow),
+            fog_max: self.fog_max + (0.97 - self.fog_max).max(0.0) * rain.max(fog).max(snow),
             sun: self.sun * sun,
             // The sky's light stays, only a little less than the sun's.
-            ambient: self.ambient * (1.0 - 0.1 * rain),
+            // The snow on the ground throws light back up.
+            ambient: self.ambient * (1.0 - 0.1 * rain) * (1.0 + 0.25 * cover),
             colour_filter: self.colour_filter * (1.0 - 0.3 * overcast),
             cloud_tint: grey(
                 self.cloud_tint,
@@ -134,6 +146,7 @@ impl Atmosphere {
                 1.0 - 0.35 * overcast - 0.15 * rain,
             ),
             cloud_cover: self.cloud_cover.max(overcast),
+            snow_cover: cover,
             ..*self
         }
     }
@@ -156,6 +169,7 @@ pub(crate) const ATMOSPHERE: Atmosphere = Atmosphere {
     colour_filter: LinearRgba::new(1.0, 0.78, 0.58, 0.22),
     cloud_tint: Color::srgb(1.0, 0.92, 0.84),
     cloud_cover: 0.0,
+    snow_cover: 0.0,
 };
 
 impl Default for Atmosphere {
@@ -354,15 +368,51 @@ fn sky_light_direction(time: f32) -> Vec3 {
     Vec3::new(angle.cos() * 1.05, angle.sin() * 1.35, 0.3)
 }
 
-/// How clouded, how rainy and how foggy a weather is, each from 0 to 1.
-pub(crate) fn levels(weather: Weather) -> (f32, f32, f32) {
+/// What the weather does to the sky, each from 0 to 1.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Levels {
+    pub overcast: f32,
+    pub rain: f32,
+    pub fog: f32,
+    pub snow: f32,
+}
+
+/// What a weather does to the sky once it has settled.
+pub(crate) fn levels(weather: Weather) -> Levels {
+    let none = Levels::default();
     match weather {
-        Weather::Clear => (0.0, 0.0, 0.0),
-        Weather::Overcast => (1.0, 0.0, 0.0),
-        Weather::Rain => (1.0, 1.0, 0.0),
-        Weather::Fog => (0.8, 0.0, 1.0),
+        Weather::Clear => none,
+        Weather::Overcast => Levels {
+            overcast: 1.0,
+            ..none
+        },
+        Weather::Rain => Levels {
+            overcast: 1.0,
+            rain: 1.0,
+            ..none
+        },
+        Weather::Fog => Levels {
+            overcast: 0.8,
+            fog: 1.0,
+            ..none
+        },
+        Weather::Snow => Levels {
+            overcast: 1.0,
+            snow: 1.0,
+            ..none
+        },
     }
 }
+
+/// Where the snow on the ground is headed: white under a snowfall, and for good on a map that says
+/// so; bare otherwise, once it has melted.
+pub(crate) fn snow_cover(weather: Weather, permanent: bool) -> f32 {
+    f32::from(permanent || weather == Weather::Snow)
+}
+
+/// How long the snow takes to cover the ground, and to melt away, in seconds.
+const SETTLE_SECONDS: f32 = 45.0;
+const MELT_SECONDS: f32 = 120.0;
 
 /// The sky as this client sees it: the server's, running on its own between two messages, and the
 /// weather easing in and out.
@@ -375,28 +425,63 @@ pub(crate) struct SkyClock {
     pub rain: f32,
     /// How thick the fog is, from 0 to 1.
     pub fog: f32,
+    /// How hard it snows, from 0 to 1.
+    pub snow: f32,
+    /// How white the snow has made the ground, from 0 to 1: slow to settle, slower to melt.
+    pub cover: f32,
     /// Whether the server has spoken: the first word settles the weather at once, instead of
     /// easing in from clear skies.
     known: bool,
 }
 
 impl SkyClock {
-    /// Where the weather is headed: how clouded, how rainy and how foggy.
-    fn target(&self) -> (f32, f32, f32) {
-        levels(self.sky.weather)
+    /// Where the weather is headed, and how white the ground is going to be.
+    fn target(&self) -> (Levels, f32) {
+        let weather = self.sky.weather;
+        (
+            levels(weather),
+            snow_cover(weather, self.sky.permanent_snow),
+        )
+    }
+
+    fn levels(&self) -> Levels {
+        Levels {
+            overcast: self.overcast,
+            rain: self.rain,
+            fog: self.fog,
+            snow: self.snow,
+        }
+    }
+
+    /// Puts the weather where it is headed, with no easing.
+    fn settle(&mut self) {
+        let (levels, cover) = self.target();
+        (self.overcast, self.rain, self.fog, self.snow) =
+            (levels.overcast, levels.rain, levels.fog, levels.snow);
+        self.cover = cover;
     }
 
     fn advance(&mut self, seconds: f32) {
         self.sky.advance(seconds);
-        let (overcast, rain, fog) = self.target();
+        let (levels, cover) = self.target();
+        let toward = |value: &mut f32, target: f32, step: f32| {
+            *value += (target - *value).clamp(-step, step);
+        };
         let step = seconds / WEATHER_BLEND_SECONDS;
-        self.overcast += (overcast - self.overcast).clamp(-step, step);
-        self.rain += (rain - self.rain).clamp(-step, step);
-        self.fog += (fog - self.fog).clamp(-step, step);
+        toward(&mut self.overcast, levels.overcast, step);
+        toward(&mut self.rain, levels.rain, step);
+        toward(&mut self.fog, levels.fog, step);
+        toward(&mut self.snow, levels.snow, step);
+        let slow = if cover > self.cover {
+            SETTLE_SECONDS
+        } else {
+            MELT_SECONDS
+        };
+        toward(&mut self.cover, cover, seconds / slow);
     }
 
     fn atmosphere(&self) -> Atmosphere {
-        Atmosphere::at(self.sky.time).weathered(self.overcast, self.rain, self.fog)
+        Atmosphere::at(self.sky.time).weathered(self.levels(), self.cover)
     }
 }
 
@@ -429,7 +514,7 @@ fn receive_sky(
             clock.sky = sky;
             if !clock.known {
                 clock.known = true;
-                (clock.overcast, clock.rain, clock.fog) = clock.target();
+                clock.settle();
             }
         }
     }
@@ -491,21 +576,24 @@ mod tests {
     #[test]
     fn rain_darkens_and_shortens_the_view() {
         let clear = Atmosphere::at(0.5);
-        let rainy = clear.weathered(1.0, 1.0, 0.0);
+        let rainy = clear.weathered(levels(Weather::Rain), 0.0);
         assert!(rainy.sun.red < clear.sun.red * 0.4);
         assert!(rainy.fog_end < clear.fog_end * 0.5);
         assert_eq!(rainy.cloud_cover, 1.0);
-        assert_eq!(clear.weathered(0.0, 0.0, 0.0).fog_end, clear.fog_end);
+        assert_eq!(
+            clear.weathered(Levels::default(), 0.0).fog_end,
+            clear.fog_end
+        );
     }
 
     #[test]
     fn fog_closes_the_view_without_rain() {
         let clear = Atmosphere::at(0.5);
-        let foggy = clear.weathered(levels(Weather::Fog).0, 0.0, 1.0);
+        let foggy = clear.weathered(levels(Weather::Fog), 0.0);
         assert!(foggy.fog_end < clear.fog_end * 0.1, "{}", foggy.fog_end);
         assert!(foggy.fog_start < clear.fog_start);
-        assert!(foggy.fog_end < Atmosphere::at(0.5).weathered(1.0, 1.0, 0.0).fog_end);
-        assert_eq!(levels(Weather::Fog).1, 0.0, "fog isn't rain");
+        assert!(foggy.fog_end < clear.weathered(levels(Weather::Rain), 0.0).fog_end);
+        assert_eq!(levels(Weather::Fog).rain, 0.0, "fog isn't rain");
     }
 
     #[test]
@@ -516,5 +604,53 @@ mod tests {
         assert!((clock.rain - 0.5).abs() < 1e-4);
         clock.advance(WEATHER_BLEND_SECONDS);
         assert_eq!(clock.rain, 1.0);
+    }
+
+    #[test]
+    fn snow_shortens_the_view_and_whitens_the_ground() {
+        let clear = Atmosphere::at(0.5);
+        let snowy = clear.weathered(levels(Weather::Snow), 1.0);
+        assert!(snowy.fog_end < clear.fog_end * 0.2, "{}", snowy.fog_end);
+        assert_eq!(snowy.snow_cover, 1.0);
+        assert_eq!(clear.snow_cover, 0.0);
+        // The snow lights the grey sky up: brighter than the rain's.
+        let rainy = clear.weathered(levels(Weather::Rain), 0.0);
+        assert!(
+            snowy.sky_zenith.to_linear().luminance() > rainy.sky_zenith.to_linear().luminance()
+        );
+    }
+
+    #[test]
+    fn snow_settles_slowly_and_melts_away_when_the_weather_changes() {
+        let mut clock = SkyClock::default();
+        clock.sky.weather = Weather::Snow;
+        clock.advance(SETTLE_SECONDS / 2.0);
+        assert!((clock.cover - 0.5).abs() < 1e-4, "{}", clock.cover);
+        assert_eq!(clock.snow, 1.0);
+        clock.advance(SETTLE_SECONDS);
+        assert_eq!(clock.cover, 1.0);
+        // The snow stops falling at once, the ground melts over a much longer time.
+        clock.sky.weather = Weather::Clear;
+        clock.advance(WEATHER_BLEND_SECONDS);
+        assert_eq!(clock.snow, 0.0);
+        assert!(clock.cover > 0.8, "{}", clock.cover);
+        clock.advance(MELT_SECONDS);
+        assert_eq!(clock.cover, 0.0);
+    }
+
+    #[test]
+    fn the_snow_of_a_snowy_map_never_melts() {
+        let mut clock = SkyClock::default();
+        clock.sky.permanent_snow = true;
+        clock.sky.weather = Weather::Clear;
+        // White from the first word, under clear skies, and for good.
+        clock.settle();
+        assert_eq!(clock.cover, 1.0);
+        clock.advance(MELT_SECONDS * 3.0);
+        assert_eq!(clock.cover, 1.0);
+        assert_eq!(
+            clock.snow, 0.0,
+            "no flakes, though: only the ground is white"
+        );
     }
 }

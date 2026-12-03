@@ -34,6 +34,7 @@ pub(crate) const SPATIAL_SCALE: f32 = 0.02;
 
 const AMBIENCE: &str = "sounds/ambience_city.wav";
 const RAIN: &str = "sounds/rain.wav";
+const WIND: &str = "sounds/wind.wav";
 
 /// Sounds in the world can't be heard from further than this, in meters.
 pub(crate) const HEARING_DISTANCE: f32 = 40.0;
@@ -308,16 +309,26 @@ pub(crate) fn plugin(app: &mut App) {
 #[derive(Component)]
 struct Ambience;
 
-/// The sound of the rain, which loops all game and is as loud as it rains hard.
-#[derive(Component)]
-struct RainSound;
+/// The sound of the weather, which loops all game and is as loud as it rains or snows hard.
+#[derive(Component, Clone, Copy)]
+enum WeatherSound {
+    Rain,
+    Snow,
+}
 
 fn start_ambience(assets: Res<AssetServer>, mut commands: Commands) {
     commands.spawn((
         Name::new("Rain"),
-        RainSound,
+        WeatherSound::Rain,
         DespawnOnExit(AppState::InGame),
         AudioPlayer::<AudioSource>(assets.load(RAIN)),
+        PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0)),
+    ));
+    commands.spawn((
+        Name::new("Wind"),
+        WeatherSound::Snow,
+        DespawnOnExit(AppState::InGame),
+        AudioPlayer::<AudioSource>(assets.load(WIND)),
         PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0)),
     ));
     commands.spawn((
@@ -336,12 +347,19 @@ fn update_ambience_volume(
     settings: Res<Settings>,
     global_volume: Res<GlobalVolume>,
     clock: Res<SkyClock>,
-    mut sinks: Query<(&mut AudioSink, Has<RainSound>), Or<(With<Ambience>, With<RainSound>)>>,
+    mut sinks: Query<
+        (&mut AudioSink, Option<&WeatherSound>),
+        Or<(With<Ambience>, With<WeatherSound>)>,
+    >,
 ) {
     let volume =
         global_volume.volume.to_linear() * AudioSettings::gain(settings.audio.ambience_volume);
-    for (mut sink, raining) in &mut sinks {
-        let volume = if raining { volume * clock.rain } else { volume };
+    for (mut sink, weather) in &mut sinks {
+        let volume = match weather {
+            Some(WeatherSound::Rain) => volume * clock.rain,
+            Some(WeatherSound::Snow) => volume * clock.snow,
+            None => volume,
+        };
         if sink.volume().to_linear() != volume {
             sink.set_volume(Volume::Linear(volume));
         }

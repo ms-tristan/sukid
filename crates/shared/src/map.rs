@@ -469,6 +469,7 @@ mod tests {
             time: 0.02,
             weather: crate::sky::Weather::Rain,
             frozen: true,
+            permanent_snow: true,
         };
         assert_eq!(Map::from_ron(&map.to_ron().unwrap()).unwrap(), map);
         // A map written before skies existed has the default one.

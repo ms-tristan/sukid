@@ -22,6 +22,8 @@ pub enum Weather {
     Rain,
     /// A thick fog: the view shrinks to a few dozen meters.
     Fog,
+    /// Snow falls and, unless the map says otherwise, settles on the ground.
+    Snow,
 }
 
 /// The sky a map starts with, and whether it stays that way: a map can be set at night, or under
@@ -33,6 +35,10 @@ pub struct MapSky {
     pub weather: Weather,
     /// Time stops and the weather stays: the sky never changes from what the map says.
     pub frozen: bool,
+    /// The ground is covered with snow for good, whatever the weather: a map made for the snow. Without
+    /// it, the snow that falls melts away when the weather changes.
+    #[serde(default)]
+    pub permanent_snow: bool,
 }
 
 impl MapSky {
@@ -48,6 +54,7 @@ impl Default for MapSky {
             time: START_TIME,
             weather: Weather::Clear,
             frozen: false,
+            permanent_snow: false,
         }
     }
 }
@@ -62,6 +69,8 @@ pub struct Sky {
     pub weather: Weather,
     /// The time doesn't pass (see [`MapSky::frozen`]).
     pub frozen: bool,
+    /// The snow on the ground never melts (see [`MapSky::permanent_snow`]).
+    pub permanent_snow: bool,
 }
 
 impl Sky {
@@ -72,6 +81,7 @@ impl Sky {
             day_seconds,
             weather: map.weather,
             frozen: map.frozen,
+            permanent_snow: map.permanent_snow,
         }
     }
 
@@ -107,6 +117,7 @@ mod tests {
             day_seconds: 100.0,
             weather: Weather::Clear,
             frozen: false,
+            permanent_snow: false,
         };
         sky.advance(20.0);
         assert!((sky.time - 0.1).abs() < 1e-5, "{}", sky.time);
@@ -119,6 +130,7 @@ mod tests {
                 time: 0.0,
                 weather: Weather::Rain,
                 frozen: true,
+                permanent_snow: false,
             },
             60.0,
         );
@@ -147,6 +159,7 @@ mod tests {
             day_seconds: 0.0,
             weather: Weather::Rain,
             frozen: false,
+            permanent_snow: false,
         };
         sky.advance(0.5);
         assert!((0.0..1.0).contains(&sky.time));
