@@ -45,6 +45,18 @@ struct Cli {
     /// town square.
     #[arg(long, env = "SUKID_MAP")]
     map: Option<PathBuf>,
+
+    /// How long a day lasts, from one noon to the next, in minutes.
+    #[arg(long, env = "SUKID_DAY_MINUTES", default_value_t = 20.0, value_parser = day_minutes)]
+    day_minutes: f32,
+}
+
+fn day_minutes(text: &str) -> Result<f32, String> {
+    let minutes: f32 = text.parse().map_err(|_| "not a number".to_string())?;
+    (0.1..=1440.0)
+        .contains(&minutes)
+        .then_some(minutes)
+        .ok_or_else(|| "between 0.1 and 1440 minutes".to_string())
 }
 
 fn main() -> AppExit {
@@ -97,6 +109,7 @@ fn main() -> AppExit {
                 npcs: cli.npcs,
                 map,
                 assets,
+                day_seconds: cli.day_minutes * 60.0,
             },
         })
         .run()

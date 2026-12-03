@@ -26,6 +26,7 @@ mod props;
 mod ragdolls;
 mod restock;
 mod settings;
+mod sky;
 mod voice;
 
 pub use discovery::DiscoveryAddr;
@@ -71,6 +72,7 @@ impl Plugin for ServerPlugin {
             netcode_log::plugin,
             explosions::plugin,
             restock::plugin,
+            sky::plugin,
         ))
         .add_plugins((
             allowance::plugin,

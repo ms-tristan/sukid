@@ -109,6 +109,11 @@ and sound" in the README.
 - **Effects are sprites** of `game/effects.rs` (smoke, flashes, fire, sparks, tracers), fading in
   steps through a few `RetroMaterial`s, and marks on the ground are `game/decals.rs`: no particle
   systems nor alpha animation per entity.
+- **Time of day:** the static city is baked once for `ATMOSPHERE` (the late afternoon, `START_TIME`).
+  Other moments scale that light in the shader (`prelit_scale`): the vertex alpha holds the lamps'
+  share of it, so keep it when changing `bake_light`. The weather is the server's (`Sky` message).
+  Snow on the ground is `Atmosphere::snow_cover`, which the shader reads (in the fog's entry of
+  `world`) to whiten the prelit surfaces facing up; a map's `permanent_snow` keeps it for good.
 - **Shadows are blobs** (`BlobShadow` on whatever moves), lamps and the sun get coronas
   (`Corona`). New lamps go through `Canvas::light`: they're baked and lit from there.
 - **Colors and light come from `game/atmosphere.rs`.** Tune the sky, haze, sun, ambient, lamps

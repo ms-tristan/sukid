@@ -631,9 +631,7 @@ impl CityCanvas {
                     .zip(&batch.normals)
                     .map(|(p, n)| {
                         let (p, n) = (Vec3::from(*p), Vec3::from(*n));
-                        bake_light(&ATMOSPHERE, p, n, grid.near(p))
-                            .extend(1.0)
-                            .to_array()
+                        bake_light(&ATMOSPHERE, p, n, grid.near(p)).to_array()
                     })
                     .collect()
             });

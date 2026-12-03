@@ -6,6 +6,7 @@ use sukid_shared::city::{Awning, Element};
 use sukid_shared::npc::NpcKind;
 use sukid_shared::pack::AssetKind;
 use sukid_shared::props::PropKind;
+use sukid_shared::sky::Weather;
 use sukid_shared::terrain::{DEFAULT_CELL, Surface};
 
 use super::{Editor, theme, transform, widgets};
@@ -20,6 +21,7 @@ use crate::validate::{self, Severity};
 /// Undo gestures of the inspector's fields, which don't clash with the tools' presses.
 const FIELD_GESTURES: u64 = 100_000_000;
 const SEED_GESTURE: u64 = 500_000_000;
+const SKY_GESTURE: u64 = 500_000_001;
 /// How far apart the gestures of two kinds of thing are, so that no two things share one.
 const KIND_STRIDE: u64 = 1_000_000;
 
@@ -455,10 +457,62 @@ fn map(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
                 editor.document.resize(half);
             }
         });
+        ui.separator();
+        sky_section(ui, editor);
         terrain_section(ui, editor);
         ui.separator();
         assets_section(ui, editor);
     });
+}
+
+/// The time of day and the weather the map starts with, shown in the view as they will be.
+fn sky_section(ui: &mut egui::Ui, editor: &mut Editor<'_>) {
+    const WEATHERS: [(Weather, &str); 5] = [
+        (Weather::Clear, "Clear"),
+        (Weather::Overcast, "Overcast"),
+        (Weather::Rain, "Rain"),
+        (Weather::Fog, "Fog"),
+        (Weather::Snow, "Snow"),
+    ];
+    ui.label("Sky");
+    let mut sky = editor.document.map.sky;
+    widgets::rows(ui, "sky", |ui| {
+        widgets::row(ui, "Time", |ui| {
+            let mut hours = f64::from(sky.time) * 24.0;
+            let slider = egui::Slider::new(&mut hours, 0.0..=23.98).custom_formatter(|hours, _| {
+                format!("{:02}:{:02}", hours as u32, (hours.fract() * 60.0) as u32)
+            });
+            let changed = ui.add(slider).changed();
+            if changed {
+                sky.time = (hours / 24.0) as f32;
+            }
+            changed
+        });
+        widgets::row(ui, "Weather", |ui| {
+            let name = WEATHERS.iter().find(|(weather, _)| *weather == sky.weather);
+            egui::ComboBox::from_id_salt("weather")
+                .selected_text(name.map_or("", |(_, name)| name))
+                .show_ui(ui, |ui| {
+                    for (weather, name) in WEATHERS {
+                        ui.selectable_value(&mut sky.weather, weather, name);
+                    }
+                });
+            false
+        });
+    });
+    ui.checkbox(&mut sky.frozen, "Keep this time and weather")
+        .on_hover_text("Otherwise the day goes by and the weather changes, from this start.");
+    ui.checkbox(&mut sky.permanent_snow, "Snow stays on the ground")
+        .on_hover_text(
+            "For a map made for the snow: the ground is white whatever the weather, and never melts. \
+             Otherwise the snow that falls melts away when the weather changes.",
+        );
+    widgets::hint(ui, "Rain and snow are only drawn in the game, not here.");
+    if sky != editor.document.map.sky {
+        editor.document.checkpoint(SKY_GESTURE, editor.now);
+        editor.document.map.sky = sky;
+    }
+    ui.separator();
 }
 
 /// What the map brings along: its models and textures, and how to take them out.
