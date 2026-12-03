@@ -33,6 +33,7 @@ mod player_list;
 mod player_sounds;
 mod players;
 mod props;
+mod rain;
 mod render;
 mod rumble;
 pub mod scene;
@@ -90,7 +91,7 @@ pub(crate) fn plugin(app: &mut App) {
             .before(TransformSystems::Propagate),
     );
     // First: the others' materials need the world's light and textures.
-    app.add_plugins((render::plugin, textures::plugin));
+    app.add_plugins((render::plugin, textures::plugin, atmosphere::plugin));
     app.add_plugins((
         city::plugin,
         world::plugin,
@@ -111,6 +112,7 @@ pub(crate) fn plugin(app: &mut App) {
     .add_plugins((ammo_counter::plugin, player_list::plugin))
     .add_plugins((
         coronas::plugin,
+        rain::plugin,
         blob_shadows::plugin,
         decals::plugin,
         effects::plugin,

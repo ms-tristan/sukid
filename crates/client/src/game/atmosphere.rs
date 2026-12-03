@@ -1,9 +1,26 @@
-//! The light and the air of the city: a hazy late afternoon. One table of values, read by the
-//! materials (sun, ambient, lamps, fog), the sky and the screen's colour filter, so the whole
-//! look is tuned in one place.
+//! The light and the air of the city, through the day. One table of values per moment of the day
+//! ([`KEYS`]), mixed with the weather, read by the materials (sun, ambient, lamps, fog), the sky
+//! and the screen's colour filter, so the whole look is tuned in one place.
+//!
+//! The city was tuned for a hazy late afternoon: [`ATMOSPHERE`] is that moment, and what the
+//! static city's baked light is computed with (see `render`). At any other time, the baked light is
+//! scaled by how much the sun, the ambient light and the lamps differ from it.
 
+use crate::AppState;
+use bevy::color::Mix;
 use bevy::prelude::*;
+use core::f32::consts::PI;
+use lightyear::prelude::MessageReceiver;
+use lightyear::prelude::client::Client;
+use sukid_shared::sky::{Sky, Weather};
 
+/// How often the atmosphere is recomputed, in seconds: the day is slow enough for it not to show,
+/// and everything that reads the atmosphere is sent to the GPU again each time.
+const REFRESH_SECONDS: f32 = 0.1;
+/// How long the weather takes to change, in seconds.
+const WEATHER_BLEND_SECONDS: f32 = 10.0;
+
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Atmosphere {
     /// The sky's gradient, from the top down to the horizon.
     pub sky_zenith: Color,
@@ -16,7 +33,7 @@ pub(crate) struct Atmosphere {
     pub fog_end: f32,
     /// How opaque the haze gets: below 1, the far silhouettes still show through.
     pub fog_max: f32,
-    /// Towards the sun (not normalized).
+    /// Towards the light of the sky: the sun, and the moon at night (not normalized).
     pub sun_direction: Vec3,
     /// What a surface facing the sun receives, added to the ambient light.
     pub sun: LinearRgba,
@@ -27,14 +44,102 @@ pub(crate) struct Atmosphere {
     /// The screen's colour filter: the frame plus itself tinted by this color, `alpha` times. It's
     /// what gives the PS2-era picture its warm, washed-out glow.
     pub colour_filter: LinearRgba,
+    /// The color of the clouds.
+    pub cloud_tint: Color,
+    /// How much of the sky the clouds cover, from patches (0) to a solid ceiling (1).
+    pub cloud_cover: f32,
 }
 
 impl Atmosphere {
     pub fn sun_direction(&self) -> Vec3 {
         self.sun_direction.normalize()
     }
+
+    /// How lit the lamps are, compared to the hazy afternoon: nearly nothing at noon.
+    pub fn lamp_gain(&self) -> f32 {
+        self.lamp.red / ATMOSPHERE.lamp.red
+    }
+
+    fn mix(&self, other: &Self, t: f32) -> Self {
+        let lerp = |a: f32, b: f32| a + (b - a) * t;
+        Self {
+            sky_zenith: self.sky_zenith.mix(&other.sky_zenith, t),
+            sky_middle: self.sky_middle.mix(&other.sky_middle, t),
+            sky_horizon: self.sky_horizon.mix(&other.sky_horizon, t),
+            fog: self.fog.mix(&other.fog, t),
+            fog_start: lerp(self.fog_start, other.fog_start),
+            fog_end: lerp(self.fog_end, other.fog_end),
+            fog_max: lerp(self.fog_max, other.fog_max),
+            sun_direction: self.sun_direction.lerp(other.sun_direction, t),
+            sun: self.sun.mix(&other.sun, t),
+            ambient: self.ambient.mix(&other.ambient, t),
+            lamp: self.lamp.mix(&other.lamp, t),
+            colour_filter: self.colour_filter.mix(&other.colour_filter, t),
+            cloud_tint: self.cloud_tint.mix(&other.cloud_tint, t),
+            cloud_cover: lerp(self.cloud_cover, other.cloud_cover),
+        }
+    }
+
+    /// The atmosphere at `time` of the day (see [`Sky::time`]), under clear skies.
+    pub fn at(time: f32) -> Self {
+        let time = time.rem_euclid(1.0);
+        let after = KEYS
+            .iter()
+            .position(|(at, _)| *at > time)
+            .unwrap_or(KEYS.len() - 1);
+        let ((from, a), (to, b)) = (KEYS[after.max(1) - 1], KEYS[after]);
+        let mut atmosphere = a.mix(&b, ((time - from) / (to - from)).clamp(0.0, 1.0));
+        atmosphere.sun_direction = sky_light_direction(time);
+        atmosphere
+    }
+
+    /// The same, with clouds (`overcast` from 0 to 1), rain (`rain`) and fog (`fog`) on top: less
+    /// sun, greyer colors, and the distance gone sooner.
+    pub fn weathered(&self, overcast: f32, rain: f32, fog: f32) -> Self {
+        let grey = |color: Color, grey: f32, dark: f32| -> Color {
+            let color = LinearRgba::from(color);
+            let luma = color.luminance();
+            LinearRgba::rgb(luma, luma, luma)
+                .mix(&color, 1.0 - grey)
+                .with_luminance(color.luminance() * dark)
+                .into()
+        };
+        let dark = (1.0 - 0.25 * overcast) * (1.0 - 0.25 * rain);
+        let sky = |color: Color| {
+            grey(
+                color,
+                (0.7 * overcast + 0.2 * rain + 0.3 * fog).min(1.0),
+                dark,
+            )
+        };
+        let sun = (1.0 - 0.75 * overcast - 0.2 * rain) * (1.0 - 0.5 * fog);
+        Self {
+            sky_zenith: sky(self.sky_zenith),
+            sky_middle: sky(self.sky_middle),
+            sky_horizon: sky(self.sky_horizon),
+            fog: sky(self.fog),
+            fog_start: self.fog_start * (1.0 - 0.8 * fog),
+            fog_end: self.fog_end
+                * (1.0 - 0.35 * overcast)
+                * (1.0 - 0.4 * rain)
+                * (1.0 - 0.88 * fog),
+            fog_max: self.fog_max + (0.97 - self.fog_max).max(0.0) * rain.max(fog),
+            sun: self.sun * sun,
+            // The sky's light stays, only a little less than the sun's.
+            ambient: self.ambient * (1.0 - 0.1 * rain),
+            colour_filter: self.colour_filter * (1.0 - 0.3 * overcast),
+            cloud_tint: grey(
+                self.cloud_tint,
+                0.8 * overcast,
+                1.0 - 0.35 * overcast - 0.15 * rain,
+            ),
+            cloud_cover: self.cloud_cover.max(overcast),
+            ..*self
+        }
+    }
 }
 
+/// The reference moment: the hazy late afternoon the city is baked for.
 pub(crate) const ATMOSPHERE: Atmosphere = Atmosphere {
     sky_zenith: Color::srgb(0.24, 0.34, 0.56),
     sky_middle: Color::srgb(0.58, 0.58, 0.64),
@@ -49,4 +154,367 @@ pub(crate) const ATMOSPHERE: Atmosphere = Atmosphere {
     ambient: LinearRgba::rgb(0.34, 0.33, 0.40),
     lamp: LinearRgba::rgb(1.1, 0.62, 0.26),
     colour_filter: LinearRgba::new(1.0, 0.78, 0.58, 0.22),
+    cloud_tint: Color::srgb(1.0, 0.92, 0.84),
+    cloud_cover: 0.0,
 };
+
+impl Default for Atmosphere {
+    fn default() -> Self {
+        ATMOSPHERE
+    }
+}
+
+const fn srgb(c: [f32; 3]) -> Color {
+    Color::srgb(c[0], c[1], c[2])
+}
+
+const fn linear(c: [f32; 3]) -> LinearRgba {
+    LinearRgba::rgb(c[0], c[1], c[2])
+}
+
+/// A moment of the day: sky (zenith, middle, horizon), haze, sun (or moon), ambient light, lamps,
+/// colour filter, clouds, and how far one sees. The direction of the sun is computed.
+const fn key(
+    sky: [[f32; 3]; 3],
+    fog: [f32; 3],
+    fog_end: f32,
+    sun: [f32; 3],
+    ambient: [f32; 3],
+    lamp: [f32; 3],
+    filter: [f32; 4],
+    clouds: [f32; 3],
+) -> Atmosphere {
+    Atmosphere {
+        sky_zenith: srgb(sky[0]),
+        sky_middle: srgb(sky[1]),
+        sky_horizon: srgb(sky[2]),
+        fog: srgb(fog),
+        fog_end,
+        sun: linear(sun),
+        ambient: linear(ambient),
+        lamp: linear(lamp),
+        colour_filter: LinearRgba::new(filter[0], filter[1], filter[2], filter[3]),
+        cloud_tint: srgb(clouds),
+        ..ATMOSPHERE
+    }
+}
+
+/// The day, from midnight to midnight. The light of the sky is the moon's from dusk to dawn, so
+/// the sun's color is close to it at both ends of the day, where the light changes sides.
+const KEYS: [(f32, Atmosphere); 11] = [
+    // Midnight.
+    (
+        0.0,
+        key(
+            [[0.02, 0.03, 0.09], [0.05, 0.06, 0.14], [0.09, 0.10, 0.20]],
+            [0.06, 0.07, 0.15],
+            300.0,
+            [0.10, 0.14, 0.26],
+            [0.10, 0.11, 0.20],
+            [1.38, 0.78, 0.33],
+            [0.45, 0.55, 0.9, 0.18],
+            [0.20, 0.24, 0.40],
+        ),
+    ),
+    // Before dawn.
+    (
+        0.20,
+        key(
+            [[0.05, 0.06, 0.16], [0.14, 0.13, 0.26], [0.30, 0.22, 0.36]],
+            [0.22, 0.17, 0.30],
+            330.0,
+            [0.10, 0.14, 0.26],
+            [0.12, 0.12, 0.22],
+            [1.38, 0.78, 0.33],
+            [0.7, 0.6, 0.8, 0.2],
+            [0.35, 0.30, 0.45],
+        ),
+    ),
+    // Dawn.
+    (
+        0.25,
+        key(
+            [[0.12, 0.16, 0.36], [0.45, 0.36, 0.48], [0.95, 0.55, 0.34]],
+            [0.80, 0.50, 0.38],
+            380.0,
+            [0.14, 0.13, 0.24],
+            [0.20, 0.19, 0.30],
+            [1.2, 0.68, 0.28],
+            [1.0, 0.7, 0.5, 0.24],
+            [0.95, 0.65, 0.55],
+        ),
+    ),
+    // Sunrise.
+    (
+        0.29,
+        key(
+            [[0.20, 0.28, 0.50], [0.62, 0.50, 0.55], [0.98, 0.60, 0.36]],
+            [0.90, 0.58, 0.42],
+            420.0,
+            [0.90, 0.50, 0.28],
+            [0.30, 0.28, 0.36],
+            [0.9, 0.5, 0.2],
+            [1.0, 0.72, 0.5, 0.24],
+            [1.0, 0.78, 0.65],
+        ),
+    ),
+    // Morning.
+    (
+        0.38,
+        key(
+            [[0.20, 0.38, 0.70], [0.55, 0.68, 0.85], [0.85, 0.82, 0.78]],
+            [0.78, 0.78, 0.78],
+            480.0,
+            [1.0, 0.88, 0.70],
+            [0.38, 0.40, 0.50],
+            [0.25, 0.14, 0.06],
+            [1.0, 0.92, 0.8, 0.16],
+            [1.0, 0.97, 0.92],
+        ),
+    ),
+    // Noon.
+    (
+        0.50,
+        key(
+            [[0.16, 0.36, 0.78], [0.50, 0.70, 0.92], [0.80, 0.88, 0.95]],
+            [0.76, 0.84, 0.90],
+            520.0,
+            [1.15, 1.05, 0.90],
+            [0.42, 0.44, 0.54],
+            [0.12, 0.07, 0.03],
+            [1.0, 0.95, 0.85, 0.14],
+            [1.0, 1.0, 1.0],
+        ),
+    ),
+    // The reference afternoon.
+    (0.70, ATMOSPHERE),
+    // The sun going down.
+    (
+        0.72,
+        key(
+            [[0.20, 0.26, 0.48], [0.60, 0.45, 0.52], [1.0, 0.52, 0.26]],
+            [0.88, 0.50, 0.34],
+            400.0,
+            [0.75, 0.36, 0.20],
+            [0.30, 0.28, 0.36],
+            [1.2, 0.68, 0.28],
+            [1.0, 0.72, 0.52, 0.24],
+            [1.0, 0.75, 0.62],
+        ),
+    ),
+    // Sunset.
+    (
+        0.75,
+        key(
+            [[0.12, 0.16, 0.38], [0.45, 0.32, 0.46], [0.90, 0.40, 0.24]],
+            [0.70, 0.38, 0.30],
+            360.0,
+            [0.14, 0.13, 0.24],
+            [0.20, 0.19, 0.30],
+            [1.3, 0.74, 0.31],
+            [0.9, 0.62, 0.55, 0.22],
+            [0.80, 0.50, 0.50],
+        ),
+    ),
+    // Dusk.
+    (
+        0.82,
+        key(
+            [[0.04, 0.06, 0.18], [0.12, 0.12, 0.26], [0.28, 0.20, 0.36]],
+            [0.18, 0.14, 0.28],
+            320.0,
+            [0.10, 0.14, 0.26],
+            [0.12, 0.12, 0.22],
+            [1.38, 0.78, 0.33],
+            [0.6, 0.55, 0.85, 0.2],
+            [0.32, 0.28, 0.45],
+        ),
+    ),
+    // Midnight again.
+    (
+        1.0,
+        key(
+            [[0.02, 0.03, 0.09], [0.05, 0.06, 0.14], [0.09, 0.10, 0.20]],
+            [0.06, 0.07, 0.15],
+            300.0,
+            [0.10, 0.14, 0.26],
+            [0.10, 0.11, 0.20],
+            [1.38, 0.78, 0.33],
+            [0.45, 0.55, 0.9, 0.18],
+            [0.20, 0.24, 0.40],
+        ),
+    ),
+];
+
+/// Towards the sun by day and towards the moon by night, across the sky from east to west, a little
+/// to the south. At the reference time it's [`ATMOSPHERE`]'s.
+fn sky_light_direction(time: f32) -> Vec3 {
+    // Rises at 0.25 and sets at 0.75; the moon does the same, half a day later.
+    let angle = ((time - 0.25).rem_euclid(0.5) / 0.5) * PI;
+    Vec3::new(angle.cos() * 1.05, angle.sin() * 1.35, 0.3)
+}
+
+/// How clouded, how rainy and how foggy a weather is, each from 0 to 1.
+pub(crate) fn levels(weather: Weather) -> (f32, f32, f32) {
+    match weather {
+        Weather::Clear => (0.0, 0.0, 0.0),
+        Weather::Overcast => (1.0, 0.0, 0.0),
+        Weather::Rain => (1.0, 1.0, 0.0),
+        Weather::Fog => (0.8, 0.0, 1.0),
+    }
+}
+
+/// The sky as this client sees it: the server's, running on its own between two messages, and the
+/// weather easing in and out.
+#[derive(Resource, Debug, Default, Clone, Copy)]
+pub(crate) struct SkyClock {
+    pub sky: Sky,
+    /// How clouded the sky is, from 0 to 1, moving towards where the weather wants it.
+    pub overcast: f32,
+    /// How hard it rains, from 0 to 1.
+    pub rain: f32,
+    /// How thick the fog is, from 0 to 1.
+    pub fog: f32,
+    /// Whether the server has spoken: the first word settles the weather at once, instead of
+    /// easing in from clear skies.
+    known: bool,
+}
+
+impl SkyClock {
+    /// Where the weather is headed: how clouded, how rainy and how foggy.
+    fn target(&self) -> (f32, f32, f32) {
+        levels(self.sky.weather)
+    }
+
+    fn advance(&mut self, seconds: f32) {
+        self.sky.advance(seconds);
+        let (overcast, rain, fog) = self.target();
+        let step = seconds / WEATHER_BLEND_SECONDS;
+        self.overcast += (overcast - self.overcast).clamp(-step, step);
+        self.rain += (rain - self.rain).clamp(-step, step);
+        self.fog += (fog - self.fog).clamp(-step, step);
+    }
+
+    fn atmosphere(&self) -> Atmosphere {
+        Atmosphere::at(self.sky.time).weathered(self.overcast, self.rain, self.fog)
+    }
+}
+
+pub(super) fn plugin(app: &mut App) {
+    app.init_resource::<SkyClock>();
+    // Each game starts from the server's word, and the menus are in the afternoon, not where the
+    // last game left the day.
+    app.add_systems(
+        OnExit(AppState::InGame),
+        |mut clock: ResMut<SkyClock>, mut atmosphere: ResMut<Atmosphere>| {
+            *clock = SkyClock::default();
+            *atmosphere = Atmosphere::default();
+        },
+    );
+    app.add_systems(
+        Update,
+        (receive_sky, run_sky_clock)
+            .chain()
+            .run_if(in_state(AppState::InGame)),
+    );
+}
+
+/// Takes the server's word for the time and the weather.
+fn receive_sky(
+    mut receivers: Query<&mut MessageReceiver<Sky>, With<Client>>,
+    mut clock: ResMut<SkyClock>,
+) {
+    for mut receiver in &mut receivers {
+        for sky in receiver.receive() {
+            clock.sky = sky;
+            if !clock.known {
+                clock.known = true;
+                (clock.overcast, clock.rain, clock.fog) = clock.target();
+            }
+        }
+    }
+}
+
+/// Runs the clock, and updates the atmosphere every [`REFRESH_SECONDS`].
+fn run_sky_clock(
+    time: Res<Time>,
+    mut clock: ResMut<SkyClock>,
+    mut atmosphere: ResMut<Atmosphere>,
+    mut since: Local<f32>,
+) {
+    clock.advance(time.delta_secs());
+    *since += time.delta_secs();
+    if *since >= REFRESH_SECONDS {
+        *since = 0.0;
+        atmosphere.set_if_neq(clock.atmosphere());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_afternoon_is_the_reference() {
+        let reference = Atmosphere::at(0.70);
+        assert_eq!(reference.sky_horizon, ATMOSPHERE.sky_horizon);
+        let dir = reference.sun_direction().dot(ATMOSPHERE.sun_direction());
+        assert!(dir > 0.99, "{dir}");
+    }
+
+    #[test]
+    fn the_light_comes_from_the_moon_at_night() {
+        assert!(Atmosphere::at(0.5).sun_direction().y > 0.9);
+        assert!(Atmosphere::at(0.0).sun_direction().y > 0.9);
+        assert!(Atmosphere::at(0.0).sun.red < 0.2);
+        assert!(Atmosphere::at(0.5).sun.red > 1.0);
+    }
+
+    #[test]
+    fn lamps_are_on_at_night_and_nearly_off_at_noon() {
+        assert!(Atmosphere::at(0.0).lamp_gain() > 1.0);
+        assert!(Atmosphere::at(0.5).lamp_gain() < 0.2);
+    }
+
+    #[test]
+    fn the_day_is_continuous() {
+        // Nothing jumps from one step to the next, midnight and the sun's setting included.
+        let mut last = Atmosphere::at(0.0);
+        for step in 1..=2000 {
+            let now = Atmosphere::at(step as f32 / 2000.0);
+            let jump = (now.sun - last.sun).red.abs() + (now.ambient - last.ambient).red.abs();
+            assert!(jump < 0.08, "step {step}: {jump}");
+            last = now;
+        }
+    }
+
+    #[test]
+    fn rain_darkens_and_shortens_the_view() {
+        let clear = Atmosphere::at(0.5);
+        let rainy = clear.weathered(1.0, 1.0, 0.0);
+        assert!(rainy.sun.red < clear.sun.red * 0.4);
+        assert!(rainy.fog_end < clear.fog_end * 0.5);
+        assert_eq!(rainy.cloud_cover, 1.0);
+        assert_eq!(clear.weathered(0.0, 0.0, 0.0).fog_end, clear.fog_end);
+    }
+
+    #[test]
+    fn fog_closes_the_view_without_rain() {
+        let clear = Atmosphere::at(0.5);
+        let foggy = clear.weathered(levels(Weather::Fog).0, 0.0, 1.0);
+        assert!(foggy.fog_end < clear.fog_end * 0.1, "{}", foggy.fog_end);
+        assert!(foggy.fog_start < clear.fog_start);
+        assert!(foggy.fog_end < Atmosphere::at(0.5).weathered(1.0, 1.0, 0.0).fog_end);
+        assert_eq!(levels(Weather::Fog).1, 0.0, "fog isn't rain");
+    }
+
+    #[test]
+    fn weather_eases_in() {
+        let mut clock = SkyClock::default();
+        clock.sky.weather = Weather::Rain;
+        clock.advance(WEATHER_BLEND_SECONDS / 2.0);
+        assert!((clock.rain - 0.5).abs() < 1e-4);
+        clock.advance(WEATHER_BLEND_SECONDS);
+        assert_eq!(clock.rain, 1.0);
+    }
+}

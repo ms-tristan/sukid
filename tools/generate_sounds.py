@@ -479,6 +479,7 @@ def main():
         peak=0.55,
     )
     write("ambience_city.wav", ambience(20.0), peak=0.5)
+    write("rain.wav", rain(12.0), peak=0.5)
 
 
 def ambience(duration):
@@ -516,6 +517,30 @@ def ambience(duration):
         a = i / fade
         out[i] = out[i] * a + out[count - fade + i] * (1 - a)
     return out[: count - fade]
+
+def rain(duration):
+    """Rain in the background, looping seamlessly: a steady hiss, with the patter of drops on top."""
+    rng = random.Random(31)
+    count = int(duration * SAMPLE_RATE)
+    out, low = [], 0.0
+    for i in range(count):
+        n = rng.uniform(-1, 1)
+        low = 0.6 * low + 0.4 * n
+        # The hiss is what's left of the noise without its low part, swelling slowly.
+        swell = 0.85 + 0.15 * math.sin(2 * math.pi * 4 * i / count)
+        out.append((n - low) * 0.9 * swell)
+    for _ in range(int(duration * 90)):
+        at = rng.randrange(count - 400)
+        gain = rng.uniform(0.2, 0.7)
+        for j in range(300):
+            out[at + j] += rng.uniform(-1, 1) * gain * math.exp(-j / 60.0) * 0.5
+    # Crossfade the last half second into the first, so the loop has no seam.
+    fade = int(0.5 * SAMPLE_RATE)
+    for i in range(fade):
+        a = i / fade
+        out[i] = out[i] * a + out[count - fade + i] * (1 - a)
+    return out[: count - fade]
+
 
 if __name__ == "__main__":
     main()

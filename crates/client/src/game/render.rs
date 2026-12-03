@@ -25,15 +25,21 @@ const STREET_LAMP_INTENSITY: f32 = 350_000.0;
 /// The most light a surface can receive: twice its own color, like the vertex colors of the PS2,
 /// where 0x80 meant 1.0.
 pub(super) const MAX_LIGHT: f32 = 2.0;
+/// Where the first lamp starts in the buffer: after the light, the haze and the prelit scales.
+const FIRST_LAMP: usize = 7;
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Air>()
+        .init_resource::<Atmosphere>()
         .add_plugins(MaterialPlugin::<RetroMaterial>::default())
         .init_resource::<RetroWorld>()
         .add_systems(
             Update,
-            light_the_map
-                .run_if(resource_exists_and_changed::<Map>.or_else(resource_changed::<Air>)),
+            light_the_map.run_if(
+                resource_exists_and_changed::<Map>
+                    .or_else(resource_changed::<Air>)
+                    .or_else(resource_changed::<Atmosphere>),
+            ),
         );
 }
 
@@ -49,14 +55,14 @@ pub enum Air {
 }
 
 impl Air {
-    /// The atmosphere as this air shows it.
-    fn atmosphere(self) -> Atmosphere {
+    /// The atmosphere as this air shows `now`.
+    fn atmosphere(self, now: &Atmosphere) -> Atmosphere {
         match self {
-            Self::Hazy => ATMOSPHERE,
+            Self::Hazy => *now,
             Self::Clear => Atmosphere {
                 fog_start: 2_000.0,
                 fog_end: 6_000.0,
-                ..ATMOSPHERE
+                ..*now
             },
         }
     }
@@ -199,14 +205,17 @@ pub(super) fn city_lamps(map: &Map) -> Vec<Lamp> {
 }
 
 /// The light every material reads, in one storage buffer of `vec4`s (see retro.wesl):
-/// sun direction, sun color, ambient, fog color, `(fog start, fog end, lamp count, fog max)`, then
-/// two per lamp: `(position, range)` and `(color, 0)`.
+/// sun direction, sun color, ambient, fog color, `(fog start, fog end, lamp count, fog max)`, how
+/// much the sun and the ambient light (then the lamps) light the prelit city compared to when it was
+/// baked (see [`prelit_scale`]), then two per lamp: `(position, range)` and `(color, 0)`.
 ///
-/// It changes with the map only ([`light_the_map`]): the lamps are known before the city is
-/// drawn.
+/// It changes with the map and the time of day ([`light_the_map`]): the lamps are known before the
+/// city is drawn.
 #[derive(Resource)]
 pub(super) struct RetroWorld {
     buffer: Handle<ShaderBuffer>,
+    /// The lamps of the map, so that the time of day doesn't build the city again.
+    lamps: Vec<Lamp>,
 }
 
 impl FromWorld for RetroWorld {
@@ -217,23 +226,31 @@ impl FromWorld for RetroWorld {
             .map(city_lamps)
             .unwrap_or_default();
         let air = world.get_resource::<Air>().copied().unwrap_or_default();
-        let data = world_data(&air.atmosphere(), &lamps);
+        let now = world
+            .get_resource::<Atmosphere>()
+            .copied()
+            .unwrap_or_default();
+        let data = world_data(&air.atmosphere(&now), &lamps);
         let buffer = world
             .resource_mut::<Assets<ShaderBuffer>>()
             .add(ShaderBuffer::new(data, RenderAssetUsages::RENDER_WORLD));
-        Self { buffer }
+        Self { buffer, lamps }
     }
 }
 
-/// Puts the lamps of a new or edited map in the buffer every material reads. Bevy rebinds the
-/// materials if its size changes.
+/// Puts the light of the moment and the lamps of a new or edited map in the buffer every material
+/// reads. Bevy rebinds the materials if its size changes.
 fn light_the_map(
-    world: Res<RetroWorld>,
-    map: Res<Map>,
+    mut world: ResMut<RetroWorld>,
+    map: Option<Res<Map>>,
     air: Res<Air>,
+    now: Res<Atmosphere>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
 ) {
-    let data = world_data(&air.atmosphere(), &city_lamps(&map));
+    if let Some(map) = map.filter(|map| map.is_changed()) {
+        world.lamps = city_lamps(&map);
+    }
+    let data = world_data(&air.atmosphere(&now), &world.lamps);
     if let Some(mut buffer) = buffers.get_mut(&world.buffer) {
         *buffer = ShaderBuffer::new(data, RenderAssetUsages::RENDER_WORLD);
     }
@@ -266,7 +283,10 @@ fn world_data(atmosphere: &Atmosphere, lamps: &[Lamp]) -> Vec<[f32; 4]> {
             lamps.len() as f32,
             atmosphere.fog_max,
         ],
+        prelit_scale(atmosphere).0.extend(0.0).to_array(),
+        prelit_scale(atmosphere).1.extend(0.0).to_array(),
     ];
+    debug_assert_eq!(data.len(), FIRST_LAMP);
     for lamp in lamps {
         data.push(lamp.position.extend(lamp.range).to_array());
         let color = rgb(atmosphere.lamp) * lamp.brightness;
@@ -275,29 +295,44 @@ fn world_data(atmosphere: &Atmosphere, lamps: &[Lamp]) -> Vec<[f32; 4]> {
     data
 }
 
+/// How much more or less light the static city gets than when its light was baked, for what the sun
+/// and the ambient light give it, then for what the lamps give it.
+///
+/// shortcut: the sun's light is taken as hitting every surface at a half, whatever its side and
+/// wherever the sun is; upgrade to a second set of vertex colors (like the PS2's day and night
+/// ones) if facades should change sides with the sun.
+fn prelit_scale(atmosphere: &Atmosphere) -> (Vec3, Vec3) {
+    let light = |a: &Atmosphere| rgb(a.ambient) + rgb(a.sun) * 0.5;
+    let (now, baked) = (light(atmosphere), light(&ATMOSPHERE));
+    (now / baked, rgb(atmosphere.lamp) / rgb(ATMOSPHERE.lamp))
+}
+
 fn rgb(color: LinearRgba) -> Vec3 {
     Vec3::new(color.red, color.green, color.blue)
 }
 
 /// The light at a point of the static city facing `normal`: what the shader computes for
 /// [`Lighting::Dynamic`] surfaces, plus the darkening at the foot of walls that baked lighting
-/// had (a cheap ambient occlusion).
+/// had (a cheap ambient occlusion). The fourth component is how much of it comes from the lamps,
+/// which the shader lights apart from the rest.
 pub(super) fn bake_light<'a>(
     atmosphere: &Atmosphere,
     position: Vec3,
     normal: Vec3,
     lamps: impl IntoIterator<Item = &'a Lamp>,
-) -> Vec3 {
+) -> Vec4 {
     let sun = normal.dot(atmosphere.sun_direction()).max(0.0);
     let mut light = rgb(atmosphere.ambient) + rgb(atmosphere.sun) * sun;
+    let sky = light;
     for lamp in lamps {
         light += lamp.light(atmosphere, position, normal);
     }
+    let lamp_share = 1.0 - sky.element_sum() / light.element_sum().max(1e-4);
     if normal.y.abs() < 0.5 {
         let height = position.y.clamp(0.0, 3.0) / 3.0;
         light *= 0.72 + 0.28 * height * height * (3.0 - 2.0 * height);
     }
-    light.min(Vec3::splat(MAX_LIGHT))
+    light.min(Vec3::splat(MAX_LIGHT)).extend(lamp_share)
 }
 
 #[cfg(test)]
@@ -315,11 +350,26 @@ mod tests {
     #[test]
     fn surfaces_facing_the_sun_are_brighter() {
         let up = Vec3::Y * 10.0;
-        let towards = bake_light(&ATMOSPHERE, up, ATMOSPHERE.sun_direction(), []);
-        let away = bake_light(&ATMOSPHERE, up, -ATMOSPHERE.sun_direction(), []);
+        let towards = bake_light(&ATMOSPHERE, up, ATMOSPHERE.sun_direction(), []).truncate();
+        let away = bake_light(&ATMOSPHERE, up, -ATMOSPHERE.sun_direction(), []).truncate();
         assert!(towards.element_sum() > away.element_sum() + 0.5);
         // In the shade, the ambient light is left.
         assert!(away.min_element() > 0.0);
+    }
+
+    #[test]
+    fn the_baked_city_is_unchanged_at_the_reference_time() {
+        let (sky, lamps) = prelit_scale(&ATMOSPHERE);
+        assert!((sky - Vec3::ONE).length() < 1e-5 && (lamps - Vec3::ONE).length() < 1e-5);
+        let (night_sky, night_lamps) = prelit_scale(&Atmosphere::at(0.0));
+        assert!(night_sky.max_element() < 0.6 && night_lamps.min_element() > 1.0);
+    }
+
+    #[test]
+    fn only_lamps_count_as_lamp_light() {
+        let lamps = [lamp_at(Vec3::Y * 2.0)];
+        assert_eq!(bake_light(&ATMOSPHERE, Vec3::ZERO, Vec3::Y, []).w, 0.0);
+        assert!(bake_light(&ATMOSPHERE, Vec3::ZERO, Vec3::Y, &lamps).w > 0.1);
     }
 
     #[test]
@@ -337,14 +387,14 @@ mod tests {
     fn light_is_capped() {
         let lamps = vec![lamp_at(Vec3::ZERO); 20];
         let light = bake_light(&ATMOSPHERE, Vec3::Y * 0.1, Vec3::Y, &lamps);
-        assert!(light.max_element() <= MAX_LIGHT);
+        assert!(light.truncate().max_element() <= MAX_LIGHT);
     }
 
     #[test]
     fn the_foot_of_walls_is_darker() {
         let wall = Vec3::X;
-        let foot = bake_light(&ATMOSPHERE, Vec3::ZERO, wall, []);
-        let top = bake_light(&ATMOSPHERE, Vec3::Y * 5.0, wall, []);
+        let foot = bake_light(&ATMOSPHERE, Vec3::ZERO, wall, []).truncate();
+        let top = bake_light(&ATMOSPHERE, Vec3::Y * 5.0, wall, []).truncate();
         assert!(foot.element_sum() < top.element_sum());
     }
 
@@ -353,7 +403,7 @@ mod tests {
         let lamps = city_lamps(&Map::town_square());
         assert!(!lamps.is_empty());
         let data = world_data(&ATMOSPHERE, &lamps);
-        assert_eq!(data.len(), 5 + 2 * lamps.len());
+        assert_eq!(data.len(), FIRST_LAMP + 2 * lamps.len());
         assert_eq!(data[4][2] as usize, lamps.len());
     }
 }

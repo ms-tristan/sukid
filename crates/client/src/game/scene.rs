@@ -5,6 +5,7 @@
 //! the sky, in the same retro look as the game (see [`super::render`]). [`Looks`] gives props and
 //! creatures their models, so that what an editor places looks like what players will meet.
 
+use super::atmosphere::{Atmosphere, levels};
 use super::city;
 use super::item_icons;
 use super::models::{self, Look, ModelStyle, Models, Part, PartAssets, PartShape};
@@ -24,6 +25,7 @@ use core::time::Duration;
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::props::PropKind;
 use sukid_shared::ragdoll::Skeleton;
+use sukid_shared::sky::MapSky;
 
 /// Draws the map resource and its sky. The app needs `DefaultPlugins`, the game's assets folder
 /// (see [`crate::assets::directory`]) and a [`Camera3d`].
@@ -48,9 +50,21 @@ impl Plugin for ScenePlugin {
         app.init_resource::<Models>()
             .init_resource::<CreatureModels>()
             .init_resource::<ZombieLook>();
+        app.init_resource::<SkyPreview>();
+        app.add_systems(Update, show_the_sky.run_if(resource_changed::<SkyPreview>));
         app.add_systems(Startup, build_studio);
         app.add_systems(Update, dismantle_studio);
     }
+}
+
+/// The sky an editor shows: the time of day and the weather of the map being edited, as the game
+/// will start with them. Nothing runs the clock here.
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq)]
+pub struct SkyPreview(pub MapSky);
+
+fn show_the_sky(preview: Res<SkyPreview>, mut atmosphere: ResMut<Atmosphere>) {
+    let (overcast, rain, fog) = levels(preview.0.weather);
+    *atmosphere = Atmosphere::at(preview.0.time).weathered(overcast, rain, fog);
 }
 
 /// How zombies are shown where there's no character to dress: a stooped figure with its arms out.

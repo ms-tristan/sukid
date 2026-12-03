@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 use std::sync::Arc;
-use sukid_client::scene::Looks;
+use sukid_client::scene::{Looks, SkyPreview};
 use sukid_shared::map::Map;
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::pack::MapAssets;
@@ -21,7 +21,7 @@ const CITY_REFRESH: f64 = 0.15;
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Shown>().init_resource::<Ghost>();
     app.add_systems(PreUpdate, sync_city);
-    app.add_systems(Update, (sync_objects, update_ghost));
+    app.add_systems(Update, (sync_objects, update_ghost, sync_sky));
 }
 
 /// Gives the game's scenery the map to draw, when the document changed it. While the mouse button
@@ -48,6 +48,13 @@ fn sync_city(
     // The files are shared, not copied: the game draws from the very ones the document holds.
     if !Arc::ptr_eq(&assets.0, &document.assets) {
         assets.0 = document.assets.clone();
+    }
+}
+
+/// Shows the sky the document's map starts with.
+fn sync_sky(document: Res<Document>, mut preview: ResMut<SkyPreview>) {
+    if preview.0 != document.map.sky {
+        preview.0 = document.map.sky;
     }
 }
 

@@ -25,6 +25,7 @@ use crate::items::ItemKind;
 use crate::npc::NpcKind;
 use crate::pose::Pose;
 use crate::props::PropKind;
+use crate::sky::MapSky;
 use crate::terrain::Terrain;
 
 /// The town square, in RON (see [`Map::town_square`]).
@@ -52,6 +53,9 @@ pub struct Map {
     /// The relief of the ground. Without one, the ground is flat at height 0.
     #[serde(default)]
     pub terrain: Option<Terrain>,
+    /// The time of day and the weather the server starts with, and whether they change.
+    #[serde(default)]
+    pub sky: MapSky,
 }
 
 /// A creature of the map, as it stands when the server starts: its feet are on the ground at the
@@ -222,6 +226,8 @@ pub enum MapError {
     NoRoom,
     #[error("the map has a value that isn't a finite number")]
     NotFinite,
+    #[error("the map's sky starts at a time outside the day")]
+    BadSky,
     #[error("an imported model of the map has a size or a scale the game can't use")]
     BadModel,
 }
@@ -243,6 +249,7 @@ impl Map {
             props: Vec::new(),
             creatures: Vec::new(),
             terrain: None,
+            sky: MapSky::default(),
         }
     }
 
@@ -286,6 +293,9 @@ impl Map {
             && self.creatures.iter().all(|c| c.pose.is_sound());
         if !finite {
             return Err(MapError::NotFinite);
+        }
+        if !self.sky.is_sound() {
+            return Err(MapError::BadSky);
         }
         for element in &self.elements {
             // Every number of every element, whatever kind it is: a value like these reaches the
@@ -452,6 +462,23 @@ mod tests {
     }
 
     #[test]
+    fn the_sky_of_a_map_round_trips_and_defaults() {
+        let mut map = Map::empty(Vec2::splat(10.0));
+        assert_eq!(map.sky, MapSky::default());
+        map.sky = MapSky {
+            time: 0.02,
+            weather: crate::sky::Weather::Rain,
+            frozen: true,
+        };
+        assert_eq!(Map::from_ron(&map.to_ron().unwrap()).unwrap(), map);
+        // A map written before skies existed has the default one.
+        let old = "(seed: 1, half_extent: (10.0, 10.0), spawns: [(x: 0.0, y: 0.0, z: 0.0, yaw: 0.0)], elements: [], props: [])";
+        if let Ok(old) = Map::from_ron(old) {
+            assert_eq!(old.sky, MapSky::default());
+        }
+    }
+
+    #[test]
     fn broken_maps_are_refused() {
         let empty = Map {
             seed: 0,
@@ -461,6 +488,7 @@ mod tests {
             props: vec![],
             creatures: vec![],
             terrain: None,
+            sky: MapSky::default(),
         };
         assert!(matches!(empty.check(), Err(MapError::NoSpawn)));
         let flat = Map {
@@ -470,6 +498,15 @@ mod tests {
         };
         assert!(matches!(flat.check(), Err(MapError::NoRoom)));
         assert!(Map::from_ron("(seed: 1)").is_err());
+        let past_midnight = Map {
+            sky: MapSky {
+                time: 1.5,
+                ..MapSky::default()
+            },
+            half_extent: Vec2::splat(10.0),
+            ..flat
+        };
+        assert!(matches!(past_midnight.check(), Err(MapError::BadSky)));
     }
 
     #[test]
@@ -534,6 +571,7 @@ mod tests {
             props: vec![],
             creatures: vec![],
             terrain: None,
+            sky: MapSky::default(),
         };
         LoadMap(empty).apply(app.world_mut());
         app.update();

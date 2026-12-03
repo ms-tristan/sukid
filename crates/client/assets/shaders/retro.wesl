@@ -22,11 +22,12 @@ struct Retro {
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var base_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var base_sampler: sampler;
 // sun direction, sun color, ambient, fog color, (fog start, fog end, lamp count, fog max),
+// how much the sun and the ambient light, then the lamps, light the prelit city compared to when it was baked,
 // then per lamp: (position, range), (color, 0)
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var<storage, read> world: array<vec4<f32>>;
 
 const MAX_LIGHT: f32 = 2.0;
-const FIRST_LAMP: u32 = 5u;
+const FIRST_LAMP: u32 = 7u;
 
 struct Varyings {
     @builtin(position) position: vec4<f32>,
@@ -71,14 +72,18 @@ fn vertex(v: Vertex) -> Varyings {
     normal = normalize(mesh_functions::mesh_normal_local_to_world(u.normal, v.instance_index));
 
     var vertex_color = vec3<f32>(1.0);
+    // For the prelit city, the share of the baked light that comes from lamps.
+    var lamp_share = 0.0;
 @if(VERTEX_COLORS)
     vertex_color = u.color.rgb;
+@if(VERTEX_COLORS)
+    lamp_share = u.color.a;
 
     var light = vec3<f32>(1.0);
     if material.lighting == 0u {
         light = dynamic_light(position, normal) * vertex_color;
     } else if material.lighting == 1u {
-        light = vertex_color;
+        light = vertex_color * mix(world[5].rgb, world[6].rgb, lamp_share);
     }
     out.light = min(light, vec3<f32>(MAX_LIGHT));
 

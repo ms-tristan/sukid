@@ -25,6 +25,7 @@ fn server_answers_probes() {
             // Nothing to see: only the network matters here.
             map: Map::empty(Vec2::splat(10.0)),
             assets: Vec::new(),
+            day_seconds: sukid_shared::sky::DEFAULT_DAY_SECONDS,
         },
     });
     server.finish();
