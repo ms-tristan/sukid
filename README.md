@@ -76,11 +76,17 @@ cats and zombies live in the city.
 - **LAN discovery.** The main menu's *Local network* section lists the servers of the local
   network, with their name and player count: click one to join it, no address to type; *Direct
   connect* takes an address. See [Playing](#playing).
+- **Day, night and weather.** A day lasts 20 minutes (`--day-minutes`): the sun crosses the sky and
+  sets, the moon takes over, the street lamps come on, and it clouds over, rains, fogs
+  over or snows now and then, with the sound of the rain or the wind. The snow whitens the ground
+  that faces up (roofs too, the less steep the whiter), then melts away once the weather turns. The
+  server keeps the clock and the weather; a map can set the time it starts at, its weather, and keep
+  them for good (a night map, a rainy one), and can keep its ground under snow for good, which never melts.
 - **Map editor.** A visual editor in its own binary: place buildings, scenery, props, items,
-  supplies and creatures from a content drawer, invisible walls and sounds, choose the climate,
-  set where players appear, and sculpt the terrain with brushes. Buildings break apart into their
-  parts (each wall, door, lamp, collider), moved, turned and sized one by one or by group. It saves
-  the map the server loads. See [Map editor](#map-editor).
+  supplies and creatures from a content drawer, invisible walls and sounds, set where players
+  appear, sculpt the terrain with brushes, and choose the time of day and the weather the map starts
+  with. Buildings break apart into their parts (each wall, door, lamp, collider), moved, turned and
+  sized one by one or by group. It saves the map the server loads. See [Map editor](#map-editor).
 - **PS2-era look and sound.** 448-line picture, per-vertex lighting, small palettized textures,
   low-poly models, ADPCM-crunched sounds and a chunky console-style interface.
   See [Look and sound](#look-and-sound).
@@ -340,13 +346,17 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   after big triangles are cut so light and haze can vary across a street. Players and props get
   Gouraud shading from the same sun and lamps. The haze is computed per vertex too. No shadow maps:
   players and props cast blob shadows; lamps and the sun glow with coronas.
-- **Atmosphere.** Sky, haze, sun, ambient and the colour filter are one table of values per
-  climate of the map (`game/atmosphere.rs`): the town square's hazy afternoon, Kedrovy's winter
-  night (blue moonlight through low clouds lit orange from below). Lamps are of a kind: lanterns,
-  sodium street lamps, bulbs, fluorescent tubes, flames, each its colour.
-- **Snow** falls as the consoles drew weather: three cylinders of flakes around the camera, their
-  texture sliding down at their own speed; walls hide the far ones, so it snows through windows,
-  and the near ones are put away under a roof.
+- **Atmosphere.** Sky, haze, sun, ambient, lamps and the colour filter are one table of values
+  per moment of the day (`game/atmosphere.rs`), mixed with the weather: the sun goes down, the
+  moon lights the night from the same place, lamps come on, clouds, rain, fog and snow thicken the haze (fog shrinks the view to a few dozen meters). The
+  city's baked light is the late afternoon's: the shader scales it by how much the sun and
+  ambient light (and, apart, the lamps: their share of each vertex's light is baked in its alpha)
+  differ from it, so a facade doesn't change sides with the sun. Lamps are of a kind: lanterns,
+  sodium street lamps, bulbs, fluorescent tubes, flames, each its colour. Rain is streaks and snow is flakes around the
+  camera (`game/rain.rs`), each with a loop whose volume follows it; none falls under a roof. The snow on the ground is a
+  value of the atmosphere that the shader reads (in the fog's entry): it whitens the prelit city's
+  surfaces facing up in the open (what's under a roof is marked in the baked alpha), slowly settling and melting (`SkyClock::cover`), or staying for good on a map
+  that keeps its snow, like Kedrovy's winter night.
 - **Textures** are small, tiling and limited to 256 colors, filtered bilinearly with the nearest mip
   level. The city's are projected on its surfaces by position, so its models need no UVs.
 - **Models** are low-poly: about 2,500 triangles for the character, which zombies wear in rags.
@@ -356,7 +366,9 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   cat's head, which squashes and widens under it over the GIF's ten 20 ms frames.
 - **Sound** is 22 kHz, passed through the console's 4-bit ADPCM compression, with a touch of street
   reverb on the world's sounds; footsteps play where the feet land in the walk and run clips; other players' sounds are panned from where they are, and the
-  ambience of the map's climate loops in the background; places that make a sound of their own (a
+  map's ambience loops in the background (the town's, or the taiga's wind, a dog and a far
+  locomotive on a map that keeps its snow), with the rain's and the snow's wind as loud as it rains
+  or snows; places that make a sound of their own (a
   transformer, a boiler house, a radio, dripping water, a tunnel's draught, a fire) loop it where
   they are, louder the closer one stands. Doors creak open, shut, and rattle when locked. Props knock, clank or thud when they hit something:
   the client hears it from how they move (`game/impact_sounds.rs`), the server sends nothing more.
@@ -499,8 +511,11 @@ Things worth knowing:
   game, whatever box is made of it. *Invisible walls* stop players
   and creatures (not props nor shots) and are only drawn in the editor, orange; place them where
   the terrain could be climbed out. They mark the end of play: the population never brings a
-  creature in where every way to a place to appear crosses one. *Sounds* loop where they stand. The Map section chooses the
-  climate. Doors are shown closed.
+  creature in where every way to a place to appear crosses one. *Sounds* loop where they stand. Doors are shown closed.
+- **Sky.** The Map section sets the time of day and the weather the server starts with, shown in
+  the view as they will be (the rain's streaks and the snow's flakes are only drawn in the game, but the white ground is), and whether to keep
+  them, and the snow on the ground for good (a map made for the snow): otherwise the day goes by and the weather changes from there. A map written before skies
+  existed starts in the late afternoon.
 - **Creatures** placed on the map stand where it says when the server starts, besides those the
   server's population adds (`--npcs zombie=0,cat=0,pigeon=0` leaves only yours). Nothing replaces
   them when they die.
@@ -518,6 +533,7 @@ Things worth knowing:
 | `--max-players` | `SUKID_MAX_PLAYERS` | `32` | Maximum number of connected players |
 | `--name` | `SUKID_NAME` | `Sukid server` | Name shown in clients' LAN server list (32 bytes at most) |
 | `--no-lan` | `SUKID_NO_LAN` | off | Don't answer LAN discovery probes |
+| `--day-minutes` | `SUKID_DAY_MINUTES` | `20` | How long a day lasts, from one noon to the next (0.1 to 1440); a map that keeps its sky ignores it |
 | `--npcs` | `SUKID_NPCS` | 18 pigeons, 6 cats, 4 zombies | Creatures of the city, changing the default: `kind=count` pairs, such as `zombie=0,cat=10` |
 | `--map` | `SUKID_MAP` | the town square | A map file (`.sukmap` pack, or RON: see `crates/shared/maps/`, such as `kedrovy.sukmap`): clients receive it when they join |
 | — | `SUKID_PRIVATE_KEY` | random per process | 64 hex characters, shared with a token backend |
@@ -632,12 +648,13 @@ crates/
 │   ├── pickups.rs    supplies lying around: ammunition and first aid
 │   ├── explosions.rs blasts of the red barrels: reach, damage, the message telling clients
 │   ├── hits.rs       the message telling a shooter that a shot hurt someone (the hitmarker)
+│   ├── sky.rs        the time of day and the weather, and the map's starting sky
 │   ├── inventory.rs  hotbar slots and what they contain, rounds carried
 │   ├── npc.rs        kinds of creatures (body, health, looks), what they do, finding them on a line
 │   ├── life.rs       alive or dead, causes of death, how much falls and impacts hurt
 │   ├── ragdoll/      the parts and joints of the bodies the dead leave: human, cat, pigeon
 │   ├── map.rs        the map as data (RON): the city's elements, spawn points, limits, props,
-│   │                 creatures, terrain, climate; loading it, and keeping the arena in step with it
+│   │                 creatures, terrain, sky; loading it, and keeping the arena in step with it
 │   ├── doors.rs      doors: their styles, where a leaf is at a swing, which way it opens, which
 │   │                 door a player uses
 │   ├── glass.rs      panes of glass, which break: which are broken, one component for all
@@ -679,6 +696,7 @@ crates/
 │   ├── explosions.rs barrels and worn-out vehicles going off, one setting off the next, props
 │   │                 blown away
 │   ├── restock.rs    supplies and barrels used up come back where they were
+│   ├── sky.rs        the clock and the weather, told to clients when they join and now and then
 │   ├── doors.rs      hangs the map's doors, swings them, never through a body it can't push aside
 │   ├── glass.rs      the broken panes, and which panes a shot or a blast breaks
 │   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, blasts, drowning,
@@ -731,13 +749,13 @@ crates/
     ├── screen.rs     the 448-line picture, colour filter, composite-video pass, death and hurt
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
     │                 creatures, thumbnails of them
-    ├── game/         city (and the fixtures' materials), doors, snowfall, the spray of
+    ├── game/         city (and the fixtures' materials), doors, rain and snow, the spray of
     │                 waterfalls, glass, swings, vehicles, players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
     │                 wounds, hitmarker, effects (gunfire, explosions), decals, death screen, camera, aiming,
     │                 input, HUD, ammunition counter, player list, item wheel, vibrations, hands
-    │                 holding ledges (grips), rendering (render, textures, atmosphere, coronas,
+    │                 holding ledges (grips), rendering (render, textures, atmosphere, rain, coronas,
     │                 blob shadows), impact sounds, name tags, chat, emotes and gestures, voice
     │                 (microphone, playback)
     └── assets/
@@ -807,6 +825,10 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
 - **Hit confirmations.** A shot that hurts a player or a creature is told to the shooter alone
   (`HitConfirmed`, on the same channel as explosions), for the client to show the hitmarker: the
   target's health shows up later and says nothing of who caused it.
+- **Sky.** The server owns the time of day and the weather. It tells every client (`Sky`, reliable,
+  on the explosions' channel) when it joins, when the weather changes and every 15 s; in between,
+  each client runs the clock by itself, which costs no bandwidth. The map's starting sky and
+  whether it stays frozen travel with the map.
 - **Latencies.** The server writes how long each client's messages take to come back (`Latency`),
   every 2 s, for the list of players.
 - **Aiming.** The crosshair belongs to the client's camera. Inputs only carry the direction from the

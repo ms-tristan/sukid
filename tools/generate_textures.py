@@ -637,24 +637,6 @@ def curtain(u, v):
     return (tone, tone * 0.96, tone * 0.9)
 
 
-def snowflakes(u, v):
-    # Flakes on nothing: some big and soft, many small, white with a blue rim. Transparent around.
-    alpha = 0.0
-    for layer, (count, radius) in enumerate(((6, 0.03), (11, 0.017), (17, 0.01))):
-        x, y = u * count, v * count
-        ix, iy = math.floor(x), math.floor(y)
-        best = 9.0
-        for j in (-1, 0, 1):
-            for i in (-1, 0, 1):
-                cx, cy = ix + i, iy + j
-                px = cx + lattice(481 + layer, cx, cy, count, count)
-                py = cy + lattice(491 + layer, cx, cy, count, count)
-                if lattice(501 + layer, cx, cy, count, count) < 0.3:
-                    best = min(best, math.hypot(px - x, py - y) / count)
-        alpha = max(alpha, max(0.0, 1.0 - best / radius) ** 0.8)
-    return (0.96, 0.97, 1.0, min(1.0, alpha))
-
-
 TEXTURES = [
     ("stone", stone, 128, 128),
     ("plaster", plaster, 128, 128),
@@ -701,7 +683,6 @@ TEXTURES = [
     ("needles", needles, 64, 64),
     ("birch", birch, 64, 64),
     ("curtain", curtain, 64, 64),
-    ("snowflakes", snowflakes, 128, 128),
 ]
 
 

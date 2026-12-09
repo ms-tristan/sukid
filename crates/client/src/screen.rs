@@ -29,7 +29,6 @@ use bevy::render::view::Tonemapping;
 use bevy::shader::ShaderRef;
 use bevy::ui_render::prelude::{MaterialNode, UiMaterial, UiMaterialPlugin};
 use bevy::window::PrimaryWindow;
-use sukid_shared::map::Map;
 
 /// The height of the picture at the authentic resolution, in lines.
 const AUTHENTIC_LINES: u32 = 448;
@@ -215,6 +214,7 @@ fn spawn_screen(
 fn fit_pictures(
     settings: Res<Settings>,
     effects: Res<ScreenEffects>,
+    atmosphere: Res<Atmosphere>,
     window: Single<&Window, With<PrimaryWindow>>,
     mut pictures: ResMut<Pictures>,
     mut interface_camera: Single<&mut RenderTarget, With<InterfaceCamera>>,
@@ -222,10 +222,8 @@ fn fit_pictures(
     screen: Single<&MaterialNode<ScreenMaterial>, With<Screen>>,
     mut materials: ResMut<Assets<ScreenMaterial>>,
     mut images: ResMut<Assets<Image>>,
-    map: Option<Res<Map>>,
 ) {
     let video = &settings.video;
-    let colour_filter = Atmosphere::of_map(map.as_deref()).colour_filter;
     let size = picture_size(window.physical_size(), video.resolution);
     if pictures.size != size {
         pictures.size = size;
@@ -246,7 +244,7 @@ fn fit_pictures(
             || material.show_world != u32::from(show_world)
             || material.death != effects.death
             || material.hurt != effects.hurt
-            || material.colour_filter != colour_filter
+            || material.colour_filter != atmosphere.colour_filter
     });
     // Only touched when it changes: a modified material is sent to the GPU again.
     if changed && let Some(mut material) = materials.get_mut(&screen.0) {
@@ -257,7 +255,7 @@ fn fit_pictures(
         material.show_world = u32::from(show_world);
         material.death = effects.death;
         material.hurt = effects.hurt;
-        material.colour_filter = colour_filter;
+        material.colour_filter = atmosphere.colour_filter;
     }
 }
 
@@ -379,6 +377,7 @@ mod tests {
             .init_resource::<Assets<ScreenMaterial>>()
             .init_resource::<Settings>()
             .init_resource::<ScreenEffects>()
+            .init_resource::<Atmosphere>()
             .init_resource::<bevy::picking::pointer::PointerMap>()
             .add_systems(Startup, spawn_screen)
             .add_systems(Update, fit_pictures);

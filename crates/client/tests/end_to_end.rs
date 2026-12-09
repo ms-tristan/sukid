@@ -22,6 +22,8 @@ mod movement;
 mod network;
 #[path = "end_to_end/props.rs"]
 mod props;
+#[path = "end_to_end/sky.rs"]
+mod sky;
 #[path = "end_to_end/social.rs"]
 mod social;
 #[path = "end_to_end/terrain.rs"]

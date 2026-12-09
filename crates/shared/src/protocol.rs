@@ -19,6 +19,7 @@ use crate::npc::{Activity, Npc, Pats};
 use crate::player;
 use crate::props::{Grabbed, PropKind, PropScale};
 use crate::ragdoll::Corpse;
+use crate::sky::Sky;
 use crate::voice::{VoiceChannel, VoiceFrame, VoicePacket};
 use bevy::curve::{Curve, Ease, FunctionCurve, Interval};
 use bevy::ecs::entity::MapEntities;
@@ -156,6 +157,8 @@ impl Plugin for ProtocolPlugin {
         app.register_message::<Explosion>()
             .add_direction(NetworkDirection::ServerToClient);
         app.register_message::<HitConfirmed>()
+            .add_direction(NetworkDirection::ServerToClient);
+        app.register_message::<Sky>()
             .add_direction(NetworkDirection::ServerToClient);
 
         // What players say to each other. Chat lines and emote requests must all arrive, in order.

@@ -11,7 +11,6 @@ use crate::AppState;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use sukid_shared::city::LampKind;
-use sukid_shared::map::Map;
 
 /// How far the sun's corona is: inside the sky dome, beyond the farthest scenery.
 const SUN_DISTANCE: f32 = 2000.0;
@@ -90,6 +89,7 @@ pub(super) fn plugin(app: &mut App) {
     app.init_resource::<CoronaAssets>();
     app.add_observer(draw_corona);
     app.add_systems(OnEnter(AppState::InGame), spawn_sun);
+    app.add_systems(Update, tint_the_sun.run_if(resource_changed::<Atmosphere>));
     app.add_systems(
         PostUpdate,
         face_camera
@@ -98,15 +98,30 @@ pub(super) fn plugin(app: &mut App) {
     );
 }
 
-fn spawn_sun(map: Option<Res<Map>>, mut commands: Commands) {
-    if !Atmosphere::of_map(map.as_deref()).sun_corona {
-        return;
-    }
+fn spawn_sun(mut commands: Commands) {
     commands.spawn((
         Name::new("Sun"),
         DespawnOnExit(AppState::InGame),
         Corona::sun(),
     ));
+}
+
+/// The sun's corona takes the color of the light of the sky: warm by day, pale and blue for the
+/// moon, which lights the night from the same place.
+fn tint_the_sun(
+    atmosphere: Res<Atmosphere>,
+    assets: Res<CoronaAssets>,
+    mut materials: ResMut<Assets<RetroMaterial>>,
+) {
+    let light = Vec3::new(
+        atmosphere.sun.red,
+        atmosphere.sun.green,
+        atmosphere.sun.blue,
+    );
+    let tint = (light / light.max_element().max(1e-3)).lerp(Vec3::ONE, 0.35);
+    if let Some(mut material) = materials.get_mut(&assets.sun) {
+        material.tint = LinearRgba::rgb(tint.x, tint.y, tint.z);
+    }
 }
 
 fn draw_corona(
@@ -129,22 +144,29 @@ fn draw_corona(
 
 fn face_camera(
     camera: Option<Single<&Transform, (With<Viewer>, Without<Corona>)>>,
+    atmosphere: Res<Atmosphere>,
     mut coronas: Query<(&Corona, &mut Transform)>,
-    map: Option<Res<Map>>,
 ) {
     let Some(camera) = camera else {
         return;
     };
     let eye = camera.translation;
-    let atmosphere = Atmosphere::of_map(map.as_deref());
     for (corona, mut transform) in &mut coronas {
         let (position, scale) = match corona.kind {
             CoronaKind::Lamp { position, .. } => {
                 let distance = position.distance(eye);
                 let lifted = position + (eye - position).normalize_or_zero() * LIFT;
-                (lifted, corona.size * lamp_scale(distance, atmosphere))
+                let lit = (atmosphere.lamp_gain() - 0.2).clamp(0.0, 1.0);
+                (
+                    lifted,
+                    corona.size * lamp_scale(distance, atmosphere.fog_end) * lit,
+                )
             }
-            CoronaKind::Sun => (eye + atmosphere.sun_direction() * SUN_DISTANCE, corona.size),
+            // Hidden behind a ceiling of clouds.
+            CoronaKind::Sun => (
+                eye + atmosphere.sun_direction() * SUN_DISTANCE,
+                corona.size * (1.0 - atmosphere.cloud_cover),
+            ),
         };
         *transform = Transform::from_translation(position)
             .with_rotation(camera.rotation)
@@ -154,10 +176,9 @@ fn face_camera(
 
 /// How much bigger than its size a lamp's corona is drawn at `distance`: it grows with the distance
 /// (so it stays visible on screen), fades out close by (where it would blind) and in the haze.
-fn lamp_scale(distance: f32, atmosphere: &Atmosphere) -> f32 {
+fn lamp_scale(distance: f32, fog_end: f32) -> f32 {
     let near = (distance / 3.0).clamp(0.0, 1.0);
-    let fade = atmosphere.fog_end * 0.4;
-    let far = 1.0 - ((distance - fade) / fade).clamp(0.0, 1.0);
+    let far = 1.0 - ((distance - fog_end * 0.4) / (fog_end * 0.4)).clamp(0.0, 1.0);
     (1.0 + distance / 30.0) * near * far
 }
 
@@ -168,10 +189,12 @@ mod tests {
 
     #[test]
     fn lamp_coronas_fade_close_by_and_far_away() {
-        let a = &ATMOSPHERE;
-        assert_eq!(lamp_scale(0.0, a), 0.0);
-        assert!(lamp_scale(10.0, a) > 1.0);
-        assert!(lamp_scale(60.0, a) > lamp_scale(10.0, a));
-        assert_eq!(lamp_scale(ATMOSPHERE.fog_end, a), 0.0);
+        let fog_end = ATMOSPHERE.fog_end;
+        assert_eq!(lamp_scale(0.0, fog_end), 0.0);
+        assert!(lamp_scale(10.0, fog_end) > 1.0);
+        assert!(lamp_scale(60.0, fog_end) > lamp_scale(10.0, fog_end));
+        assert_eq!(lamp_scale(fog_end, fog_end), 0.0);
+        // In the rain's short view, they vanish sooner.
+        assert_eq!(lamp_scale(150.0, 150.0), 0.0);
     }
 }

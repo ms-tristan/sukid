@@ -6,8 +6,8 @@
 //! ```
 //!
 //! `shots.ron` lists the pictures: `[(name: "square", eye: (0.0, 2.0, 20.0), at: (0.0, 1.5, 0.0))]`.
-//! The world is drawn by the game's own scenery, in its haze, at the console's 448 lines, with the
-//! props where the map puts them when the server starts.
+//! The world is drawn by the game's own scenery, in its haze and under the sky the map starts with,
+//! at the console's 448 lines, with the props where the map puts them when the server starts.
 
 use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::prelude::*;
@@ -18,7 +18,7 @@ use bevy::window::WindowResolution;
 use serde::Deserialize;
 use std::path::PathBuf;
 use sukid_client::assets;
-use sukid_client::scene::{Air, CityBuilt, Looks, ScenePlugin, ShowMarks, Viewer};
+use sukid_client::scene::{Air, CityBuilt, Looks, ScenePlugin, ShowMarks, SkyPreview, Viewer};
 use sukid_shared::map::{LoadMap, Map, MapPlugin};
 use sukid_shared::pack::{MapAssets, MapPack};
 
@@ -95,6 +95,8 @@ fn main() {
     .add_plugins(ScenePlugin { air: Air::Hazy })
     .add_plugins(MapPlugin)
     .insert_resource(ShowMarks(false))
+    // The sky the map starts with, as an editor shows it.
+    .insert_resource(SkyPreview(pack.map.sky))
     .insert_resource(MapAssets(std::sync::Arc::new(pack.assets.clone())))
     .insert_resource(Tour {
         shots,

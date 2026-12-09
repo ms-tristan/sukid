@@ -18,12 +18,13 @@ use std::path::Path;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::{Clip, Element, FIXTURE_SCALE, Fixture, FixtureKind};
 use sukid_shared::items::ItemKind;
-use sukid_shared::map::{Climate, Creature, Map, Placement};
+use sukid_shared::map::{Creature, Map, Placement};
 use sukid_shared::npc::NpcKind;
 use sukid_shared::pack::{Asset, AssetKind, MapPack};
 use sukid_shared::pickups::PickupKind;
 use sukid_shared::pose::Pose;
 use sukid_shared::props::PropKind;
+use sukid_shared::sky::{MapSky, Weather};
 use sukid_shared::terrain::{Surface, Terrain};
 
 /// The settlement stands this high: the shelter and the pits are dug below it.
@@ -43,7 +44,13 @@ const FOREST: Surface = Surface::Custom(3);
 fn main() {
     let mut map = Map::empty(Vec2::new(88.0, 62.0) * S);
     map.seed = 1979;
-    map.climate = Climate::WinterNight;
+    // A winter night that stays one, under a snow that never melts.
+    map.sky = MapSky {
+        time: 0.95,
+        weather: Weather::Snow,
+        frozen: true,
+        permanent_snow: true,
+    };
     map.terrain = Some(terrain());
     map.elements = elements().into_iter().map(grown).collect();
     map.spawns = spawns();

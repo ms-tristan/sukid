@@ -5,6 +5,7 @@
 //! the sky, in the same retro look as the game (see [`super::render`]). [`Looks`] gives props and
 //! creatures their models, so that what an editor places looks like what players will meet.
 
+use super::atmosphere::{Atmosphere, levels, snow_cover};
 pub use super::camera::Viewer;
 use super::city;
 pub use super::city::{CityBuilt, ShowMarks};
@@ -16,7 +17,7 @@ use super::render;
 pub use super::render::Air;
 use super::textures;
 use super::world;
-use super::{coronas, decals, effects, snowfall, spray, swings, vehicles};
+use super::{coronas, decals, effects, spray, swings, vehicles};
 use crate::AppState;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{RenderTarget, ScalingMode};
@@ -30,6 +31,7 @@ use sukid_shared::doors::{Door, DoorSwing};
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::props::PropKind;
 use sukid_shared::ragdoll::Skeleton;
+use sukid_shared::sky::MapSky;
 
 /// Draws the map resource and its sky. The app needs `DefaultPlugins`, the game's assets folder
 /// (see [`crate::assets::directory`]) and a [`Camera3d`].
@@ -52,7 +54,6 @@ impl Plugin for ScenePlugin {
             world::plugin,
             doors::plugin,
             coronas::plugin,
-            snowfall::plugin,
             // The spray of falling water: sprites of the effects, on marks of their own.
             decals::plugin,
             effects::sprites,
@@ -69,6 +70,8 @@ impl Plugin for ScenePlugin {
         app.init_resource::<Models>()
             .init_resource::<CreatureModels>()
             .init_resource::<ZombieLook>();
+        app.init_resource::<SkyPreview>();
+        app.add_systems(Update, show_the_sky.run_if(resource_changed::<SkyPreview>));
         app.add_systems(Startup, build_studio);
         app.add_systems(Update, dismantle_studio);
     }
@@ -92,6 +95,16 @@ fn preview_doors(
         };
         commands.spawn((Name::new("Door"), DoorPreview, Door(index), DoorSwing(0.0)));
     }
+}
+
+/// The sky an editor shows: the time of day and the weather of the map being edited, as the game
+/// will start with them. Nothing runs the clock here.
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq)]
+pub struct SkyPreview(pub MapSky);
+
+fn show_the_sky(preview: Res<SkyPreview>, mut atmosphere: ResMut<Atmosphere>) {
+    let cover = snow_cover(preview.0.weather, preview.0.permanent_snow);
+    *atmosphere = Atmosphere::at(preview.0.time).weathered(levels(preview.0.weather), cover);
 }
 
 /// How zombies are shown where there's no character to dress: a stooped figure with its arms out.

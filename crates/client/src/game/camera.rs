@@ -1,7 +1,6 @@
 //! Third-person camera, over the shoulder of the local player. Blasts shake it.
 
 use super::atmosphere::Atmosphere;
-use sukid_shared::map::Map;
 
 /// The camera the world is seen through: the game's, an editor's, a tool's. Lamps' coronas turn
 /// towards it, the snow falls around it.
@@ -181,8 +180,8 @@ fn follow_picture(
     }
 }
 
-fn spawn_camera(pictures: Res<Pictures>, map: Option<Res<Map>>, mut commands: Commands) {
-    let fog = Atmosphere::of_map(map.as_deref()).fog;
+fn spawn_camera(pictures: Res<Pictures>, atmosphere: Res<Atmosphere>, mut commands: Commands) {
+    let fog = atmosphere.fog;
     commands.spawn((
         // Drawn in a small picture, put on screen by `crate::screen`.
         pictures.world_target(),

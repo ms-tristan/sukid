@@ -49,6 +49,7 @@ pub mod pose;
 pub mod props;
 pub mod protocol;
 pub mod ragdoll;
+pub mod sky;
 pub mod slide;
 pub mod terrain;
 pub mod vehicles;

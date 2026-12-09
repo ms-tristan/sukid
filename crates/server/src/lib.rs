@@ -28,6 +28,7 @@ mod props;
 mod ragdolls;
 mod restock;
 mod settings;
+mod sky;
 mod voice;
 
 pub use discovery::DiscoveryAddr;
@@ -76,6 +77,7 @@ impl Plugin for ServerPlugin {
             doors::plugin,
         ))
         .add_plugins((
+            sky::plugin,
             glass::plugin,
             allowance::plugin,
             chat::plugin,

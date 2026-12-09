@@ -9,11 +9,12 @@
 //! of PS2-era sound (22 kHz samples, ADPCM-compressed, a touch of reverb on the world's sounds).
 //!
 //! Sounds played at a position are panned between the speakers by where they are (see
-//! [`PlaySound::at`]); their loudness is up to the caller. In game, the ambience of the map's
-//! climate loops in the background, and the places that make a sound of their own (a transformer,
+//! [`PlaySound::at`]); their loudness is up to the caller. In game, the ambience of the map and its
+//! weather loop in the background, and the places that make a sound of their own (a transformer,
 //! a boiler house) loop it where they are, louder the closer the listener.
 
 use crate::AppState;
+use crate::game::atmosphere::SkyClock;
 use crate::game::city::AmbientEmitter;
 use crate::settings::{AudioSettings, Settings};
 use bevy::audio::{SpatialScale, Volume};
@@ -21,7 +22,8 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use core::time::Duration;
 use sukid_shared::city::AmbientSound;
-use sukid_shared::map::{Climate, Map};
+use sukid_shared::map::Map;
+use sukid_shared::sky::MapSky;
 
 /// At most this many sounds play at once: extra requests are dropped, so that a burst of events
 /// can't pile up hundreds of audio entities.
@@ -35,15 +37,15 @@ const MAX_SOUND_DURATION: Duration = Duration::from_secs(5);
 /// (scaled) meter, which callers already do their own way. Up to 50 m, only the panning applies.
 pub(crate) const SPATIAL_SCALE: f32 = 0.02;
 
-/// The background of each climate (see [`ambience`]).
+/// The background of a town, and of a map made for the snow (see [`ambience`]).
 const AMBIENCES: [&str; 2] = ["sounds/ambience_city.wav", "sounds/ambience_winter.wav"];
+const RAIN: &str = "sounds/rain.wav";
+const WIND: &str = "sounds/wind.wav";
 
-/// What loops in the background of a map of this climate.
-fn ambience(climate: Climate) -> &'static str {
-    match climate {
-        Climate::Afternoon => AMBIENCES[0],
-        Climate::WinterNight => AMBIENCES[1],
-    }
+/// What loops in the background of a map: the town's, or a winter night in the taiga where the
+/// snow stays for good (see [`MapSky::permanent_snow`]). The weather plays on top of it.
+fn ambience(sky: &MapSky) -> &'static str {
+    AMBIENCES[usize::from(sky.permanent_snow)]
 }
 
 /// The file of a sound a place makes, how far it is heard (meters), and how loud it is close by.
@@ -360,13 +362,34 @@ pub(crate) fn plugin(app: &mut App) {
 #[derive(Component)]
 struct Ambience;
 
+/// The sound of the weather, which loops all game and is as loud as it rains or snows hard.
+#[derive(Component, Clone, Copy)]
+enum WeatherSound {
+    Rain,
+    Snow,
+}
+
 fn start_ambience(assets: Res<AssetServer>, map: Option<Res<Map>>, mut commands: Commands) {
-    let climate = map.map_or(Climate::default(), |map| map.climate);
+    let sky = map.map_or(MapSky::default(), |map| map.sky);
+    commands.spawn((
+        Name::new("Rain"),
+        WeatherSound::Rain,
+        DespawnOnExit(AppState::InGame),
+        AudioPlayer::<AudioSource>(assets.load(RAIN)),
+        PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0)),
+    ));
+    commands.spawn((
+        Name::new("Wind"),
+        WeatherSound::Snow,
+        DespawnOnExit(AppState::InGame),
+        AudioPlayer::<AudioSource>(assets.load(WIND)),
+        PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0)),
+    ));
     commands.spawn((
         Name::new("Ambience"),
         Ambience,
         DespawnOnExit(AppState::InGame),
-        AudioPlayer::<AudioSource>(assets.load(ambience(climate))),
+        AudioPlayer::<AudioSource>(assets.load(ambience(&sky))),
         // Silent until `update_ambience_volume` sets it.
         PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0)),
     ));
@@ -429,11 +452,20 @@ fn update_emitter_volumes(
 fn update_ambience_volume(
     settings: Res<Settings>,
     global_volume: Res<GlobalVolume>,
-    mut sinks: Query<&mut AudioSink, With<Ambience>>,
+    clock: Res<SkyClock>,
+    mut sinks: Query<
+        (&mut AudioSink, Option<&WeatherSound>),
+        Or<(With<Ambience>, With<WeatherSound>)>,
+    >,
 ) {
     let volume =
         global_volume.volume.to_linear() * AudioSettings::gain(settings.audio.ambience_volume);
-    for mut sink in &mut sinks {
+    for (mut sink, weather) in &mut sinks {
+        let volume = match weather {
+            Some(WeatherSound::Rain) => volume * clock.rain,
+            Some(WeatherSound::Snow) => volume * clock.snow,
+            None => volume,
+        };
         if sink.volume().to_linear() != volume {
             sink.set_volume(Volume::Linear(volume));
         }
@@ -533,7 +565,12 @@ mod tests {
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
         let paths = SoundEffect::ALL.map(SoundEffect::path);
         let places = AmbientSound::ALL.map(|sound| ambient_sound(sound).0);
-        for path in paths.iter().chain(&AMBIENCES).chain(&places) {
+        for path in paths
+            .iter()
+            .chain(&AMBIENCES)
+            .chain(&[RAIN, WIND])
+            .chain(&places)
+        {
             let path = assets.join(path);
             assert!(path.is_file(), "missing {}", path.display());
         }

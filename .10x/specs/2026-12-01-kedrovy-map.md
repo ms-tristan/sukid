@@ -131,6 +131,10 @@ the boiler house and in the shelter, a box of rounds in a hunter's flat.
   reaches them.
 - **Weather.** Snow didn't fall in a joined game (the client got the map before the game started);
   the haze, nearly black, is a cold grey fog now.
+- **Sky.** Brought onto main's day and night cycle: the map's own climate (a fixed winter-night
+  atmosphere, and a snowfall of its own) gave way to its `MapSky`: 23:00, snowing, kept so
+  (`frozen`), the snow staying on the ground (`permanent_snow`). The night, the haze and the flakes
+  are main's; what's under a roof stays bare and dry. Unfreeze it in the editor to let the day go by.
 - **Doors.** The gates and the blast door opened towards their user and stopped against them: a
   leaf now pushes players aside unless it would pin them to a wall.
 - **Pieces.** The buildings and street furniture are broken apart into parts (5,880, in 508

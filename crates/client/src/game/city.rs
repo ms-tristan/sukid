@@ -8,23 +8,24 @@
 
 use std::collections::HashMap;
 
-use super::atmosphere::Atmosphere;
+use super::atmosphere::ATMOSPHERE;
 use super::coronas::Corona;
 use super::glass::PaneVisual;
 use super::imported::{Imports, mesh_of};
 use super::materials::named_surfaces;
-use super::render::{Air, Lamp, Lighting, RetroMaterial, RetroWorld, bake_light};
+use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld, bake_light, shelter};
 use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
 use bevy::asset::RenderAssetUsages;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
+use sukid_shared::arena::Arena;
 use sukid_shared::city::{
     self, AmbientSound, Canvas, Element, FixtureKind, HouseKind, LampKind, Mark, Material, Model,
     PLASTERS, Paint, Shape, Swing, Water,
 };
-use sukid_shared::map::{Climate, Map};
+use sukid_shared::map::Map;
 use sukid_shared::pack::{AssetKind, MapAssets};
 use sukid_shared::terrain::{self, Terrain};
 
@@ -57,7 +58,7 @@ pub(super) fn plugin(app: &mut App) {
             forget_city.run_if(resource_exists_and_changed::<Map>),
             build_city
                 .run_if(in_state(AppState::InGame))
-                .run_if(resource_exists::<Map>)
+                .run_if(resource_exists::<Map>.and_then(resource_exists::<Arena>))
                 .run_if(models_ready),
         )
             .chain(),
@@ -241,10 +242,10 @@ fn build_city(
     gltfs: Res<Assets<Gltf>>,
     gltf_meshes: Res<Assets<GltfMesh>>,
     map: Res<Map>,
+    arena: Res<Arena>,
     assets: Option<Res<MapAssets>>,
     mut imports: ResMut<Imports>,
     mut images: ResMut<Assets<Image>>,
-    air: Res<Air>,
     marks: Res<ShowMarks>,
 ) {
     let assets = assets.as_deref().cloned().unwrap_or_default();
@@ -270,7 +271,7 @@ fn build_city(
             .iter()
             .flat_map(|(kind, h)| part_models(*kind, h, &gltfs, &gltf_meshes, &meshes))
             .collect(),
-        palette: Palette::create(&world, &textures, &mut materials, map.climate),
+        palette: Palette::create(&world, &textures, &mut materials, map.sky.permanent_snow),
         imported: HashMap::new(),
         custom_ground: HashMap::new(),
         shapes: HashMap::new(),
@@ -303,8 +304,7 @@ fn build_city(
         &mut meshes,
         &mut commands,
     );
-    let atmosphere = air.atmosphere(map.climate);
-    canvas.finish(&mut commands, &mut meshes, &atmosphere, *marks);
+    canvas.finish(&mut commands, &mut meshes, &arena, *marks);
     commands.insert_resource(CityBuilt);
 }
 
@@ -397,7 +397,7 @@ impl Palette {
         world: &RetroWorld,
         textures: &TextureLibrary,
         materials: &mut Assets<RetroMaterial>,
-        climate: Climate,
+        snowy: bool,
     ) -> Self {
         let mut s = SurfaceMaker {
             world,
@@ -430,10 +430,11 @@ impl Palette {
             tile: s.prelit(Color::WHITE, Texture::Tile),
             square: s.prelit(Color::WHITE, Texture::Cobbles),
             ground_inlay: s.prelit(srgb(0.55, 0.55, 0.58), Texture::Flagstones),
-            // Under the snow in winter.
-            road: match climate {
-                Climate::Afternoon => s.prelit(Color::WHITE, Texture::Flagstones),
-                Climate::WinterNight => s.prelit(srgb(0.9, 0.92, 0.98), Texture::Snow),
+            // Under the snow for good on a map made for it.
+            road: if snowy {
+                s.prelit(srgb(0.9, 0.92, 0.98), Texture::Snow)
+            } else {
+                s.prelit(Color::WHITE, Texture::Flagstones)
             },
             ground: terrain::Surface::BUILT_IN
                 .map(|surface| match surface {
@@ -858,7 +859,7 @@ impl CityCanvas {
         mut self,
         commands: &mut Commands,
         meshes: &mut Assets<Mesh>,
-        atmosphere: &Atmosphere,
+        arena: &Arena,
         marks: ShowMarks,
     ) {
         if marks.0 {
@@ -881,9 +882,11 @@ impl CityCanvas {
                     .zip(&batch.normals)
                     .map(|(p, n)| {
                         let (p, n) = (Vec3::from(*p), Vec3::from(*n));
-                        bake_light(atmosphere, p, n, grid.near(p))
-                            .extend(1.0)
-                            .to_array()
+                        shelter(
+                            bake_light(&ATMOSPHERE, p, n, grid.near(p)),
+                            arena.is_open_sky(p),
+                        )
+                        .to_array()
                     })
                     .collect()
             });
@@ -909,9 +912,11 @@ impl CityCanvas {
                         .zip(&batch.normals)
                         .map(|(p, n)| {
                             let (p, n) = (Vec3::from(*p), Vec3::from(*n));
-                            bake_light(atmosphere, p, n, grid.near(p))
-                                .extend(1.0)
-                                .to_array()
+                            shelter(
+                                bake_light(&ATMOSPHERE, p, n, grid.near(p)),
+                                arena.is_open_sky(p),
+                            )
+                            .to_array()
                         })
                         .collect()
                 });

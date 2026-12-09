@@ -539,7 +539,7 @@ mod tests {
         assert_eq!(again.path.as_deref(), Some(path.as_path()));
     }
 
-    /// Kedrovy holds what the town square doesn't: fixtures, clips, sounds, a climate, a terrain
+    /// Kedrovy holds what the town square doesn't: fixtures, clips, sounds, a sky, a terrain
     /// and its own textures. The editor must give back all of it.
     #[test]
     fn kedrovy_opens_and_saves_again_the_same() {

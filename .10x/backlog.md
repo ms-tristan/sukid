@@ -10,6 +10,7 @@ turbo on), over localhost: compare them with each other rather than trusting the
    (`cargo-deny`).
 2. Play with real people on other machines: how it feels, voice, a real network.
 3. Relay fewer voices (set aside for later).
+4. Dev switches the server allows (see below).
 
 ## Relay fewer voices
 
@@ -28,6 +29,16 @@ At 96 gathered and talking, frames were also over the 15.6 ms budget (p99 39 ms)
 Idea: send each listener only the 4 to 6 closest voices. The gain is not measured. It changes the
 game (some voices go unheard), and who is closest can flicker in a crowd. Worth it for 32 players
 or more with voice, mostly on a home connection.
+
+## Dev switches the server allows
+
+Idea from the day and night work (branch `feat/day-night-weather`). Fog, rain and the hour are only
+drawn: a modified client can turn them off and see farther, so they must stay cosmetic or the
+server must apply their effect (creatures' sight, or not sending far positions at all). We still
+want such switches while developing (no fog, frozen hour, forced weather), and players must not
+have them. Plan: a server flag (`--dev` / `SUKID_DEV=1`) that the server tells clients on connect;
+only then does the client offer the switches. Not done: needs a message or a field in the
+handshake, so a `PROTOCOL_REVISION` bump.
 
 ## Not planned
 

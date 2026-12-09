@@ -7,10 +7,11 @@ use std::path::Path;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::FIXTURE_SCALE;
 use sukid_shared::doors::{self, DoorStyle, Doorway};
-use sukid_shared::map::{Climate, Map};
+use sukid_shared::map::Map;
 use sukid_shared::pack::MapPack;
 use sukid_shared::player::{self, PlayerState, step};
 use sukid_shared::protocol::{Actions, PlayerInput, Position, Stance};
+use sukid_shared::sky::Weather;
 
 /// The settlement's ground, and where the block and the garages stand (see the example that
 /// generated the map), in the meters it was designed in: [`built`] says where they are.
@@ -77,7 +78,10 @@ fn near(state: &PlayerState, height: f32) -> bool {
 #[test]
 fn the_map_opens_as_a_winter_night() {
     let map = kedrovy();
-    assert_eq!(map.climate, Climate::WinterNight);
+    // At night, snowing, and kept so: a map that would load as a clear afternoon lost its sky.
+    assert!(!(0.3..0.8).contains(&map.sky.time), "{}", map.sky.time);
+    assert_eq!(map.sky.weather, Weather::Snow);
+    assert!(map.sky.frozen && map.sky.permanent_snow);
     assert!(map.elements.len() > 100);
     assert!(Arena::new(&map).doors().len() > 40);
 }

@@ -27,6 +27,7 @@ use sukid_shared::player::eye_position;
 use sukid_shared::props::{Grabbed, PropKind};
 use sukid_shared::protocol::{Actions, Health, PlayerId, PlayerInput, Position, Stance};
 use sukid_shared::ragdoll::{Corpse, Remains};
+use sukid_shared::sky::Sky;
 use sukid_shared::voice::VoiceFrame;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -110,6 +111,7 @@ impl Harness {
                 npcs,
                 map: pack.map,
                 assets: pack.assets,
+                day_seconds: sukid_shared::sky::DEFAULT_DAY_SECONDS,
             },
         });
         server.finish();
@@ -148,6 +150,7 @@ impl Harness {
         client.init_resource::<Inbox<VoiceFrame>>();
         client.init_resource::<Inbox<Explosion>>();
         client.init_resource::<Inbox<HitConfirmed>>();
+        client.init_resource::<Inbox<Sky>>();
         client.add_systems(
             Update,
             (
@@ -155,6 +158,7 @@ impl Harness {
                 collect::<VoiceFrame>,
                 collect::<Explosion>,
                 collect::<HitConfirmed>,
+                collect::<Sky>,
             ),
         );
         client.finish();
@@ -476,6 +480,11 @@ impl Harness {
             .world()
             .resource::<Inbox<Explosion>>()
             .0
+    }
+
+    /// The skies (time of day and weather) the server told a client about.
+    pub(crate) fn skies(&self, client: usize) -> &[Sky] {
+        &self.clients[client].world().resource::<Inbox<Sky>>().0
     }
 
     /// The hit confirmations a client received: the shots of its player that hurt someone.
