@@ -63,9 +63,15 @@ cats and zombies live in the city.
 - **LAN discovery.** The main menu's *Local network* section lists the servers of the local
   network, with their name and player count: click one to join it, no address to type; *Direct
   connect* takes an address. See [Playing](#playing).
+- **Day, night and weather.** A day lasts 20 minutes (`--day-minutes`): the sun crosses the sky and
+  sets, the moon takes over, the street lamps come on, and it clouds over, rains, fogs
+  over or snows now and then, with the sound of the rain or the wind. The snow whitens the ground
+  that faces up (roofs too, the less steep the whiter), then melts away once the weather turns. The
+  server keeps the clock and the weather; a map can set the time it starts at, its weather, and keep
+  them for good (a night map, a rainy one), and can keep its ground under snow for good, which never melts.
 - **Map editor.** A visual editor in its own binary: place buildings, scenery, props, items,
-  supplies and creatures from a content drawer, set where players appear, and sculpt the terrain
-  with brushes. It saves the RON map the server loads. See [Map editor](#map-editor).
+  supplies and creatures from a content drawer, set where players appear, sculpt the terrain
+  with brushes, and choose the time of day and the weather the map starts with. It saves the RON map the server loads. See [Map editor](#map-editor).
 - **PS2-era look and sound.** 448-line picture, per-vertex lighting, small palettized textures,
   low-poly models, ADPCM-crunched sounds and a chunky console-style interface.
   See [Look and sound](#look-and-sound).
@@ -278,7 +284,15 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   Gouraud shading from the same sun and lamps. The haze is computed per vertex too. No shadow maps:
   players and props cast blob shadows; lamps and the sun glow with coronas.
 - **Atmosphere.** Sky, haze, sun, ambient, lamps and the colour filter are one table of values
-  (`game/atmosphere.rs`).
+  per moment of the day (`game/atmosphere.rs`), mixed with the weather: the sun goes down, the
+  moon lights the night from the same place, lamps come on, clouds, rain, fog and snow thicken the haze (fog shrinks the view to a few dozen meters). The
+  city's baked light is the late afternoon's: the shader scales it by how much the sun and
+  ambient light (and, apart, the lamps: their share of each vertex's light is baked in its alpha)
+  differ from it, so a facade doesn't change sides with the sun. Rain is streaks and snow is flakes around the
+  camera (`game/rain.rs`), each with a loop whose volume follows it. The snow on the ground is a
+  value of the atmosphere that the shader reads (in the fog's entry): it whitens the prelit city's
+  surfaces facing up, slowly settling and melting (`SkyClock::cover`), or staying for good on a map
+  that keeps its snow.
 - **Textures** are small, tiling and limited to 256 colors, filtered bilinearly with the nearest mip
   level. The city's are projected on its surfaces by position, so its models need no UVs.
 - **Models** are low-poly: about 2,500 triangles for the character, which zombies wear in rags.
@@ -288,7 +302,7 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   cat's head, which squashes and widens under it over the GIF's ten 20 ms frames.
 - **Sound** is 22 kHz, passed through the console's 4-bit ADPCM compression, with a touch of street
   reverb on the world's sounds; footsteps play where the feet land in the walk and run clips; other players' sounds are panned from where they are, and the
-  city's ambience loops in the background. Props knock, clank or thud when they hit something:
+  city's ambience loops in the background, with the rain's and the snow's wind as loud as it rains or snows. Props knock, clank or thud when they hit something:
   the client hears it from how they move (`game/impact_sounds.rs`), the server sends nothing more.
   Creatures are heard the same way, from what they do: pigeons coo and clatter off, cats meow,
   hiss and purr under pats, zombies groan, drag their feet and snarl as they strike.
@@ -393,6 +407,10 @@ Things worth knowing:
 - **Problems** lists what a player would run into (a place to appear inside a wall, a prop under
   the ground, no ground element, a terrain that doesn't reach the map's limits). The map is checked
   on save, on open, and when asked; clicking a problem goes to it.
+- **Sky.** The Map section sets the time of day and the weather the server starts with, shown in
+  the view as they will be (the rain's streaks and the snow's flakes are only drawn in the game, but the white ground is), and whether to keep
+  them, and the snow on the ground for good (a map made for the snow): otherwise the day goes by and the weather changes from there. A map written before skies
+  existed starts in the late afternoon.
 - **Creatures** placed on the map stand where it says when the server starts, besides those the
   server's population adds (`--npcs zombie=0,cat=0,pigeon=0` leaves only yours). Nothing replaces
   them when they die.
@@ -410,6 +428,7 @@ Things worth knowing:
 | `--max-players` | `SUKID_MAX_PLAYERS` | `32` | Maximum number of connected players |
 | `--name` | `SUKID_NAME` | `Sukid server` | Name shown in clients' LAN server list (32 bytes at most) |
 | `--no-lan` | `SUKID_NO_LAN` | off | Don't answer LAN discovery probes |
+| `--day-minutes` | `SUKID_DAY_MINUTES` | `20` | How long a day lasts, from one noon to the next (0.1 to 1440); a map that keeps its sky ignores it |
 | `--npcs` | `SUKID_NPCS` | 18 pigeons, 6 cats, 4 zombies | Creatures of the city, changing the default: `kind=count` pairs, such as `zombie=0,cat=10` |
 | `--map` | `SUKID_MAP` | the town square | A map file (`.sukmap` pack, or RON: see `crates/shared/maps/`): clients receive it when they join |
 | — | `SUKID_PRIVATE_KEY` | random per process | 64 hex characters, shared with a token backend |
@@ -524,6 +543,7 @@ crates/
 │   ├── pickups.rs    supplies lying around: ammunition and first aid
 │   ├── explosions.rs blasts of the red barrels: reach, damage, the message telling clients
 │   ├── hits.rs       the message telling a shooter that a shot hurt someone (the hitmarker)
+│   ├── sky.rs        the time of day and the weather, and the map's starting sky
 │   ├── inventory.rs  hotbar slots and what they contain, rounds carried
 │   ├── npc.rs        kinds of creatures (body, health, looks), what they do, finding them on a line
 │   ├── life.rs       alive or dead, causes of death, how much falls and impacts hurt
@@ -559,6 +579,7 @@ crates/
 │   ├── items.rs      picking up and throwing items, taking supplies
 │   ├── explosions.rs barrels going off, one setting off the next, props blown away
 │   ├── restock.rs    supplies and barrels used up come back where they were
+│   ├── sky.rs        the clock and the weather, told to clients when they join and now and then
 │   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, blasts, first aid,
 │   │                 deaths and respawns
 │   ├── npcs/         creatures: senses, behaviors (pigeon, cat, zombie), locomotion, population,
@@ -610,7 +631,7 @@ crates/
     │                 petting), props and held items (posed arms, reloads), bodies of the dead,
     │                 wounds, hitmarker, effects (gunfire, explosions), decals, death screen, camera, aiming,
     │                 input, HUD, ammunition counter, player list, item wheel, vibrations, hands
-    │                 holding ledges (grips), rendering (render, textures, atmosphere, coronas,
+    │                 holding ledges (grips), rendering (render, textures, atmosphere, rain, coronas,
     │                 blob shadows), impact sounds, name tags, chat, emotes and gestures, voice
     │                 (microphone, playback)
     └── assets/
@@ -676,6 +697,10 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
 - **Hit confirmations.** A shot that hurts a player or a creature is told to the shooter alone
   (`HitConfirmed`, on the same channel as explosions), for the client to show the hitmarker: the
   target's health shows up later and says nothing of who caused it.
+- **Sky.** The server owns the time of day and the weather. It tells every client (`Sky`, reliable,
+  on the explosions' channel) when it joins, when the weather changes and every 15 s; in between,
+  each client runs the clock by itself, which costs no bandwidth. The map's starting sky and
+  whether it stays frozen travel with the map.
 - **Latencies.** The server writes how long each client's messages take to come back (`Latency`),
   every 2 s, for the list of players.
 - **Aiming.** The crosshair belongs to the client's camera. Inputs only carry the direction from the

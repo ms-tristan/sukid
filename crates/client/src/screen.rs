@@ -13,7 +13,7 @@
 //! whatever the window's size: it's as big on screen as it was on a TV. As it isn't drawn in the
 //! window, the mouse reaches it through a virtual pointer (see [`drive_interface_pointer`]).
 
-use crate::game::atmosphere::ATMOSPHERE;
+use crate::game::atmosphere::{ATMOSPHERE, Atmosphere};
 use crate::settings::{Resolution, ScreenFilter, Settings};
 use bevy::camera::{ImageRenderTarget, NormalizedRenderTarget, RenderTarget};
 use bevy::input::ButtonState;
@@ -214,6 +214,7 @@ fn spawn_screen(
 fn fit_pictures(
     settings: Res<Settings>,
     effects: Res<ScreenEffects>,
+    atmosphere: Res<Atmosphere>,
     window: Single<&Window, With<PrimaryWindow>>,
     mut pictures: ResMut<Pictures>,
     mut interface_camera: Single<&mut RenderTarget, With<InterfaceCamera>>,
@@ -243,6 +244,7 @@ fn fit_pictures(
             || material.show_world != u32::from(show_world)
             || material.death != effects.death
             || material.hurt != effects.hurt
+            || material.colour_filter != atmosphere.colour_filter
     });
     // Only touched when it changes: a modified material is sent to the GPU again.
     if changed && let Some(mut material) = materials.get_mut(&screen.0) {
@@ -253,6 +255,7 @@ fn fit_pictures(
         material.show_world = u32::from(show_world);
         material.death = effects.death;
         material.hurt = effects.hurt;
+        material.colour_filter = atmosphere.colour_filter;
     }
 }
 
@@ -374,6 +377,7 @@ mod tests {
             .init_resource::<Assets<ScreenMaterial>>()
             .init_resource::<Settings>()
             .init_resource::<ScreenEffects>()
+            .init_resource::<Atmosphere>()
             .init_resource::<bevy::picking::pointer::PointerMap>()
             .add_systems(Startup, spawn_screen)
             .add_systems(Update, fit_pictures);
