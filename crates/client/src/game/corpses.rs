@@ -219,7 +219,8 @@ fn pose_bodies(
     parts: Query<(&Corpse, &PropKind, &Position, &Orientation)>,
     // Interpolation writes `Position` every frame: a part's transform only changes when it moves.
     moved: Query<&Corpse, (With<PropKind>, Changed<Transform>)>,
-    mut transforms: Query<&mut Transform>,
+    // The bones: never parts, which `moved` reads.
+    mut transforms: Query<&mut Transform, Without<Corpse>>,
 ) {
     let mut posed: HashSet<u32> = moved.iter().map(|corpse| corpse.id).collect();
     posed.extend(
