@@ -46,7 +46,7 @@ cats and zombies live in the city.
   barrel. Boxes of rounds and first aid kits lie around, and come back after being taken.
 - **Damage and death.** Items hurt players (shots are lag-compensated), so do long falls, heavy
   props falling on them, red barrels, which go off when shot and set each other off, and rivers,
-  whose current takes whoever wades in too deep. Whoever is hurt bleeds, with a wet thud: a hit never goes unnoticed. The dead leave a ragdoll that stays in the world as a prop, see their
+  whose current takes whoever wades in too deep. Whoever is hurt bleeds, with a wet thud: a hit never goes unnoticed. The dead leave a ragdoll that stays in the world as a prop (the 24 latest), see their
   death on a fading screen, and come back at a spawn point after five seconds. A shot that hurts
   someone shows a hitmarker round the crosshair (red for the shot that kills).
 - **Slides and climbs.** Crouching while running slides on, feet first, with a low hitbox; steep
@@ -121,13 +121,14 @@ Requirements:
 Then, from the repository root:
 
 ```sh
-cargo run -p sukid_server     # listens on 0.0.0.0:7777
-cargo run -p sukid_client     # opens the menu: enter your name, then pick a server or type its address
-cargo run -p sukid_editor     # the map editor (see "Map editor"); not needed to play
+cargo run --release -p sukid_server     # listens on 0.0.0.0:7777
+cargo run --release -p sukid_client     # opens the menu: enter your name, then pick a server or type its address
+cargo run --release -p sukid_editor     # the map editor (see "Map editor"); not needed to play
 ```
 
 Start several clients to see each other (on the same network, the server shows up in the menu's
-*Local network* section). The first build compiles Bevy and takes a few minutes.
+*Local network* section). The first build compiles Bevy and takes a few minutes. Play the release
+build: without `--release` our own crates are barely optimized, which is meant for iterating.
 
 ## Playing
 
@@ -859,7 +860,8 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   pigeon), simulated on the server and interpolated like the others; the client drives the
   character's bones with a human one, and draws an animal's parts where they are. The joints and the ground
   never quite agree, so the server puts a body to sleep once it stops moving: at rest, bodies cost
-  neither simulation nor bandwidth. They stay for good, which adds up in a long session.
+  neither simulation nor bandwidth. Past 24 bodies the oldest goes (never one whose dead player
+  still looks at it): kept for good, they slowed the server and the clients in a long session.
 
 ## Security
 

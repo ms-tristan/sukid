@@ -40,6 +40,23 @@ have them. Plan: a server flag (`--dev` / `SUKID_DEV=1`) that the server tells c
 only then does the client offer the switches. Not done: needs a message or a field in the
 handshake, so a `PROTOCOL_REVISION` bump.
 
+## Performance, after the first optimization pass
+
+The pass of December 2026 (branch `perf/optimization-pass`) took the easy wins: release profile
+and dependencies without debug assertions (wgpu validation), at most 24 bodies, obstacles gathered
+once per step, no input written during rollbacks, unchanged transforms left alone, shared character
+materials. Left for later, each a bigger change, none measured:
+
+- Send owner-only state (`HorizontalVelocity`, `VerticalVelocity`, `JumpTiming`, `Trigger`) to its
+  owner only, then distance-based interest management.
+- A bindless `RetroMaterial`: the city's batches are one draw per material and zone.
+- Rain and snow as one mesh animated in the shader instead of 1,700 entities.
+- Per-cell lamp lists for `retro.wesl`'s dynamic lighting (it loops over every lamp per vertex).
+- Draw-distance culling of the city's zones: the haze stops at 90 %, so far scenery still shows
+  and an abrupt cut would be seen.
+- Avian's `parallel` feature on the server, and fewer substeps, once measured with the ragdoll tests.
+- Quantized `Heading` and `Orientation`.
+
 ## Not planned
 
 - Attacks from many addresses (8 are enough to hold every token handshake) and heavy UDP floods

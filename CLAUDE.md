@@ -25,6 +25,7 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
 ```sh
 cargo run -p sukid_server                     # 0.0.0.0:7777, UDP game + TCP tokens
 cargo run -p sukid_client                     # menu; `-- --connect` joins 127.0.0.1:7777
+cargo run --release -p sukid_client           # judge FPS only on a release build
 cargo run -p sukid_editor                     # map editor; `-- <map>` opens a .sukmap or .ron map
 cargo run -p sukid_server -- --map crates/shared/maps/kedrovy.sukmap   # the winter map
 cargo run -p sukid_client --example photo -- <map> <shots.ron> <dir>  # look at a map, no input

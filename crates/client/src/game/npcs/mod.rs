@@ -126,8 +126,13 @@ fn sync_transforms(
         (With<NpcVisuals>, Or<(Changed<Position>, Changed<Heading>)>),
     >,
 ) {
+    // Interpolation writes the state on every frame, even of creatures standing still: only a
+    // real change is propagated to their (skinned) models.
     for (position, heading, mut transform) in &mut creatures {
-        transform.translation = position.0;
-        transform.rotation = heading.to_quat();
+        transform.set_if_neq(
+            Transform::from_translation(position.0)
+                .with_rotation(heading.to_quat())
+                .with_scale(transform.scale),
+        );
     }
 }

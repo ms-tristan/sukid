@@ -21,7 +21,7 @@ use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 use core::f32::consts::PI;
 use core::time::Duration;
 use lightyear::prelude::{Controlled, FrameInterpolate, PeerId, Predicted};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use sukid_shared::arena::Arena;
 use sukid_shared::config::TICK_DURATION;
 use sukid_shared::life::Life;
@@ -122,6 +122,14 @@ impl Outfit {
         match remains {
             Remains::Player(peer) => Self::Player(player_color(peer)),
             Remains::Npc(npc) => Self::Zombie(npc.variant),
+        }
+    }
+
+    /// Tells outfits apart as a key: a `Color` can't be one.
+    fn key(self) -> (u8, [u8; 4]) {
+        match self {
+            Self::Player(cape) => (0, cape.to_srgba().to_u8_array()),
+            Self::Zombie(variant) => (1, [variant, 0, 0, 0]),
         }
     }
 
@@ -329,6 +337,7 @@ pub(super) struct GestureBones {
 pub(super) type LocalPlayer = (With<PlayerVisuals>, With<Controlled>);
 
 pub(super) fn plugin(app: &mut App) {
+    app.init_resource::<Looks>();
     app.add_systems(Startup, load_character);
     app.add_systems(
         Update,
@@ -515,7 +524,13 @@ pub(super) struct Wardrobe<'w, 's> {
     standard_materials: Res<'w, Assets<StandardMaterial>>,
     world: Res<'w, RetroWorld>,
     materials: ResMut<'w, Assets<RetroMaterial>>,
+    looks: ResMut<'w, Looks>,
 }
+
+/// The materials of the characters' zones, by outfit and zone: those dressed alike (zombies, the
+/// bodies of the dead) share them. Each would otherwise be a new asset, drawn on its own.
+#[derive(Resource, Default)]
+pub(super) struct Looks(HashMap<((u8, [u8; 4]), String), Handle<RetroMaterial>>);
 
 impl Wardrobe<'_, '_> {
     /// Dresses the model spawned under `model`. Returns its meshes.
@@ -525,30 +540,43 @@ impl Wardrobe<'_, '_> {
             let Ok(zone) = self.zones.get(entity) else {
                 continue;
             };
-            let material = if matches!(zone.0.as_str(), "eyes" | "mouth") {
-                // The face keeps its drawing, cut out along its transparency.
-                let face = self
-                    .drawn
-                    .get(entity)
-                    .ok()
-                    .and_then(|face| self.standard_materials.get(face));
-                let drawing = LinearRgba::from(face.map_or(Color::WHITE, |face| face.base_color));
-                let tint = LinearRgba::from(outfit.face()).to_vec4() * drawing.to_vec4();
-                self.world
-                    .material(LinearRgba::from_vec4(tint).into(), Lighting::Dynamic)
-                    .with_texture(face.and_then(|face| face.base_color_texture.clone()))
-                    .with_alpha_mode(AlphaMode::Mask(0.5))
-            } else {
-                self.world
-                    .material(outfit.color(&zone.0), Lighting::Dynamic)
+            let key = (outfit.key(), zone.0.clone());
+            let handle = match self.looks.0.get(&key) {
+                Some(handle) => handle.clone(),
+                None => {
+                    let look = self.look(entity, &zone.0, outfit);
+                    let handle = self.materials.add(look);
+                    self.looks.0.insert(key, handle.clone());
+                    handle
+                }
             };
             commands
                 .entity(entity)
                 .remove::<MeshMaterial3d<StandardMaterial>>()
-                .insert(MeshMaterial3d(self.materials.add(material)));
+                .insert(MeshMaterial3d(handle));
             meshes.push(entity);
         }
         meshes
+    }
+
+    /// The material of the mesh `entity`, a `zone` of the model, in `outfit`.
+    fn look(&self, entity: Entity, zone: &str, outfit: Outfit) -> RetroMaterial {
+        if matches!(zone, "eyes" | "mouth") {
+            // The face keeps its drawing, cut out along its transparency.
+            let face = self
+                .drawn
+                .get(entity)
+                .ok()
+                .and_then(|face| self.standard_materials.get(face));
+            let drawing = LinearRgba::from(face.map_or(Color::WHITE, |face| face.base_color));
+            let tint = LinearRgba::from(outfit.face()).to_vec4() * drawing.to_vec4();
+            self.world
+                .material(LinearRgba::from_vec4(tint).into(), Lighting::Dynamic)
+                .with_texture(face.and_then(|face| face.base_color_texture.clone()))
+                .with_alpha_mode(AlphaMode::Mask(0.5))
+        } else {
+            self.world.material(outfit.color(zone), Lighting::Dynamic)
+        }
     }
 }
 

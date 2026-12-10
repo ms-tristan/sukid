@@ -14,7 +14,7 @@ use bevy::math::{Affine3A, Isometry3d};
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 use core::f32::consts::PI;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Orientation, Position};
 use sukid_shared::ragdoll::{BodyPart, Corpse, HumanPart, Skeleton};
@@ -105,8 +105,9 @@ fn despawn_models(
     parts: Query<&Corpse, With<PropKind>>,
     mut commands: Commands,
 ) {
+    let shown: HashSet<u32> = parts.iter().map(|part| part.id).collect();
     for (model, CorpseModel(corpse)) in &models {
-        if !parts.iter().any(|part| part.id == corpse.id) {
+        if !shown.contains(&corpse.id) {
             commands.entity(model).despawn();
         }
     }
@@ -211,20 +212,34 @@ fn isometry_affine(isometry: Isometry3d) -> Affine3A {
     Affine3A::from_rotation_translation(isometry.rotation, isometry.translation.into())
 }
 
-/// Puts the bones of every body where its parts are.
+/// Puts the bones of every body where its parts are. Only bodies that moved, or were just rigged:
+/// those lying still (most of them) cost nothing.
 fn pose_bodies(
-    rigs: Query<(&CorpseModel, &CorpseRig)>,
+    rigs: Query<(&CorpseModel, &CorpseRig, Ref<CorpseRig>)>,
     parts: Query<(&Corpse, &PropKind, &Position, &Orientation)>,
+    // Interpolation writes `Position` every frame: a part's transform only changes when it moves.
+    moved: Query<&Corpse, (With<PropKind>, Changed<Transform>)>,
     mut transforms: Query<&mut Transform>,
 ) {
+    let mut posed: HashSet<u32> = moved.iter().map(|corpse| corpse.id).collect();
+    posed.extend(
+        rigs.iter()
+            .filter(|(.., rig)| rig.is_added())
+            .map(|(CorpseModel(corpse), ..)| corpse.id),
+    );
+    if posed.is_empty() {
+        return;
+    }
     let mut poses: HashMap<u32, HashMap<HumanPart, Affine3A>> = HashMap::new();
     for (corpse, kind, position, orientation) in &parts {
-        if let PropKind::Body(BodyPart::Human(part)) = kind {
+        if let PropKind::Body(BodyPart::Human(part)) = kind
+            && posed.contains(&corpse.id)
+        {
             let pose = Affine3A::from_rotation_translation(orientation.0, position.0);
             poses.entry(corpse.id).or_default().insert(*part, pose);
         }
     }
-    for (CorpseModel(corpse), rig) in &rigs {
+    for (CorpseModel(corpse), rig, _) in &rigs {
         let Some(poses) = poses.get(&corpse.id) else {
             continue;
         };
