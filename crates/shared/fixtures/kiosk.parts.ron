@@ -1,0 +1,30 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    groups: [
+    ],
+    parts: [
+        (group: 0, at: (0.0, 0.6325, 0.0), yaw: 0.0, shape: Box(size: (2.53, 1.265, 2.07), material: metal_blue, solid: true)),
+        (group: 0, at: (-1.2305, 1.3225, 0.0), yaw: 0.0, shape: Box(size: (0.069, 0.0575, 2.07), material: metal_blue)),
+        (group: 0, at: (-1.2305, 1.84, 0.0), yaw: 0.0, shape: Box(size: (0.069, 0.0575, 2.07), material: metal_blue)),
+        (group: 0, at: (-1.2305, 2.3575, 0.0), yaw: 0.0, shape: Box(size: (0.069, 0.0575, 2.07), material: metal_blue)),
+        (group: 0, at: (1.2305, 1.3225, 0.0), yaw: 0.0, shape: Box(size: (0.069, 0.0575, 2.07), material: metal_blue)),
+        (group: 0, at: (1.2305, 1.84, 0.0), yaw: 0.0, shape: Box(size: (0.069, 0.0575, 2.07), material: metal_blue)),
+        (group: 0, at: (1.2305, 2.3575, 0.0), yaw: 0.0, shape: Box(size: (0.069, 0.0575, 2.07), material: metal_blue)),
+        (group: 0, at: (0.0, 1.8975, 0.0), yaw: 0.0, shape: Box(size: (2.484, 1.265, 2.024), material: glass_clear, faces: (bottom: Hidden, top: Hidden))),
+        (group: 0, at: (0.0, 1.8975, 0.0), yaw: 0.0, shape: Collider(size: (2.53, 1.265, 2.07))),
+        (group: 0, at: (-0.9775, 1.61, 0.897), yaw: 0.0, shape: Box(size: (0.253, 0.345, 0.0115), material: paint_cream)),
+        (group: 0, at: (-0.6555, 1.61, 0.897), yaw: 0.0, shape: Box(size: (0.253, 0.345, 0.0115), material: metal_red)),
+        (group: 0, at: (-0.3335, 1.61, 0.897), yaw: 0.0, shape: Box(size: (0.253, 0.345, 0.0115), material: paper)),
+        (group: 0, at: (-0.0115, 1.61, 0.897), yaw: 0.0, shape: Box(size: (0.253, 0.345, 0.0115), material: metal_red)),
+        (group: 0, at: (0.3105, 1.61, 0.897), yaw: 0.0, shape: Box(size: (0.253, 0.345, 0.0115), material: metal_red)),
+        (group: 0, at: (0.6325, 1.61, 0.897), yaw: 0.0, shape: Box(size: (0.253, 0.345, 0.0115), material: paint_blue)),
+        (group: 0, at: (0.9545, 1.61, 0.897), yaw: 0.0, shape: Box(size: (0.253, 0.345, 0.0115), material: paper)),
+        (group: 0, at: (0.0, 2.645, 0.0), yaw: 0.0, shape: Box(size: (2.875, 0.23, 2.415), material: metal_blue, solid: true)),
+        (group: 0, at: (0.0, 2.7945, 0.0), yaw: 0.0, shape: Box(size: (2.76, 0.069, 2.3), material: snow, faces: (bottom: Hidden))),
+        (group: 0, at: (0.0, 2.99, 1.15), yaw: 0.0, shape: Box(size: (2.76, 0.368, 0.046), material: paint_white)),
+        (group: 0, at: (0.001, 2.9691, 1.181), yaw: 0.0, shape: Model(fixture: Kiosk, index: 0, size: (1.3718, 0.146, 0.0011))),
+        (group: 0, at: (0.0, 2.507, 1.219), yaw: 0.0, shape: Box(size: (0.345, 0.046, 0.046), material: bulb)),
+        (group: 0, at: (0.0, 2.415, 1.61), yaw: 0.0, shape: Lamp(kind: Tube, intensity: 60000.0, range: 4.6)),
+        (group: 0, at: (0.0, 3.22, 0.0), yaw: 0.0, shape: Perch),
+    ],
+)

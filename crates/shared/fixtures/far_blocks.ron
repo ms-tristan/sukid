@@ -1,0 +1,19 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    min: (-34.5019, 0.0, -19.5705),
+    max: (142.0374, 31.6825, 7.6402),
+    solids: [
+    ],
+    clips: [
+    ],
+    slopes: [
+    ],
+    lamps: [
+    ],
+    doors: [
+    ],
+    perches: [
+    ],
+    sounds: [
+    ],
+)

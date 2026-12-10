@@ -134,6 +134,14 @@ mod tests {
     }
 
     #[test]
+    fn kedrovy_has_no_problems() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../shared/maps/kedrovy.sukmap");
+        let document = Document::open(&path).unwrap();
+        assert_eq!(check(&document), Vec::new());
+    }
+
+    #[test]
     fn a_map_the_rules_refuse_is_an_error() {
         let mut map = blank();
         map.spawns.clear();

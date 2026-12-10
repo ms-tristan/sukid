@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use core::f32::consts::PI;
 use lightyear::prelude::MessageReceiver;
 use lightyear::prelude::client::Client;
+use sukid_shared::city::LampKind;
 use sukid_shared::sky::{Sky, Weather};
 
 /// How often the atmosphere is recomputed, in seconds: the day is slow enough for it not to show,
@@ -149,6 +150,18 @@ impl Atmosphere {
             snow_cover: cover,
             ..*self
         }
+    }
+}
+
+/// The color of a lamp of this kind, at the reference moment: what a surface right under it
+/// receives. Scaled by [`Atmosphere::lamp_gain`] at other times.
+pub(crate) fn lamp_color(kind: LampKind) -> LinearRgba {
+    match kind {
+        LampKind::Lantern => ATMOSPHERE.lamp,
+        LampKind::Sodium => LinearRgba::rgb(1.35, 0.66, 0.2),
+        LampKind::Bulb => LinearRgba::rgb(1.15, 0.84, 0.5),
+        LampKind::Tube => LinearRgba::rgb(0.78, 0.96, 0.98),
+        LampKind::Flame => LinearRgba::rgb(1.45, 0.55, 0.14),
     }
 }
 

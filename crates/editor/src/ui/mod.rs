@@ -8,6 +8,7 @@ mod dialogs;
 mod drawer;
 mod icons;
 mod inspector;
+mod part_fields;
 mod status;
 mod theme;
 mod toolbar;

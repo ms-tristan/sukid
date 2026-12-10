@@ -7,8 +7,9 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
 
 - `crates/shared` (`sukid_shared`): everything both sides must agree on: protocol, movement
   rules (`player::step`, with `jump`, `slide` and `climb`), props, items (guns, rounds, reloads),
-  inventory, supplies (`pickups`), explosions, creatures (`npc`), ragdoll skeletons, the map
-  (`map`, files in `maps/`) and its `arena`, auth wire format, constants.
+  inventory, supplies (`pickups`), explosions, creatures (`npc`), ragdoll skeletons, doors, glass,
+  vehicles, the map (`map`, files in `maps/`) and its `arena`, the fixtures' layouts and parts
+  (`fixtures/`), auth wire format, constants.
 - `crates/server` (`sukid_server`): headless authoritative server. Library + small `main.rs`.
 - `crates/client` (`sukid_client`): game client (menus, rendering, audio, HUD). Library + small
   `main.rs`. `ClientNetworkPlugin` runs headless, which the end-to-end test uses.
@@ -25,6 +26,10 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
 cargo run -p sukid_server                     # 0.0.0.0:7777, UDP game + TCP tokens
 cargo run -p sukid_client                     # menu; `-- --connect` joins 127.0.0.1:7777
 cargo run -p sukid_editor                     # map editor; `-- <map>` opens a .sukmap or .ron map
+cargo run -p sukid_server -- --map crates/shared/maps/kedrovy.sukmap   # the winter map
+cargo run -p sukid_client --example photo -- <map> <shots.ron> <dir>  # look at a map, no input
+cargo run -p sukid_shared --example break_apart -- <map> [kinds]      # fixtures into parts
+blender -b --factory-startup --python tools/blender/fixtures/build.py [-- names]  # fixtures
 cargo test --workspace                        # unit + end-to-end (real sockets on localhost)
 cargo test -p sukid_client --test end_to_end  # end-to-end only
 cargo clippy --workspace --all-targets -- -D warnings
@@ -79,7 +84,8 @@ README).
   never loads its own.
 - **The editor is an interface, not a rules engine.** A new kind of prop, item, creature or element
   gets its card in `crates/editor/src/catalog.rs` (and a pictogram in `ui/icons.rs` if it isn't a
-  prop or a creature), and an element its `footprint.rs` entry. What can't be moved, turned or
+  prop or a creature), and an element its `footprint.rs` entry; a new `PartShape` its fields in
+  `ui/part_fields.rs` (and a `PartCard` if it is placed by hand). What can't be moved, turned or
   scaled says why (`gizmo::limitation`). Things are named by stable `Id`s (`document/identity.rs`), never by their place in a list: the
   ids live with the lists and in the undo history. The selection is a set (`state::Selected`: the last one
   chosen is the primary): anything acting on it takes a slice, and `document/group.rs` does to
@@ -87,6 +93,35 @@ README).
   gizmo `drag`, camera math, brushes, picking, `validate`); the panels in `ui/` only draw. Letter
   shortcuts use logical keys (`ButtonInput<Key>`, see `interaction::letter`) so AZERTY works; keep
   every `.rs` file under 1,000 lines.
+- **Fixtures are one source.** A building or piece of furniture of the game is a Blender script in
+  `tools/blender/fixtures/models/` (the kit `kit.py`, walls/stairs in `arch.py`): the same call
+  draws a box and writes its collider, so never hand-copy collider sizes from a model. The script
+  writes the `.glb` (client) and the layout `.ron` (shared), and the same piece by piece
+  (`pieces.py`: `<name>.parts.ron`, `<name>.parts.glb`): commit them all, rebuild after a change.
+  The scripts keep design numbers; the kit builds everything `SCALE` (1.15) times bigger, and
+  `city::FIXTURE_SCALE` (the doors' leaves, vehicles, Kedrovy's generator) must say the same. A
+  placed fixture doesn't scale. Stairs are walked as a `Solid::Slope` (treads shallower than a
+  body's radius would catch it); doors, lamps, sounds and clips come from the layout too.
+- **Maps are made of parts.** A fixture broken apart (`Fixture::broken_apart`, the editor's *Break
+  apart*, `examples/break_apart.rs`) becomes `Element::Part`s: absolute positions (not lifted to
+  the ground), groups by path in `Map::groups`. They're data, not entities: the server bakes their
+  colliders into the city's, the client merges what they draw into the scenery's batches (glass,
+  water and swings apart). A box of a glass `Material` is a pane that breaks; water drowns. Keep the
+  test that a fixture broken apart builds the same colliders, doors, lamps and sounds as whole.
+- **Doors** are server entities (`server/doors.rs`) indexed by the arena's doorways; they're
+  obstacles of every body's movement (players and creatures) and stop shots. Using one is the
+  pick-up press (`doors::used`; nearest of an item and a door wins). Locked doors never swing; a
+  swinging leaf stops at creatures and at players it would pin to a wall, and pushes other players.
+- **Glass, water and vehicles are the server's.** Broken panes are one replicated `BrokenPanes` on
+  one entity (`server/glass.rs`): a broken window stays as solid as its wall, so prediction never
+  depends on it. Drowning is a death of `combat.rs`. A vehicle's wear is the server's (`Wear`);
+  it goes off through `explosions::detonate`, as barrels do, and stays `Wrecked`. Swings are the
+  clients' alone (no rule depends on them).
+- **Underground needs a raised ground.** Nothing is below y = 0: Kedrovy stands on a 3.5 m datum
+  and digs its shelter and pits below it, every dug slope hidden under a floor or in solid earth
+  (see the garages' and the tunnel's docstrings for what the terrain under them must be).
+- **Bodies stop at ceilings** (`Arena::ceiling`), and a crouching or sliding player stays down
+  where a standing body has no room (`player::has_room`). Clips stop bodies only.
 - New replicated state: component in `shared/src/protocol.rs`, registered with `replicate` (and
   `predict` if the client simulates it). New props/items/creatures: see "Extending" in the README.
 - **Creatures placed by the map** (`Map::creatures`) are spawned once by the server at start
@@ -111,9 +146,11 @@ and sound" in the README.
   systems nor alpha animation per entity.
 - **Time of day:** the static city is baked once for `ATMOSPHERE` (the late afternoon, `START_TIME`).
   Other moments scale that light in the shader (`prelit_scale`): the vertex alpha holds the lamps'
-  share of it, so keep it when changing `bake_light`. The weather is the server's (`Sky` message).
-  Snow on the ground is `Atmosphere::snow_cover`, which the shader reads (in the fog's entry of
-  `world`) to whiten the prelit surfaces facing up; a map's `permanent_snow` keeps it for good.
+  share of it, plus 2 under a roof (`render::shelter`), so keep both when changing `bake_light`.
+  The weather is the server's (`Sky` message). Snow on the ground is `Atmosphere::snow_cover`,
+  which the shader reads (in the fog's entry of `world`) to whiten the prelit surfaces facing up in
+  the open; a map's `permanent_snow` keeps it for good. Rain and snow don't fall under a roof
+  (`Arena::is_open_sky`).
 - **Shadows are blobs** (`BlobShadow` on whatever moves), lamps and the sun get coronas
   (`Corona`). New lamps go through `Canvas::light`: they're baked and lit from there.
 - **Colors and light come from `game/atmosphere.rs`.** Tune the sky, haze, sun, ambient, lamps
@@ -193,6 +230,13 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
 - `tools/generate_textures.py`: regenerates the PNG files in `crates/client/assets/textures`.
 - `tools/generate_button_font.py`: regenerates `SukidButtons.ttf`, the gamepad symbols. Text that
   names gamepad buttons is written through `ui::GlyphText`.
+- `tools/blender/fixtures/`: builds the fixtures and the doors' leaves (see the rule above).
+- `crates/shared/examples/kedrovy.rs`: laid Kedrovy out once, before it was broken apart and its
+  river, swings and vehicles were added; the editor is its source since.
+  `crates/shared/tests/kedrovy.rs` checks it as players meet it (spawns, props, doors' swings,
+  the stairwell, the way into the shelter, every door used from both sides, the river taking who
+  wades in before the map's edge): run it after editing the map.
+- `tools/generate_textures.py` also writes Kedrovy's ground textures (`maps/kedrovy_assets/`).
 - `tools/blender/lowpoly_character.py`: lightens the character (`blender -b --python ...`).
 - `tools/blender/crouch_clips.py`: adds the crouching clips to the character (run it after the
   low-poly script).

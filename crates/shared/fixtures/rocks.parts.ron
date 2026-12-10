@@ -1,0 +1,19 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    groups: [
+    ],
+    parts: [
+        (group: 0, at: (1.001, 0.5769, 1.0184), yaw: 2.8274, shape: Box(size: (2.4997, 1.7306, 1.9229), material: rock, tilt: (0.1439, 0.2534))),
+        (group: 0, at: (1.001, 1.3845, 1.0184), yaw: 0.087, shape: Box(size: (1.9229, 0.115, 1.5383), material: snow)),
+        (group: 0, at: (1.001, 0.673, 1.0184), yaw: 0.0, shape: Collider(size: (1.9229, 1.346, 1.5383))),
+        (group: 0, at: (1.8355, 0.5009, 0.514), yaw: 2.7027, shape: Box(size: (2.1705, 1.5027, 1.6697), material: rock, tilt: (-0.2321, -0.0186))),
+        (group: 0, at: (1.8355, 1.2021, 0.514), yaw: 0.7397, shape: Box(size: (1.6697, 0.115, 1.3357), material: snow)),
+        (group: 0, at: (1.8355, 0.5844, 0.514), yaw: 0.0, shape: Collider(size: (1.6697, 1.1688, 1.3357))),
+        (group: 0, at: (0.3061, 0.5386, -1.6798), yaw: 0.6502, shape: Box(size: (2.3341, 1.6159, 1.7955), material: rock, tilt: (-0.1323, 0.2498))),
+        (group: 0, at: (0.3061, 1.2927, -1.6798), yaw: 2.2972, shape: Box(size: (1.7955, 0.115, 1.4364), material: snow)),
+        (group: 0, at: (0.3061, 0.6284, -1.6798), yaw: 0.0, shape: Collider(size: (1.7955, 1.2568, 1.4364))),
+        (group: 0, at: (1.2302, 0.3531, -1.2463), yaw: 1.8524, shape: Box(size: (1.5301, 1.0593, 1.177), material: rock, tilt: (-0.224, -0.2989))),
+        (group: 0, at: (1.2302, 0.8474, -1.2463), yaw: 2.6142, shape: Box(size: (1.177, 0.115, 0.9416), material: snow)),
+        (group: 0, at: (1.2302, 0.4119, -1.2463), yaw: 0.0, shape: Collider(size: (1.177, 0.8239, 0.9416))),
+    ],
+)

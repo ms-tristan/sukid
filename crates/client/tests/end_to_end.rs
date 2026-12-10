@@ -12,6 +12,8 @@ mod assets;
 mod combat;
 #[path = "end_to_end/creatures.rs"]
 mod creatures;
+#[path = "end_to_end/doors.rs"]
+mod doors;
 #[path = "end_to_end/items.rs"]
 mod items;
 #[path = "end_to_end/movement.rs"]

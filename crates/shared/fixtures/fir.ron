@@ -1,0 +1,20 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    min: (-1.9143, 0.0, -1.9878),
+    max: (2.0665, 8.05, 2.0416),
+    solids: [
+        (center: (0.0, 1.15, 0.0), size: (0.575, 2.3, 0.575), yaw: 0.0),
+    ],
+    clips: [
+    ],
+    slopes: [
+    ],
+    lamps: [
+    ],
+    doors: [
+    ],
+    perches: [
+    ],
+    sounds: [
+    ],
+)

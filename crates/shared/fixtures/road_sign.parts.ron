@@ -1,0 +1,15 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    groups: [
+    ],
+    parts: [
+        (group: 0, at: (0.0, 1.4375, 0.0), yaw: 0.0, shape: Box(size: (0.0805, 2.875, 0.0805), material: metal_grey)),
+        (group: 0, at: (0.0, 1.4375, 0.0), yaw: 0.0, shape: Collider(size: (0.115, 2.875, 0.115))),
+        (group: 0, at: (0.0, 2.53, 0.046), yaw: 0.0, shape: Box(size: (0.69, 0.69, 0.0115), material: metal_red, faces: (north: Hidden))),
+        (group: 0, at: (0.0, 2.53, 0.0529), yaw: 0.0, shape: Box(size: (0.529, 0.529, 0.0115), material: paint_white, faces: (north: Hidden))),
+        (group: 0, at: (-0.0027, 2.513, 0.0621), yaw: 0.0, shape: Model(fixture: RoadSign, index: 0, size: (0.2757, 0.2013, 0.0011))),
+        (group: 0, at: (0.0, 1.84, 0.046), yaw: 0.0, shape: Box(size: (1.265, 0.4025, 0.0115), material: paint_white, faces: (north: Hidden))),
+        (group: 0, at: (0.0001, 1.8228, 0.0552), yaw: 0.0, shape: Model(fixture: RoadSign, index: 1, size: (0.8982, 0.1768, 0.0011))),
+        (group: 0, at: (0.0, 2.898, 0.046), yaw: 0.0, shape: Box(size: (0.69, 0.046, 0.0575), material: snow, faces: (bottom: Hidden))),
+    ],
+)

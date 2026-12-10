@@ -34,7 +34,8 @@ struct Varyings {
     @location(0) uv: vec2<f32>,
     @location(1) light: vec3<f32>,
     @location(2) fog: f32,
-    // How white the snow makes this vertex: only the prelit city, and the more it faces up.
+    // How white the snow makes this vertex: only the prelit city in the open, and the more it faces
+    // up.
     @location(3) snow: f32,
 }
 
@@ -74,12 +75,15 @@ fn vertex(v: Vertex) -> Varyings {
     normal = normalize(mesh_functions::mesh_normal_local_to_world(u.normal, v.instance_index));
 
     var vertex_color = vec3<f32>(1.0);
-    // For the prelit city, the share of the baked light that comes from lamps.
+    // For the prelit city, the share of the baked light that comes from lamps, plus 2 under a roof
+    // (see `render::shelter`).
     var lamp_share = 0.0;
 @if(VERTEX_COLORS)
     vertex_color = u.color.rgb;
 @if(VERTEX_COLORS)
     lamp_share = u.color.a;
+    let sheltered = lamp_share > 1.5;
+    lamp_share -= select(0.0, 2.0, sheltered);
 
     var light = vec3<f32>(1.0);
     if material.lighting == 0u {
@@ -89,7 +93,7 @@ fn vertex(v: Vertex) -> Varyings {
     }
     out.light = min(light, vec3<f32>(MAX_LIGHT));
     out.snow = 0.0;
-    if material.lighting == 1u {
+    if material.lighting == 1u && !sheltered {
         out.snow = world[3].w * smoothstep(0.5, 0.85, normal.y);
     }
 

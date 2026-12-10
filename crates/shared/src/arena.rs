@@ -9,7 +9,9 @@
 //! shots.
 
 use crate::city::{self, Solid, turn_by};
+use crate::doors::Doorway;
 use crate::map::Map;
+use crate::obstacles::CONTACT_MARGIN;
 use crate::player;
 use crate::pose::Pose;
 use crate::terrain::Terrain;
@@ -55,6 +57,8 @@ struct Obstacle {
     top: f32,
     /// How much the top rises per meter on the ground plane (zero when it's flat).
     gradient: Vec2,
+    /// Whether the underside slopes with the top (a flight of stairs), or is flat.
+    sloped_bottom: bool,
 }
 
 impl From<Solid> for Obstacle {
@@ -64,6 +68,7 @@ impl From<Solid> for Obstacle {
             bottom,
             top,
             gradient: Vec2::ZERO,
+            sloped_bottom: false,
         };
         match solid {
             Solid::Box {
@@ -113,6 +118,24 @@ impl From<Solid> for Obstacle {
                 bottom: float,
                 top: base + (low + high) / 2.0,
                 gradient: rises * (high - low) / (2.0 * half.dot(rises.abs())),
+                sloped_bottom: false,
+            },
+            Solid::Slope {
+                center,
+                half,
+                yaw,
+                rise,
+                thickness,
+            } => Self {
+                footprint: Footprint::Box {
+                    center: Vec2::new(center.x, center.z),
+                    half,
+                    yaw,
+                },
+                bottom: center.y - thickness / 2.0,
+                top: center.y + thickness / 2.0,
+                gradient: turn_by(Vec2::new(rise / (2.0 * half.x), 0.0), yaw),
+                sloped_bottom: true,
             },
         }
     }
@@ -145,6 +168,16 @@ impl Obstacle {
         self.top + self.gradient.dot(footprint.closest(p) - footprint.center())
     }
 
+    /// The height of its underside over the point of its footprint closest to `p`.
+    fn bottom_at(&self, p: Vec2) -> f32 {
+        if self.sloped_bottom {
+            let footprint = &self.footprint;
+            self.bottom + self.gradient.dot(footprint.closest(p) - footprint.center())
+        } else {
+            self.bottom
+        }
+    }
+
     /// Which way its top faces.
     fn normal(&self) -> Vec3 {
         Vec3::new(-self.gradient.x, 1.0, -self.gradient.y).normalize()
@@ -155,9 +188,28 @@ impl Obstacle {
         y > self.top_at(p) - STEP_UP
     }
 
-    /// Whether a player with feet at `y` over `p` bumps into it.
-    fn blocks(&self, p: Vec2, y: f32) -> bool {
-        !self.is_below(p, y) && y + player::HEIGHT > self.bottom
+    /// Whether a body `height` tall with its feet at `y` over `p` bumps into it.
+    fn blocks(&self, p: Vec2, y: f32, height: f32) -> bool {
+        !self.is_below(p, y) && y + height > self.bottom_at(p)
+    }
+
+    /// How far `p` is from its footprint on the ground plane: 0 on it.
+    fn distance(&self, p: Vec2) -> f32 {
+        self.footprint.closest(p).distance(p)
+    }
+
+    /// The box around its footprint on the ground plane.
+    fn bounds(&self) -> (Vec2, Vec2) {
+        match self.footprint {
+            Footprint::Box { center, half, yaw } => {
+                let (sin, cos) = (yaw.sin().abs(), yaw.cos().abs());
+                let extent = Vec2::new(half.x * cos + half.y * sin, half.x * sin + half.y * cos);
+                (center - extent, center + extent)
+            }
+            Footprint::Cylinder { center, radius } => {
+                (center - Vec2::splat(radius), center + Vec2::splat(radius))
+            }
+        }
     }
 
     /// Whether the point `p` is on its footprint.
@@ -214,9 +266,12 @@ impl Obstacle {
 /// Built from the map (see [`crate::map::LoadMap`]), the same on every machine.
 #[derive(Resource)]
 pub struct Arena {
-    /// shortcut: every query scans all the city's colliders (about a thousand); add a spatial
-    /// grid if the simulation shows up in profiles (many players, long rollbacks).
+    /// What stops bodies: the city's colliders, and its clips.
     obstacles: Vec<Obstacle>,
+    /// Where the clips start among the obstacles.
+    first_clip: u32,
+    /// The obstacles near each place, for queries to only look at those.
+    grid: Grid,
     collider: Collider,
     /// The relief of the ground: a shape of its own, as a compound can't hold a mesh.
     relief: Option<Collider>,
@@ -225,6 +280,11 @@ pub struct Arena {
     half_extent: Vec2,
     /// The relief of the ground, if the map has one: flat at height 0 otherwise.
     terrain: Option<Terrain>,
+    doors: Vec<Doorway>,
+    /// The waters that drown (see [`city::Water`]).
+    waters: Vec<city::Water>,
+    /// The panes of glass, which break (see [`crate::glass`]).
+    panes: Vec<crate::glass::Pane>,
 }
 
 // A thousand obstacles say nothing: what tells arenas apart.
@@ -239,7 +299,14 @@ impl core::fmt::Debug for Arena {
 
 impl Arena {
     pub fn new(map: &Map) -> Self {
-        let city::Frame { solids, perches } = city::frame(map);
+        let city::Frame {
+            solids,
+            clips,
+            perches,
+            doors,
+            waters,
+            panes,
+        } = city::frame(map);
         let terrain = map.terrain.clone();
         // Nobody appears under the ground.
         let spawns = map
@@ -255,15 +322,78 @@ impl Arena {
                 }
             })
             .collect();
+        let obstacles: Vec<Obstacle> = solids.iter().chain(&clips).map(|&s| s.into()).collect();
         Self {
-            obstacles: solids.iter().map(|&s| s.into()).collect(),
+            grid: Grid::new(&obstacles, map.half_extent),
+            first_clip: solids.len() as u32,
+            obstacles,
             collider: collider(&solids, map.half_extent),
             relief: terrain.as_ref().map(relief),
             perches,
             spawns,
             half_extent: map.half_extent,
             terrain,
+            doors,
+            waters,
+            panes,
         }
+    }
+
+    /// The panes of glass of the map, in the order their bits are kept (see
+    /// [`crate::glass::BrokenPanes`]).
+    pub fn panes(&self) -> &[crate::glass::Pane] {
+        &self.panes
+    }
+
+    /// The water `point` is in, and how deep, if it is in one.
+    pub fn water(&self, point: Vec3) -> Option<(&city::Water, f32)> {
+        self.waters
+            .iter()
+            .find_map(|water| Some((water, water.depth(point)?)))
+    }
+
+    /// The waters of the map.
+    pub fn waters(&self) -> &[city::Water] {
+        &self.waters
+    }
+
+    /// Whether a body with its feet at `feet` is taken by a current: deeper than a wade (see
+    /// [`city::DROWNING_DEPTH`]).
+    pub fn drowns(&self, feet: Vec3) -> bool {
+        self.water(feet + Vec3::Y * city::DROWNING_DEPTH).is_some()
+    }
+
+    /// The obstacles that may matter at `p`, in the order of the city: each query reads the
+    /// same ones in the same order as it would going through all of them.
+    fn near(&self, p: Vec2) -> impl Iterator<Item = &Obstacle> + Clone {
+        self.grid
+            .near(p)
+            .iter()
+            .map(|&index| &self.obstacles[index as usize])
+    }
+
+    /// Whether the straight way from `from` to `to` on the ground plane crosses an invisible wall
+    /// (a clip), at any height. Clips mark where a map's play stops: what is behind them is
+    /// scenery, which nobody should reach or come from. Seen from above, one over a way (a
+    /// portal's top, nobody to climb) counts too: wrongly walling off a place is the safe mistake.
+    pub fn crosses_a_clip(&self, from: Vec2, to: Vec2) -> bool {
+        // Every point of a wall crossed is within half a sample of one: looked for that far.
+        const SAMPLE: f32 = 0.25;
+        let steps = (from.distance(to) / SAMPLE).ceil().max(1.0) as usize;
+        (0..=steps).any(|i| {
+            let p = from.lerp(to, i as f32 / steps as f32);
+            self.grid
+                .near(p)
+                .iter()
+                .filter(|&&index| index >= self.first_clip)
+                .any(|&index| self.obstacles[index as usize].distance(p) <= SAMPLE / 2.0)
+        })
+    }
+
+    /// The doors of the city, closed, in the order its elements list them: a door's entity is
+    /// known by its place here (see [`crate::doors::Door`]).
+    pub fn doors(&self) -> &[Doorway] {
+        &self.doors
     }
 
     /// The height of the bare ground at `p` on the ground plane, under the buildings: the terrain,
@@ -314,8 +444,7 @@ impl Arena {
     fn support(&self, position: Vec3) -> Option<(f32, &Obstacle)> {
         let p = Vec2::new(position.x, position.z);
         let floor = self.floor(p);
-        self.obstacles
-            .iter()
+        self.near(p)
             .filter(|o| o.contains(p) && o.is_below(p, position.y))
             .map(|o| (o.top_at(p), o))
             .filter(|&(top, _)| top > floor)
@@ -332,24 +461,32 @@ impl Arena {
     pub fn surface_below(&self, point: Vec3) -> Option<f32> {
         let p = Vec2::new(point.x, point.z);
         let mut surface = self.floor(p);
-        for obstacle in self.obstacles.iter().filter(|o| o.contains(p)) {
+        for obstacle in self.near(p).filter(|o| o.contains(p)) {
             let top = obstacle.top_at(p);
             if top <= point.y {
                 surface = surface.max(top);
-            } else if obstacle.bottom < point.y {
+            } else if obstacle.bottom_at(p) < point.y {
                 return None;
             }
         }
         Some(surface)
     }
 
-    /// Keeps a player inside the city, out of every obstacle, and on or above the ground.
+    /// Keeps a standing player inside the city, out of every obstacle, and on or above the
+    /// ground.
     pub fn clamp(&self, position: Vec3) -> Vec3 {
+        self.clamp_body(position, player::HEIGHT)
+    }
+
+    /// Keeps a body `height` tall (a crouching player, a cat) inside the city, out of every
+    /// obstacle, and on or above the ground.
+    pub fn clamp_body(&self, position: Vec3, height: f32) -> Vec3 {
         let mut p = Vec2::new(position.x, position.z);
+        let near = self.near(p);
         // Twice, so a push out of one obstacle into a neighbour is corrected.
         for _ in 0..2 {
-            for obstacle in &self.obstacles {
-                if obstacle.blocks(p, position.y) {
+            for obstacle in near.clone() {
+                if obstacle.blocks(p, position.y, height) {
                     p = obstacle.push_out(p, player::RADIUS);
                 }
             }
@@ -358,6 +495,34 @@ impl Arena {
         p = p.clamp(-limit, limit);
         let p = Vec3::new(p.x, position.y, p.y);
         Vec3::new(p.x, p.y.max(self.ground(p)), p.z)
+    }
+
+    /// The lowest underside of the city over a body `height` tall at `p` (on the ground plane)
+    /// whose head was below it with its feet at `from`: what its head bumps into going up.
+    pub fn ceiling(&self, p: Vec2, from: f32, height: f32) -> Option<f32> {
+        self.near(p)
+            .map(|o| (o, o.bottom_at(p)))
+            .filter(|&(o, bottom)| {
+                o.distance(p) < player::RADIUS && bottom >= from + height - CONTACT_MARGIN
+            })
+            .map(|(_, bottom)| bottom)
+            .reduce(f32::min)
+    }
+
+    /// Whether nothing of the city is over `feet`: out in the open, not under a roof.
+    pub fn is_open_sky(&self, feet: Vec3) -> bool {
+        let p = Vec2::new(feet.x, feet.z);
+        !self
+            .near(p)
+            .any(|o| o.contains(p) && o.bottom_at(p) > feet.y)
+    }
+
+    /// Whether a body `height` tall fits with its feet at `feet`: nothing of the city is in it.
+    pub fn has_room(&self, feet: Vec3, height: f32) -> bool {
+        let p = Vec2::new(feet.x, feet.z);
+        !self
+            .near(p)
+            .any(|o| o.distance(p) < player::RADIUS - 1e-4 && o.blocks(p, feet.y, height))
     }
 
     /// The collision shape of the city, with its ground and its limits, in world space.
@@ -385,6 +550,61 @@ impl Arena {
     /// comes with [`Arena::collider`], which still has the flat ground below it.
     pub fn relief(&self) -> Option<&Collider> {
         self.relief.as_ref()
+    }
+}
+
+/// The obstacles near each place of the arena: a grid of square cells over the limits (and a
+/// margin), each listing the obstacles within reach of a body standing in it, in the order of the
+/// city.
+struct Grid {
+    origin: Vec2,
+    columns: usize,
+    rows: usize,
+    cells: Vec<Vec<u32>>,
+}
+
+impl Grid {
+    /// The side of a cell, in meters.
+    const CELL: f32 = 8.0;
+    /// How far around a cell an obstacle still counts, in meters: a body's radius, a tick of
+    /// movement and the pushes out of its neighbours.
+    const REACH: f32 = 2.0;
+
+    fn new(obstacles: &[Obstacle], half_extent: Vec2) -> Self {
+        let origin = -half_extent - Vec2::splat(Self::CELL);
+        let size = 2.0 * (half_extent + Vec2::splat(Self::CELL));
+        let columns = (size.x / Self::CELL).ceil().max(1.0) as usize;
+        let rows = (size.y / Self::CELL).ceil().max(1.0) as usize;
+        let mut grid = Self {
+            origin,
+            columns,
+            rows,
+            cells: vec![Vec::new(); columns * rows],
+        };
+        for (index, obstacle) in obstacles.iter().enumerate() {
+            let (low, high) = obstacle.bounds();
+            let (c0, r0) = grid.cell(low - Vec2::splat(Self::REACH));
+            let (c1, r1) = grid.cell(high + Vec2::splat(Self::REACH));
+            for row in r0..=r1 {
+                for column in c0..=c1 {
+                    grid.cells[row * columns + column].push(index as u32);
+                }
+            }
+        }
+        grid
+    }
+
+    /// The cell `p` is in, or the nearest one at the edge.
+    fn cell(&self, p: Vec2) -> (usize, usize) {
+        let at = ((p - self.origin) / Self::CELL).floor();
+        let column = at.x.clamp(0.0, (self.columns - 1) as f32) as usize;
+        let row = at.y.clamp(0.0, (self.rows - 1) as f32) as usize;
+        (column, row)
+    }
+
+    fn near(&self, p: Vec2) -> &[u32] {
+        let (column, row) = self.cell(p);
+        &self.cells[row * self.columns + column]
     }
 }
 
@@ -468,6 +688,35 @@ fn solid_collider(solid: Solid) -> (Vec3, f32, Collider) {
         }
         Solid::Block { center, size, yaw } => {
             (center, yaw, Collider::cuboid(size.x, size.y, size.z))
+        }
+        Solid::Slope {
+            center,
+            half,
+            yaw,
+            rise,
+            thickness,
+        } => {
+            let gradient = rise / (2.0 * half.x);
+            let points: Vec<Vec3> = [
+                Vec2::new(-1.0, -1.0),
+                Vec2::new(1.0, -1.0),
+                Vec2::ONE,
+                Vec2::new(-1.0, 1.0),
+            ]
+            .iter()
+            .flat_map(|&corner| {
+                let local = corner * half;
+                let flat = turn_by(local, yaw);
+                let top = thickness / 2.0 + gradient * local.x;
+                [
+                    Vec3::new(flat.x, top, flat.y),
+                    Vec3::new(flat.x, top - thickness, flat.y),
+                ]
+            })
+            .collect();
+            let slab = Collider::convex_hull(&points)
+                .unwrap_or_else(|| Collider::cuboid(2.0 * half.x, thickness, 2.0 * half.y));
+            (center, 0.0, slab)
         }
         Solid::Ramp {
             center,

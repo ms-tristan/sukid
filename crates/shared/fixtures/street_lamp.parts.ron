@@ -1,0 +1,22 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    groups: [
+    ],
+    parts: [
+        (group: 0, at: (0.0, 4.945, 0.0), yaw: 0.3927, shape: Collider(size: (0.3319, 9.89, 0.3319))),
+        (group: 0, at: (0.0, 4.945, 0.0), yaw: 0.0, shape: Model(fixture: StreetLamp, index: 0, size: (0.3187, 9.89, 0.3187))),
+        (group: 0, at: (0.0, 0.2875, 0.0), yaw: 0.0, shape: Model(fixture: StreetLamp, index: 1, size: (0.4037, 0.575, 0.4037))),
+        (group: 0, at: (0.0, 1.265, 0.1495), yaw: 0.0, shape: Box(size: (0.115, 0.345, 0.046), material: metal_grey)),
+        (group: 0, at: (0.0, 9.7462, 0.0862), yaw: 0.0, shape: Model(fixture: StreetLamp, index: 2, size: (0.0697, 0.6537, 0.2502))),
+        (group: 0, at: (0.0, 10.2062, 0.4025), yaw: 0.0, shape: Model(fixture: StreetLamp, index: 3, size: (0.0805, 0.3466, 0.4969))),
+        (group: 0, at: (0.0, 10.3788, 0.9487), yaw: 0.0, shape: Model(fixture: StreetLamp, index: 4, size: (0.0805, 0.1269, 0.6388))),
+        (group: 0, at: (0.0, 10.3673, 1.5525), yaw: 0.0, shape: Model(fixture: StreetLamp, index: 5, size: (0.0805, 0.1495, 0.5847))),
+        (group: 0, at: (0.0, 10.304, 2.1275), yaw: 0.0, shape: Box(size: (0.322, 0.161, 0.713), material: metal_grey, tilt: (-0.12, 0.0))),
+        (group: 0, at: (0.0, 10.258, 1.7595), yaw: 0.0, shape: Box(size: (0.184, 0.138, 0.161), material: metal_grey)),
+        (group: 0, at: (0.0, 10.2005, 2.162), yaw: 0.0, shape: Box(size: (0.253, 0.046, 0.552), material: sodium, faces: (top: Hidden), tilt: (-0.12, 0.0))),
+        (group: 0, at: (0.0, 10.4017, 2.1275), yaw: 0.0, shape: Box(size: (0.276, 0.0345, 0.575), material: snow, faces: (bottom: Hidden), tilt: (-0.12, 0.0))),
+        (group: 0, at: (0.0, 9.89, 2.185), yaw: 0.0, shape: Lamp(kind: Sodium, intensity: 720000.0, range: 26.45)),
+        (group: 0, at: (0.0, 10.419, 2.1275), yaw: 0.0, shape: Perch),
+        (group: 0, at: (0.0, 0.069, 0.0), yaw: 0.0, shape: Model(fixture: StreetLamp, index: 6, size: (0.69, 0.138, 0.69))),
+    ],
+)

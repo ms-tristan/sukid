@@ -7,6 +7,7 @@
 //! - Props: one coming at a player too fast, as a heavy crate falling on its head.
 //! - Creatures: a zombie's blow ([`Strike`]).
 //! - Explosions: a red barrel going off ([`Blast`], see [`crate::explosions`]). A shot sets one off.
+//! - Water: going into a current deeper than a wade (see [`sukid_shared::city::Water`]).
 //!
 //! First aid ([`Heal`]) gives health back: whatever changes health goes through here.
 //!
@@ -15,7 +16,7 @@
 //! leaves its items where it died, and comes back at a spawn point a few seconds later. Everything
 //! here is decided by the server alone: clients only see the replicated [`Health`] and [`Life`].
 
-use crate::explosions::{self, Detonate, in_the_open};
+use crate::explosions::{self, Detonate, Wear, in_the_open};
 use crate::items::{hit_impulse, scatter_items};
 use crate::players::{Motion, PlayerActionSystems, spawn_point};
 use crate::ragdolls::Fallen;
@@ -27,7 +28,9 @@ use lightyear::prelude::{
 };
 use std::collections::VecDeque;
 use sukid_shared::arena::Arena;
+use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::explosions::{BLAST_IMPULSE, EventChannel, blast_damage, blast_falloff};
+use sukid_shared::glass::BrokenPanes;
 use sukid_shared::hits::{HitConfirmed, Outcome};
 use sukid_shared::inventory::Inventory;
 use sukid_shared::items::{LastUse, UseKind, UseStyle};
@@ -67,6 +70,7 @@ pub(crate) fn plugin(app: &mut App) {
             hurt_by_blasts,
             hurt_by_falls,
             hurt_by_props,
+            drown,
             kill,
             respawn,
         )
@@ -231,7 +235,10 @@ fn hit_with_items(
     targets: Query<(Entity, &PoseHistory, &Life)>,
     mut victims: Query<(&mut Health, &mut Vitals)>,
     caster: PropCaster,
+    doors: Query<(Entity, &Door, &DoorSwing)>,
     mut bodies: Query<(Forces, &ComputedMass)>,
+    mut glazing: Query<&mut BrokenPanes>,
+    mut wear: ResMut<Wear>,
     mut detonations: MessageWriter<Detonate>,
     mut confirmations: Query<&mut MessageSender<HitConfirmed>, (With<ClientOf>, With<Connected>)>,
 ) {
@@ -258,10 +265,11 @@ fn hit_with_items(
         } else {
             (seen, overstep)
         };
-        // Through nothing of the city.
-        let range = arena
-            .raycast(eye, direction, usage.range)
-            .unwrap_or(usage.range);
+        // Through nothing of the city, nor a door.
+        let wall = arena.raycast(eye, direction, usage.range);
+        let range = wall.unwrap_or(usage.range);
+        let range = doors::nearest(doors.iter(), arena.doors(), eye, direction, range)
+            .map_or(range, |(_, door)| door);
         let player_hit = targets
             .iter()
             .filter(|(target, _, life)| *target != shooter && life.is_alive())
@@ -272,6 +280,19 @@ fn hit_with_items(
             })
             .min_by(|(_, a), (_, b)| a.total_cmp(b));
         let prop_hit = caster.cast(eye, direction, range, usage.radius);
+        // The glass it goes through breaks, up to what it hits.
+        if let Ok(broken) = glazing.single() {
+            // A door nearer than the city stops it there; the city a little behind its surface.
+            let door = wall.is_none_or(|wall| range < wall - 1e-3) && range < usage.range;
+            let stop = player_hit
+                .map(|(_, distance)| distance)
+                .into_iter()
+                .chain(prop_hit.as_ref().map(|hit| hit.distance))
+                .fold(if door { range } else { usage.range }, f32::min);
+            let wall = wall.filter(|_| !door);
+            let panes = crate::glass::along(&arena, broken, eye, direction, stop, wall);
+            crate::glass::shatter(&mut glazing, &panes);
+        }
         match (player_hit, prop_hit) {
             (Some((target, distance)), prop)
                 if prop.is_none_or(|prop| distance <= prop.distance) =>
@@ -298,6 +319,17 @@ fn hit_with_items(
             }
             (_, Some(hit)) if usage.style == UseStyle::Shot && hit.kind.explodes() => {
                 detonations.write(Detonate(hit.entity));
+            }
+            (_, Some(hit)) if hit.kind.vehicle().is_some() => {
+                // Worn down by every shot and blow, it goes off past what it takes.
+                if wear.wear(hit.entity, hit.kind, usage.damage) {
+                    detonations.write(Detonate(hit.entity));
+                }
+                if let Ok((mut forces, mass)) = bodies.get_mut(hit.entity) {
+                    let impulse = hit_impulse(usage.impulse, mass.value());
+                    let point = eye + direction * hit.distance;
+                    forces.apply_linear_impulse_at_point(direction * impulse, point);
+                }
             }
             (_, Some(hit)) => {
                 if let Ok((mut forces, mass)) = bodies.get_mut(hit.entity) {
@@ -343,6 +375,7 @@ fn hit_by_creatures(
 fn hurt_by_blasts(
     arena: Res<Arena>,
     mut blasts: MessageReader<Blast>,
+    mut glazing: Query<&mut BrokenPanes>,
     mut bodies: Query<(
         &Position,
         Option<&Stance>,
@@ -353,6 +386,10 @@ fn hurt_by_blasts(
     )>,
 ) {
     for blast in blasts.read() {
+        if let Ok(broken) = glazing.single() {
+            let panes = crate::glass::around(&arena, broken, blast.at);
+            crate::glass::shatter(&mut glazing, &panes);
+        }
         for (feet, stance, npc, life, mut health, mut vitals) in &mut bodies {
             let Some(hitbox) = Hitbox::of(stance, npc) else {
                 continue;
@@ -402,6 +439,27 @@ fn hurt_by_falls(mut players: Query<(&VerticalVelocity, &Life, &mut Health, &mut
         vitals.fall_speed = velocity.0;
     }
 }
+
+/// A current takes whoever goes into it deeper than a wade, player or creature: its body is
+/// swept along.
+fn drown(arena: Res<Arena>, mut bodies: Query<(&Position, &Life, &mut Health, &mut Vitals)>) {
+    for (feet, life, mut health, mut vitals) in &mut bodies {
+        if !life.is_alive() || !arena.drowns(feet.0) {
+            continue;
+        }
+        let current = arena
+            .water(feet.0 + Vec3::Y * sukid_shared::city::DROWNING_DEPTH)
+            .map_or(Vec3::ZERO, |(water, _)| water.current());
+        health.damage(player::MAX_HEALTH);
+        vitals.last_hit = Some(Hit {
+            cause: DeathCause::Drowned,
+            push: Some((feet.0 + Vec3::Y, current * SWEPT)),
+        });
+    }
+}
+
+/// How hard a current throws a drowned body, in newton-seconds per meter per second of it.
+const SWEPT: f32 = 25.0;
 
 /// Props coming at players and creatures too fast hurt them.
 ///

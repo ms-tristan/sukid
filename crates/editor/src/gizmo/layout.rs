@@ -33,6 +33,9 @@ pub enum Handle {
     Edge(Edge),
     /// Scale: a corner of a block of rooftops, as its side along `x` and its side along `z`.
     Corner(Edge, Edge),
+    /// Scale: a face of a part, on the positive or negative side of one of its own axes (0 for
+    /// `x`, 1 for `y`, 2 for `z`): the opposite face stays where it is.
+    Face { axis: u8, positive: bool },
 }
 
 impl Handle {
@@ -46,6 +49,9 @@ impl Handle {
             Self::Pitch => Color::srgb(0.95, 0.3, 0.25),
             Self::Roll => Color::srgb(0.3, 0.5, 1.0),
             Self::Uniform | Self::RowEnd(_) | Self::Edge(_) | Self::Corner(..) => Color::WHITE,
+            Self::Face { axis: 0, .. } => Color::srgb(0.95, 0.3, 0.25),
+            Self::Face { axis: 1, .. } => Color::srgb(0.4, 0.9, 0.35),
+            Self::Face { .. } => Color::srgb(0.3, 0.5, 1.0),
         }
     }
 }
@@ -140,6 +146,10 @@ fn single_specs(document: &Document, selection: Selection, mode: Mode, arm: f32)
             }
         }
         Mode::Scale => {
+            // A part, by its faces.
+            for (handle, at) in face_handles(document, selection) {
+                add(handle, at);
+            }
             // Everything placed in one spot scales as a whole, by a handle at its east edge.
             if document.scale(selection).is_some()
                 && let Some(radius) = document.radius(selection)
@@ -179,6 +189,36 @@ fn single_specs(document: &Document, selection: Selection, mode: Mode, arm: f32)
         }
     }
     specs
+}
+
+/// The direction of a part's own axis in the world (0 for `x`, 1 for `y`, 2 for `z`), turned by
+/// its yaw.
+pub(super) fn part_axis(yaw: f32, axis: u8) -> Vec3 {
+    let local = match axis {
+        0 => Vec3::X,
+        1 => Vec3::Y,
+        _ => Vec3::Z,
+    };
+    Quat::from_rotation_y(yaw) * local
+}
+
+/// The handles on the faces of a part that has a size, where its faces are.
+fn face_handles(document: &Document, selection: Selection) -> Vec<(Handle, Vec3)> {
+    let Some(part) = document.part(selection) else {
+        return Vec::new();
+    };
+    let Some(size) = part.shape.size() else {
+        return Vec::new();
+    };
+    let mut handles = Vec::new();
+    for axis in 0..3_u8 {
+        for positive in [true, false] {
+            let sign = if positive { 1.0 } else { -1.0 };
+            let at = part.at + part_axis(part.yaw, axis) * sign * size[usize::from(axis)] / 2.0;
+            handles.push((Handle::Face { axis, positive }, at));
+        }
+    }
+    handles
 }
 
 /// The frames the tilt rings are drawn in: turned by the yaw, and then by the pitch too.
@@ -294,12 +334,22 @@ fn single_limitation(document: &Document, selection: Selection, mode: Mode) -> O
         },
         Mode::Scale => {
             let resizable = document.scale(selection).is_some()
+                || document
+                    .part(selection)
+                    .is_some_and(|part| part.shape.size().is_some())
                 || matches!(
                     document.element(selection),
                     Some(Element::Row(_) | Element::Rooftops(_))
                 );
-            (!resizable).then(|| match selection {
-                Selection::Spawn(_) => format!("{name} is a point: it has no size"),
+            (!resizable).then(|| match (selection, document.element(selection)) {
+                (Selection::Spawn(_), _) => format!("{name} is a point: it has no size"),
+                (_, Some(Element::Fixture(_))) => {
+                    format!("{name} is made for a player's size: break it apart to size its parts")
+                }
+                (_, Some(Element::Part(_))) => {
+                    format!("{name} has no size of its own: a door is as big as its style")
+                }
+                (_, Some(Element::Ambient(_))) => format!("{name} is a sound: it has no size"),
                 _ => format!("{name} can't be resized: its size is part of the game's physics"),
             })
         }

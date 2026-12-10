@@ -1,5 +1,5 @@
-//! Hurting and killing: shots, falls and the blasts of barrels, which only the server decides,
-//! the bodies the dead leave, and their coming back.
+//! Hurting and killing: shots, falls, the blasts of barrels and the currents of rivers, which only
+//! the server decides, the bodies the dead leave, and their coming back.
 
 use bevy::prelude::*;
 use core::time::Duration;
@@ -201,4 +201,155 @@ fn shot_barrels_go_off_and_hurt_who_is_around() {
         })
     });
     assert_eq!(harness.server_health(peer_a), Some(MAX_HEALTH));
+}
+
+#[test]
+fn a_river_sweeps_away_who_wades_into_it() {
+    use sukid_shared::city::{Element, Part, PartShape};
+    use sukid_shared::map::Map;
+    use sukid_shared::pose::Pose;
+    let mut map = Map::empty(Vec2::splat(40.0));
+    // A river across the map, 0.6 m deep over flat ground: deeper than a wade.
+    map.elements = vec![
+        Element::Ground,
+        Element::Part(Part {
+            group: 0,
+            at: Vec3::new(0.0, 0.6, 10.0),
+            yaw: 0.0,
+            shape: PartShape::Water {
+                size: Vec3::new(80.0, 2.0, 8.0),
+                drop: 0.0,
+                speed: 4.0,
+            },
+        }),
+    ];
+    map.spawns = vec![Pose::at(Vec3::new(0.0, 0.0, -10.0))];
+    let mut harness = Harness::with_map(map);
+    let (a, peer_a) = harness.join();
+    // On the bank, A lives; walking in, the current takes it, and everyone sees how.
+    harness.teleport(a, peer_a, Vec3::new(0.0, 0.0, 4.0));
+    harness.run_for(Duration::from_millis(300));
+    assert!(harness.player::<Life>(None, peer_a).unwrap().is_alive());
+    harness.set_input(a, Vec2::Y);
+    harness.run_until("A to drown", |h| {
+        h.player::<Life>(Some(a), peer_a)
+            .and_then(|life| life.death().copied())
+            .is_some_and(|death| death.cause == DeathCause::Drowned)
+    });
+    harness.set_input(a, Vec2::ZERO);
+    let life: Life = harness.player(None, peer_a).unwrap();
+    assert_eq!(
+        life.death().map(|death| death.cause),
+        Some(DeathCause::Drowned)
+    );
+}
+
+#[test]
+fn a_shot_breaks_the_glass_of_a_window_for_everyone() {
+    use sukid_shared::city::{Element, Material, Part, PartShape};
+    use sukid_shared::glass::BrokenPanes;
+    use sukid_shared::map::Map;
+    use sukid_shared::pose::Pose;
+    let mut map = Map::empty(Vec2::splat(40.0));
+    let part = |at: Vec3, size: Vec3, material: Material, solid: bool| {
+        Element::Part(Part {
+            group: 0,
+            at,
+            yaw: 0.0,
+            shape: PartShape::Box {
+                size,
+                material,
+                faces: Default::default(),
+                tilt: Vec2::ZERO,
+                solid,
+            },
+        })
+    };
+    // A window: its pane in the middle of a wall, which is as solid as the wall around it.
+    let window = Vec3::new(0.0, 1.5, -5.0);
+    map.elements = vec![
+        Element::Ground,
+        part(
+            Vec3::new(0.0, 1.5, -5.0),
+            Vec3::new(4.0, 3.0, 0.3),
+            Material::Brick,
+            true,
+        ),
+        part(window, Vec3::new(1.2, 1.2, 0.01), Material::Glass, false),
+    ];
+    map.spawns = vec![Pose::at(Vec3::new(0.0, 0.0, 5.0))];
+    let mut harness = Harness::with_map(map);
+    let (a, peer_a) = harness.join();
+    assert_eq!(harness.arena().panes().len(), 1);
+    let broken = |h: &mut Harness, client: Option<usize>| {
+        let world = h.world_mut(client);
+        let mut glazing = world.query::<&BrokenPanes>();
+        glazing.iter(world).next().map(|panes| panes.is_broken(0))
+    };
+    harness.run_until("A to know the glass", |h| broken(h, Some(a)) == Some(false));
+    let (entity, _) = harness.server_player(peer_a).unwrap();
+    let mut inventory = Inventory::default();
+    inventory.insert(ItemKind::Pistol, slot(0));
+    harness
+        .server
+        .world_mut()
+        .entity_mut(entity)
+        .insert(inventory);
+    harness.run_until("A to hold the pistol", |h| {
+        h.held_item(Some(a), peer_a) == Some(ItemKind::Pistol)
+    });
+    harness.teleport(a, peer_a, Vec3::new(0.3, 0.0, 0.0));
+    let aim = harness.aiming_at(a, peer_a, window);
+    harness.press(a, aim, Actions::USE);
+    harness.run_until("everyone to see the window broken", |h| {
+        broken(h, None) == Some(true) && broken(h, Some(a)) == Some(true)
+    });
+}
+
+#[test]
+fn a_barrel_going_off_beside_a_car_wrecks_it_and_throws_it() {
+    use sukid_shared::map::{Map, Placement};
+    use sukid_shared::pose::Pose;
+    use sukid_shared::vehicles::{VehicleKind, Wrecked};
+    let car = PropKind::Vehicle(VehicleKind::Zhiguli);
+    let height = VehicleKind::Zhiguli.size().y;
+    let mut map = Map::empty(Vec2::splat(40.0));
+    map.spawns = vec![Pose::at(Vec3::new(0.0, 0.0, 8.0))];
+    map.props = vec![
+        Placement::new(car, Vec3::new(0.0, height / 2.0 + 0.02, -6.0), 0.0),
+        Placement::new(PropKind::Barrel, Vec3::new(1.3, 0.52, -6.0), 0.0),
+    ];
+    let mut harness = Harness::with_map(map);
+    let (a, peer_a) = harness.join();
+    harness.run_until("A to see the car and the barrel", |h| {
+        !h.props(Some(a), car).is_empty() && !h.props(Some(a), PropKind::Barrel).is_empty()
+    });
+    harness.run_for(Duration::from_millis(500));
+    let (_, before) = harness.props(None, car)[0];
+    let (entity, _) = harness.server_player(peer_a).unwrap();
+    let mut inventory = Inventory::default();
+    inventory.insert(ItemKind::Pistol, slot(0));
+    harness
+        .server
+        .world_mut()
+        .entity_mut(entity)
+        .insert(inventory);
+    harness.run_until("A to hold the pistol", |h| {
+        h.held_item(Some(a), peer_a) == Some(ItemKind::Pistol)
+    });
+    let (_, barrel) = harness.props(None, PropKind::Barrel)[0];
+    let aim = harness.aiming_at(a, peer_a, barrel);
+    harness.press(a, aim, Actions::USE);
+    let wrecked = |h: &mut Harness, client: Option<usize>| {
+        let world = h.world_mut(client);
+        let mut wrecks = world.query_filtered::<&PropKind, With<Wrecked>>();
+        wrecks.iter(world).any(|kind| *kind == car)
+    };
+    // Its own blast throws it up, and everyone sees it a wreck.
+    harness.run_until("the car to be thrown up", |h| {
+        h.props(None, car)[0].1.y > before.y + 0.2
+    });
+    harness.run_until("everyone to see the car wrecked", |h| {
+        wrecked(h, None) && wrecked(h, Some(a))
+    });
 }

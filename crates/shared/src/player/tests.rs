@@ -4,6 +4,7 @@
 use super::*;
 use crate::arena::town_square;
 
+mod ceilings;
 mod climbs;
 mod jumps;
 mod obstacles;

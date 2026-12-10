@@ -13,6 +13,7 @@ use core::f32::consts::FRAC_PI_2;
 use sukid_shared::items::ItemKind;
 use sukid_shared::pickups::PickupKind;
 use sukid_shared::props::{PropKind, PropShape};
+use sukid_shared::vehicles::VehicleKind;
 
 /// What a part is made of: a texture (if any) tinted by a color.
 #[derive(Clone, Copy, Debug)]
@@ -220,6 +221,9 @@ fn parts(kind: PropKind) -> Vec<Part> {
         // Bodies are drawn with the model of who they were (see `super::corpses` and
         // `super::npcs::looks`).
         PropKind::Body(_) => Vec::new(),
+        // Vehicles are Blender models (see `super::vehicles`): these boxes only stand in for one
+        // in the editor's drawer, whose pictures are taken before the models are loaded.
+        PropKind::Vehicle(vehicle) => vehicle_stand_in(vehicle),
         PropKind::Crate => vec![
             Part::whole(kind, WOOD),
             band(0.82, 0.1, 0.34, DARK_WOOD),
@@ -341,6 +345,46 @@ fn parts(kind: PropKind) -> Vec<Part> {
             Part::cuboid(Vec3::new(0.41, 0.03, 0.31), Vec3::ZERO, CROSS),
         ],
     }
+}
+
+/// A vehicle as a few boxes and its wheels: its body, its cab, the glass round it.
+fn vehicle_stand_in(vehicle: VehicleKind) -> Vec<Part> {
+    let size = vehicle.size();
+    let (paint, cab_z, cab_length) = match vehicle {
+        VehicleKind::Zhiguli => (Color::srgb(0.9, 0.84, 0.68), -0.05, 0.5),
+        VehicleKind::Lorry => (Color::srgb(0.46, 0.6, 0.74), 0.22, 0.25),
+    };
+    let paint = Look::textured(paint, Texture::Paint);
+    let glass = Look::flat(Color::srgb(0.3, 0.36, 0.42));
+    let tyre = Look::flat(Color::srgb(0.13, 0.13, 0.14));
+    let mut parts = vec![
+        Part::cuboid(
+            Vec3::new(size.x, size.y * 0.38, size.z),
+            Vec3::new(0.0, -size.y * 0.09, 0.0),
+            paint,
+        ),
+        Part::cuboid(
+            Vec3::new(size.x * 0.86, size.y * 0.4, size.z * cab_length),
+            Vec3::new(0.0, size.y * 0.3, size.z * cab_z),
+            paint,
+        ),
+        Part::cuboid(
+            Vec3::new(size.x * 0.88, size.y * 0.26, size.z * cab_length * 0.9),
+            Vec3::new(0.0, size.y * 0.3, size.z * cab_z),
+            glass,
+        ),
+    ];
+    let radius = size.y * 0.21;
+    for x in [-1.0, 1.0] {
+        for z in [-1.0, 1.0] {
+            let at = Vec3::new(x * size.x * 0.42, -size.y / 2.0 + radius, z * size.z * 0.3);
+            parts.push(
+                Part::cylinder(radius, size.x * 0.16, at, tyre)
+                    .rotated(Quat::from_rotation_z(FRAC_PI_2)),
+            );
+        }
+    }
+    parts
 }
 
 /// A part of a model, ready to be drawn.

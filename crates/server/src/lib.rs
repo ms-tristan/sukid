@@ -12,8 +12,10 @@ mod auth;
 mod chat;
 mod combat;
 mod discovery;
+mod doors;
 mod emotes;
 mod explosions;
+mod glass;
 mod grabs;
 mod items;
 mod level;
@@ -72,9 +74,11 @@ impl Plugin for ServerPlugin {
             netcode_log::plugin,
             explosions::plugin,
             restock::plugin,
-            sky::plugin,
+            doors::plugin,
         ))
         .add_plugins((
+            sky::plugin,
+            glass::plugin,
             allowance::plugin,
             chat::plugin,
             emotes::plugin,

@@ -129,6 +129,8 @@ fn sound_of(kind: PropKind) -> (SoundEffect, f32) {
         PropKind::Ball => (SoundEffect::ImpactSoft, 1.0),
         // A body: a dull thud.
         PropKind::Body(_) => (SoundEffect::ImpactSoft, 0.7),
+        // A car's body, a lorry's: deep and long.
+        PropKind::Vehicle(_) => (SoundEffect::ImpactMetal, 0.55),
     }
 }
 

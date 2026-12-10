@@ -1,0 +1,21 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    groups: [
+    ],
+    parts: [
+        (group: 0, at: (-3.45, 1.15, -0.0044), yaw: 0.0, shape: Model(fixture: Clothesline, index: 0, size: (0.0875, 2.3, 0.0832))),
+        (group: 0, at: (-3.45, 2.3, 0.0), yaw: 0.0, shape: Model(fixture: Clothesline, index: 1, size: (0.0575, 0.0575, 1.38))),
+        (group: 0, at: (-3.45, 1.15, 0.0), yaw: 0.0, shape: Collider(size: (0.115, 2.3, 0.115))),
+        (group: 0, at: (3.45, 1.15, -0.0044), yaw: 0.0, shape: Model(fixture: Clothesline, index: 0, size: (0.0875, 2.3, 0.0832))),
+        (group: 0, at: (3.45, 2.3, 0.0), yaw: 0.0, shape: Model(fixture: Clothesline, index: 1, size: (0.0575, 0.0575, 1.38))),
+        (group: 0, at: (3.45, 1.15, 0.0), yaw: 0.0, shape: Collider(size: (0.115, 2.3, 0.115))),
+        (group: 0, at: (0.0, 2.277, -0.575), yaw: 0.0, shape: Box(size: (6.9, 0.0115, 0.0115), material: metal_dark)),
+        (group: 0, at: (0.5729, 1.7825, -0.575), yaw: 0.0, shape: Box(size: (0.6865, 0.9775, 0.023), material: fabric, tilt: (0.08, 0.0))),
+        (group: 0, at: (1.8548, 1.7825, -0.575), yaw: 0.0, shape: Box(size: (0.8474, 0.9775, 0.023), material: paint_white, tilt: (0.08, 0.0))),
+        (group: 0, at: (0.0, 2.277, 0.0), yaw: 0.0, shape: Box(size: (6.9, 0.0115, 0.0115), material: metal_dark)),
+        (group: 0, at: (2.0154, 1.7825, 0.0), yaw: 0.0, shape: Box(size: (0.8439, 0.9775, 0.023), material: paint_white, tilt: (0.08, 0.0))),
+        (group: 0, at: (2.2081, 1.7825, 0.0), yaw: 0.0, shape: Box(size: (1.1612, 0.9775, 0.023), material: paint_white, tilt: (0.08, 0.0))),
+        (group: 0, at: (0.0, 2.277, 0.575), yaw: 0.0, shape: Box(size: (6.9, 0.0115, 0.0115), material: metal_dark)),
+        (group: 0, at: (1.0296, 1.7825, 0.575), yaw: 0.0, shape: Box(size: (1.3408, 0.9775, 0.023), material: paint_blue, tilt: (0.08, 0.0))),
+    ],
+)

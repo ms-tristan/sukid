@@ -479,6 +479,84 @@ def main():
         peak=0.55,
     )
     write("ambience_city.wav", ambience(20.0), peak=0.5)
+    write("ambience_winter.wav", winter(24.0), peak=0.55)
+    # The places of a Siberian settlement, looping where they are (their pitches complete whole
+    # cycles over the loop, so its end meets its start).
+    write("ambient_hum.wav", hum(4.0), peak=0.45)
+    write("ambient_boiler.wav", boiler(8.0), peak=0.5)
+    write("ambient_drip.wav", reverb(drips(6.0), 0.45, seconds=1.4)[: int(6.0 * SAMPLE_RATE)], peak=0.45)
+    write("ambient_draught.wav", draught(12.0), peak=0.5)
+    write("ambient_radio.wav", radio(10.0), peak=0.4)
+    write("ambient_fire.wav", fire(6.0), peak=0.45)
+    write("ambient_rapids.wav", rapids(10.0), peak=0.5)
+    # Glass breaking: the crash, then shards ringing as they fall.
+    write(
+        "glass_break.wav",
+        reverb(
+            mix(
+                noise(0.14, 0.035, 1.0, 0.08, seed=71),
+                noise(0.08, 0.02, 0.6, 0.3, seed=72),
+                *[sweep(f, f * 0.985, 0.2, decay=0.045, amplitude=0.3)
+                  for f in (3100, 4300, 2600, 5200, 3700, 4800, 2900)],
+                offsets=[0.0, 0.01, 0.03, 0.07, 0.1, 0.15, 0.2, 0.27, 0.35],
+            ),
+            0.15,
+        ),
+        peak=0.6,
+    )
+    # Doors: a hinge creaking open and the latch, a slam, a locked handle shaken, a heavy steel
+    # door or a gate groaning on its hinges.
+    write(
+        "door_open.wav",
+        reverb(
+            mix(
+                noise(0.03, 0.008, 0.8, 0.4, seed=41),
+                voice(620, 760, 0.45, [1.0, 0.5, 0.3, 0.15], attack=0.05, vibrato=(19, 0.05)),
+                offsets=[0.0, 0.06],
+            ),
+            0.12,
+        ),
+        peak=0.4,
+    )
+    write(
+        "door_close.wav",
+        reverb(
+            mix(
+                sweep(120, 55, 0.18, decay=0.05),
+                noise(0.12, 0.03, 0.9, 0.82, seed=42),
+                noise(0.03, 0.008, 0.6, 0.3, seed=43),
+                offsets=[0.0, 0.0, 0.05],
+            ),
+            0.15,
+        ),
+        peak=0.55,
+    )
+    write(
+        "door_rattle.wav",
+        reverb(
+            mix(
+                *[noise(0.03, 0.008, 1.0 - 0.15 * k, 0.35, seed=44 + k) for k in range(4)],
+                *[sweep(1900, 1700, 0.03, decay=0.01, amplitude=0.25) for _ in range(4)],
+                offsets=[k * 0.085 for k in range(4)] + [k * 0.085 for k in range(4)],
+            ),
+            0.12,
+        ),
+        peak=0.45,
+    )
+    write(
+        "door_heavy.wav",
+        reverb(
+            mix(
+                voice(180, 140, 1.1, [1.0, 0.7, 0.5, 0.4, 0.25], attack=0.15, vibrato=(11, 0.07)),
+                noise(1.1, None, 0.25, 0.9, seed=48),
+                sweep(90, 50, 0.3, decay=0.08, amplitude=0.7),
+                noise(0.05, 0.015, 0.7, 0.5, seed=49),
+                offsets=[0.0, 0.0, 1.0, 1.0],
+            ),
+            0.25,
+        ),
+        peak=0.55,
+    )
     write("rain.wav", rain(12.0), peak=0.5)
     write("wind.wav", wind(12.0), peak=0.4)
 
@@ -519,6 +597,16 @@ def ambience(duration):
         out[i] = out[i] * a + out[count - fade + i] * (1 - a)
     return out[: count - fade]
 
+def seamless(out, count, fade_seconds=0.5):
+    """Crossfades the end of `out` into its start: a loop of `count - fade` samples."""
+    fade = int(fade_seconds * SAMPLE_RATE)
+    out = list(out[:count])
+    for i in range(fade):
+        a = i / fade
+        out[i] = out[i] * a + out[count - fade + i] * (1 - a)
+    return out[: count - fade]
+
+
 def rain(duration):
     """Rain in the background, looping seamlessly: a steady hiss, with the patter of drops on top."""
     rng = random.Random(31)
@@ -541,6 +629,171 @@ def rain(duration):
         a = i / fade
         out[i] = out[i] * a + out[count - fade + i] * (1 - a)
     return out[: count - fade]
+
+
+def winter(duration):
+    """A winter night in the taiga: wind in gusts, howling round the corners at their height,
+    snow hissing; far away, a dog barks, and a diesel locomotive sounds its horn once."""
+    rng = random.Random(51)
+    count = int(duration * SAMPLE_RATE)
+    out, low, howl_low, howl_band, hiss_low = [], 0.0, 0.0, 0.0, 0.0
+    phase = 0.0
+    for i in range(count):
+        t = i / count
+        gust = 0.55 + 0.45 * math.sin(2 * math.pi * 2 * t) * math.sin(2 * math.pi * 5 * t + 0.7)
+        gust = max(0.1, gust)
+        low = 0.996 * low + 0.004 * rng.uniform(-1, 1)
+        # The howl: a narrow band of noise whose pitch follows the gusts.
+        pitch = 380 + 260 * gust
+        phase += 2 * math.pi * pitch / SAMPLE_RATE
+        howl_low = 0.97 * howl_low + 0.03 * rng.uniform(-1, 1)
+        howl_band = 0.9 * howl_band + 0.1 * howl_low
+        howl = math.sin(phase) * (0.4 + 0.6 * abs(howl_band) * 8) * max(0.0, gust - 0.45) * 0.5
+        hiss_low = 0.6 * hiss_low + 0.4 * rng.uniform(-1, 1)
+        hiss = (rng.uniform(-1, 1) - hiss_low) * 0.06 * gust
+        out.append(low * 11.0 * gust + howl + hiss)
+    events = [0.0] * count
+
+    def place(track, at, gain):
+        start = int(at * count)
+        for j, sample in enumerate(track):
+            if start + j < count:
+                events[start + j] += sample * gain
+
+    for at in (0.18, 0.205, 0.64):
+        bark = mix(
+            voice(520, 380, 0.16, [1.0, 0.6, 0.4, 0.3], attack=0.01, decay=0.06),
+            noise(0.12, 0.04, 0.4, 0.6, seed=int(at * 1000)),
+        )
+        place(lowpass(bark, 0.75), at, 0.18)
+    horn = mix(
+        voice(233, 233, 2.2, [1.0, 0.8, 0.5, 0.3], attack=0.15),
+        voice(277, 277, 2.2, [1.0, 0.7, 0.4], attack=0.15),
+    )
+    place(lowpass(horn, 0.85), 0.4, 0.1)
+    return seamless([a + b for a, b in zip(out, events)], count)
+
+
+def hum(duration):
+    """A transformer: 50 Hz and its harmonics, a buzz on top, wavering a little."""
+    count = int(duration * SAMPLE_RATE)
+    rng = random.Random(52)
+    out, low = [], 0.0
+    for i in range(count):
+        t = i / SAMPLE_RATE
+        waver = 1.0 + 0.08 * math.sin(2 * math.pi * 0.5 * t)
+        tone = (math.sin(2 * math.pi * 100 * t) * 0.6 + math.sin(2 * math.pi * 50 * t) * 0.5
+                + math.sin(2 * math.pi * 150 * t) * 0.25 + math.sin(2 * math.pi * 300 * t) * 0.12)
+        low = 0.8 * low + 0.2 * rng.uniform(-1, 1)
+        buzz = low * 0.15 * (1 if math.sin(2 * math.pi * 100 * t) > 0.9 else 0.3)
+        out.append((tone * waver + buzz) * 0.5)
+    return out
+
+
+def boiler(duration):
+    """A boiler house: the roar of the burners, the pumps' drone, and a pipe knocking twice."""
+    count = int(duration * SAMPLE_RATE)
+    rng = random.Random(53)
+    out, roar, rumble = [], 0.0, 0.0
+    for i in range(count):
+        t = i / SAMPLE_RATE
+        roar = 0.97 * roar + 0.03 * rng.uniform(-1, 1)
+        rumble = 0.995 * rumble + 0.005 * rng.uniform(-1, 1)
+        drone = math.sin(2 * math.pi * 47.5 * t) * 0.3 + math.sin(2 * math.pi * 95 * t) * 0.15
+        swell = 1.0 + 0.15 * math.sin(2 * math.pi * t / duration * 2)
+        out.append((roar * 3.0 + rumble * 8.0) * swell + drone)
+    for at in (2.1, 2.45, 6.3):
+        knock = reverb(mix(sweep(240, 180, 0.15, decay=0.04), noise(0.04, 0.01, 0.6, 0.5, seed=int(at * 10))), 0.3)
+        start = int(at * SAMPLE_RATE)
+        for j, sample in enumerate(knock):
+            out[(start + j) % count] += sample * 0.5
+    return out
+
+
+def drips(duration):
+    """Water dripping in a cellar, unevenly, from two places."""
+    rng = random.Random(54)
+    count = int(duration * SAMPLE_RATE)
+    out = [0.0] * count
+    t = 0.2
+    while t < duration - 0.3:
+        pitch = rng.choice((1450, 1820)) * rng.uniform(0.95, 1.05)
+        drop = mix(sweep(pitch * 1.4, pitch, 0.06, decay=0.015), noise(0.01, 0.003, 0.2, 0.3, seed=int(t * 100)))
+        start = int(t * SAMPLE_RATE)
+        for j, sample in enumerate(drop):
+            if start + j < count:
+                out[start + j] += sample
+        t += rng.uniform(0.35, 1.1)
+    return out
+
+
+def draught(duration):
+    """Wind blowing through a tunnel: a deep, slow whoosh and the tunnel's resonance."""
+    rng = random.Random(55)
+    count = int(duration * SAMPLE_RATE)
+    out, low, mid = [], 0.0, 0.0
+    for i in range(count):
+        t = i / count
+        swell = 0.55 + 0.45 * math.sin(2 * math.pi * 3 * t + 0.4) * math.sin(2 * math.pi * t)
+        low = 0.997 * low + 0.003 * rng.uniform(-1, 1)
+        mid = 0.985 * mid + 0.015 * rng.uniform(-1, 1)
+        tone = math.sin(2 * math.pi * 62.5 * i / SAMPLE_RATE) * 0.08 * swell
+        out.append((low * 14.0 + mid * 2.0) * swell + tone)
+    return seamless(out, count)
+
+
+def rapids(duration):
+    """Water rushing over rocks: a deep roar, the hiss of spray, gurgles coming and going."""
+    rng = random.Random(57)
+    count = int(duration * SAMPLE_RATE)
+    out, low, mid, phase = [], 0.0, 0.0, 0.0
+    for i in range(count):
+        t = i / count
+        swell = 0.8 + 0.2 * math.sin(2 * math.pi * 2 * t) * math.sin(2 * math.pi * 5 * t + 1.0)
+        white = rng.uniform(-1, 1)
+        low = 0.992 * low + 0.008 * white
+        mid = 0.9 * mid + 0.1 * white
+        hiss = white - mid
+        phase += 2 * math.pi * (180 + 60 * math.sin(2 * math.pi * 7 * t)) / SAMPLE_RATE
+        gurgle = math.sin(phase) * 0.05 * max(0.0, math.sin(2 * math.pi * 9 * t))
+        out.append((low * 9.0 + mid * 1.2 + hiss * 0.25) * swell + gurgle)
+    return seamless(out, count)
+
+
+def radio(duration):
+    """A radio behind a wall: a voice reading the news, through a small speaker, and a little
+    music between, all of it muffled."""
+    rng = random.Random(56)
+    count = int(duration * SAMPLE_RATE)
+    out, low, band = [], 0.0, 0.0
+    syllable = 0.0
+    for i in range(count):
+        t = i / SAMPLE_RATE
+        if i % int(0.16 * SAMPLE_RATE) == 0:
+            syllable = rng.uniform(0.2, 1.0) if rng.random() > 0.2 else 0.0
+        low = 0.85 * low + 0.15 * rng.uniform(-1, 1)
+        band = 0.6 * band + 0.4 * low
+        formant = math.sin(2 * math.pi * (140 + 30 * math.sin(2 * math.pi * 0.7 * t)) * t)
+        speech = (low - band) * 2.0 * syllable + formant * 0.25 * syllable
+        music = 0.0
+        if 6.0 <= t < 9.0:
+            note = [392, 440, 494, 440, 392, 330][int((t - 6.0) / 0.5) % 6]
+            music = (math.sin(2 * math.pi * note * t) + 0.4 * math.sin(4 * math.pi * note * t)) * 0.35
+            speech *= 0.0
+        out.append(speech + music)
+    return lowpass(out, 0.55)
+
+
+def fire(duration):
+    """A fire in a barrel: a low roar and crackles."""
+    rng = random.Random(57)
+    count = int(duration * SAMPLE_RATE)
+    out, roar = [], 0.0
+    for i in range(count):
+        roar = 0.98 * roar + 0.02 * rng.uniform(-1, 1)
+        crackle = rng.uniform(-1, 1) * 0.9 if rng.random() < 0.0012 else 0.0
+        out.append(roar * 5.0 + crackle)
+    return lowpass(out, 0.3)
 
 
 def wind(duration):

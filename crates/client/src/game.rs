@@ -7,15 +7,17 @@ pub(crate) mod atmosphere;
 mod blob_shadows;
 mod camera;
 mod chat;
-mod city;
+pub(crate) mod city;
 mod coronas;
 mod corpses;
 mod crosshair;
 mod death;
 mod decals;
+mod doors;
 mod effects;
 mod emotes;
 mod gestures;
+mod glass;
 mod grips;
 mod held_items;
 mod hitmarker;
@@ -26,6 +28,7 @@ mod imported;
 mod input;
 mod item_icons;
 mod item_wheel;
+mod materials;
 mod models;
 mod name_tags;
 mod npcs;
@@ -37,7 +40,10 @@ mod rain;
 mod render;
 mod rumble;
 pub mod scene;
+mod spray;
+mod swings;
 mod textures;
+mod vehicles;
 mod voice;
 mod world;
 mod wounds;
@@ -122,7 +128,10 @@ pub(crate) fn plugin(app: &mut App) {
         rumble::plugin,
         npcs::plugin,
         wounds::plugin,
+        doors::plugin,
+        spray::plugin,
     ))
+    .add_plugins((glass::plugin, swings::plugin, vehicles::plugin))
     .add_plugins((
         name_tags::plugin,
         chat::plugin,

@@ -1,0 +1,21 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    groups: [
+        "tree",
+    ],
+    parts: [
+        (group: 1, at: (0.0, 8.74, 0.0), yaw: 0.0, shape: Model(fixture: Pine, index: 0, size: (0.4731, 17.48, 0.4098))),
+        (group: 1, at: (0.0, 1.725, 0.0), yaw: 0.0, shape: Collider(size: (0.6571, 3.45, 0.6571))),
+        (group: 1, at: (0.1069, 7.176, -0.0309), yaw: 0.0, shape: Model(fixture: Pine, index: 1, size: (5.3219, 5.152, 5.3969))),
+        (group: 1, at: (0.039, 7.176, -0.0576), yaw: 0.0, shape: Model(fixture: Pine, index: 2, size: (3.7671, 1.5456, 3.7488))),
+        (group: 1, at: (-0.0929, 9.752, -0.0245), yaw: 0.0, shape: Model(fixture: Pine, index: 3, size: (4.5294, 5.152, 4.5969))),
+        (group: 1, at: (-0.0816, 9.752, -0.0003), yaw: 0.0, shape: Model(fixture: Pine, index: 4, size: (3.1411, 1.5456, 3.2213))),
+        (group: 1, at: (0.0522, 12.328, -0.0492), yaw: 0.0, shape: Model(fixture: Pine, index: 5, size: (3.9381, 5.152, 3.941))),
+        (group: 1, at: (0.0412, 12.328, 0.0297), yaw: 0.0, shape: Model(fixture: Pine, index: 6, size: (2.7515, 1.5456, 2.7629))),
+        (group: 1, at: (0.0478, 14.904, -0.0182), yaw: 0.0, shape: Model(fixture: Pine, index: 7, size: (2.5531, 5.152, 2.5823))),
+        (group: 1, at: (-0.0428, 14.904, 0.0033), yaw: 0.0, shape: Model(fixture: Pine, index: 8, size: (1.7719, 1.5456, 1.8108))),
+        (group: 1, at: (0.0494, 17.48, 0.0005), yaw: 0.0, shape: Model(fixture: Pine, index: 9, size: (1.9152, 5.152, 1.9635))),
+        (group: 1, at: (-0.0344, 17.48, 0.0005), yaw: 0.0, shape: Model(fixture: Pine, index: 10, size: (1.341, 1.5456, 1.3744))),
+        (group: 0, at: (0.0, 17.25, 0.0), yaw: 0.0, shape: Perch),
+    ],
+)

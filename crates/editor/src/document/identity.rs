@@ -25,7 +25,7 @@ impl Document {
     /// Where the thing is in the lists, or `None` if it is not on the map any more.
     pub(super) fn slot(&self, selection: Selection) -> Option<Slot> {
         match selection {
-            Selection::Element(id) => find(&self.ids.elements, id).map(Slot::Element),
+            Selection::Element(id) => self.ids.element_place(id).map(Slot::Element),
             Selection::Prop(id) => find(&self.ids.props, id).map(Slot::Prop),
             Selection::Creature(id) => find(&self.ids.creatures, id).map(Slot::Creature),
             Selection::Spawn(id) => find(&self.ids.spawns, id).map(Slot::Spawn),
@@ -123,6 +123,7 @@ impl Document {
         let id = self.ids.mint();
         self.map.elements.insert(at, element);
         self.ids.elements.insert(at, id);
+        self.ids.moved();
         self.touch_city();
         Selection::Element(id)
     }
@@ -151,12 +152,23 @@ impl Document {
         Selection::Spawn(id)
     }
 
+    /// Puts `elements` in the place of the one at `at` in the city's list. Returns them.
+    pub(super) fn splice_elements(&mut self, at: usize, elements: Vec<Element>) -> Vec<Selection> {
+        let ids: Vec<Id> = elements.iter().map(|_| self.ids.mint()).collect();
+        self.map.elements.splice(at..=at, elements);
+        self.ids.elements.splice(at..=at, ids.iter().copied());
+        self.ids.moved();
+        self.touch_city();
+        ids.into_iter().map(Selection::Element).collect()
+    }
+
     /// Takes the thing in `slot` off the map.
     pub(super) fn take(&mut self, slot: Slot) {
         match slot {
             Slot::Element(i) => {
                 self.map.elements.remove(i);
                 self.ids.elements.remove(i);
+                self.ids.moved();
                 self.touch_city();
             }
             Slot::Prop(i) => {

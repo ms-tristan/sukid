@@ -1,10 +1,14 @@
 //! What players do with items: picking them up and throwing them back, and taking the supplies
 //! they aim at. What using items does is in [`crate::combat`].
 //!
+//! Picking up is also how players use what they aim at: a door nearer than any prop opens or
+//! closes instead (see [`crate::doors`]).
+//!
 //! None of it is predicted by clients, as it depends on props, which only the server simulates.
 //! A gun keeps the rounds left in it when it's put back in the world ([`Loaded`]).
 
 use crate::combat::Heal;
+use crate::doors::{Opening, use_door};
 use crate::players::{JustPressed, Motion, PlayerActionSystems};
 use crate::props::PropSpawn;
 use bevy::math::ops;
@@ -12,6 +16,7 @@ use bevy::prelude::*;
 use core::f32::consts::TAU;
 use lightyear::prelude::input::native::ActionState;
 use sukid_shared::arena::Arena;
+use sukid_shared::doors::{self, Door, DoorKnocks, DoorSwing};
 use sukid_shared::inventory::{Carried, Inventory, SelectedSlot};
 use sukid_shared::life::Life;
 use sukid_shared::pickups::Supply;
@@ -63,6 +68,8 @@ fn pick_up_items(
     caster: PropCaster,
     grabbed: Query<&Grabbed>,
     loaded: Query<&Loaded>,
+    arena: Res<Arena>,
+    mut doors: Query<(Entity, &Door, &DoorSwing, &mut Opening, &mut DoorKnocks)>,
     mut heals: MessageWriter<Heal>,
     mut commands: Commands,
 ) {
@@ -75,7 +82,27 @@ fn pick_up_items(
             continue;
         }
         let eye = player::eye_position(feet.0, *stance);
-        let Some(hit) = caster.target(eye, input.0.aim()) else {
+        let prop = caster.target(eye, input.0.aim());
+        // A door, if it is nearer than the prop and nothing of the city is in front of it.
+        let direction = input.0.aim().direction();
+        let door = doors::used(
+            &arena,
+            doors.iter().filter_map(|(entity, door, swing, ..)| {
+                Some((entity, arena.doors().get(usize::from(door.0))?, swing.0))
+            }),
+            eye,
+            direction,
+            prop.as_ref().map(|prop| prop.distance),
+        );
+        if let Some(entity) = door {
+            if let Ok((_, door, swing, mut opening, mut knocks)) = doors.get_mut(entity)
+                && let Some(doorway) = arena.doors().get(usize::from(door.0))
+            {
+                use_door(doorway, *swing, &mut opening, &mut knocks, eye);
+            }
+            continue;
+        }
+        let Some(hit) = prop else {
             continue;
         };
         let held_by_another = grabbed

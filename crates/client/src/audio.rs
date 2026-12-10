@@ -9,16 +9,21 @@
 //! of PS2-era sound (22 kHz samples, ADPCM-compressed, a touch of reverb on the world's sounds).
 //!
 //! Sounds played at a position are panned between the speakers by where they are (see
-//! [`PlaySound::at`]); their loudness is up to the caller. In game, the city's ambience loops in
-//! the background.
+//! [`PlaySound::at`]); their loudness is up to the caller. In game, the ambience of the map and its
+//! weather loop in the background, and the places that make a sound of their own (a transformer,
+//! a boiler house) loop it where they are, louder the closer the listener.
 
 use crate::AppState;
 use crate::game::atmosphere::SkyClock;
+use crate::game::city::AmbientEmitter;
 use crate::settings::{AudioSettings, Settings};
 use bevy::audio::{SpatialScale, Volume};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use core::time::Duration;
+use sukid_shared::city::AmbientSound;
+use sukid_shared::map::Map;
+use sukid_shared::sky::MapSky;
 
 /// At most this many sounds play at once: extra requests are dropped, so that a burst of events
 /// can't pile up hundreds of audio entities.
@@ -32,9 +37,29 @@ const MAX_SOUND_DURATION: Duration = Duration::from_secs(5);
 /// (scaled) meter, which callers already do their own way. Up to 50 m, only the panning applies.
 pub(crate) const SPATIAL_SCALE: f32 = 0.02;
 
-const AMBIENCE: &str = "sounds/ambience_city.wav";
+/// The background of a town, and of a map made for the snow (see [`ambience`]).
+const AMBIENCES: [&str; 2] = ["sounds/ambience_city.wav", "sounds/ambience_winter.wav"];
 const RAIN: &str = "sounds/rain.wav";
 const WIND: &str = "sounds/wind.wav";
+
+/// What loops in the background of a map: the town's, or a winter night in the taiga where the
+/// snow stays for good (see [`MapSky::permanent_snow`]). The weather plays on top of it.
+fn ambience(sky: &MapSky) -> &'static str {
+    AMBIENCES[usize::from(sky.permanent_snow)]
+}
+
+/// The file of a sound a place makes, how far it is heard (meters), and how loud it is close by.
+fn ambient_sound(sound: AmbientSound) -> (&'static str, f32, f32) {
+    match sound {
+        AmbientSound::Hum => ("sounds/ambient_hum.wav", 14.0, 0.7),
+        AmbientSound::Boiler => ("sounds/ambient_boiler.wav", 32.0, 0.8),
+        AmbientSound::Drip => ("sounds/ambient_drip.wav", 12.0, 0.6),
+        AmbientSound::Draught => ("sounds/ambient_draught.wav", 40.0, 0.9),
+        AmbientSound::Radio => ("sounds/ambient_radio.wav", 11.0, 0.5),
+        AmbientSound::Fire => ("sounds/ambient_fire.wav", 14.0, 0.7),
+        AmbientSound::Rapids => ("sounds/ambient_rapids.wav", 60.0, 0.9),
+    }
+}
 
 /// Sounds in the world can't be heard from further than this, in meters.
 pub(crate) const HEARING_DISTANCE: f32 = 40.0;
@@ -101,10 +126,20 @@ pub(crate) enum SoundEffect {
     ZombieStrike,
     /// A player or a creature was hurt.
     Hit,
+    /// A door started opening.
+    DoorOpen,
+    /// A door shut.
+    DoorClose,
+    /// Someone tried a locked door.
+    DoorRattle,
+    /// A heavy steel door or a gate moved: a long creak.
+    DoorHeavy,
+    /// A pane of glass broke.
+    GlassBreak,
 }
 
 impl SoundEffect {
-    const ALL: [Self; 32] = [
+    const ALL: [Self; 37] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -137,6 +172,11 @@ impl SoundEffect {
         Self::ZombieGroan,
         Self::ZombieStrike,
         Self::Hit,
+        Self::DoorOpen,
+        Self::DoorClose,
+        Self::DoorRattle,
+        Self::DoorHeavy,
+        Self::GlassBreak,
     ];
 
     /// The sound file, relative to the `assets` folder.
@@ -174,6 +214,11 @@ impl SoundEffect {
             Self::ZombieGroan => "sounds/zombie_groan.wav",
             Self::ZombieStrike => "sounds/zombie_strike.wav",
             Self::Hit => "sounds/hit_flesh.wav",
+            Self::DoorOpen => "sounds/door_open.wav",
+            Self::DoorClose => "sounds/door_close.wav",
+            Self::DoorRattle => "sounds/door_rattle.wav",
+            Self::DoorHeavy => "sounds/door_heavy.wav",
+            Self::GlassBreak => "sounds/glass_break.wav",
         }
     }
 
@@ -207,7 +252,12 @@ impl SoundEffect {
             | Self::Pat
             | Self::ZombieGroan
             | Self::ZombieStrike
-            | Self::Hit => SoundCategory::Effects,
+            | Self::Hit
+            | Self::DoorOpen
+            | Self::DoorClose
+            | Self::DoorRattle
+            | Self::DoorHeavy
+            | Self::GlassBreak => SoundCategory::Effects,
         }
     }
 }
@@ -300,12 +350,15 @@ pub(crate) fn plugin(app: &mut App) {
         (
             update_master_volume,
             update_ambience_volume.after(update_master_volume),
+            (start_emitters, update_emitter_volumes)
+                .chain()
+                .after(update_master_volume),
             despawn_stuck_sounds,
         ),
     );
 }
 
-/// The city's background sound, looping while in game.
+/// The map's background sound, looping while in game.
 #[derive(Component)]
 struct Ambience;
 
@@ -316,7 +369,8 @@ enum WeatherSound {
     Snow,
 }
 
-fn start_ambience(assets: Res<AssetServer>, mut commands: Commands) {
+fn start_ambience(assets: Res<AssetServer>, map: Option<Res<Map>>, mut commands: Commands) {
+    let sky = map.map_or(MapSky::default(), |map| map.sky);
     commands.spawn((
         Name::new("Rain"),
         WeatherSound::Rain,
@@ -335,10 +389,62 @@ fn start_ambience(assets: Res<AssetServer>, mut commands: Commands) {
         Name::new("Ambience"),
         Ambience,
         DespawnOnExit(AppState::InGame),
-        AudioPlayer::<AudioSource>(assets.load(AMBIENCE)),
+        AudioPlayer::<AudioSource>(assets.load(ambience(&sky))),
         // Silent until `update_ambience_volume` sets it.
         PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0)),
     ));
+}
+
+/// A place's sound, looping.
+#[derive(Component)]
+struct EmitterPlayback;
+
+/// Starts the loop of each place that makes a sound, silent until it is heard.
+fn start_emitters(
+    assets: Res<AssetServer>,
+    emitters: Query<(Entity, &AmbientEmitter), Without<EmitterPlayback>>,
+    mut commands: Commands,
+) {
+    for (entity, emitter) in &emitters {
+        let (file, _, _) = ambient_sound(emitter.0);
+        commands.entity(entity).insert((
+            EmitterPlayback,
+            AudioPlayer::<AudioSource>(assets.load(file)),
+            PlaybackSettings::LOOP
+                .with_volume(Volume::Linear(0.0))
+                .with_spatial(true)
+                .with_spatial_scale(SpatialScale::new(SPATIAL_SCALE)),
+        ));
+    }
+}
+
+/// How loud a place's sound is for a listener `distance` meters away.
+fn emitter_volume(sound: AmbientSound, distance: f32) -> f32 {
+    let (_, range, loudness) = ambient_sound(sound);
+    let near = (1.0 - distance / range).max(0.0);
+    loudness * near * near
+}
+
+/// The places' sounds fade with the distance to the listener, and follow the settings.
+fn update_emitter_volumes(
+    settings: Res<Settings>,
+    global_volume: Res<GlobalVolume>,
+    listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
+    mut emitters: Query<(&AmbientEmitter, &GlobalTransform, &mut AudioSink)>,
+) {
+    let Some(listener) = listener else {
+        return;
+    };
+    let gain =
+        global_volume.volume.to_linear() * AudioSettings::gain(settings.audio.ambience_volume);
+    for (emitter, at, mut sink) in &mut emitters {
+        let distance = listener.translation().distance(at.translation());
+        let volume = gain * emitter_volume(emitter.0, distance);
+        // Only when it changes enough to be heard: the audio thread is told every time.
+        if (sink.volume().to_linear() - volume).abs() > 1e-3 {
+            sink.set_volume(Volume::Linear(volume));
+        }
+    }
 }
 
 /// The ambience plays for a long time: its volume follows the settings while it plays (the
@@ -458,7 +564,13 @@ mod tests {
     fn sound_files_exist() {
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
         let paths = SoundEffect::ALL.map(SoundEffect::path);
-        for path in paths.iter().chain([&AMBIENCE]) {
+        let places = AmbientSound::ALL.map(|sound| ambient_sound(sound).0);
+        for path in paths
+            .iter()
+            .chain(&AMBIENCES)
+            .chain(&[RAIN, WIND])
+            .chain(&places)
+        {
             let path = assets.join(path);
             assert!(path.is_file(), "missing {}", path.display());
         }

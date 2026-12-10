@@ -1,0 +1,28 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    min: (-4.025, 0.0, -4.025),
+    max: (4.025, 9.7118, 4.025),
+    solids: [
+        (center: (0.0, 0.0862, 0.0), size: (8.05, 0.1725, 8.05), yaw: 0.0),
+        (center: (0.0, 0.2587, 0.0), size: (6.9, 0.1725, 6.9), yaw: 0.0),
+        (center: (0.0, 0.4312, 0.0), size: (5.98, 0.1725, 5.98), yaw: 0.0),
+        (center: (0.0, 1.2075, -1.61), size: (1.84, 1.38, 1.84), yaw: 0.0),
+        (center: (0.0, 5.3475, -1.61), size: (1.2172, 6.9, 1.2172), yaw: 0.7854),
+        (center: (0.0, 0.6555, 1.495), size: (1.725, 0.276, 1.725), yaw: 0.0),
+    ],
+    clips: [
+    ],
+    slopes: [
+    ],
+    lamps: [
+        (at: (0.0, 1.265, 1.495), kind: Flame, intensity: 260000.0, range: 10.35),
+    ],
+    doors: [
+    ],
+    perches: [
+        (0.0, 9.545, -1.61),
+    ],
+    sounds: [
+        (at: (0.0, 0.92, 1.495), sound: Fire),
+    ],
+)

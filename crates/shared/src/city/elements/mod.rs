@@ -2,20 +2,24 @@
 //! (the Command pattern): a map only lists elements, which are built in order.
 
 mod drop_tower;
+mod fixture;
 mod ground;
 mod horizon;
 mod house;
 mod imported;
 mod monuments;
+mod part;
 mod street_furniture;
 mod training_yard;
 
 pub use drop_tower::{DROP_LEDGE_TOP, DROP_TOWER_TOP, DropTower};
+pub use fixture::{Ambient, Clip, Fixture};
 pub use ground::{Boundaries, Ground, Plaza};
 pub use horizon::Horizon;
 pub use house::{Rooftops, Row};
 pub use imported::Imported;
 pub use monuments::{CouncilPalace, TownHall};
+pub use part::{Face, Faces, MAX_PART_SIZE, Part, PartShape, box_faces};
 pub use street_furniture::{
     Awning, BENCH_RADIUS, Bench, FOUNTAIN_RADIUS, Fountain, LANTERN_RADIUS, Lantern, STALL_HALF,
     Stall, TREE_RADIUS, Tree,
@@ -77,6 +81,14 @@ pub enum Element {
     Lantern(Lantern),
     /// A model the map brings.
     Imported(Imported),
+    /// A building or street furniture of the game (see [`crate::city::FixtureKind`]).
+    Fixture(Fixture),
+    /// A wall only bodies meet, which the game doesn't draw.
+    Clip(Clip),
+    /// A sound looping in one place.
+    Ambient(Ambient),
+    /// A piece of a fixture broken apart: it stands where it says in the world.
+    Part(Part),
 }
 
 impl Element {
@@ -104,6 +116,20 @@ impl Element {
             Self::Tree(e) => Some(turning!(e)),
             Self::Lantern(e) => Some(turning!(e)),
             Self::Imported(e) => Some(turning!(e)),
+            Self::Clip(e) => Some(turning!(e)),
+            // Made for a player's size: its stairs and doors would stop fitting.
+            Self::Fixture(e) => Some(Spot {
+                at: &mut e.at,
+                height: &mut e.height,
+                yaw: Some(&mut e.yaw),
+                scale: None,
+            }),
+            Self::Ambient(e) => Some(Spot {
+                at: &mut e.at,
+                height: &mut e.height,
+                yaw: None,
+                scale: None,
+            }),
             // Laid out along the axes, with ramps: they only move.
             Self::DropTower(e) => Some(Spot {
                 at: &mut e.at,
@@ -142,6 +168,14 @@ impl Element {
 
     /// What can be changed of its pose.
     pub fn freedom(&self) -> Freedom {
+        if let Self::Part(_) = self {
+            // Sized along each of its sides, not all at once.
+            return Freedom {
+                height: true,
+                turn: Some(Turns::Free),
+                ..Freedom::PLACED
+            };
+        }
         if matches!(self, Self::Row(_) | Self::Rooftops(_)) {
             // Shaped by their own geometry, but floating like the rest.
             return Freedom {
@@ -178,6 +212,7 @@ impl Element {
     /// Moves the element by `by` on the ground plane, whatever it is made of.
     pub fn translate(&mut self, by: Vec2) {
         match self {
+            Self::Part(part) => part.at += Vec3::new(by.x, 0.0, by.y),
             Self::Row(Row { start, end, .. }) => {
                 *start += by;
                 *end += by;
@@ -205,11 +240,21 @@ impl Element {
     /// that are numbers, a scale within [`SCALES`], a height that is a number.
     pub fn is_sound(&self) -> bool {
         let geometry = match self {
+            Self::Part(part) => part.is_sound(),
             Self::Row(Row {
                 start, end, facing, ..
             }) => start.is_finite() && end.is_finite() && facing.is_finite(),
             Self::Rooftops(Rooftops { x0, x1, z0, z1, .. }) => {
                 [x0, x1, z0, z1].into_iter().all(|v| v.is_finite())
+            }
+            Self::Clip(clip) => {
+                let pose = Pose {
+                    position: Vec3::new(clip.at.x, clip.height, clip.at.y),
+                    yaw: clip.yaw,
+                    scale: clip.scale,
+                    ..Pose::default()
+                };
+                pose.is_sound() && clip.size.is_finite() && clip.size.cmpgt(Vec3::ZERO).all()
             }
             element => element.pose().is_none_or(|pose| pose.is_sound()),
         };
@@ -240,6 +285,13 @@ impl Element {
     }
 
     pub(super) fn build(&self, b: &mut CityBuilder) {
+        if let Self::Part(part) = self {
+            // Where it says, whatever the ground.
+            b.elevate(0.0);
+            b.stand_on_the_floor();
+            part.build(b);
+            return;
+        }
         b.elevate(self.height().unwrap_or(0.0));
         match self.anchor() {
             Some(at) => b.stand_on_ground_at(at),
@@ -262,6 +314,10 @@ impl Element {
             Self::Tree(element) => element.build(b),
             Self::Lantern(element) => element.build(b),
             Self::Imported(element) => element.build(b),
+            Self::Fixture(element) => element.build(b),
+            Self::Clip(element) => element.build(b),
+            Self::Ambient(element) => element.build(b),
+            Self::Part(_) => {}
         }
     }
 }

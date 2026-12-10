@@ -1,0 +1,22 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    groups: [
+    ],
+    parts: [
+        (group: 0, at: (0.0, 0.0575, 0.0), yaw: 0.0, shape: Box(size: (5.75, 0.115, 2.76), material: concrete, solid: true)),
+        (group: 0, at: (0.0, 0.7475, -1.3225), yaw: 0.0, shape: Box(size: (5.75, 1.495, 0.138), material: concrete, solid: true)),
+        (group: 0, at: (-1.84, 0.7475, -0.23), yaw: -0.05, shape: Box(size: (1.495, 1.265, 1.035), material: metal_green, solid: true)),
+        (group: 0, at: (-1.84, 1.403, -0.23), yaw: -0.05, shape: Box(size: (1.564, 0.069, 1.104), material: metal_dark, tilt: (-0.3, 0.0))),
+        (group: 0, at: (-1.84, 1.472, -0.23), yaw: -0.05, shape: Box(size: (1.495, 0.092, 1.035), material: snow, faces: (bottom: Hidden))),
+        (group: 0, at: (-1.84, 1.495, -0.23), yaw: 0.0, shape: Perch),
+        (group: 0, at: (0.0, 0.7475, -0.23), yaw: 0.0, shape: Box(size: (1.495, 1.265, 1.035), material: rust, solid: true)),
+        (group: 0, at: (0.0, 1.403, -0.23), yaw: 0.0, shape: Box(size: (1.564, 0.069, 1.104), material: metal_dark)),
+        (group: 0, at: (0.0, 1.472, -0.23), yaw: 0.0, shape: Box(size: (1.495, 0.092, 1.035), material: snow, faces: (bottom: Hidden))),
+        (group: 0, at: (0.0, 1.495, -0.23), yaw: 0.0, shape: Perch),
+        (group: 0, at: (1.84, 0.7475, -0.23), yaw: 0.05, shape: Box(size: (1.495, 1.265, 1.035), material: metal_green, solid: true)),
+        (group: 0, at: (1.84, 1.403, -0.23), yaw: 0.05, shape: Box(size: (1.564, 0.069, 1.104), material: metal_dark)),
+        (group: 0, at: (1.84, 1.472, -0.23), yaw: 0.05, shape: Box(size: (1.495, 0.092, 1.035), material: snow, faces: (bottom: Hidden))),
+        (group: 0, at: (1.84, 1.495, -0.23), yaw: 0.0, shape: Perch),
+        (group: 0, at: (2.53, 0.138, 0.69), yaw: 0.6, shape: Box(size: (0.46, 0.023, 0.345), material: paper)),
+    ],
+)

@@ -13,6 +13,7 @@ use crate::pickups::PickupKind;
 use crate::player;
 use crate::protocol::{Orientation, Position};
 use crate::ragdoll::BodyPart;
+use crate::vehicles::VehicleKind;
 use avian3d::collision::collider::contact_query;
 use avian3d::prelude::Collider;
 use bevy::ecs::system::SystemParam;
@@ -115,6 +116,8 @@ pub enum PropKind {
     Pickup(PickupKind),
     /// A part of a body (see [`crate::ragdoll`]).
     Body(BodyPart),
+    /// A car or a lorry (see [`crate::vehicles`]).
+    Vehicle(VehicleKind),
 }
 
 /// The physical properties of a prop.
@@ -180,6 +183,15 @@ impl PropKind {
             .into_iter()
             .chain(ItemKind::ALL.into_iter().map(Self::Item))
             .chain(PickupKind::ALL.into_iter().map(Self::Pickup))
+            .chain(VehicleKind::ALL.into_iter().map(Self::Vehicle))
+    }
+
+    /// The vehicle it is, if it's one.
+    pub const fn vehicle(self) -> Option<VehicleKind> {
+        match self {
+            Self::Vehicle(vehicle) => Some(vehicle),
+            _ => None,
+        }
     }
 
     /// The item players get by picking the prop up, if it's one.
@@ -261,6 +273,7 @@ impl PropKind {
             Self::Item(item) => item.definition().prop,
             Self::Pickup(pickup) => pickup.definition(),
             Self::Body(part) => part.definition(),
+            Self::Vehicle(vehicle) => vehicle.definition(),
         }
     }
 
@@ -423,6 +436,8 @@ impl PropCaster<'_, '_> {
         let direction = aim.direction();
         self.cast(eye, direction, player::REACH, 0.0)
             .or_else(|| self.cast(eye, direction, player::REACH, TARGETING_TOLERANCE))
+            // Nobody picks up a car, nor drags one.
+            .filter(|hit| hit.kind.vehicle().is_none())
     }
 }
 

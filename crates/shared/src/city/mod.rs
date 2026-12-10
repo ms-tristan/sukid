@@ -18,21 +18,34 @@
 
 mod builder;
 mod elements;
+mod fixture;
+mod material;
 pub mod rng;
+mod swing;
+mod water;
 
 use bevy::math::{Vec2, Vec3};
 use bevy::transform::components::Transform;
+use serde::{Deserialize, Serialize};
 
+use crate::doors::Doorway;
 use crate::map::Map;
 use crate::terrain::Terrain;
 use builder::CityBuilder;
 pub use builder::{Solid, turn_by};
 pub use elements::{
-    Awning, BENCH_RADIUS, Bench, CouncilPalace, DROP_LEDGE_TOP, DROP_TOWER_TOP, DropTower, Element,
-    FOUNTAIN_RADIUS, Fountain, GENTLE_RAMP_DEGREES, Imported, LANTERN_RADIUS, Lantern, Rooftops,
-    Row, SCALES, STALL_HALF, STEEP_RAMP_DEGREES, Stall, TRAINING_WALL_HEIGHTS, TREE_RADIUS,
-    TownHall, TrainingYard, Tree, gentle_ramp, steep_ramp, training_wall_foot,
+    Ambient, Awning, BENCH_RADIUS, Bench, Clip, CouncilPalace, DROP_LEDGE_TOP, DROP_TOWER_TOP,
+    DropTower, Element, FOUNTAIN_RADIUS, Face, Faces, Fixture, Fountain, GENTLE_RAMP_DEGREES,
+    Imported, LANTERN_RADIUS, Lantern, MAX_PART_SIZE, Part, PartShape, Rooftops, Row, SCALES,
+    STALL_HALF, STEEP_RAMP_DEGREES, Stall, TRAINING_WALL_HEIGHTS, TREE_RADIUS, TownHall,
+    TrainingYard, Tree, box_faces, gentle_ramp, steep_ramp, training_wall_foot,
 };
+pub use fixture::{
+    Emitter, FIXTURE_SCALE, FixtureGroup, FixtureKind, Hinge, Lamp, Layout, Piece, Pieces, Slope,
+};
+pub use material::Material;
+pub use swing::{MAX_CHAIN, Swing};
+pub use water::{DROWNING_DEPTH, Water};
 
 // The town square's dimensions, which its landmarks are laid out for.
 pub const SQUARE: Vec2 = Vec2::new(120.0, 86.0);
@@ -119,6 +132,93 @@ pub enum Model {
     /// A model the map brings (see [`crate::pack`]), by its place among the pack's models, and
     /// the texture (by its place among the pack's textures) that covers it, if any.
     Imported { asset: u8, texture: Option<u8> },
+    /// A building or a piece of street furniture of the game (see [`FixtureKind`]).
+    Fixture(FixtureKind),
+    /// One of a fixture's models of a part that isn't a box (see [`PartShape::Model`]).
+    Part { fixture: FixtureKind, index: u16 },
+}
+
+/// What an editor shows of what the game doesn't draw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Mark {
+    /// A wall only bodies meet (see [`Clip`]).
+    Clip,
+    /// A collider without a drawing: what stops bodies, props and shots around a shape.
+    Solid,
+    /// A flight of stairs, as bodies walk it.
+    Slope,
+}
+
+/// What kind of light a lamp gives: each has its color, in the client's atmosphere.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LampKind {
+    /// The warm lanterns of the town square.
+    #[default]
+    Lantern,
+    /// An orange sodium street lamp.
+    Sodium,
+    /// A bare incandescent bulb, yellow.
+    Bulb,
+    /// A fluorescent tube, cold and pale.
+    Tube,
+    /// A flame, red and orange.
+    Flame,
+}
+
+impl LampKind {
+    /// Every kind, in the order of their declaration.
+    pub const ALL: [Self; 5] = [
+        Self::Lantern,
+        Self::Sodium,
+        Self::Bulb,
+        Self::Tube,
+        Self::Flame,
+    ];
+}
+
+/// A sound a place makes on its own, looping where it is (see [`Canvas::sound`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AmbientSound {
+    /// The hum of a transformer.
+    Hum,
+    /// The drone of boilers and pumps.
+    Boiler,
+    /// Water dripping in a cellar.
+    Drip,
+    /// The wind blowing through a tunnel.
+    Draught,
+    /// A radio murmuring behind a wall.
+    Radio,
+    /// The crackle of a fire.
+    Fire,
+    /// Water rushing down rapids, or a fall.
+    Rapids,
+}
+
+impl AmbientSound {
+    /// Every one, in the order of the editor's list.
+    pub const ALL: [Self; 7] = [
+        Self::Hum,
+        Self::Boiler,
+        Self::Drip,
+        Self::Draught,
+        Self::Radio,
+        Self::Fire,
+        Self::Rapids,
+    ];
+
+    /// What the editor calls it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Hum => "Transformer hum",
+            Self::Boiler => "Boiler drone",
+            Self::Drip => "Dripping water",
+            Self::Draught => "Tunnel draught",
+            Self::Radio => "Radio",
+            Self::Fire => "Fire",
+            Self::Rapids => "Rushing water",
+        }
+    }
 }
 
 /// A house variant: its facade width, and whether it's all stone.
@@ -137,8 +237,23 @@ pub trait Canvas {
     /// `outlined`: inked and casting shadows if big enough; otherwise flat (ground, water, haze).
     fn shape(&mut self, _paint: Paint, _shape: Shape, _transform: Transform, _outlined: bool) {}
     fn model(&mut self, _model: Model, _transform: Transform) {}
-    /// A warm lamp.
-    fn light(&mut self, _transform: Transform, _intensity: f32, _range: f32) {}
+    /// A lamp of some kind (its color), as bright as `intensity` (a street lamp gives 350,000) and
+    /// lighting what is within `range` meters.
+    fn light(&mut self, _transform: Transform, _intensity: f32, _range: f32, _kind: LampKind) {}
+    /// A sound looping at `at`, heard around it.
+    fn sound(&mut self, _at: Vec3, _sound: AmbientSound) {}
+    /// A face of a part, of `material`, through its four `corners` (counter-clockwise seen from
+    /// its front), in the world.
+    fn quad(&mut self, _material: Material, _corners: [Vec3; 4]) {}
+    /// What the game doesn't draw and an editor shows: a box of `size`, placed by `transform`.
+    fn mark(&mut self, _mark: Mark, _transform: Transform, _size: Vec3) {}
+    /// Water flowing (see [`Water`]): its surface, drawn moving.
+    fn water(&mut self, _water: &Water) {}
+    /// The `index`th pane of glass of the city (see [`crate::glass`]), drawn on its own: its
+    /// faces, each of a material, counter-clockwise from outside, in the world.
+    fn pane(&mut self, _index: usize, _faces: &[(Material, [Vec3; 4])]) {}
+    /// A swing (see [`Swing`]), drawn moving.
+    fn swing(&mut self, _swing: &Swing) {}
     /// The relief of the ground, drawn where the flat ground is (see [`Element::Ground`]).
     fn terrain(&mut self, _terrain: &Terrain) {}
 }
@@ -151,8 +266,16 @@ impl Canvas for NoCanvas {}
 /// What a map's city is made of, besides its looks.
 pub struct Frame {
     pub solids: Vec<Solid>,
+    /// Walls only bodies meet (players and creatures): props and shots go through them.
+    pub clips: Vec<Solid>,
     /// Where birds can land: high edges and rims of the city.
     pub perches: Vec<Vec3>,
+    /// The doors of the city, closed, in the order its elements list them.
+    pub doors: Vec<Doorway>,
+    /// The waters that flow, and drown whoever goes into them.
+    pub waters: Vec<Water>,
+    /// The panes of glass, which break (see [`crate::glass`]).
+    pub panes: Vec<crate::glass::Pane>,
 }
 
 /// Builds the city of `map` onto `canvas`, and returns what it is made of.
@@ -163,7 +286,11 @@ pub fn build(map: &Map, canvas: &mut dyn Canvas) -> Frame {
     }
     Frame {
         solids: builder.solids,
+        clips: builder.clips,
         perches: builder.perches,
+        doors: builder.doors,
+        waters: builder.waters,
+        panes: builder.panes,
     }
 }
 
@@ -502,6 +629,90 @@ mod tests {
                     height: 0.0,
                 }))
         );
+    }
+
+    /// A canvas keeping what the rules don't: lamps and sounds.
+    #[derive(Default)]
+    struct Recorder {
+        lamps: Vec<(Vec3, f32, f32, LampKind)>,
+        sounds: Vec<(Vec3, AmbientSound)>,
+    }
+
+    impl Canvas for Recorder {
+        fn light(&mut self, t: Transform, intensity: f32, range: f32, kind: LampKind) {
+            self.lamps.push((t.translation, intensity, range, kind));
+        }
+        fn sound(&mut self, at: Vec3, sound: AmbientSound) {
+            self.sounds.push((at, sound));
+        }
+    }
+
+    /// The numbers of what is printed, to the millimeter.
+    fn rounded(value: &impl core::fmt::Debug) -> Vec<i64> {
+        format!("{value:?}")
+            .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == 'e'))
+            .filter_map(|n| n.parse::<f32>().ok())
+            .map(|n| (n * 1000.0).round() as i64)
+            .collect()
+    }
+
+    /// Whether two lists hold the same things, in the same order, to the millimeter or so.
+    fn same<T: core::fmt::Debug>(a: &[T], b: &[T]) -> Result<(), String> {
+        if a.len() != b.len() {
+            return Err(format!("{} against {}", a.len(), b.len()));
+        }
+        for (a, b) in a.iter().zip(b) {
+            let close = rounded(a)
+                .into_iter()
+                .zip(rounded(b))
+                .all(|(a, b)| (a - b).abs() <= 2);
+            if !close || rounded(a).len() != rounded(b).len() {
+                return Err(format!("{a:?} against {b:?}"));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_fixture_broken_apart_is_the_same_fixture() {
+        for &kind in FixtureKind::ALL {
+            let fixture = Fixture {
+                kind,
+                at: Vec2::new(3.0, -4.0),
+                yaw: 0.7,
+                height: 0.5,
+            };
+            let mut whole = Map::empty(Vec2::splat(400.0));
+            whole.elements = vec![Element::Fixture(fixture)];
+            let mut apart = Map::empty(Vec2::splat(400.0));
+            let parts = fixture.broken_apart(0.0, kind.label(), &mut apart.groups);
+            apart.elements = parts.into_iter().map(Element::Part).collect();
+            let (mut a, mut b) = (Recorder::default(), Recorder::default());
+            let (whole_frame, apart_frame) = (build(&whole, &mut a), build(&apart, &mut b));
+            // In any order: the city's colliders are one shape.
+            let sorted = |solids: &[Solid]| {
+                let mut solids = solids.to_vec();
+                solids.sort_by_key(rounded);
+                solids
+            };
+            let checks = [
+                (
+                    "solids",
+                    same(&sorted(&whole_frame.solids), &sorted(&apart_frame.solids)),
+                ),
+                ("clips", same(&whole_frame.clips, &apart_frame.clips)),
+                ("perches", same(&whole_frame.perches, &apart_frame.perches)),
+                ("doors", same(&whole_frame.doors, &apart_frame.doors)),
+                ("lamps", same(&a.lamps, &b.lamps)),
+                ("sounds", same(&a.sounds, &b.sounds)),
+            ];
+            for (what, check) in checks {
+                if let Err(error) = check {
+                    panic!("{kind:?}, {what}: {error}");
+                }
+            }
+            assert_eq!(apart.groups[0], kind.label(), "the fixture is a group");
+        }
     }
 
     #[test]

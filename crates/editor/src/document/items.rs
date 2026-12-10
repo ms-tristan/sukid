@@ -2,7 +2,7 @@
 //! removing it.
 
 use bevy::math::{Vec2, Vec3, Vec3Swizzles};
-use sukid_shared::city::Element;
+use sukid_shared::city::{Element, PartShape};
 use sukid_shared::map::{Creature, Placement};
 use sukid_shared::npc::NpcKind;
 use sukid_shared::pose::Pose;
@@ -328,6 +328,20 @@ pub fn element_label(element: &Element) -> String {
         Element::Tree(_) => "Tree".into(),
         Element::Lantern(_) => "Lantern".into(),
         Element::Imported(_) => "Imported model".into(),
+        Element::Fixture(fixture) => fixture.kind.label().into(),
+        Element::Clip(_) => "Invisible wall".into(),
+        Element::Ambient(ambient) => format!("Sound: {}", ambient.sound.label()),
+        Element::Part(part) => match part.shape {
+            PartShape::Box { material, .. } => {
+                format!(
+                    "{} ({})",
+                    part.shape.label(),
+                    material.name().replace('_', " ")
+                )
+            }
+            PartShape::Sound(sound) => format!("Sound: {}", sound.label()),
+            shape => shape.label().into(),
+        },
     }
 }
 

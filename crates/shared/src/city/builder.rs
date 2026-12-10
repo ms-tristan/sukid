@@ -5,7 +5,11 @@ use bevy::math::{Quat, Vec2, Vec3};
 use bevy::transform::components::Transform;
 
 use super::rng::Rng;
-use super::{Canvas, HouseKind, Model, Paint, Shape};
+use super::{
+    AmbientSound, Canvas, HouseKind, LampKind, Mark, Material, Model, Paint, Shape, Swing, Water,
+};
+use crate::doors::Doorway;
+use crate::glass::Pane;
 use crate::terrain::Terrain;
 
 /// An obstacle. Those standing on the ground ([`Solid::Box`], [`Solid::Cylinder`]) are too high
@@ -36,6 +40,17 @@ pub enum Solid {
         size: Vec3,
         /// How it is turned around the vertical axis, in radians (0 along the axes).
         yaw: f32,
+    },
+    /// A slab sloping along its own axis, anywhere in space: a flight of stairs as bodies walk it
+    /// (smooth, where its steps would catch them), its underside parallel to its top so that the
+    /// flight under it keeps its headroom. `center` is the middle of the slab, `half` its half size
+    /// on the ground plane before its turn, its top rising by `rise` along its length (local x).
+    Slope {
+        center: Vec3,
+        half: Vec2,
+        yaw: f32,
+        rise: f32,
+        thickness: f32,
     },
     /// A ramp standing on the ground: a box whose top slopes from `low` to `high` meters up,
     /// rising towards `rises`, a unit vector along `x` or `z`.
@@ -84,6 +99,19 @@ impl Solid {
                 center: center + by,
                 size,
                 yaw,
+            },
+            Self::Slope {
+                center,
+                half,
+                yaw,
+                rise,
+                thickness,
+            } => Self::Slope {
+                center: center + by,
+                half,
+                yaw,
+                rise,
+                thickness,
             },
             Self::Ramp {
                 center,
@@ -144,8 +172,13 @@ pub struct CityBuilder<'a> {
     elevation: f32,
     groups: Vec<Transform>,
     pub solids: Vec<Solid>,
+    /// Walls for bodies alone (see [`CityBuilder::clip`]).
+    pub clips: Vec<Solid>,
     /// Where birds land: high edges and rims, in world space.
     pub perches: Vec<Vec3>,
+    pub doors: Vec<Doorway>,
+    pub waters: Vec<Water>,
+    pub panes: Vec<Pane>,
 }
 
 impl<'a> CityBuilder<'a> {
@@ -162,7 +195,11 @@ impl<'a> CityBuilder<'a> {
             elevation: 0.0,
             groups: vec![Transform::IDENTITY],
             solids: Vec::new(),
+            clips: Vec::new(),
             perches: Vec::new(),
+            doors: Vec::new(),
+            waters: Vec::new(),
+            panes: Vec::new(),
         }
     }
 
@@ -342,13 +379,98 @@ impl<'a> CityBuilder<'a> {
 
     /// A box obstacle anywhere in space, `center` given in `group` coordinates.
     pub fn solid_block(&mut self, group: Group, center: Vec3, size: Vec3) {
+        self.turned_block(group, center, size, 0.0);
+    }
+
+    /// A box obstacle anywhere in space, `center` given in `group` coordinates, turned by `yaw`
+    /// radians around the vertical axis in the element's own layout (a fixture's slanted wall).
+    pub fn turned_block(&mut self, group: Group, center: Vec3, size: Vec3, yaw: f32) {
+        let solid = self.block_solid(group, center, size, yaw);
+        self.solids.push(solid);
+    }
+
+    /// A wall only bodies meet (an invisible wall at the edge of a map, a ramp smoothing steps):
+    /// players and creatures are stopped by it like by any box, props and shots go through it.
+    pub fn clip(&mut self, group: Group, center: Vec3, size: Vec3, yaw: f32) {
+        let solid = self.block_solid(group, center, size, yaw);
+        if let Solid::Block { center, size, yaw } = solid {
+            let t = Transform::from_translation(center).with_rotation(Quat::from_rotation_y(yaw));
+            self.canvas.mark(Mark::Clip, t, size);
+        }
+        self.clips.push(solid);
+    }
+
+    /// A face of a part, through `corners` in the world (see [`Canvas::quad`]).
+    pub fn quad(&mut self, material: Material, corners: [Vec3; 4]) {
+        self.canvas.quad(material, corners);
+    }
+
+    /// Water flowing, in the world (see [`Water`]).
+    pub fn water(&mut self, water: Water) {
+        self.canvas.water(&water);
+        self.waters.push(water);
+    }
+
+    /// A pane of glass, in the world, with its faces (see [`Canvas::pane`]).
+    pub fn pane(&mut self, pane: Pane, faces: &[(Material, [Vec3; 4])]) {
+        self.canvas.pane(self.panes.len(), faces);
+        self.panes.push(pane);
+    }
+
+    /// A swing, in the world.
+    pub fn swing(&mut self, swing: Swing) {
+        self.canvas.swing(&swing);
+    }
+
+    /// What an editor shows of what the game doesn't draw, placed by `t` in the world.
+    pub fn mark(&mut self, mark: Mark, t: Transform, size: Vec3) {
+        self.canvas.mark(mark, t, size);
+    }
+
+    fn block_solid(&self, group: Group, center: Vec3, size: Vec3, yaw: f32) -> Solid {
         let world = self.placed_point(self.groups[group.0].transform_point(center))
             + Vec3::new(self.shift.x, self.lift, self.shift.y);
-        self.solids.push(Solid::Block {
+        Solid::Block {
             center: world,
             size: size * self.scale,
-            yaw: self.yaw,
+            yaw: self.yaw + yaw,
+        }
+    }
+
+    /// A sloping slab (see [`Solid::Slope`]), `center` given in `group` coordinates, `size` its
+    /// length (along local x, which it rises along), thickness and width, turned by `yaw` in the
+    /// element's layout.
+    pub fn slope(&mut self, group: Group, center: Vec3, size: Vec3, yaw: f32, rise: f32) {
+        let world = self.placed_point(self.groups[group.0].transform_point(center))
+            + Vec3::new(self.shift.x, self.lift, self.shift.y);
+        self.solids.push(Solid::Slope {
+            center: world,
+            half: Vec2::new(size.x, size.z) * self.scale / 2.0,
+            yaw: self.yaw + yaw,
+            rise: rise * self.scale,
+            thickness: size.y * self.scale,
         });
+    }
+
+    /// A door hung at `hinge` (in `group` coordinates, at the foot of its hinged edge), closed
+    /// along `yaw` in the element's layout (see [`Doorway`]).
+    pub fn door(&mut self, group: Group, hinge: &crate::city::Hinge) {
+        let world = self.placed_point(self.groups[group.0].transform_point(hinge.hinge))
+            + Vec3::new(self.shift.x, self.lift, self.shift.y);
+        self.doors.push(Doorway {
+            hinge: world,
+            yaw: self.yaw + hinge.yaw,
+            style: hinge.style,
+            locked: hinge.locked,
+            reverse: hinge.reverse,
+        });
+    }
+
+    /// A sound looping at `at`, in `group` coordinates.
+    pub fn sound(&mut self, group: Group, at: Vec3, sound: AmbientSound) {
+        let world = self.placed_point(self.groups[group.0].transform_point(at))
+            + Vec3::new(self.shift.x, self.lift, self.shift.y);
+        self.canvas.sound(world, sound);
     }
 
     /// A ramp in the world (see [`Solid::Ramp`]): it rises from `low` to `high` meters over
@@ -399,9 +521,15 @@ impl<'a> CityBuilder<'a> {
         });
     }
 
+    /// A lamp of the town square's warm kind.
     pub fn light(&mut self, group: Group, intensity: f32, range: f32, t: Transform) {
+        self.lamp(group, intensity, range, t, LampKind::Lantern);
+    }
+
+    /// A lamp of any kind.
+    pub fn lamp(&mut self, group: Group, intensity: f32, range: f32, t: Transform, kind: LampKind) {
         let world = self.world(group, t);
-        self.canvas.light(world, intensity, range);
+        self.canvas.light(world, intensity, range, kind);
     }
 }
 

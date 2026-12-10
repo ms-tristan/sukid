@@ -1,5 +1,7 @@
 //! Rain and snow: streaks and flakes falling in a box around the camera, as many as it rains or snows hard. They're light
 //! sources (`Lighting::Fullbright`), faint and see-through, so they glow a little in the dark too.
+//! None falls under a roof: a room, a tunnel or a shelter stays dry, while the snow still shows
+//! through its windows and doors.
 
 use super::atmosphere::SkyClock;
 use super::camera::OrbitCamera;
@@ -7,6 +9,7 @@ use super::render::{Lighting, RetroWorld};
 use crate::AppState;
 use bevy::math::ops;
 use bevy::prelude::*;
+use sukid_shared::arena::Arena;
 
 /// How many streaks there are when it rains hardest.
 const DROPS: usize = 1000;
@@ -92,17 +95,13 @@ fn fall(
     time: Res<Time>,
     clock: Res<SkyClock>,
     camera: Single<&Transform, (With<OrbitCamera>, Without<Drop>)>,
+    arena: Option<Res<Arena>>,
     mut drops: Query<(&mut Drop, &mut Transform, &mut Visibility)>,
 ) {
     let falling = (DROPS as f32 * clock.rain).ceil() as usize;
     for (i, (mut drop, mut transform, mut visibility)) in drops.iter_mut().enumerate() {
-        let shown = if i < falling {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        };
-        visibility.set_if_neq(shown);
         if i >= falling {
+            visibility.set_if_neq(Visibility::Hidden);
             continue;
         }
         drop.0 += FALL * time.delta_secs();
@@ -111,6 +110,7 @@ fn fall(
         drop.0.y = drop.0.y.rem_euclid(HEIGHT);
         // The box is centered on the camera, and its bottom is under the ground.
         transform.translation = camera.translation + drop.0 - Vec3::Y * 3.0;
+        visibility.set_if_neq(shown_at(arena.as_deref(), transform.translation));
     }
 }
 
@@ -118,17 +118,13 @@ fn drift(
     time: Res<Time>,
     clock: Res<SkyClock>,
     camera: Single<&Transform, (With<OrbitCamera>, Without<Flake>)>,
+    arena: Option<Res<Arena>>,
     mut flakes: Query<(&mut Flake, &mut Transform, &mut Visibility)>,
 ) {
     let falling = (FLAKES as f32 * clock.snow).ceil() as usize;
     for (i, (mut flake, mut transform, mut visibility)) in flakes.iter_mut().enumerate() {
-        let shown = if i < falling {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        };
-        visibility.set_if_neq(shown);
         if i >= falling {
+            visibility.set_if_neq(Visibility::Hidden);
             continue;
         }
         flake.0 += FLAKE_FALL * time.delta_secs();
@@ -142,5 +138,15 @@ fn drift(
             ops::cos(time.elapsed_secs() * 1.1 + flake.1),
         ) * SWAY;
         transform.translation = camera.translation + flake.0 + sway - Vec3::Y * 3.0;
+        visibility.set_if_neq(shown_at(arena.as_deref(), transform.translation));
+    }
+}
+
+/// Shown where it falls from the open sky, hidden under a roof.
+fn shown_at(arena: Option<&Arena>, position: Vec3) -> Visibility {
+    if arena.is_none_or(|arena| arena.is_open_sky(position)) {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
     }
 }

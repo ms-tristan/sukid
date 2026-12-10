@@ -212,7 +212,7 @@ fn place(
     };
     let mut best: Option<(Vec3, f32)> = None;
     for _ in 0..TRIES {
-        let Some(feet) = free_ground(arena, habitat(arena, rng).xz()) else {
+        let Some(feet) = candidate(arena, habitat, rng) else {
             continue;
         };
         let distance = nearest_player(feet);
@@ -224,6 +224,27 @@ fn place(
         }
     }
     best.map(|(feet, _)| feet)
+}
+
+/// A place in the creature's habitat where it could appear, if this try found one.
+fn candidate(arena: &Arena, habitat: fn(&Arena, &mut Rng) -> Vec3, rng: &mut Rng) -> Option<Vec3> {
+    // A habitat laid out for the town square may be off another map: anywhere in it then.
+    let mut point = habitat(arena, rng).xz();
+    let half = arena.half_extent();
+    if !point.abs().cmplt(half).all() {
+        let inside = half * 0.95;
+        point = Vec2::new(
+            rng.range(-inside.x, inside.x),
+            rng.range(-inside.y, inside.y),
+        );
+    }
+    let feet = free_ground(arena, point)?;
+    // Creatures come from the open, not from inside a building, nor from behind the map's
+    // invisible walls: they would never come out.
+    let mut spawns = arena.spawn_points().peekable();
+    let behind_the_walls =
+        spawns.peek().is_some() && spawns.all(|spawn| arena.crosses_a_clip(feet.xz(), spawn.xz()));
+    (arena.is_open_sky(feet) && !behind_the_walls).then_some(feet)
 }
 
 /// Once a creature's body is there for everyone to see, the creature goes.
@@ -244,7 +265,35 @@ fn despawn_the_dead(
 
 #[cfg(test)]
 mod tests {
+    use super::super::{Behavior, cat::Cat, pigeon::Pigeon, zombie::Zombie};
     use super::*;
+    use sukid_shared::pack::MapPack;
+
+    /// Kedrovy's mountain is past invisible walls, east of x = 53 (as designed, built bigger) but
+    /// for the road's cut: a creature appearing on it would never come down.
+    #[test]
+    fn creatures_appear_where_players_can_go() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../shared/maps/kedrovy.sukmap");
+        let arena = Arena::new(&MapPack::load(path.as_ref()).unwrap().map);
+        let mut rng = Rng::new(7);
+        let habitats: [fn(&Arena, &mut Rng) -> Vec3; 3] =
+            [Cat::habitat, Zombie::habitat, Pigeon::habitat];
+        let mut found = 0;
+        for habitat in habitats {
+            for _ in 0..400 {
+                let Some(feet) = candidate(&arena, habitat, &mut rng) else {
+                    continue;
+                };
+                found += 1;
+                let s = sukid_shared::city::FIXTURE_SCALE;
+                assert!(
+                    feet.x < 53.0 * s || feet.z.abs() < 6.6 * s,
+                    "on the mountain: {feet}"
+                );
+            }
+        }
+        assert!(found > 300, "only {found} places found");
+    }
 
     #[test]
     fn populations_are_read_from_kind_count_pairs() {

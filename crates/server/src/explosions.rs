@@ -1,5 +1,6 @@
 //! Red barrels going off: a shot sets one off (see [`crate::combat`]), and its blast sets off the
-//! barrels it reaches, a moment later.
+//! barrels it reaches, a moment later. Vehicles go off too, once worn down by shots and blasts
+//! ([`Wear`]): they stay, wrecks (see [`sukid_shared::vehicles`]).
 //!
 //! A blast blows the props around away, and tells every client where it happened, for them to see
 //! and hear it ([`Explosion`]). Whoever it reaches is hurt by [`crate::combat`], which gets a
@@ -8,28 +9,49 @@
 use crate::combat::Blast;
 use crate::items::hit_impulse;
 use avian3d::prelude::{ComputedMass, Forces, WriteRigidBodyForces};
-use bevy::platform::collections::HashSet;
+use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use lightyear::prelude::server::ClientOf;
 use lightyear::prelude::{Connected, LocalTimeline, MessageSender, Tick};
 use sukid_shared::arena::Arena;
 use sukid_shared::explosions::{
-    BLAST_IMPULSE, CHAIN_DELAY, CHAIN_TICKS_PER_METER, EventChannel, Explosion, blast_falloff,
+    BLAST_IMPULSE, CHAIN_DELAY, CHAIN_TICKS_PER_METER, EventChannel, Explosion, blast_damage,
+    blast_falloff,
 };
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::Position;
+use sukid_shared::vehicles::{BLAST_WEAR, Wrecked};
 
 /// Props are blown away and upwards: this much of the push goes up, so that they fly.
 const LIFT: f32 = 0.35;
+/// How fast a vehicle going off jumps, in meters per second.
+const WRECK_JUMP: f32 = 3.5;
 
 pub(crate) fn plugin(app: &mut App) {
     app.add_message::<Detonate>();
     app.init_resource::<Fuses>();
+    app.init_resource::<Wear>();
 }
 
 /// Sets a barrel off, on this tick.
 #[derive(Message, Clone, Copy, Debug)]
 pub(crate) struct Detonate(pub Entity);
+
+/// How worn down each vehicle is by shots and blasts, in the damage they would do to a player.
+#[derive(Resource, Default, Debug)]
+pub(crate) struct Wear(HashMap<Entity, f32>);
+
+impl Wear {
+    /// Wears `vehicle` down by `damage`: whether it is now past what it takes.
+    pub(crate) fn wear(&mut self, vehicle: Entity, kind: PropKind, damage: f32) -> bool {
+        let Some(vehicle_kind) = kind.vehicle() else {
+            return false;
+        };
+        let worn = self.0.entry(vehicle).or_default();
+        *worn += damage.max(0.0);
+        *worn >= vehicle_kind.toughness()
+    }
+}
 
 /// Barrels caught in a blast, and the tick they go off.
 #[derive(Resource, Default, Debug)]
@@ -42,7 +64,15 @@ pub(crate) fn detonate(
     arena: Res<Arena>,
     mut requests: MessageReader<Detonate>,
     mut fuses: ResMut<Fuses>,
-    mut props: Query<(Entity, &PropKind, &Position, Forces, &ComputedMass)>,
+    mut props: Query<(
+        Entity,
+        &PropKind,
+        &Position,
+        Forces,
+        &ComputedMass,
+        Has<Wrecked>,
+    )>,
+    mut wear: ResMut<Wear>,
     mut senders: Query<&mut MessageSender<Explosion>, (With<ClientOf>, With<Connected>)>,
     mut blasts: MessageWriter<Blast>,
     mut commands: Commands,
@@ -58,31 +88,45 @@ pub(crate) fn detonate(
     });
     let mut gone = HashSet::new();
     for barrel in due {
-        let Ok((_, kind, position, _, _)) = props.get(barrel) else {
+        let Ok((_, kind, position, _, _, wrecked)) = props.get(barrel) else {
             continue; // Gone already: set off twice on the same tick, for one.
         };
-        if !kind.explodes() || !gone.insert(barrel) {
+        let vehicle = kind.vehicle().is_some() && !wrecked;
+        if !(kind.explodes() || vehicle) || !gone.insert(barrel) {
             continue;
         }
         let at = position.0;
-        commands.entity(barrel).despawn();
+        if vehicle {
+            // It stays, a wreck, thrown up by its own blast.
+            commands.entity(barrel).insert(Wrecked);
+            wear.0.remove(&barrel);
+            if let Ok((_, _, _, mut forces, mass, _)) = props.get_mut(barrel) {
+                forces.apply_linear_impulse(Vec3::Y * WRECK_JUMP * mass.value());
+            }
+        } else {
+            commands.entity(barrel).despawn();
+        }
         blasts.write(Blast { at });
         for mut sender in &mut senders {
             sender.send::<EventChannel>(Explosion { position: at });
         }
-        for (prop, kind, position, mut forces, mass) in &mut props {
+        for (prop, kind, position, mut forces, mass, wrecked) in &mut props {
             let offset = position.0 - at;
             let distance = offset.length();
             let strength = blast_falloff(distance);
             if gone.contains(&prop) || strength <= 0.0 || !in_the_open(&arena, at, position.0) {
                 continue;
             }
-            if kind.explodes() {
+            // A vehicle worn down past what it takes goes off in turn, as a barrel does.
+            let worn_out = !wrecked && wear.wear(prop, *kind, blast_damage(distance) * BLAST_WEAR);
+            if kind.explodes() || worn_out {
                 if !fuses.0.iter().any(|(fused, _)| *fused == prop) {
                     let delay = CHAIN_DELAY + (distance * CHAIN_TICKS_PER_METER) as u32;
                     fuses.0.push((prop, now + delay as i32));
                 }
-                continue;
+                if kind.explodes() {
+                    continue;
+                }
             }
             let away = (offset.normalize_or(Vec3::Y) + Vec3::Y * LIFT).normalize();
             let impulse = hit_impulse(BLAST_IMPULSE * strength, mass.value());

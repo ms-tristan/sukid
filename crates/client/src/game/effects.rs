@@ -7,7 +7,7 @@
 //! of the time, sprites fade in steps: each one takes one of a few materials of decreasing opacity.
 
 use super::PresentationSystems;
-use super::camera::{CameraShake, OrbitCamera};
+use super::camera::{CameraShake, OrbitCamera, Viewer};
 use super::decals::DecalMesh;
 use super::players::LocalPlayer;
 use super::render::{Lighting, RetroMaterial, RetroWorld};
@@ -45,10 +45,22 @@ const SHAKE_DISTANCE: f32 = BLAST_RADIUS * 4.0;
 const SCORCH_LIFETIME: f32 = 40.0;
 
 pub(super) fn plugin(app: &mut App) {
+    sprites(app);
+    app.add_systems(
+        Update,
+        (receive_explosions, emit_barrel_smoke)
+            .chain()
+            .before(animate)
+            .run_if(in_state(AppState::InGame)),
+    );
+}
+
+/// The sprites alone, without what a server sends them: for a scene with none (an editor's).
+pub(super) fn sprites(app: &mut App) {
     app.init_resource::<EffectAssets>();
     app.add_systems(
         Update,
-        (receive_explosions, emit_barrel_smoke, animate, fly_streaks)
+        (animate, fly_streaks)
             .chain()
             .run_if(in_state(AppState::InGame)),
     );
@@ -78,10 +90,14 @@ enum Look {
     Spark,
     /// The pale gray trail of a bullet.
     Tracer,
+    /// White spray rising where water falls.
+    Mist,
+    /// A glint of broken glass.
+    Shard,
 }
 
 impl Look {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 9] = [
         Self::GunSmoke,
         Self::Soot,
         Self::Dust,
@@ -89,6 +105,8 @@ impl Look {
         Self::Flash,
         Self::Spark,
         Self::Tracer,
+        Self::Mist,
+        Self::Shard,
     ];
 
     /// Its color and opacity at the full step, its texture, and whether it's added to the picture
@@ -114,6 +132,12 @@ impl Look {
             Self::Flash => (Color::srgb(1.0, 0.9, 0.6), Some(Texture::Flash), true),
             Self::Spark => (Color::srgb(1.0, 0.8, 0.35), Some(Texture::Glow), true),
             Self::Tracer => (Color::srgba(0.82, 0.82, 0.8, 0.8), None, false),
+            Self::Shard => (Color::srgb(0.75, 0.85, 0.95), Some(Texture::Glow), true),
+            Self::Mist => (
+                Color::srgba(0.88, 0.92, 0.95, 0.45),
+                Some(Texture::Smoke),
+                false,
+            ),
         }
     }
 }
@@ -423,6 +447,103 @@ impl Effects<'_, '_> {
         }
     }
 
+    /// A tongue of fire out of a burning wreck whose middle is `at`, as big as `strength` (1 when
+    /// the fire starts), and now and then soot rising from it.
+    pub fn flame(&mut self, at: Vec3, strength: f32) {
+        let rng = self.rng();
+        let offset = Vec3::new(
+            rng.range(-0.6, 0.6),
+            rng.range(0.2, 0.8),
+            rng.range(-1.3, 1.3),
+        );
+        let (lifetime, size, spin) = (
+            rng.range(0.35, 0.7),
+            rng.range(0.6, 1.1) * (0.4 + 0.6 * strength),
+            rng.range(0.0, TAU),
+        );
+        let soot = rng.range(0.0, 1.0) < 0.3;
+        self.spawn_sprite(
+            at + offset,
+            Sprite {
+                velocity: Vec3::Y * 2.2,
+                drag: 1.0,
+                spin,
+                spin_speed: 1.2,
+                ..Sprite::new(Look::Fire, (size, size * 0.35), lifetime)
+            },
+        );
+        if soot {
+            let rng = self.rng();
+            let (lifetime, size, spin) = (
+                rng.range(2.5, 4.0),
+                rng.range(1.0, 1.8),
+                rng.range(0.0, TAU),
+            );
+            self.spawn_sprite(
+                at + offset + Vec3::Y * 0.6,
+                Sprite {
+                    velocity: Vec3::Y * 1.4,
+                    acceleration: Vec3::Y * 0.5,
+                    drag: 0.6,
+                    spin,
+                    spin_speed: 0.3,
+                    ..Sprite::new(Look::Soot, (size, size * 2.4), lifetime)
+                },
+            );
+        }
+    }
+
+    /// A pane breaking: shards falling from all over it, glinting. `half` is half its size along
+    /// its sides, turned by `yaw`.
+    pub fn shatter(&mut self, center: Vec3, half: Vec3, yaw: f32) {
+        let turn = Quat::from_rotation_y(yaw);
+        let count = (half.x * half.y * 30.0).clamp(8.0, 26.0) as usize;
+        for _ in 0..count {
+            let rng = self.rng();
+            let local = Vec3::new(
+                rng.range(-half.x, half.x),
+                rng.range(-half.y, half.y),
+                rng.range(-half.z, half.z),
+            );
+            let (lifetime, size) = (rng.range(0.5, 1.1), rng.range(0.05, 0.12));
+            let velocity = self
+                .scatter(turn * Vec3::Z * if local.z < 0.0 { -1.0 } else { 1.0 }, 1.2)
+                * self.rng().range(0.8, 3.0);
+            self.spawn_sprite(
+                center + turn * local,
+                Sprite {
+                    velocity,
+                    acceleration: Vec3::NEG_Y * GRAVITY,
+                    ..Sprite::new(Look::Shard, (size, size * 0.6), lifetime)
+                },
+            );
+        }
+    }
+
+    /// A puff of spray thrown up where water falls, `across` meters either side of `at` along
+    /// `side`: it rises, swells and fades.
+    pub fn mist(&mut self, at: Vec3, side: Vec3, across: f32) {
+        let rng = self.rng();
+        let (offset, lifetime, size, spin) = (
+            rng.range(-across, across),
+            rng.range(1.6, 2.8),
+            rng.range(2.0, 3.5),
+            rng.range(0.0, TAU),
+        );
+        let velocity = self.scatter(Vec3::Y, 0.8) * self.rng().range(1.0, 2.6);
+        self.spawn_sprite(
+            at + side * offset,
+            Sprite {
+                velocity,
+                acceleration: Vec3::Y * 0.4,
+                drag: 0.9,
+                spin,
+                spin_speed: 0.3,
+                ..Sprite::new(Look::Mist, (size, size * 2.2), lifetime)
+            },
+        );
+    }
+
     /// A barrel going off at `at`: a flash, a ball of fire, a column of soot, pieces of the barrel
     /// and sparks flying, and a scorch mark left on the ground.
     pub fn explosion(&mut self, at: Vec3) {
@@ -666,7 +787,7 @@ fn fly_streaks(
 
 /// Turns sprites to the camera, after it has moved.
 fn face_camera(
-    camera: Single<&Transform, (With<OrbitCamera>, Without<Sprite>)>,
+    camera: Single<&Transform, (With<Viewer>, Without<Sprite>)>,
     mut sprites: Query<(&Sprite, &mut Transform)>,
 ) {
     let eye = camera.translation;

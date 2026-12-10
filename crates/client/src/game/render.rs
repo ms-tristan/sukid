@@ -10,13 +10,13 @@
 //! lamps sit in one small storage buffer ([`RetroWorld`]) that every material shares. Shadows are
 //! blobs (see `blob_shadows`).
 
-use super::atmosphere::{ATMOSPHERE, Atmosphere};
+use super::atmosphere::{ATMOSPHERE, Atmosphere, lamp_color};
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::render::storage::ShaderBuffer;
 use bevy::shader::ShaderRef;
-use sukid_shared::city::{self, Canvas};
+use sukid_shared::city::{self, Canvas, LampKind};
 use sukid_shared::map::Map;
 
 const SHADER: &str = "shaders/retro.wesl";
@@ -25,6 +25,9 @@ const STREET_LAMP_INTENSITY: f32 = 350_000.0;
 /// The most light a surface can receive: twice its own color, like the vertex colors of the PS2,
 /// where 0x80 meant 1.0.
 pub(super) const MAX_LIGHT: f32 = 2.0;
+/// Added to the baked alpha (the share of the light from lamps, 0 to 1) of what's under a roof: the
+/// snow doesn't settle there (see retro.wesl).
+const SHELTERED: f32 = 2.0;
 /// Where the first lamp starts in the buffer: after the light, the haze and the prelit scales.
 const FIRST_LAMP: usize = 7;
 
@@ -158,19 +161,21 @@ pub(super) struct Lamp {
     pub range: f32,
     /// Compared to a street lamp.
     pub brightness: f32,
+    pub kind: LampKind,
 }
 
 impl Lamp {
-    pub fn new(transform: &Transform, intensity: f32, range: f32) -> Self {
+    pub fn new(transform: &Transform, intensity: f32, range: f32, kind: LampKind) -> Self {
         Self {
             position: transform.translation,
             range,
             brightness: intensity / STREET_LAMP_INTENSITY,
+            kind,
         }
     }
 
     /// The light it gives to a point at `position` facing `normal`.
-    pub fn light(&self, atmosphere: &Atmosphere, position: Vec3, normal: Vec3) -> Vec3 {
+    pub fn light(&self, position: Vec3, normal: Vec3) -> Vec3 {
         let to_lamp = self.position - position;
         let distance = to_lamp.length();
         if distance >= self.range {
@@ -183,7 +188,7 @@ impl Lamp {
         } else {
             1.0
         };
-        rgb(atmosphere.lamp) * (self.brightness * falloff * falloff * facing)
+        rgb(lamp_color(self.kind)) * (self.brightness * falloff * falloff * facing)
     }
 }
 
@@ -192,8 +197,8 @@ impl Lamp {
 struct LampCanvas(Vec<Lamp>);
 
 impl Canvas for LampCanvas {
-    fn light(&mut self, transform: Transform, intensity: f32, range: f32) {
-        self.0.push(Lamp::new(&transform, intensity, range));
+    fn light(&mut self, transform: Transform, intensity: f32, range: f32, kind: LampKind) {
+        self.0.push(Lamp::new(&transform, intensity, range, kind));
     }
 }
 
@@ -289,7 +294,7 @@ fn world_data(atmosphere: &Atmosphere, lamps: &[Lamp]) -> Vec<[f32; 4]> {
     debug_assert_eq!(data.len(), FIRST_LAMP);
     for lamp in lamps {
         data.push(lamp.position.extend(lamp.range).to_array());
-        let color = rgb(atmosphere.lamp) * lamp.brightness;
+        let color = rgb(lamp_color(lamp.kind)) * (atmosphere.lamp_gain() * lamp.brightness);
         data.push(color.extend(0.0).to_array());
     }
     data
@@ -325,7 +330,7 @@ pub(super) fn bake_light<'a>(
     let mut light = rgb(atmosphere.ambient) + rgb(atmosphere.sun) * sun;
     let sky = light;
     for lamp in lamps {
-        light += lamp.light(atmosphere, position, normal);
+        light += lamp.light(position, normal);
     }
     let lamp_share = 1.0 - sky.element_sum() / light.element_sum().max(1e-4);
     if normal.y.abs() < 0.5 {
@@ -333,6 +338,16 @@ pub(super) fn bake_light<'a>(
         light *= 0.72 + 0.28 * height * height * (3.0 - 2.0 * height);
     }
     light.min(Vec3::splat(MAX_LIGHT)).extend(lamp_share)
+}
+
+/// Marks baked `light` as under a roof unless `open_sky`: a floor indoors stays bare when the snow
+/// whitens what faces up outside.
+pub(super) fn shelter(light: Vec4, open_sky: bool) -> Vec4 {
+    if open_sky {
+        light
+    } else {
+        light + Vec4::W * SHELTERED
+    }
 }
 
 #[cfg(test)]
@@ -344,6 +359,7 @@ mod tests {
             position,
             range: 10.0,
             brightness: 1.0,
+            kind: LampKind::Lantern,
         }
     }
 
@@ -375,9 +391,9 @@ mod tests {
     #[test]
     fn lamps_light_what_is_close() {
         let lamp = lamp_at(Vec3::new(0.0, 4.0, 0.0));
-        let near = lamp.light(&ATMOSPHERE, Vec3::new(0.0, 0.0, 1.0), Vec3::Y);
-        let far = lamp.light(&ATMOSPHERE, Vec3::new(0.0, 0.0, 8.0), Vec3::Y);
-        let out_of_range = lamp.light(&ATMOSPHERE, Vec3::new(0.0, 0.0, 20.0), Vec3::Y);
+        let near = lamp.light(Vec3::new(0.0, 0.0, 1.0), Vec3::Y);
+        let far = lamp.light(Vec3::new(0.0, 0.0, 8.0), Vec3::Y);
+        let out_of_range = lamp.light(Vec3::new(0.0, 0.0, 20.0), Vec3::Y);
         assert!(near.element_sum() > far.element_sum());
         assert!(far.element_sum() > 0.0);
         assert_eq!(out_of_range, Vec3::ZERO);
