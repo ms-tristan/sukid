@@ -48,7 +48,8 @@ cats and zombies live in the city.
   props falling on them, red barrels, which go off when shot and set each other off, and rivers,
   whose current takes whoever wades in too deep. Whoever is hurt bleeds, with a wet thud: a hit never goes unnoticed. The dead leave a ragdoll that stays in the world as a prop (the 24 latest), see their
   death on a fading screen, and after three seconds come back at a spawn point when they press
-  Jump (on its release, so that it doesn't also jump there). A shot that hurts
+  Jump (on its release, so that it doesn't also jump there). A shot in the head
+  hurts a player two and a half times as much, and puts a zombie down at once. A shot that hurts
   someone shows a hitmarker round the crosshair (red for the shot that kills).
 - **Slides and climbs.** Crouching while running slides on, feet first, with a low hitbox; steep
   ramps slide players down on their own. Jumping towards a wall within reach climbs onto it, also

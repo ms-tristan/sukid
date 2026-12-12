@@ -4,10 +4,10 @@
 use bevy::prelude::*;
 use core::time::Duration;
 use sukid_shared::city::DROP_TOWER_TOP;
+use sukid_shared::config::TICK_RATE_HZ;
 use sukid_shared::hits::Outcome;
 use sukid_shared::inventory::Inventory;
 use sukid_shared::items::ItemKind;
-use sukid_shared::config::TICK_RATE_HZ;
 use sukid_shared::life::{DeathCause, Life, RESPAWN_DELAY};
 use sukid_shared::player::MAX_HEALTH;
 use sukid_shared::props::PropKind;
@@ -49,6 +49,18 @@ fn players_are_hurt_die_and_come_back() {
             && h.client_health(a, peer_b) == hurt
     });
     assert_eq!(harness.server_health(peer_a), Some(MAX_HEALTH));
+
+    // A shoots B in the head: it hurts two and a half times as much.
+    harness.run_for(Duration::from_millis(500));
+    let head = target.with_y(harness.arena().ground(target) + 1.7);
+    let aim = harness.aiming_at(a, peer_a, head);
+    harness.press(a, aim, Actions::USE);
+    harness.run_until("everyone to see B shot in the head", |h| {
+        let hurt = Some(MAX_HEALTH - damage - damage * 2.5);
+        h.server_health(peer_b) == hurt
+            && h.client_health(b, peer_b) == hurt
+            && h.client_health(a, peer_b) == hurt
+    });
 
     // A walks off the top of the drop tower: the fall kills it, for everyone.
     let pistols = harness.props(None, PropKind::Item(ItemKind::Pistol)).len();

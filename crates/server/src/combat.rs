@@ -46,7 +46,7 @@ use sukid_shared::protocol::{
     Actions, Heading, Health, HorizontalVelocity, JumpTiming, Orientation, PlayerId, PlayerInput,
     Position, Stance, Traversal, VerticalVelocity,
 };
-use sukid_shared::ragdoll::{Corpse, Remains};
+use sukid_shared::ragdoll::{Corpse, Remains, Skeleton};
 
 /// How far back the server looks for where a shooter saw its target, in ticks (250 ms). A client
 /// reports its own delay: this bounds what a modified one can claim.
@@ -126,6 +126,11 @@ struct Hit {
     push: Option<(Vec3, Vec3)>,
 }
 
+/// How much of a body is its head, from the top, in meters.
+const HEAD: f32 = 0.3;
+/// How much more a shot in the head hurts a player than one in the body: two pistol shots kill.
+const HEADSHOT_DAMAGE: f32 = 2.5;
+
 /// The shape of a player's or a creature's body, which hits and props meet.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Hitbox {
@@ -156,6 +161,26 @@ impl Hitbox {
                 obstacles::cast_body(feet, stance, origin, direction, range, radius)
             }
             Self::Npc(kind) => kind.cast_body(feet, origin, direction, range, radius),
+        }
+    }
+
+    /// Whether `point`, where a shot meets the body standing at `feet`, is in its head. Only
+    /// humans have one to aim at (players and zombies): a cat or a pigeon is all head.
+    fn is_head(self, feet: Vec3, point: Vec3) -> bool {
+        let human = match self {
+            Self::Player(_) => true,
+            Self::Npc(kind) => kind.definition().skeleton == Skeleton::Human,
+        };
+        human && point.y - feet.y >= self.height() - HEAD
+    }
+
+    /// How much a shot doing `damage` in the body hurts this body, with `health` left, where it
+    /// lands. A shot in the head hurts a player more, and puts a creature down at once.
+    fn shot_damage(self, damage: f32, health: f32, headshot: bool) -> f32 {
+        match (headshot, self) {
+            (false, _) => damage,
+            (true, Self::Player(_)) => damage * HEADSHOT_DAMAGE,
+            (true, Self::Npc(_)) => health,
         }
     }
 
@@ -279,16 +304,18 @@ fn hit_with_items(
             .filter_map(|(target, history, _)| {
                 let (feet, hitbox) = history.at(seen, overstep)?;
                 let distance = hitbox.cast(feet, eye, direction, range, usage.radius)?;
-                Some((target, distance))
+                let headshot = usage.style == UseStyle::Shot
+                    && hitbox.is_head(feet, eye + direction * distance);
+                Some((target, distance, hitbox, headshot))
             })
-            .min_by(|(_, a), (_, b)| a.total_cmp(b));
+            .min_by(|(_, a, ..), (_, b, ..)| a.total_cmp(b));
         let prop_hit = caster.cast(eye, direction, range, usage.radius);
         // The glass it goes through breaks, up to what it hits.
         if let Ok(broken) = glazing.single() {
             // A door nearer than the city stops it there; the city a little behind its surface.
             let door = wall.is_none_or(|wall| range < wall - 1e-3) && range < usage.range;
             let stop = player_hit
-                .map(|(_, distance)| distance)
+                .map(|(_, distance, ..)| distance)
                 .into_iter()
                 .chain(prop_hit.as_ref().map(|hit| hit.distance))
                 .fold(if door { range } else { usage.range }, f32::min);
@@ -297,11 +324,12 @@ fn hit_with_items(
             crate::glass::shatter(&mut glazing, &panes);
         }
         match (player_hit, prop_hit) {
-            (Some((target, distance)), prop)
+            (Some((target, distance, hitbox, headshot)), prop)
                 if prop.is_none_or(|prop| distance <= prop.distance) =>
             {
                 if let Ok((mut health, mut vitals)) = victims.get_mut(target) {
-                    health.damage(usage.damage);
+                    let damage = hitbox.shot_damage(usage.damage, health.current(), headshot);
+                    health.damage(damage);
                     vitals.last_hit = Some(Hit {
                         cause: DeathCause::Killed {
                             by: id.0,
@@ -666,6 +694,31 @@ fn respawn(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heads_are_the_top_of_human_bodies() {
+        let feet = Vec3::new(3.0, 1.0, -2.0);
+        let standing = Hitbox::Player(Stance::Standing);
+        assert!(standing.is_head(feet, feet + Vec3::Y * 1.7));
+        assert!(!standing.is_head(feet, feet + Vec3::Y * 1.2));
+        // Crouching, the head is lower.
+        let crouching = Hitbox::Player(Stance::Crouching);
+        let top = player::body_height(Stance::Crouching);
+        assert!(crouching.is_head(feet, feet + Vec3::Y * (top - 0.1)));
+        assert!(Hitbox::Npc(NpcKind::Zombie).is_head(feet, feet + Vec3::Y * 1.7));
+        // A cat has none to aim at.
+        assert!(!Hitbox::Npc(NpcKind::Cat).is_head(feet, feet + Vec3::Y * 0.5));
+    }
+
+    #[test]
+    fn headshots_hurt_players_more_and_put_creatures_down() {
+        let player = Hitbox::Player(Stance::Standing);
+        assert_eq!(player.shot_damage(20.0, 100.0, false), 20.0);
+        assert_eq!(player.shot_damage(20.0, 100.0, true), 50.0);
+        let zombie = Hitbox::Npc(NpcKind::Zombie);
+        assert_eq!(zombie.shot_damage(20.0, 80.0, false), 20.0);
+        assert_eq!(zombie.shot_damage(20.0, 80.0, true), 80.0);
+    }
 
     #[test]
     fn shots_are_judged_where_the_shooter_saw_the_target() {

@@ -10,8 +10,8 @@ use super::rumble::Rumble;
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect};
 use crate::gamepad::{ActiveGamepad, PadStyle};
-use crate::settings::{Action, Settings};
 use crate::screen::ScreenEffects;
+use crate::settings::{Action, Settings};
 use crate::ui::{self, DISPLAY_FONT, palette};
 use bevy::math::ops;
 use bevy::prelude::*;
@@ -186,7 +186,10 @@ fn come_back(ticks: i32, settings: &Settings, device: Option<PadStyle>) -> Strin
         let seconds = (ticks as f32 / TICK_RATE_HZ as f32).ceil();
         format!("Back in {seconds:.0}")
     } else {
-        format!("[{}] Come back", settings.bindings.label(Action::Jump, device))
+        format!(
+            "[{}] Come back",
+            settings.bindings.label(Action::Jump, device)
+        )
     }
 }
 
@@ -245,7 +248,10 @@ mod tests {
     #[test]
     fn the_dead_wait_then_are_told_how_to_come_back() {
         let settings = Settings::default();
-        assert_eq!(come_back(2 * TICK_RATE_HZ as i32, &settings, None), "Back in 2");
+        assert_eq!(
+            come_back(2 * TICK_RATE_HZ as i32, &settings, None),
+            "Back in 2"
+        );
         // Space by default.
         let prompt = come_back(0, &settings, None);
         assert!(prompt.ends_with("] Come back"), "{prompt}");
