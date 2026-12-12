@@ -10,6 +10,7 @@ use super::textures::TextureLibrary;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
 use bevy::prelude::*;
 use std::collections::HashMap;
+use sukid_shared::arena::Arena;
 use sukid_shared::vehicles::{VehicleKind, Wrecked};
 
 /// How long a wreck burns, in seconds.
@@ -57,7 +58,17 @@ struct ModelPart {
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(Startup, load_models);
-    app.add_systems(Update, (prepare_models, dress, wreck, burn).chain());
+    app.add_systems(
+        Update,
+        (
+            prepare_models,
+            dress,
+            wreck,
+            // Its flames are effects, which stand on the map: none before it arrives.
+            burn.run_if(resource_exists::<Arena>),
+        )
+            .chain(),
+    );
 }
 
 fn load_models(assets: Res<AssetServer>, mut commands: Commands) {

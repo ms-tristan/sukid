@@ -1,12 +1,15 @@
 use bevy::asset::AssetPlugin;
+use bevy::diagnostic::{EntityCountDiagnosticsPlugin, LogDiagnosticsPlugin};
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
+use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::settings::{WgpuFeatures, WgpuSettings};
 use clap::{Parser, ValueEnum};
 use lightyear::prelude::LinkConditionerConfig;
 use sukid_client::assets;
 use sukid_client::connection::ServerAddress;
+use sukid_client::frame_report::FrameReportPlugin;
 use sukid_client::{ClientNetworkPlugin, ClientPlugin};
 use sukid_shared::config::DEFAULT_PORT;
 
@@ -29,6 +32,17 @@ struct Cli {
     /// Simulate degraded network conditions on received packets, to test the netcode.
     #[arg(long, value_enum)]
     simulate_network: Option<NetworkConditions>,
+
+    /// Log every few seconds how long frames take, to find out what slows the game down on a
+    /// machine. `passes` also times each render pass on the CPU and the GPU, which costs frames.
+    #[arg(long, value_enum, num_args = 0..=1, default_missing_value = "frames")]
+    diagnostics: Option<Diagnostics>,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq)]
+enum Diagnostics {
+    Frames,
+    Passes,
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug)]
@@ -57,7 +71,8 @@ fn main() -> AppExit {
             return AppExit::error();
         }
     };
-    App::new()
+    let mut app = App::new();
+    app
         // Log failing systems instead of crashing the game.
         .set_error_handler(bevy::ecs::error::error)
         .add_plugins(
@@ -99,6 +114,16 @@ fn main() -> AppExit {
                 link_conditions: cli.simulate_network.map(Into::into),
             },
             auto_connect: cli.connect,
-        })
-        .run()
+        });
+    if cli.diagnostics.is_some() {
+        app.add_plugins(FrameReportPlugin);
+    }
+    if cli.diagnostics == Some(Diagnostics::Passes) {
+        app.add_plugins((
+            LogDiagnosticsPlugin::default(),
+            RenderDiagnosticsPlugin,
+            EntityCountDiagnosticsPlugin::default(),
+        ));
+    }
+    app.run()
 }

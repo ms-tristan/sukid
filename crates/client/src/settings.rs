@@ -104,6 +104,7 @@ impl Default for HudSettings {
 pub(crate) struct VideoSettings {
     pub display_mode: DisplayMode,
     pub vsync: bool,
+    pub frame_rate_limit: FrameRateLimit,
     /// Vertical field of view, in degrees.
     pub field_of_view: f32,
     /// How many lines the world is drawn with.
@@ -118,6 +119,7 @@ impl Default for VideoSettings {
         Self {
             display_mode: DisplayMode::Windowed,
             vsync: true,
+            frame_rate_limit: FrameRateLimit::Off,
             // Bevy's default perspective.
             field_of_view: 45.0,
             resolution: Resolution::Authentic,
@@ -145,6 +147,40 @@ pub(crate) enum ScreenFilter {
     /// Soft, like through the composite cable of a console.
     #[default]
     Composite,
+}
+
+/// The most frames drawn a second (vertical sync also holds them to the screen's refresh).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum FrameRateLimit {
+    #[default]
+    Off,
+    Fps30,
+    Fps60,
+    Fps120,
+    Fps144,
+}
+
+impl FrameRateLimit {
+    /// In the order the settings menu lists them.
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Off,
+        Self::Fps30,
+        Self::Fps60,
+        Self::Fps120,
+        Self::Fps144,
+    ];
+
+    /// The shortest a frame may last.
+    pub(crate) fn frame_time(self) -> Option<core::time::Duration> {
+        let rate = match self {
+            Self::Off => return None,
+            Self::Fps30 => 30.0,
+            Self::Fps60 => 60.0,
+            Self::Fps120 => 120.0,
+            Self::Fps144 => 144.0,
+        };
+        Some(core::time::Duration::from_secs_f64(1.0 / rate))
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -294,6 +330,21 @@ pub(crate) fn plugin(app: &mut App) {
         Update,
         apply_window_settings.run_if(resource_changed::<Settings>),
     );
+    app.add_systems(Last, limit_frame_rate);
+}
+
+/// Waits out what is left of the frame's time under the frame rate limit. The render thread draws
+/// the frame meanwhile: holding the main thread back paces both.
+fn limit_frame_rate(settings: Res<Settings>, mut previous: Local<Option<std::time::Instant>>) {
+    if let (Some(frame_time), Some(previous)) =
+        (settings.video.frame_rate_limit.frame_time(), *previous)
+    {
+        let elapsed = previous.elapsed();
+        if elapsed < frame_time {
+            std::thread::sleep(frame_time - elapsed);
+        }
+    }
+    *previous = Some(std::time::Instant::now());
 }
 
 fn save(_: On<SaveSettings>, settings: Res<Settings>, file: Res<SettingsFile>) {
@@ -329,6 +380,18 @@ fn apply_window_settings(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_rate_limits_set_the_shortest_frame() {
+        assert_eq!(FrameRateLimit::Off.frame_time(), None);
+        let frame = FrameRateLimit::Fps60.frame_time().unwrap();
+        assert!((frame.as_secs_f64() - 1.0 / 60.0).abs() < 1e-9);
+        // The menu lists them all, once each.
+        for limit in FrameRateLimit::ALL {
+            let count = FrameRateLimit::ALL.iter().filter(|l| **l == limit).count();
+            assert_eq!(count, 1);
+        }
+    }
 
     #[test]
     fn out_of_range_values_are_clamped() {

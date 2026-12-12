@@ -8,6 +8,7 @@ pub mod assets;
 mod audio;
 pub mod connection;
 pub mod discovery;
+pub mod frame_report;
 mod game;
 mod gamepad;
 mod host_help;

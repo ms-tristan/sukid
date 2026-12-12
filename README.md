@@ -573,10 +573,18 @@ networking.firewall.extraInputRules = ''
 ```sh
 cargo run -p sukid_client -- --host 192.168.1.10 --port 7777 --connect   # join directly
 cargo run -p sukid_client -- --connect --simulate-network poor           # test under lag and loss
+cargo run --release -p sukid_client -- --diagnostics                      # log frame times, a census
+cargo run --release -p sukid_client --features profile                    # record a trace-*.json
 ```
 
 `--help` lists every flag. Settings are saved in `~/.config/sukid/settings.ron` (the OS config
-directory elsewhere).
+directory elsewhere). *Settings → Video* has the vertical sync and a frame rate limit (30 to 144).
+
+`--diagnostics` logs every 2 s how long frames take (median, 95 %, worst, refreshes missed at
+60 Hz), and every 10 s a census: entities by kind and the assets made while playing. A game that
+slows down the longer it runs shows there what it keeps. `--diagnostics passes` also times every
+render pass on the CPU and the GPU, which itself costs frames. The `profile` feature records every
+system's spans into a trace for https://ui.perfetto.dev (some 200 MB a second: keep it short).
 
 The client loads its assets from the `assets` folder next to its executable (or from
 `BEVY_ASSET_ROOT`), and otherwise from `crates/client/assets`, so it can be started from any

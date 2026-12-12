@@ -49,6 +49,9 @@ mod voice;
 mod world;
 mod wounds;
 
+// What `crate::frame_report` counts.
+pub(crate) use render::RetroMaterial;
+
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect};
 use crate::settings_menu::SettingsMenu;
