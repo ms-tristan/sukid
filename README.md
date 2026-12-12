@@ -363,8 +363,9 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   city's baked light is the late afternoon's: the shader scales it by how much the sun and
   ambient light (and, apart, the lamps: their share of each vertex's light is baked in its alpha)
   differ from it, so a facade doesn't change sides with the sun. Lamps are of a kind: lanterns,
-  sodium street lamps, bulbs, fluorescent tubes, flames, each its colour. Rain is streaks and snow is flakes around the
-  camera (`game/rain.rs`, one mesh each, rewritten every frame), each with a loop whose volume follows it; none falls under a roof. The snow on the ground is a
+  sodium street lamps, bulbs, fluorescent tubes, flames, each its colour. Rain is streaks and snow is flakes in a box around the
+  camera (`game/rain.rs`, one mesh each, rewritten every frame), each falling where it is in the
+  world (walking doesn't carry them along), each with a loop whose volume follows it; none falls under a roof. The snow on the ground is a
   value of the atmosphere that the shader reads (in the fog's entry): it whitens the prelit city's
   surfaces facing up in the open (what's under a roof is marked in the baked alpha), slowly settling and melting (`SkyClock::cover`), or staying for good on a map
   that keeps its snow, like Kedrovy's winter night.

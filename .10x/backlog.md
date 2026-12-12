@@ -40,12 +40,6 @@ have them. Plan: a server flag (`--dev` / `SUKID_DEV=1`) that the server tells c
 only then does the client offer the switches. Not done: needs a message or a field in the
 handshake, so a `PROTOCOL_REVISION` bump.
 
-## Asked for next (December 2026)
-
-- Respawn on a press of Jump once the death screen's wait is over, instead of automatically.
-- Headshots hurt more; a shot in the head kills a zombie.
-- Snow that doesn't visibly follow the player: the flakes are a box around the camera.
-
 ## Performance, after the first optimization pass
 
 The pass of December 2026 (branch `perf/optimization-pass`) took the easy wins: release profile
