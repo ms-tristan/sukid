@@ -1,4 +1,5 @@
-//! The bodies the dead leave: ragdolls of props held together by joints, there for good.
+//! The bodies the dead leave: ragdolls of props held together by joints. They stay until there
+//! are too many of them ([`MAX_BODIES`]): then the oldest goes.
 
 use crate::players::PlayerActionSystems;
 use crate::props::PropSpawn;
@@ -8,8 +9,10 @@ use avian3d::prelude::{
 };
 use bevy::math::Isometry3d;
 use bevy::prelude::*;
+use std::collections::BTreeSet;
+use sukid_shared::life::Life;
 use sukid_shared::props::PropKind;
-use sukid_shared::protocol::Position;
+use sukid_shared::protocol::{PlayerId, Position};
 use sukid_shared::ragdoll::{BodyJoint, BodyPart, Corpse};
 
 /// The part of a body that takes a hit gets this much of its push on its own: the body folds
@@ -27,9 +30,60 @@ const BODY_PARTS: CollisionLayers = CollisionLayers::from_bits(BODY_LAYER, !BODY
 /// seconds is put to sleep.
 const SETTLE_DISTANCE: f32 = 0.06;
 const SETTLE_TIME: f32 = 0.75;
+/// The most bodies left in the world. Each is a dozen simulated, replicated props and a skinned
+/// character on every client: kept forever, they made both the server and the clients slower the
+/// longer a game went on (creatures come back every half minute).
+const MAX_BODIES: usize = 24;
 
 pub(crate) fn plugin(app: &mut App) {
-    app.add_systems(FixedUpdate, settle_bodies.in_set(PlayerActionSystems));
+    app.add_systems(
+        FixedUpdate,
+        (settle_bodies, clear_old_bodies).in_set(PlayerActionSystems),
+    );
+}
+
+/// Marks the joints of a body, with its id: they go with it.
+#[derive(Component, Debug)]
+struct JointOf(u32);
+
+/// Takes the oldest bodies away once there are more than [`MAX_BODIES`] (see [`to_clear`]).
+fn clear_old_bodies(
+    parts: Query<(Entity, &Corpse)>,
+    joints: Query<(Entity, &JointOf)>,
+    players: Query<&Life, With<PlayerId>>,
+    mut commands: Commands,
+) {
+    let bodies: BTreeSet<u32> = parts.iter().map(|(_, corpse)| corpse.id).collect();
+    if bodies.len() <= MAX_BODIES {
+        return;
+    }
+    let watched: Vec<u32> = players
+        .iter()
+        .filter_map(|life| life.death().map(|death| death.corpse))
+        .collect();
+    let gone = to_clear(bodies, &watched);
+    for (entity, corpse) in &parts {
+        if gone.contains(&corpse.id) {
+            commands.entity(entity).despawn();
+        }
+    }
+    for (entity, JointOf(id)) in &joints {
+        if gone.contains(id) {
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+/// The bodies to take away, among `bodies` (their ids), to keep [`MAX_BODIES`]: the oldest, but
+/// never one in `watched`, the bodies of players still dead (their camera looks at it). Ids are
+/// given in order (see `combat::kill`): the smallest is the oldest.
+fn to_clear(bodies: BTreeSet<u32>, watched: &[u32]) -> BTreeSet<u32> {
+    let excess = bodies.len().saturating_sub(MAX_BODIES);
+    bodies
+        .into_iter()
+        .filter(|id| !watched.contains(id))
+        .take(excess)
+        .collect()
 }
 
 /// Where the parts of a body were when it was last checked, and how long ago, in seconds. On its
@@ -147,8 +201,12 @@ impl Fallen {
                 linear: 0.0,
                 angular: JOINT_DAMPING,
             };
-            let mut joint_entity =
-                commands.spawn((Name::new("Body joint"), JointCollisionDisabled, damping));
+            let mut joint_entity = commands.spawn((
+                Name::new("Body joint"),
+                JointOf(self.corpse.id),
+                JointCollisionDisabled,
+                damping,
+            ));
             match joint {
                 BodyJoint::Ball { axis, swing, twist } => joint_entity.insert(
                     SphericalJoint::new(body1, body2)
@@ -284,6 +342,14 @@ mod tests {
             let bend = axis.x * angle;
             assert!(bend < 0.05, "{shin:?} bends {bend} rad the wrong way");
         }
+    }
+
+    #[test]
+    fn the_oldest_bodies_go_but_not_those_players_watch() {
+        let count = u32::try_from(MAX_BODIES).unwrap() + 3;
+        let gone = to_clear((0..count).collect(), &[0, 2]);
+        assert_eq!(gone, BTreeSet::from([1, 3, 4]));
+        assert!(to_clear((0..count - 3).collect(), &[]).is_empty());
     }
 
     #[test]

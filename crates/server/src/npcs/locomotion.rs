@@ -130,8 +130,11 @@ fn move_creatures(
             continue;
         }
         let feet = position.0;
-        let obstacles = player::blocking_props(props.iter(), feet, None)
-            .chain(doors::blocking_doors(doors.iter(), arena.doors(), feet));
+        // Gathered once, as for players (see `player::move_players`).
+        let obstacles: Vec<obstacles::Obstacle> = player::blocking_props(props.iter(), feet, None)
+            .chain(doors::blocking_doors(doors.iter(), arena.doors(), feet))
+            .collect();
+        let obstacles = obstacles.iter().copied();
         let (next, facing, blocked) = match (&mut *locomotion, intent.goal) {
             (Locomotion::Wings(flight), Goal::Fly(to)) => {
                 let (next, facing) = fly(flight, feet, *heading, to, dt);

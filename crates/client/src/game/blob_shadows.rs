@@ -100,8 +100,11 @@ fn follow_owners(
             continue;
         };
         visibility.set_if_neq(Visibility::Inherited);
-        *transform = Transform::from_xyz(owner.translation.x, ground + LIFT, owner.translation.z)
-            .with_scale(Vec3::new(diameter, 1.0, diameter));
+        // Most owners stand still: an unchanged shadow isn't propagated nor extracted again.
+        transform.set_if_neq(
+            Transform::from_xyz(owner.translation.x, ground + LIFT, owner.translation.z)
+                .with_scale(Vec3::new(diameter, 1.0, diameter)),
+        );
     }
 }
 

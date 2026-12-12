@@ -40,6 +40,28 @@ have them. Plan: a server flag (`--dev` / `SUKID_DEV=1`) that the server tells c
 only then does the client offer the switches. Not done: needs a message or a field in the
 handshake, so a `PROTOCOL_REVISION` bump.
 
+## Performance, after the first optimization pass
+
+The pass of December 2026 (branch `perf/optimization-pass`) took the easy wins: release profile
+and dependencies without debug assertions (wgpu validation), at most 24 bodies, obstacles gathered
+once per step, no input written during rollbacks, unchanged transforms left alone, shared character
+materials. Left for later, each a bigger change, none measured:
+
+- Send owner-only state (`HorizontalVelocity`, `VerticalVelocity`, `JumpTiming`, `Trigger`) to its
+  owner only, then distance-based interest management.
+- A bindless `RetroMaterial`: the city's batches are one draw per material and zone.
+- Rain and snow as one mesh animated in the shader instead of 1,700 entities.
+- Per-cell lamp lists for `retro.wesl`'s dynamic lighting (it loops over every lamp per vertex).
+- Cutting the city's zones past the haze: it stops at 90 %, so far scenery still shows and a cut
+  would be seen. The zones have two levels of detail instead (December 2026).
+- Lighter characters far away (a decimated `character.glb`), and occlusion culling (needs a depth
+  prepass for `RetroMaterial`; 80 m zones are rarely hidden whole).
+- At 2560x1600 on an Iris Xe the town square ran at 36 to 43 FPS after the second pass: profile
+  (Tracy) before guessing more. Only the last pass (stretching both 448-line pictures, with the
+  composite filter) works at the window's size.
+- Avian's `parallel` feature on the server, and fewer substeps, once measured with the ragdoll tests.
+- Quantized `Heading` and `Orientation`.
+
 ## Not planned
 
 - Attacks from many addresses (8 are enough to hold every token handshake) and heavy UDP floods

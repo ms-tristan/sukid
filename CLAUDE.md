@@ -25,6 +25,7 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
 ```sh
 cargo run -p sukid_server                     # 0.0.0.0:7777, UDP game + TCP tokens
 cargo run -p sukid_client                     # menu; `-- --connect` joins 127.0.0.1:7777
+cargo run --release -p sukid_client           # judge FPS only on a release build
 cargo run -p sukid_editor                     # map editor; `-- <map>` opens a .sukmap or .ron map
 cargo run -p sukid_server -- --map crates/shared/maps/kedrovy.sukmap   # the winter map
 cargo run -p sukid_client --example photo -- <map> <shots.ron> <dir>  # look at a map, no input
@@ -153,6 +154,10 @@ and sound" in the README.
   (`Arena::is_open_sky`).
 - **Shadows are blobs** (`BlobShadow` on whatever moves), lamps and the sun get coronas
   (`Corona`). New lamps go through `Canvas::light`: they're baked and lit from there.
+- **Levels of detail.** City zones are drawn twice (`city::Detail`): cut finely near, coarsely past
+  120 m except within a lamp's reach, dithered into each other by `retro.wesl`
+  (`VISIBILITY_RANGE_DITHER`: keep it in a new world shader). A new kind of thing that moves gets
+  a `DrawDistance` of its size on the entity its meshes are spawned under.
 - **Colors and light come from `game/atmosphere.rs`.** Tune the sky, haze, sun, ambient, lamps
   and colour filter there, not in individual materials.
 - **Textures:** small (64 to 256 px), tiling, at most 256 colors, made by

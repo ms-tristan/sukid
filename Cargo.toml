@@ -65,6 +65,14 @@ debug = "line-tables-only"
 opt-level = 3
 # Dependency debug info made the client binary ~2 GB and the link step take minutes.
 debug = false
+# With debug assertions on, wgpu validates every call and every indirect draw: that alone cost
+# most of a frame. Our own crates keep theirs.
+debug-assertions = false
+
+# What players run: thin LTO and one codegen unit let the compiler inline across Bevy's crates.
+[profile.release]
+lto = "thin"
+codegen-units = 1
 
 # A fix Lightyear lacks, see `vendor/README.md`.
 [patch.crates-io]

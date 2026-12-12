@@ -118,7 +118,11 @@ fn update_health_bar(
     let Ok(mut bar) = bar.single_mut() else {
         return;
     };
-    bar.width = percent(health.fraction().clamp(0.0, 1.0) * 100.0);
+    // Writing the node every frame would lay the interface out again every frame.
+    let width = percent(health.fraction().clamp(0.0, 1.0) * 100.0);
+    if bar.width != width {
+        bar.width = width;
+    }
 }
 
 fn spawn_pause_menu(mut commands: Commands) {

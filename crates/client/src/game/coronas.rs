@@ -145,13 +145,13 @@ fn draw_corona(
 fn face_camera(
     camera: Option<Single<&Transform, (With<Viewer>, Without<Corona>)>>,
     atmosphere: Res<Atmosphere>,
-    mut coronas: Query<(&Corona, &mut Transform)>,
+    mut coronas: Query<(&Corona, &mut Transform, &mut Visibility)>,
 ) {
     let Some(camera) = camera else {
         return;
     };
     let eye = camera.translation;
-    for (corona, mut transform) in &mut coronas {
+    for (corona, mut transform, mut visibility) in &mut coronas {
         let (position, scale) = match corona.kind {
             CoronaKind::Lamp { position, .. } => {
                 let distance = position.distance(eye);
@@ -168,9 +168,17 @@ fn face_camera(
                 corona.size * (1.0 - atmosphere.cloud_cover),
             ),
         };
-        *transform = Transform::from_translation(position)
-            .with_rotation(camera.rotation)
-            .with_scale(Vec3::splat(scale));
+        // Lamps by day and in the haze have no corona: hidden, they cost nothing to draw.
+        if scale <= 0.0 {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        }
+        visibility.set_if_neq(Visibility::Inherited);
+        transform.set_if_neq(
+            Transform::from_translation(position)
+                .with_rotation(camera.rotation)
+                .with_scale(Vec3::splat(scale)),
+        );
     }
 }
 
