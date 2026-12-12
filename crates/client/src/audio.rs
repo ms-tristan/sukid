@@ -444,6 +444,12 @@ fn update_emitter_volumes(
         if (sink.volume().to_linear() - volume).abs() > 1e-3 {
             sink.set_volume(Volume::Linear(volume));
         }
+        // Out of range, a sound is paused: silent, it was still decoded and mixed.
+        if volume <= 0.0 && !sink.is_paused() {
+            sink.pause();
+        } else if volume > 0.0 && sink.is_paused() {
+            sink.play();
+        }
     }
 }
 

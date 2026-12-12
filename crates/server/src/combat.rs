@@ -20,7 +20,9 @@ use crate::explosions::{self, Detonate, Wear, in_the_open};
 use crate::items::{hit_impulse, scatter_items};
 use crate::players::{Motion, PlayerActionSystems, spawn_point};
 use crate::ragdolls::Fallen;
-use avian3d::prelude::{Collider, ComputedMass, Forces, LinearVelocity, WriteRigidBodyForces};
+use avian3d::prelude::{
+    Collider, ComputedMass, Forces, LinearVelocity, Sleeping, WriteRigidBodyForces,
+};
 use bevy::prelude::*;
 use lightyear::prelude::server::ClientOf;
 use lightyear::prelude::{
@@ -476,16 +478,20 @@ fn hurt_by_props(
         &mut Health,
         &mut Vitals,
     )>,
-    props: Query<(
-        Entity,
-        &PropKind,
-        &Position,
-        &Orientation,
-        &Collider,
-        &LinearVelocity,
-        &ComputedMass,
-        Option<&Grabbed>,
-    )>,
+    props: Query<
+        (
+            Entity,
+            &PropKind,
+            &Position,
+            &Orientation,
+            &Collider,
+            &LinearVelocity,
+            &ComputedMass,
+            Option<&Grabbed>,
+        ),
+        // A prop at rest strikes no one: only those moving are checked against every body.
+        Without<Sleeping>,
+    >,
 ) {
     let now = timeline.tick();
     for (id, feet, stance, npc, life, mut health, mut vitals) in &mut bodies {

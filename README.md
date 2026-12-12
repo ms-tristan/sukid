@@ -46,7 +46,7 @@ cats and zombies live in the city.
   barrel. Boxes of rounds and first aid kits lie around, and come back after being taken.
 - **Damage and death.** Items hurt players (shots are lag-compensated), so do long falls, heavy
   props falling on them, red barrels, which go off when shot and set each other off, and rivers,
-  whose current takes whoever wades in too deep. Whoever is hurt bleeds, with a wet thud: a hit never goes unnoticed. The dead leave a ragdoll that stays in the world as a prop, see their
+  whose current takes whoever wades in too deep. Whoever is hurt bleeds, with a wet thud: a hit never goes unnoticed. The dead leave a ragdoll that stays in the world as a prop (the 24 latest), see their
   death on a fading screen, and come back at a spawn point after five seconds. A shot that hurts
   someone shows a hitmarker round the crosshair (red for the shot that kills).
 - **Slides and climbs.** Crouching while running slides on, feet first, with a low hitbox; steep
@@ -121,13 +121,14 @@ Requirements:
 Then, from the repository root:
 
 ```sh
-cargo run -p sukid_server     # listens on 0.0.0.0:7777
-cargo run -p sukid_client     # opens the menu: enter your name, then pick a server or type its address
-cargo run -p sukid_editor     # the map editor (see "Map editor"); not needed to play
+cargo run --release -p sukid_server     # listens on 0.0.0.0:7777
+cargo run --release -p sukid_client     # opens the menu: enter your name, then pick a server or type its address
+cargo run --release -p sukid_editor     # the map editor (see "Map editor"); not needed to play
 ```
 
 Start several clients to see each other (on the same network, the server shows up in the menu's
-*Local network* section). The first build compiles Bevy and takes a few minutes.
+*Local network* section). The first build compiles Bevy and takes a few minutes. Play the release
+build: without `--release` our own crates are barely optimized, which is meant for iterating.
 
 ## Playing
 
@@ -346,6 +347,14 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   after big triangles are cut so light and haze can vary across a street. Players and props get
   Gouraud shading from the same sun and lamps. The haze is computed per vertex too. No shadow maps:
   players and props cast blob shadows; lamps and the sun glow with coronas.
+- **Levels of detail.** The city is merged into one mesh per material and 80 m zone, which the
+  GPU skips off screen. Each zone is drawn twice as coarse past 120 m from its middle: out of the
+  lamps' reach its triangles are only cut to 12 m, where the sun lights a flat face the same all
+  over (half the triangles: 660 k against 1.4 M on the town square). The levels dither into each
+  other, as the consoles' screen-door transparency did. What moves is drawn up to a distance set
+  by its size (`game/draw_distance.rs`): past it, it would cover under two lines even through the
+  narrowest aim, or stand beyond the haze. Draws are batched on the CPU (`NoIndirectDrawing`):
+  Bevy's GPU-driven path cost more than it saved for a scene this small.
 - **Atmosphere.** Sky, haze, sun, ambient, lamps and the colour filter are one table of values
   per moment of the day (`game/atmosphere.rs`), mixed with the weather: the sun goes down, the
   moon lights the night from the same place, lamps come on, clouds, rain, fog and snow thicken the haze (fog shrinks the view to a few dozen meters). The
@@ -353,7 +362,7 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   ambient light (and, apart, the lamps: their share of each vertex's light is baked in its alpha)
   differ from it, so a facade doesn't change sides with the sun. Lamps are of a kind: lanterns,
   sodium street lamps, bulbs, fluorescent tubes, flames, each its colour. Rain is streaks and snow is flakes around the
-  camera (`game/rain.rs`), each with a loop whose volume follows it; none falls under a roof. The snow on the ground is a
+  camera (`game/rain.rs`, one mesh each, rewritten every frame), each with a loop whose volume follows it; none falls under a roof. The snow on the ground is a
   value of the atmosphere that the shader reads (in the fog's entry): it whitens the prelit city's
   surfaces facing up in the open (what's under a roof is marked in the baked alpha), slowly settling and melting (`SkyClock::cover`), or staying for good on a map
   that keeps its snow, like Kedrovy's winter night.
@@ -565,10 +574,18 @@ networking.firewall.extraInputRules = ''
 ```sh
 cargo run -p sukid_client -- --host 192.168.1.10 --port 7777 --connect   # join directly
 cargo run -p sukid_client -- --connect --simulate-network poor           # test under lag and loss
+cargo run --release -p sukid_client -- --diagnostics                      # log frame times, a census
+cargo run --release -p sukid_client --features profile                    # record a trace-*.json
 ```
 
 `--help` lists every flag. Settings are saved in `~/.config/sukid/settings.ron` (the OS config
-directory elsewhere).
+directory elsewhere). *Settings → Video* has the vertical sync and a frame rate limit (30 to 144).
+
+`--diagnostics` logs every 2 s how long frames take (median, 95 %, worst, refreshes missed at
+60 Hz), and every 10 s a census: entities by kind and the assets made while playing. A game that
+slows down the longer it runs shows there what it keeps. `--diagnostics passes` also times every
+render pass on the CPU and the GPU, which itself costs frames. The `profile` feature records every
+system's spans into a trace for https://ui.perfetto.dev (some 200 MB a second: keep it short).
 
 The client loads its assets from the `assets` folder next to its executable (or from
 `BEVY_ASSET_ROOT`), and otherwise from `crates/client/assets`, so it can be started from any
@@ -756,7 +773,7 @@ crates/
     │                 wounds, hitmarker, effects (gunfire, explosions), decals, death screen, camera, aiming,
     │                 input, HUD, ammunition counter, player list, item wheel, vibrations, hands
     │                 holding ledges (grips), rendering (render, textures, atmosphere, rain, coronas,
-    │                 blob shadows), impact sounds, name tags, chat, emotes and gestures, voice
+    │                 blob shadows, draw distances), impact sounds, name tags, chat, emotes and gestures, voice
     │                 (microphone, playback)
     └── assets/
         ├── textures/   world textures, fur and feathers, the petting hand, blood, smoke, flashes,
@@ -859,7 +876,8 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   pigeon), simulated on the server and interpolated like the others; the client drives the
   character's bones with a human one, and draws an animal's parts where they are. The joints and the ground
   never quite agree, so the server puts a body to sleep once it stops moving: at rest, bodies cost
-  neither simulation nor bandwidth. They stay for good, which adds up in a long session.
+  neither simulation nor bandwidth. Past 24 bodies the oldest goes (never one whose dead player
+  still looks at it): kept for good, they slowed the server and the clients in a long session.
 
 ## Security
 

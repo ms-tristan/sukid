@@ -166,9 +166,18 @@ fn move_players(
             jump: *jump,
         };
         let feet = state.position.0;
-        let obstacles = blocking_props(props.iter(), feet, Some(id.0))
-            .chain(doors::blocking_doors(doors.iter(), arena.doors(), feet));
-        let next = step(input.0, state, &arena, obstacles, time.delta_secs());
+        // Gathered once: a step tests the obstacles several times, and each pass over every prop
+        // and door of the map cost more than the tests themselves.
+        let obstacles: Vec<Obstacle> = blocking_props(props.iter(), feet, Some(id.0))
+            .chain(doors::blocking_doors(doors.iter(), arena.doors(), feet))
+            .collect();
+        let next = step(
+            input.0,
+            state,
+            &arena,
+            obstacles.iter().copied(),
+            time.delta_secs(),
+        );
         // Only write actual changes: unchanged components are not re-sent over the network.
         position.set_if_neq(next.position);
         heading.set_if_neq(next.heading);

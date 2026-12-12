@@ -14,6 +14,7 @@ mod crosshair;
 mod death;
 mod decals;
 mod doors;
+mod draw_distance;
 mod effects;
 mod emotes;
 mod gestures;
@@ -47,6 +48,9 @@ mod vehicles;
 mod voice;
 mod world;
 mod wounds;
+
+// What `crate::frame_report` counts.
+pub(crate) use render::RetroMaterial;
 
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect};
@@ -124,6 +128,7 @@ pub(crate) fn plugin(app: &mut App) {
         effects::plugin,
         impact_sounds::plugin,
         corpses::plugin,
+        draw_distance::plugin,
         death::plugin,
         rumble::plugin,
         npcs::plugin,

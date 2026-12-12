@@ -284,9 +284,13 @@ pub fn blocking_doors<'a, 'b>(
 ) -> impl Iterator<Item = Obstacle<'b>> + Clone + 'a {
     doors.filter_map(move |(door, swing)| {
         let doorway = doorways.get(usize::from(door.0))?;
+        // Far doors are skipped before their leaf is placed: most doors are far.
+        if !doorway.is_near(feet) {
+            return None;
+        }
         // The leaf's collider lives as long as the program: any shorter will do.
         let obstacle: Obstacle<'b> = doorway.obstacle(swing.0);
-        doorway.is_near(feet).then_some(obstacle)
+        Some(obstacle)
     })
 }
 

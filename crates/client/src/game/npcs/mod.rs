@@ -20,6 +20,7 @@ pub(super) use looks::CreatureModels;
 
 use super::PresentationSystems;
 use super::blob_shadows::BlobShadow;
+use super::draw_distance::DrawDistance;
 use super::players::{Body, CharacterAssets, LeavesABody, Outfit};
 use bevy::prelude::*;
 use bevy::world_serialization::WorldAssetRoot;
@@ -70,6 +71,7 @@ fn spawn_visuals(
         commands.entity(entity).insert((
             NpcVisuals,
             LeavesABody,
+            DrawDistance::of_size(definition.body.height),
             BlobShadow {
                 radius: definition.body.radius * 1.2,
             },
@@ -126,8 +128,13 @@ fn sync_transforms(
         (With<NpcVisuals>, Or<(Changed<Position>, Changed<Heading>)>),
     >,
 ) {
+    // Interpolation writes the state on every frame, even of creatures standing still: only a
+    // real change is propagated to their (skinned) models.
     for (position, heading, mut transform) in &mut creatures {
-        transform.translation = position.0;
-        transform.rotation = heading.to_quat();
+        transform.set_if_neq(
+            Transform::from_translation(position.0)
+                .with_rotation(heading.to_quat())
+                .with_scale(transform.scale),
+        );
     }
 }

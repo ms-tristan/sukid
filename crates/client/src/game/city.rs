@@ -4,7 +4,8 @@
 //! Static scenery never moves, so instead of thousands of entities it is merged into one mesh per
 //! material, per 80 m zone (small enough for the GPU to skip what is off screen). Its light is
 //! baked into the vertex colors (see [`super::render`]); big triangles are cut first, so that
-//! light and haze vary across a street.
+//! light and haze vary across a street. That cutting more than triples the triangles, so each zone
+//! has two levels of detail: cut finely near the camera, coarsely beyond (see [`Detail`]).
 
 use std::collections::HashMap;
 
@@ -13,10 +14,11 @@ use super::coronas::Corona;
 use super::glass::PaneVisual;
 use super::imported::{Imports, mesh_of};
 use super::materials::named_surfaces;
-use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld, bake_light, shelter};
+use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld, bake_light, city_lamps, shelter};
 use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::VisibilityRange;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
@@ -30,6 +32,14 @@ use sukid_shared::pack::{AssetKind, MapAssets};
 use sukid_shared::terrain::{self, Terrain};
 
 const ZONE: f32 = 80.0;
+/// A zone is drawn in detail up to this distance from its middle, in meters, and coarsely beyond,
+/// dithering from one to the other over [`LOD_FADE`] meters: the zone the camera is in and those
+/// around it are always detailed.
+const NEAR: f32 = 120.0;
+const LOD_FADE: f32 = 20.0;
+/// Far from the camera, big triangles out of the lamps' reach are only cut to this length (see
+/// [`far_edge`]).
+const FAR_EDGE: f32 = 12.0;
 
 /// The props and landmarks, by name and file (under `models/`).
 const PROPS: [(&str, &str); 13] = [
@@ -277,6 +287,7 @@ fn build_city(
         shapes: HashMap::new(),
         batches: HashMap::new(),
         lamps: Vec::new(),
+        lamp_grid: LampGrid::new(&city_lamps(&map)),
         sounds: Vec::new(),
         marks: Vec::new(),
         waters: Vec::new(),
@@ -549,6 +560,129 @@ fn max_edge(position: Vec3) -> f32 {
     4.0 + 0.12 * from_city.max(0.0)
 }
 
+/// The longest a triangle's edge may be at `position` in a zone seen from past [`NEAR`]. Out of
+/// the lamps' reach, the sun and the sky light a flat face the same all over, and the haze grows
+/// evenly with the distance: cut to [`FAR_EDGE`], it looks the same with a third of the triangles.
+/// Within a lamp's reach, its pool of light needs the vertices: as finely as near the camera.
+fn far_edge(position: Vec3, lamps: &LampGrid) -> f32 {
+    // An edge is judged at its middle: reaching for half an edge more catches those whose ends
+    // stand on both sides of a pool.
+    let lit = lamps
+        .near(position)
+        .iter()
+        .any(|lamp| lamp.position.distance(position) < lamp.range + FAR_EDGE / 2.0);
+    if lit {
+        max_edge(position)
+    } else {
+        max_edge(position).max(FAR_EDGE)
+    }
+}
+
+/// A zone's level of detail.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Detail {
+    /// Cut as [`max_edge`] says.
+    Near,
+    /// Cut as [`far_edge`] says.
+    Far,
+}
+
+impl Detail {
+    /// The distances from a zone's middle at which this level is drawn. Each fades into the
+    /// other: their margins are the same.
+    fn range(self) -> VisibilityRange {
+        let fade = NEAR..NEAR + LOD_FADE;
+        let (start_margin, end_margin) = match self {
+            Self::Near => (0.0..0.0, fade),
+            Self::Far => (fade, f32::MAX..f32::MAX),
+        };
+        VisibilityRange {
+            start_margin,
+            end_margin,
+            // From the zone's middle, where its meshes stand: the shader dithers from there too.
+            use_aabb: false,
+        }
+    }
+}
+
+/// The middle of a zone, at the height of the old flat floor: where its meshes stand.
+fn zone_middle(zone: (i32, i32)) -> Vec3 {
+    Vec3::new(
+        (zone.0 as f32 + 0.5) * ZONE,
+        0.0,
+        (zone.1 as f32 + 0.5) * ZONE,
+    )
+}
+
+/// A zone's scenery of one material, at both levels of detail.
+#[derive(Default)]
+struct Lods {
+    near: Batch,
+    far: Batch,
+}
+
+impl Lods {
+    fn add(&mut self, mesh: &Mesh, t: &Transform, metres: f32, lamps: &LampGrid) {
+        self.near.add(mesh, t, metres, max_edge);
+        self.far
+            .add(mesh, t, metres, |position| far_edge(position, lamps));
+    }
+
+    fn add_quad(&mut self, corners: [Vec3; 4], metres: f32, lamps: &LampGrid) {
+        self.near.add_quad(corners, metres, max_edge);
+        self.far
+            .add_quad(corners, metres, |position| far_edge(position, lamps));
+    }
+
+    fn add_terrain(
+        &mut self,
+        vertices: &[Vec3],
+        normals: &[Vec3],
+        triangles: &[[u32; 3]],
+        metres: f32,
+    ) {
+        self.near.add_terrain(vertices, normals, triangles, metres);
+        self.far.add_terrain(vertices, normals, triangles, metres);
+    }
+
+    /// The levels to draw, with the distances each is drawn at. Where cutting changed nothing
+    /// (small parts, the terrain), one mesh serves at every distance.
+    fn levels(self) -> Vec<(Batch, Option<VisibilityRange>)> {
+        if self.far.indices.len() == self.near.indices.len() {
+            vec![(self.near, None)]
+        } else {
+            vec![
+                (self.near, Some(Detail::Near.range())),
+                (self.far, Some(Detail::Far.range())),
+            ]
+        }
+    }
+}
+
+/// The light baked into the vertices of `batch`, if its surface is prelit.
+fn baked_light(
+    surface: &Surface,
+    batch: &Batch,
+    grid: &LampGrid,
+    arena: &Arena,
+) -> Option<Vec<[f32; 4]>> {
+    (surface.lighting == Lighting::Prelit).then(|| {
+        batch
+            .positions
+            .iter()
+            .zip(&batch.normals)
+            .map(|(p, n)| {
+                let (p, n) = (Vec3::from(*p), Vec3::from(*n));
+                shelter(
+                    bake_light(&ATMOSPHERE, p, n, grid.near(p)),
+                    arena.is_open_sky(p),
+                )
+                .to_array()
+            })
+            .collect()
+    })
+}
+
 /// Vertices gathered from many shapes, which become a single mesh.
 #[derive(Default)]
 struct Batch {
@@ -559,7 +693,8 @@ struct Batch {
 }
 
 impl Batch {
-    fn add(&mut self, mesh: &Mesh, t: &Transform, metres: f32) {
+    /// Adds a mesh placed by `t`, cutting its triangles longer than `max_edge` says.
+    fn add(&mut self, mesh: &Mesh, t: &Transform, metres: f32, max_edge: impl Fn(Vec3) -> f32) {
         let (
             Some(VertexAttributeValues::Float32x3(pos)),
             Some(VertexAttributeValues::Float32x3(nor)),
@@ -586,12 +721,12 @@ impl Batch {
             None => (0..pos.len() as u32).collect(),
         };
         let triangles = indices.as_chunks::<3>().0.to_vec();
-        self.add_triangles(positions, normals, triangles, metres);
+        self.add_triangles(positions, normals, triangles, metres, max_edge);
     }
 
     /// Adds a flat face through four corners in the world, counter-clockwise seen from its
     /// front.
-    fn add_quad(&mut self, corners: [Vec3; 4], metres: f32) {
+    fn add_quad(&mut self, corners: [Vec3; 4], metres: f32, max_edge: impl Fn(Vec3) -> f32) {
         let [a, b, c, d] = corners;
         let normal = (b - a).cross(c - a).normalize_or_zero();
         let normal = if normal == Vec3::ZERO {
@@ -604,16 +739,19 @@ impl Batch {
             vec![normal; 4],
             vec![[0, 1, 2], [0, 2, 3]],
             metres,
+            max_edge,
         );
     }
 
-    /// Adds triangles over vertices in the world, cutting the big ones first (see [`max_edge`]).
+    /// Adds triangles over vertices in the world, cutting first those with an edge longer than
+    /// `max_edge` says.
     fn add_triangles(
         &mut self,
         mut positions: Vec<Vec3>,
         mut normals: Vec<Vec3>,
         triangles: Vec<[u32; 3]>,
         metres: f32,
+        max_edge: impl Fn(Vec3) -> f32,
     ) {
         let triangles = subdivide(&mut positions, &mut normals, triangles, max_edge);
         let base = self.positions.len() as u32;
@@ -651,12 +789,18 @@ impl Batch {
         }
     }
 
-    fn into_mesh(self, light: Option<Vec<[f32; 4]>>) -> Mesh {
+    /// The mesh of the batch, to stand at `origin` (its vertices are in the world).
+    fn into_mesh(self, light: Option<Vec<[f32; 4]>>, origin: Vec3) -> Mesh {
+        let positions: Vec<[f32; 3]> = self
+            .positions
+            .into_iter()
+            .map(|p| (Vec3::from(p) - origin).to_array())
+            .collect();
         let mut mesh = Mesh::new(
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::default(),
         )
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
         .with_inserted_indices(Indices::U32(self.indices));
@@ -782,8 +926,11 @@ struct CityCanvas {
     custom_ground: HashMap<u8, Surface>,
     /// Each shape is meshed once per size.
     shapes: HashMap<String, Mesh>,
-    batches: HashMap<BatchKey, (Surface, Batch)>,
+    batches: HashMap<BatchKey, (Surface, Lods)>,
     lamps: Vec<Lamp>,
+    /// The map's lamps, known before the city is drawn: where they light, the far level of detail
+    /// keeps its vertices (see [`far_edge`]).
+    lamp_grid: LampGrid,
     sounds: Vec<(Vec3, AmbientSound)>,
     /// What the game doesn't draw, to show it when asked.
     marks: Vec<(Mark, Transform, Vec3)>,
@@ -831,9 +978,9 @@ impl CityCanvas {
         let metres = surface.metres;
         self.batches
             .entry(key)
-            .or_insert_with(|| (surface, Batch::default()))
+            .or_insert_with(|| (surface, Lods::default()))
             .1
-            .add_quad(corners, metres);
+            .add_quad(corners, metres, &self.lamp_grid);
     }
 
     fn add(&mut self, surface: Surface, mesh: &Mesh, t: &Transform) {
@@ -848,9 +995,9 @@ impl CityCanvas {
         let metres = surface.metres;
         self.batches
             .entry(key)
-            .or_insert_with(|| (surface, Batch::default()))
+            .or_insert_with(|| (surface, Lods::default()))
             .1
-            .add(mesh, t, metres);
+            .add(mesh, t, metres, &self.lamp_grid);
     }
 
     /// Bakes the light into the merged meshes, and spawns them with the lamps' glows and the
@@ -873,59 +1020,41 @@ impl CityCanvas {
                 self.add(surface, &cube, &t.with_scale(size));
             }
         }
-        let grid = LampGrid::new(&self.lamps);
-        for (surface, batch) in self.batches.into_values() {
-            let light = (surface.lighting == Lighting::Prelit).then(|| {
-                batch
-                    .positions
-                    .iter()
-                    .zip(&batch.normals)
-                    .map(|(p, n)| {
-                        let (p, n) = (Vec3::from(*p), Vec3::from(*n));
-                        shelter(
-                            bake_light(&ATMOSPHERE, p, n, grid.near(p)),
-                            arena.is_open_sky(p),
-                        )
-                        .to_array()
-                    })
-                    .collect()
-            });
-            commands.spawn((
-                CityPart,
-                DespawnOnExit(AppState::InGame),
-                Mesh3d(meshes.add(batch.into_mesh(light))),
-                MeshMaterial3d(surface.material),
-            ));
+        let grid = &self.lamp_grid;
+        for (key, (surface, lods)) in self.batches {
+            let origin = zone_middle(key.zone);
+            for (batch, range) in lods.levels() {
+                let light = baked_light(&surface, &batch, grid, arena);
+                let mut zone = commands.spawn((
+                    CityPart,
+                    DespawnOnExit(AppState::InGame),
+                    Transform::from_translation(origin),
+                    Mesh3d(meshes.add(batch.into_mesh(light, origin))),
+                    MeshMaterial3d(surface.material.clone()),
+                ));
+                if let Some(range) = range {
+                    zone.insert(range);
+                }
+            }
         }
         for (index, faces) in core::mem::take(&mut self.panes) {
             let mut parts: HashMap<Material, Batch> = HashMap::new();
             for (material, corners) in faces {
                 let metres = self.palette.by_name(material.name()).metres;
-                parts.entry(material).or_default().add_quad(corners, metres);
+                parts
+                    .entry(material)
+                    .or_default()
+                    .add_quad(corners, metres, max_edge);
             }
             for (material, batch) in parts {
                 let surface = self.palette.by_name(material.name());
-                let light = (surface.lighting == Lighting::Prelit).then(|| {
-                    batch
-                        .positions
-                        .iter()
-                        .zip(&batch.normals)
-                        .map(|(p, n)| {
-                            let (p, n) = (Vec3::from(*p), Vec3::from(*n));
-                            shelter(
-                                bake_light(&ATMOSPHERE, p, n, grid.near(p)),
-                                arena.is_open_sky(p),
-                            )
-                            .to_array()
-                        })
-                        .collect()
-                });
+                let light = baked_light(surface, &batch, grid, arena);
                 commands.spawn((
                     Name::new("Pane"),
                     CityPart,
                     DespawnOnExit(AppState::InGame),
                     PaneVisual(index),
-                    Mesh3d(meshes.add(batch.into_mesh(light))),
+                    Mesh3d(meshes.add(batch.into_mesh(light, Vec3::ZERO))),
                     MeshMaterial3d(surface.material.clone()),
                 ));
             }
@@ -1050,7 +1179,7 @@ impl Canvas for CityCanvas {
             let metres = surface.metres;
             self.batches
                 .entry(key)
-                .or_insert_with(|| (surface.clone(), Batch::default()))
+                .or_insert_with(|| (surface.clone(), Lods::default()))
                 .1
                 .add_terrain(&vertices, &normals, &triangles, metres);
         }
@@ -1329,6 +1458,87 @@ mod tests {
         );
         // Only the shared diagonal (14 m) is cut, once.
         assert_eq!(positions.len(), 5);
+    }
+
+    /// A 40 m wall, as the city has many.
+    fn wall() -> [Vec3; 4] {
+        [
+            Vec3::ZERO,
+            Vec3::new(40.0, 0.0, 0.0),
+            Vec3::new(40.0, 10.0, 0.0),
+            Vec3::new(0.0, 10.0, 0.0),
+        ]
+    }
+
+    #[test]
+    fn far_zones_have_fewer_triangles_and_fade_into_the_near_ones() {
+        let mut lods = Lods::default();
+        lods.add_quad(wall(), 1.0, &LampGrid::new(&[]));
+        assert!(lods.far.indices.len() * 4 < lods.near.indices.len());
+        let levels = lods.levels();
+        let [(_, Some(near)), (_, Some(far))] = levels.as_slice() else {
+            panic!("two levels, each with its range");
+        };
+        // The near level fades out over the distances the far one fades in.
+        assert_eq!(near.end_margin, far.start_margin);
+        assert_eq!(near.start_margin.start, 0.0);
+        assert!(far.end_margin.start > 10_000.0);
+    }
+
+    #[test]
+    fn far_zones_keep_their_vertices_where_a_lamp_lights() {
+        let lamp = Lamp::new(
+            &Transform::from_xyz(5.0, 3.0, 1.0),
+            1.0,
+            6.0,
+            LampKind::Lantern,
+        );
+        let lamps = LampGrid::new(&[lamp]);
+        // In the pool of light, as near the camera; out of it, coarser.
+        assert_eq!(
+            far_edge(Vec3::new(5.0, 0.0, 1.0), &lamps),
+            max_edge(Vec3::ZERO)
+        );
+        assert_eq!(far_edge(Vec3::new(35.0, 0.0, 1.0), &lamps), FAR_EDGE);
+        let mut lit = Lods::default();
+        lit.add_quad(wall(), 1.0, &lamps);
+        let mut unlit = Lods::default();
+        unlit.add_quad(wall(), 1.0, &LampGrid::new(&[]));
+        assert!(lit.far.indices.len() > unlit.far.indices.len());
+        assert!(lit.far.indices.len() < lit.near.indices.len());
+    }
+
+    #[test]
+    fn what_cutting_leaves_alone_is_drawn_once_at_every_distance() {
+        let mut lods = Lods::default();
+        lods.add_quad(
+            [
+                Vec3::ZERO,
+                Vec3::new(1.0, 0.0, 0.0),
+                Vec3::new(1.0, 1.0, 0.0),
+                Vec3::new(0.0, 1.0, 0.0),
+            ],
+            1.0,
+            &LampGrid::new(&[]),
+        );
+        let levels = lods.levels();
+        assert_eq!(levels.len(), 1);
+        assert!(levels[0].1.is_none());
+    }
+
+    #[test]
+    fn zone_meshes_stand_at_their_zone_middle() {
+        let mut batch = Batch::default();
+        batch.add_quad(wall(), 1.0, max_edge);
+        let origin = zone_middle((0, 0));
+        assert_eq!(origin, Vec3::new(40.0, 0.0, 40.0));
+        let mesh = batch.into_mesh(None, origin);
+        let Some(VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("positions");
+        };
+        assert!(positions.contains(&[-40.0, 0.0, -40.0]));
     }
 
     #[test]

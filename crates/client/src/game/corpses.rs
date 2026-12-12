@@ -7,14 +7,15 @@
 //! hands, the feet, the upper back) keep their place relative to their parent.
 
 use super::PresentationSystems;
+use super::draw_distance::DrawDistance;
 use super::players::{CharacterAssets, Outfit, Wardrobe};
 use crate::AppState;
-use bevy::camera::visibility::NoFrustumCulling;
 use bevy::math::{Affine3A, Isometry3d};
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 use core::f32::consts::PI;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use sukid_shared::player;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Orientation, Position};
 use sukid_shared::ragdoll::{BodyPart, Corpse, HumanPart, Skeleton};
@@ -89,6 +90,8 @@ fn spawn_models(
         commands.spawn((
             Name::new("Body"),
             CorpseModel(*corpse),
+            // The model stays at the origin while its bones follow the parts.
+            DrawDistance::of_size(player::HEIGHT).measured_from_bounds(),
             WorldAssetRoot(character.scene.clone()),
             // At the origin, facing as players do (the model faces +Z): its T-pose is then in the
             // space the ragdoll's parts are laid out in.
@@ -105,8 +108,9 @@ fn despawn_models(
     parts: Query<&Corpse, With<PropKind>>,
     mut commands: Commands,
 ) {
+    let shown: HashSet<u32> = parts.iter().map(|part| part.id).collect();
     for (model, CorpseModel(corpse)) in &models {
-        if !parts.iter().any(|part| part.id == corpse.id) {
+        if !shown.contains(&corpse.id) {
             commands.entity(model).despawn();
         }
     }
@@ -126,10 +130,9 @@ fn rig_model(
     let Ok((CorpseModel(corpse), model_transform)) = models.get(ready.entity) else {
         return;
     };
-    // The model's bounds are those of a standing player at the origin: never culled by them.
-    for mesh in wardrobe.dress(ready.entity, Outfit::of(corpse.of), &mut commands) {
-        commands.entity(mesh).insert(NoFrustumCulling);
-    }
+    // Its bounds follow its bones (Bevy's dynamic skinned bounds, as glTF models get them), so
+    // it's skipped off screen like any model.
+    wardrobe.dress(ready.entity, Outfit::of(corpse.of), &mut commands);
     let named = |name: &str| {
         children
             .iter_descendants(ready.entity)
@@ -211,20 +214,35 @@ fn isometry_affine(isometry: Isometry3d) -> Affine3A {
     Affine3A::from_rotation_translation(isometry.rotation, isometry.translation.into())
 }
 
-/// Puts the bones of every body where its parts are.
+/// Puts the bones of every body where its parts are. Only bodies that moved, or were just rigged:
+/// those lying still (most of them) cost nothing.
 fn pose_bodies(
-    rigs: Query<(&CorpseModel, &CorpseRig)>,
+    rigs: Query<(&CorpseModel, &CorpseRig, Ref<CorpseRig>)>,
     parts: Query<(&Corpse, &PropKind, &Position, &Orientation)>,
-    mut transforms: Query<&mut Transform>,
+    // Interpolation writes `Position` every frame: a part's transform only changes when it moves.
+    moved: Query<&Corpse, (With<PropKind>, Changed<Transform>)>,
+    // The bones: never parts, which `moved` reads.
+    mut transforms: Query<&mut Transform, Without<Corpse>>,
 ) {
+    let mut posed: HashSet<u32> = moved.iter().map(|corpse| corpse.id).collect();
+    posed.extend(
+        rigs.iter()
+            .filter(|(.., rig)| rig.is_added())
+            .map(|(CorpseModel(corpse), ..)| corpse.id),
+    );
+    if posed.is_empty() {
+        return;
+    }
     let mut poses: HashMap<u32, HashMap<HumanPart, Affine3A>> = HashMap::new();
     for (corpse, kind, position, orientation) in &parts {
-        if let PropKind::Body(BodyPart::Human(part)) = kind {
+        if let PropKind::Body(BodyPart::Human(part)) = kind
+            && posed.contains(&corpse.id)
+        {
             let pose = Affine3A::from_rotation_translation(orientation.0, position.0);
             poses.entry(corpse.id).or_default().insert(*part, pose);
         }
     }
-    for (CorpseModel(corpse), rig) in &rigs {
+    for (CorpseModel(corpse), rig, _) in &rigs {
         let Some(poses) = poses.get(&corpse.id) else {
             continue;
         };

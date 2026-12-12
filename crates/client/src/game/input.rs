@@ -11,6 +11,7 @@ use crate::gamepad;
 use crate::settings::{Action, ButtonMode, InputButton, InputButtonSystems, KeyBindings, Settings};
 use bevy::math::ops;
 use bevy::prelude::*;
+use lightyear::core::timeline::is_in_rollback;
 use lightyear::prelude::client::input::InputSystems;
 use lightyear::prelude::input::native::{ActionState, InputMarker};
 use sukid_shared::arena::Arena;
@@ -29,13 +30,16 @@ pub(super) fn plugin(app: &mut App) {
     app.add_systems(OnEnter(GameState::Playing), ignore_held_pad_buttons);
     app.add_systems(
         FixedPreUpdate,
-        // The aim looks for props in the arena, which only a map gives: not in the menus.
+        // The aim looks for props in the arena, which only a map gives: not in the menus. A
+        // rollback replays the inputs Lightyear buffered: writing new ones would only cost an aim
+        // per replayed tick, and spend presses meant for the next real tick.
         (
             stand_up_the_dead,
             write_input.run_if(resource_exists::<Arena>),
         )
             .chain()
-            .in_set(InputSystems::WriteClientInputs),
+            .in_set(InputSystems::WriteClientInputs)
+            .run_if(not(is_in_rollback)),
     );
 }
 

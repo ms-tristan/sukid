@@ -37,6 +37,29 @@ struct Varyings {
     // How white the snow makes this vertex: only the prelit city in the open, and the more it faces
     // up.
     @location(3) snow: f32,
+    // How far into fading in (negative) or out (positive) between two levels of detail, out of 16
+    // (see `city::Detail`).
+@if(VISIBILITY_RANGE_DITHER)
+    @location(4) @interpolate(flat) dither: i32,
+}
+
+// Bevy's 4x4 ordered dither between levels of detail (`pbr_functions::visibility_range_dither`,
+// whose module brings the standard material's bindings): a fading level leaves a checkered
+// pattern of pixels out, as the consoles' screen-door transparency did.
+@if(VISIBILITY_RANGE_DITHER)
+const DITHER_THRESHOLD_MAP: vec4<u32> = vec4(0x0a020800u, 0x060e040cu, 0x09010b03u, 0x050d070fu);
+
+@if(VISIBILITY_RANGE_DITHER)
+fn is_dithered_out(frag_coord: vec4<f32>, dither: i32) -> bool {
+    if dither == 0 {
+        return false;
+    }
+    if dither <= -16 || dither >= 16 {
+        return true;
+    }
+    let coords = vec2<u32>(floor(frag_coord.xy)) % 4u;
+    let threshold = i32((DITHER_THRESHOLD_MAP[coords.y] >> (coords.x * 8u)) & 0xffu);
+    return (dither >= 0 && dither + threshold >= 16) || (dither < 0 && 1 + dither + threshold <= 0);
 }
 
 fn dynamic_light(position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
@@ -107,11 +130,18 @@ fn vertex(v: Vertex) -> Varyings {
     if material.lighting == 3u {
         out.fog = 0.0;
     }
+@if(VISIBILITY_RANGE_DITHER)
+    out.dither = mesh_functions::get_visibility_range_dither_level(
+        v.instance_index, mesh_functions::get_world_from_local(v.instance_index)[3]);
     return out;
 }
 
 @fragment
 fn fragment(in: Varyings) -> @location(0) vec4<f32> {
+@if(VISIBILITY_RANGE_DITHER)
+    if is_dithered_out(in.position, in.dither) {
+        discard;
+    }
     let colour = textureSample(base_texture, base_sampler, in.uv) * material.tint;
     if material.alpha_cutoff > 0.0 && colour.a < material.alpha_cutoff {
         discard;

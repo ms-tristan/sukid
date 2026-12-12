@@ -88,7 +88,7 @@ pub(super) enum Lighting {
 /// The material of everything in the world: a texture times a tint times the light (see the
 /// module's documentation), in the haze.
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
-pub(super) struct RetroMaterial {
+pub(crate) struct RetroMaterial {
     #[uniform(0)]
     pub tint: LinearRgba,
     /// A [`Lighting`].

@@ -3,7 +3,9 @@
 
 use super::SettingsMenu;
 use super::microphone::{MicrophoneChoice, spawn_meter};
-use crate::settings::{self, ButtonMode, DisplayMode, Resolution, ScreenFilter, Settings};
+use crate::settings::{
+    self, ButtonMode, DisplayMode, FrameRateLimit, Resolution, ScreenFilter, Settings,
+};
 use crate::ui::{self, StepChoice, ValueText};
 use bevy::prelude::*;
 use bevy::ui::Checked;
@@ -190,6 +192,22 @@ pub(super) const VIDEO: &[SettingSpec] = &[
         control: Control::Toggle {
             get: |settings| settings.video.vsync,
             set: |settings, value| settings.video.vsync = value,
+        },
+    },
+    SettingSpec {
+        label: "Frame rate limit",
+        control: Control::Choice {
+            options: &["Off", "30", "60", "120", "144"],
+            get: |settings| {
+                FrameRateLimit::ALL
+                    .iter()
+                    .position(|limit| *limit == settings.video.frame_rate_limit)
+                    .unwrap_or(0)
+            },
+            set: |settings, index| {
+                settings.video.frame_rate_limit =
+                    FrameRateLimit::ALL.get(index).copied().unwrap_or_default();
+            },
         },
     },
     SettingSpec {
