@@ -56,11 +56,6 @@ materials. Left for later, each a bigger change, none measured:
 - Send owner-only state (`HorizontalVelocity`, `VerticalVelocity`, `JumpTiming`, `Trigger`) to its
   owner only, then distance-based interest management.
 - A bindless `RetroMaterial`: the city's batches are one draw per material and zone.
-- Rain and snow as one mesh animated in the shader instead of 1,700 entities, which exist even
-  in clear weather (`--diagnostics`' census lists them).
-- Bevy's CPU batching (`NoIndirectDrawing` on the camera) roughly halved the frame time in a few
-  runs on an Iris Xe, but the runs were disturbed: measure it again before adopting it. Light
-  clustering can't be switched off (`ClusterConfig::None` fails the mesh bind group).
 - Per-cell lamp lists for `retro.wesl`'s dynamic lighting (it loops over every lamp per vertex).
 - Cutting the city's zones past the haze: it stops at 90 %, so far scenery still shows and a cut
   would be seen. The zones have two levels of detail instead (December 2026).
@@ -71,6 +66,8 @@ materials. Left for later, each a bigger change, none measured:
   composite filter) works at the window's size.
 - Avian's `parallel` feature on the server, and fewer substeps, once measured with the ragdoll tests.
 - Quantized `Heading` and `Orientation`.
+- Light clustering can't be switched off (`ClusterConfig::None` fails the mesh bind group),
+  though the game has no Bevy lights.
 
 ## Not planned
 

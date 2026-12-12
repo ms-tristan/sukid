@@ -353,7 +353,8 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   over (half the triangles: 660 k against 1.4 M on the town square). The levels dither into each
   other, as the consoles' screen-door transparency did. What moves is drawn up to a distance set
   by its size (`game/draw_distance.rs`): past it, it would cover under two lines even through the
-  narrowest aim, or stand beyond the haze.
+  narrowest aim, or stand beyond the haze. Draws are batched on the CPU (`NoIndirectDrawing`):
+  Bevy's GPU-driven path cost more than it saved for a scene this small.
 - **Atmosphere.** Sky, haze, sun, ambient, lamps and the colour filter are one table of values
   per moment of the day (`game/atmosphere.rs`), mixed with the weather: the sun goes down, the
   moon lights the night from the same place, lamps come on, clouds, rain, fog and snow thicken the haze (fog shrinks the view to a few dozen meters). The
@@ -361,7 +362,7 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   ambient light (and, apart, the lamps: their share of each vertex's light is baked in its alpha)
   differ from it, so a facade doesn't change sides with the sun. Lamps are of a kind: lanterns,
   sodium street lamps, bulbs, fluorescent tubes, flames, each its colour. Rain is streaks and snow is flakes around the
-  camera (`game/rain.rs`), each with a loop whose volume follows it; none falls under a roof. The snow on the ground is a
+  camera (`game/rain.rs`, one mesh each, rewritten every frame), each with a loop whose volume follows it; none falls under a roof. The snow on the ground is a
   value of the atmosphere that the shader reads (in the fog's entry): it whitens the prelit city's
   surfaces facing up in the open (what's under a roof is marked in the baked alpha), slowly settling and melting (`SkyClock::cover`), or staying for good on a map
   that keeps its snow, like Kedrovy's winter night.
