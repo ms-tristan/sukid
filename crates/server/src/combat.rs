@@ -24,6 +24,7 @@ use avian3d::prelude::{
     Collider, ComputedMass, Forces, LinearVelocity, Sleeping, WriteRigidBodyForces,
 };
 use bevy::prelude::*;
+use lightyear::prelude::input::native::ActionState;
 use lightyear::prelude::server::ClientOf;
 use lightyear::prelude::{
     Connected, ControlledBy, InterpolationDelay, LocalTimeline, MessageSender, Tick,
@@ -42,8 +43,8 @@ use sukid_shared::obstacles::{self, BodyContact, Obstacle};
 use sukid_shared::player::{self, GRAVITY, STRENGTH};
 use sukid_shared::props::{Grabbed, PropCaster, PropKind, collider_radius};
 use sukid_shared::protocol::{
-    Heading, Health, HorizontalVelocity, JumpTiming, Orientation, PlayerId, Position, Stance,
-    Traversal, VerticalVelocity,
+    Actions, Heading, Health, HorizontalVelocity, JumpTiming, Orientation, PlayerId, PlayerInput,
+    Position, Stance, Traversal, VerticalVelocity,
 };
 use sukid_shared::ragdoll::{Corpse, Remains};
 
@@ -597,12 +598,15 @@ fn kill(
     }
 }
 
-/// The dead come back, as new, at a spawn point.
+/// The dead come back, as new, at a spawn point, once they've waited and pressed Jump: they take
+/// their time to see what killed them. On the button's release, or the press would also jump at
+/// the spawn point (holding it jumps, see `JumpTiming`).
 fn respawn(
     timeline: Res<LocalTimeline>,
     arena: Res<Arena>,
     mut players: Query<(
         &PlayerId,
+        &ActionState<PlayerInput>,
         &mut Life,
         &mut Health,
         &mut Position,
@@ -620,6 +624,7 @@ fn respawn(
 ) {
     for (
         id,
+        input,
         mut life,
         mut health,
         mut position,
@@ -632,7 +637,13 @@ fn respawn(
         let Some(death) = life.death().copied() else {
             continue;
         };
-        if timeline.tick() - death.respawn_tick() < 0 {
+        // The dead don't move: their jump timing only follows the button.
+        let held = input.0.actions().contains(Actions::JUMP);
+        let released = jump.held && !held;
+        if jump.held != held {
+            jump.held = held;
+        }
+        if timeline.tick() - death.respawn_tick() < 0 || !released {
             continue;
         }
         // Not always the same spawn point.

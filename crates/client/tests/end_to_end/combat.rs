@@ -7,10 +7,11 @@ use sukid_shared::city::DROP_TOWER_TOP;
 use sukid_shared::hits::Outcome;
 use sukid_shared::inventory::Inventory;
 use sukid_shared::items::ItemKind;
-use sukid_shared::life::{DeathCause, Life};
+use sukid_shared::config::TICK_RATE_HZ;
+use sukid_shared::life::{DeathCause, Life, RESPAWN_DELAY};
 use sukid_shared::player::MAX_HEALTH;
 use sukid_shared::props::PropKind;
-use sukid_shared::protocol::Actions;
+use sukid_shared::protocol::{Actions, PlayerInput};
 use sukid_shared::ragdoll::{Corpse, Remains, Skeleton};
 
 use crate::harness::{Harness, slot};
@@ -87,7 +88,13 @@ fn players_are_hurt_die_and_come_back() {
         pistols + 1
     );
 
-    // A comes back as new at a spawn point, and its body stays.
+    // A waits, and stays dead until it presses Jump: then it comes back as new at a spawn point,
+    // and its body stays.
+    harness.run_for(Duration::from_secs_f32(
+        RESPAWN_DELAY as f32 / TICK_RATE_HZ as f32 + 0.5,
+    ));
+    assert!(!harness.player::<Life>(None, peer_a).unwrap().is_alive());
+    harness.press(a, PlayerInput::default(), Actions::JUMP);
     harness.run_until("A to come back", |h| {
         h.player::<Life>(Some(a), peer_a) == Some(Life::Alive)
             && h.client_health(a, peer_a) == Some(MAX_HEALTH)

@@ -47,7 +47,8 @@ cats and zombies live in the city.
 - **Damage and death.** Items hurt players (shots are lag-compensated), so do long falls, heavy
   props falling on them, red barrels, which go off when shot and set each other off, and rivers,
   whose current takes whoever wades in too deep. Whoever is hurt bleeds, with a wet thud: a hit never goes unnoticed. The dead leave a ragdoll that stays in the world as a prop (the 24 latest), see their
-  death on a fading screen, and come back at a spawn point after five seconds. A shot that hurts
+  death on a fading screen, and after three seconds come back at a spawn point when they press
+  Jump (on its release, so that it doesn't also jump there). A shot that hurts
   someone shows a hitmarker round the crosshair (red for the shot that kills).
 - **Slides and climbs.** Crouching while running slides on, feet first, with a low hitbox; steep
   ramps slide players down on their own. Jumping towards a wall within reach climbs onto it, also

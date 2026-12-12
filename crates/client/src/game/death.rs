@@ -1,5 +1,6 @@
 //! Dying, as the local player sees it: the world fades to sepia under a big title saying what
-//! happened and when the player comes back; getting hurt flushes the picture red.
+//! happened, how long the player waits, then which button brings it back; getting hurt flushes
+//! the picture red.
 //!
 //! The server decides both (see [`sukid_shared::life`]): this only shows the replicated
 //! [`Health`] and [`Life`] of the local player.
@@ -8,6 +9,8 @@ use super::players::LocalPlayer;
 use super::rumble::Rumble;
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect};
+use crate::gamepad::{ActiveGamepad, PadStyle};
+use crate::settings::{Action, Settings};
 use crate::screen::ScreenEffects;
 use crate::ui::{self, DISPLAY_FONT, palette};
 use bevy::math::ops;
@@ -93,7 +96,7 @@ fn spawn_death_screen(mut commands: Commands) {
                 TextFont::from_font_size(17.0),
                 TextColor(palette::TEXT),
             ),
-            (RespawnCountdown, ui::caption("")),
+            (RespawnCountdown, ui::caption(""), ui::GlyphText::default()),
         ],
     ));
 }
@@ -132,8 +135,10 @@ fn show_death(
     player: Query<&Life, LocalPlayer>,
     screen: Single<&mut Visibility, With<DeathScreen>>,
     mut title: Single<(&mut TextFont, &mut TextColor), With<DeathTitle>>,
-    mut caption: Single<&mut Text, (With<DeathCaption>, Without<RespawnCountdown>)>,
-    mut countdown: Single<&mut Text, (With<RespawnCountdown>, Without<DeathCaption>)>,
+    settings: Res<Settings>,
+    device: Res<ActiveGamepad>,
+    mut caption: Single<&mut Text, With<DeathCaption>>,
+    mut countdown: Single<&mut ui::GlyphText, With<RespawnCountdown>>,
     mut effects: ResMut<ScreenEffects>,
     mut dead_for: Local<f32>,
 ) {
@@ -150,8 +155,7 @@ fn show_death(
             }
             // The server's tick, as near as the client knows it: the countdown is a guide.
             let ticks = (death.respawn_tick() - timeline.tick()).max(0);
-            let seconds = (ticks as f32 / TICK_RATE_HZ as f32).ceil();
-            let text = format!("Back in {seconds:.0}");
+            let text = come_back(ticks, &settings, device.0);
             if countdown.0 != text {
                 countdown.0 = text;
             }
@@ -172,6 +176,17 @@ fn show_death(
     };
     if effects.death != fade {
         effects.death = fade;
+    }
+}
+
+/// What the death screen says under its title: how long the player still waits (`ticks`), then
+/// which button brings it back.
+fn come_back(ticks: i32, settings: &Settings, device: Option<PadStyle>) -> String {
+    if ticks > 0 {
+        let seconds = (ticks as f32 / TICK_RATE_HZ as f32).ceil();
+        format!("Back in {seconds:.0}")
+    } else {
+        format!("[{}] Come back", settings.bindings.label(Action::Jump, device))
     }
 }
 
@@ -226,6 +241,16 @@ fn cut_to_respawn(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dead_wait_then_are_told_how_to_come_back() {
+        let settings = Settings::default();
+        assert_eq!(come_back(2 * TICK_RATE_HZ as i32, &settings, None), "Back in 2");
+        // Space by default.
+        let prompt = come_back(0, &settings, None);
+        assert!(prompt.ends_with("] Come back"), "{prompt}");
+        assert!(!prompt.contains("Unbound"), "{prompt}");
+    }
 
     #[test]
     fn deaths_are_told_in_a_few_words() {

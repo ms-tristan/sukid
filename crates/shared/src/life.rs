@@ -13,8 +13,8 @@ use bevy::prelude::*;
 use lightyear::prelude::{PeerId, Tick};
 use serde::{Deserialize, Serialize};
 
-/// How long a dead player waits before coming back, in ticks (5 seconds).
-pub const RESPAWN_DELAY: u32 = 5 * TICK_RATE_HZ as u32;
+/// How long a dead player waits before it can come back, pressing Jump, in ticks (3 seconds).
+pub const RESPAWN_DELAY: u32 = 3 * TICK_RATE_HZ as u32;
 
 /// Landing slower than this doesn't hurt, in meters per second: a fall of about 4.7 m. Jumping
 /// down from two stacked crates, or from the top of a 3 m wall, is safe.
@@ -85,7 +85,7 @@ impl Life {
 }
 
 impl Death {
-    /// The server tick at which the player comes back.
+    /// The server tick from which the player can come back.
     pub fn respawn_tick(&self) -> Tick {
         self.tick + RESPAWN_DELAY as i32
     }
