@@ -83,7 +83,19 @@ fn creatures_are_petted_strike_die_and_leave_bodies() {
                 .is_some_and(|health| health.current() == wounded)
         })
     });
-    harness.place(zombie, Vec3::new(0.0, 0.0, 200.0));
+
+    // A shoots it in the head: one shot puts it down, for everyone.
+    harness.run_for(Duration::from_millis(500));
+    let zombie_at = harness.place(zombie, spot + Vec3::new(-6.0, 0.0, 3.0));
+    harness.run_for(Duration::from_millis(150));
+    let aim = harness.aiming_at(a, peer_a, zombie_at + Vec3::Y * 1.7);
+    harness.press(a, aim, Actions::USE);
+    harness.run_until("everyone to see the zombie die of one shot", |h| {
+        [None, Some(a), Some(b)].into_iter().all(|world| {
+            h.creature::<Life>(world, NpcKind::Zombie)
+                .is_none_or(|life| !life.is_alive())
+        })
+    });
 
     // A shoots a pigeon: it dies, leaves its body for everyone to see, and goes.
     let (pigeon, _) = harness.creatures(None, NpcKind::Pigeon)[0];

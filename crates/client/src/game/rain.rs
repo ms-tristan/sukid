@@ -1,5 +1,7 @@
 //! Rain and snow: streaks and flakes falling in a box around the camera, as many as it rains or snows hard. They're light
 //! sources (`Lighting::Fullbright`), faint and see-through, so they glow a little in the dark too.
+//! Each falls where it is in the world: what leaves the box as the camera moves comes back in on
+//! the other side, so walking through the snow doesn't carry it along.
 //! None falls under a roof: a room, a tunnel or a shelter stays dry, while the snow still shows
 //! through its windows and doors.
 //!
@@ -39,11 +41,11 @@ pub(super) fn plugin(app: &mut App) {
     app.add_systems(Update, (fall, drift).run_if(in_state(AppState::InGame)));
 }
 
-/// The streaks of rain, where each is compared to the camera.
+/// The streaks of rain, where each is in the world.
 #[derive(Component)]
 struct Rain(Vec<Vec3>);
 
-/// The snowflakes: where each is compared to the camera, and where it is in its sway.
+/// The snowflakes: where each is in the world, and where it is in its sway.
 #[derive(Component)]
 struct Snow(Vec<(Vec3, f32)>);
 
@@ -55,7 +57,7 @@ fn spawn_weather(
 ) {
     // Scattered by a hash, not by chance: the same streaks every time.
     let scatter = |i: usize, salt: f32| (((i as f32 + salt) * 12.9898).sin() * 43_758.547).fract();
-    let in_the_box = |i: usize, salt: f32| {
+    let scattered = |i: usize, salt: f32| {
         Vec3::new(
             (scatter(i, salt).abs() * 2.0 - 1.0) * BOX,
             scatter(i, salt + 1.0).abs() * HEIGHT,
@@ -67,7 +69,7 @@ fn spawn_weather(
         .with_alpha_mode(AlphaMode::Blend);
     commands.spawn((
         Name::new("Rain"),
-        Rain((0..DROPS).map(|i| in_the_box(i, 1.0)).collect()),
+        Rain((0..DROPS).map(|i| scattered(i, 1.0)).collect()),
         Mesh3d(meshes.add(quads(DROPS))),
         MeshMaterial3d(materials.add(rain)),
         weather_bundle(),
@@ -78,7 +80,7 @@ fn spawn_weather(
     let flakes = (0..FLAKES)
         .map(|i| {
             let sway = scatter(i, 8.0).abs() * core::f32::consts::TAU;
-            (in_the_box(i, 5.0), sway)
+            (scattered(i, 5.0), sway)
         })
         .collect();
     commands.spawn((
@@ -167,11 +169,9 @@ fn fall(
     let falling = (DROPS as f32 * clock.rain).ceil() as usize;
     let along = -FALL.normalize() * DROP_SIZE.y / 2.0;
     write_quads(mesh, visibility, &mut meshes, DROPS, falling, |i| {
-        let drop = &mut rain.0[i];
-        *drop += FALL * time.delta_secs();
-        *drop = wrapped(*drop);
-        // The box is centered on the camera, and its bottom is under the ground.
-        let at = camera.translation + *drop - Vec3::Y * 3.0;
+        let at = &mut rain.0[i];
+        *at = in_the_box(*at + FALL * time.delta_secs(), camera.translation);
+        let at = *at;
         falls_at(arena.as_deref(), at).then(|| {
             // A streak along its fall, turned about it to face the camera.
             let side = along.cross(camera.translation - at).normalize_or_zero();
@@ -195,27 +195,31 @@ fn drift(
     let now = time.elapsed_secs();
     write_quads(mesh, visibility, &mut meshes, FLAKES, falling, |i| {
         let (flake, beat) = &mut snow.0[i];
-        *flake += FLAKE_FALL * time.delta_secs();
-        *flake = wrapped(*flake);
+        *flake = in_the_box(*flake + FLAKE_FALL * time.delta_secs(), camera.translation);
         // They sway, each on its own beat, instead of falling in straight lines.
         let sway = Vec3::new(
             ops::sin(now * 1.3 + *beat),
             0.0,
             ops::cos(now * 1.1 + *beat),
         ) * SWAY;
-        let at = camera.translation + *flake + sway - Vec3::Y * 3.0;
+        let at = *flake + sway;
         falls_at(arena.as_deref(), at).then(|| corners(at, right, up))
     });
 }
 
-/// Back in the box once out of it: what falls out of the bottom comes in from the top, and what
-/// the wind blows out of a side comes in from the other.
-fn wrapped(offset: Vec3) -> Vec3 {
-    Vec3::new(
-        (offset.x + BOX).rem_euclid(2.0 * BOX) - BOX,
-        offset.y.rem_euclid(HEIGHT),
-        (offset.z + BOX).rem_euclid(2.0 * BOX) - BOX,
-    )
+/// Where a particle at `position` in the world is, kept in the box around a camera at `camera`:
+/// left where it is inside the box; what falls out of the bottom comes in from the top, and what
+/// the wind or the camera's moves take out of a side comes in from the other. The box's bottom is
+/// under the ground.
+fn in_the_box(position: Vec3, camera: Vec3) -> Vec3 {
+    let corner = camera - Vec3::new(BOX, 3.0, BOX);
+    let offset = position - corner;
+    corner
+        + Vec3::new(
+            offset.x.rem_euclid(2.0 * BOX),
+            offset.y.rem_euclid(HEIGHT),
+            offset.z.rem_euclid(2.0 * BOX),
+        )
 }
 
 /// Whether rain and snow fall at `position`: from the open sky, not under a roof.
@@ -228,11 +232,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn what_leaves_the_box_comes_back_on_the_other_side() {
-        let back = wrapped(Vec3::new(BOX + 1.0, -1.0, -BOX - 2.0));
-        assert!((back.x - (-BOX + 1.0)).abs() < 1e-4);
-        assert!((back.y - (HEIGHT - 1.0)).abs() < 1e-4);
-        assert!((back.z - (BOX - 2.0)).abs() < 1e-4);
+    fn particles_stay_put_as_the_camera_moves_until_they_leave_its_box() {
+        let camera = Vec3::new(100.0, 5.0, -40.0);
+        let flake = camera + Vec3::new(3.0, 2.0, -4.0);
+        // A step aside: the flake doesn't follow.
+        let moved = camera + Vec3::X * 0.5;
+        assert!(in_the_box(flake, moved).distance(flake) < 1e-4);
+        // Far out of a side, and under the bottom: back in from the other side, and the top.
+        let out = camera + Vec3::new(BOX + 1.0, -4.0, -BOX - 2.0);
+        let back = in_the_box(out, camera) - camera;
+        assert!((back.x - (-BOX + 1.0)).abs() < 1e-3, "{back}");
+        assert!((back.y - (HEIGHT - 4.0)).abs() < 1e-3, "{back}");
+        assert!((back.z - (BOX - 2.0)).abs() < 1e-3, "{back}");
     }
 
     #[test]
