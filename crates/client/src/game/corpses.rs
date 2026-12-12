@@ -7,14 +7,15 @@
 //! hands, the feet, the upper back) keep their place relative to their parent.
 
 use super::PresentationSystems;
+use super::draw_distance::DrawDistance;
 use super::players::{CharacterAssets, Outfit, Wardrobe};
 use crate::AppState;
-use bevy::camera::visibility::NoFrustumCulling;
 use bevy::math::{Affine3A, Isometry3d};
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 use core::f32::consts::PI;
 use std::collections::{HashMap, HashSet};
+use sukid_shared::player;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Orientation, Position};
 use sukid_shared::ragdoll::{BodyPart, Corpse, HumanPart, Skeleton};
@@ -89,6 +90,8 @@ fn spawn_models(
         commands.spawn((
             Name::new("Body"),
             CorpseModel(*corpse),
+            // The model stays at the origin while its bones follow the parts.
+            DrawDistance::of_size(player::HEIGHT).measured_from_bounds(),
             WorldAssetRoot(character.scene.clone()),
             // At the origin, facing as players do (the model faces +Z): its T-pose is then in the
             // space the ragdoll's parts are laid out in.
@@ -127,10 +130,9 @@ fn rig_model(
     let Ok((CorpseModel(corpse), model_transform)) = models.get(ready.entity) else {
         return;
     };
-    // The model's bounds are those of a standing player at the origin: never culled by them.
-    for mesh in wardrobe.dress(ready.entity, Outfit::of(corpse.of), &mut commands) {
-        commands.entity(mesh).insert(NoFrustumCulling);
-    }
+    // Its bounds follow its bones (Bevy's dynamic skinned bounds, as glTF models get them), so
+    // it's skipped off screen like any model.
+    wardrobe.dress(ready.entity, Outfit::of(corpse.of), &mut commands);
     let named = |name: &str| {
         children
             .iter_descendants(ready.entity)

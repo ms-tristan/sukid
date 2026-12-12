@@ -20,6 +20,7 @@ pub(super) use looks::CreatureModels;
 
 use super::PresentationSystems;
 use super::blob_shadows::BlobShadow;
+use super::draw_distance::DrawDistance;
 use super::players::{Body, CharacterAssets, LeavesABody, Outfit};
 use bevy::prelude::*;
 use bevy::world_serialization::WorldAssetRoot;
@@ -70,6 +71,7 @@ fn spawn_visuals(
         commands.entity(entity).insert((
             NpcVisuals,
             LeavesABody,
+            DrawDistance::of_size(definition.body.height),
             BlobShadow {
                 radius: definition.body.radius * 1.2,
             },

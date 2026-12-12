@@ -5,6 +5,7 @@
 
 use super::PresentationSystems;
 use super::blob_shadows::BlobShadow;
+use super::draw_distance::DrawDistance;
 use super::models::{ModelStyle, Models};
 use super::npcs::CreatureModels;
 use super::players::{Hand, PlayerVisuals};
@@ -52,8 +53,17 @@ fn spawn_visuals(
 ) {
     for (entity, kind, position, orientation, scale, corpse) in &props {
         let scale = scale.map_or(1.0, |scale| scale.0);
+        // The parts of an animal's body go at once, as far as the animal would.
+        let size = match corpse {
+            Some(Corpse {
+                of: Remains::Npc(npc),
+                ..
+            }) => npc.kind.definition().body.height,
+            _ => kind.definition().shape.size().max_element() * scale,
+        };
         commands.entity(entity).insert((
             PropVisuals,
+            DrawDistance::of_size(size),
             Transform::from_translation(position.0)
                 .with_rotation(orientation.0)
                 .with_scale(Vec3::splat(scale)),

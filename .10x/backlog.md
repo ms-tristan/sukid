@@ -52,8 +52,13 @@ materials. Left for later, each a bigger change, none measured:
 - A bindless `RetroMaterial`: the city's batches are one draw per material and zone.
 - Rain and snow as one mesh animated in the shader instead of 1,700 entities.
 - Per-cell lamp lists for `retro.wesl`'s dynamic lighting (it loops over every lamp per vertex).
-- Draw-distance culling of the city's zones: the haze stops at 90 %, so far scenery still shows
-  and an abrupt cut would be seen.
+- Cutting the city's zones past the haze: it stops at 90 %, so far scenery still shows and a cut
+  would be seen. The zones have two levels of detail instead (December 2026).
+- Lighter characters far away (a decimated `character.glb`), and occlusion culling (needs a depth
+  prepass for `RetroMaterial`; 80 m zones are rarely hidden whole).
+- At 2560x1600 on an Iris Xe the town square ran at 36 to 43 FPS after the second pass: profile
+  (Tracy) before guessing more. Only the last pass (stretching both 448-line pictures, with the
+  composite filter) works at the window's size.
 - Avian's `parallel` feature on the server, and fewer substeps, once measured with the ragdoll tests.
 - Quantized `Heading` and `Orientation`.
 

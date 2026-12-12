@@ -14,6 +14,7 @@ mod crosshair;
 mod death;
 mod decals;
 mod doors;
+mod draw_distance;
 mod effects;
 mod emotes;
 mod gestures;
@@ -124,6 +125,7 @@ pub(crate) fn plugin(app: &mut App) {
         effects::plugin,
         impact_sounds::plugin,
         corpses::plugin,
+        draw_distance::plugin,
         death::plugin,
         rumble::plugin,
         npcs::plugin,

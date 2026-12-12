@@ -347,6 +347,13 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   after big triangles are cut so light and haze can vary across a street. Players and props get
   Gouraud shading from the same sun and lamps. The haze is computed per vertex too. No shadow maps:
   players and props cast blob shadows; lamps and the sun glow with coronas.
+- **Levels of detail.** The city is merged into one mesh per material and 80 m zone, which the
+  GPU skips off screen. Each zone is drawn twice as coarse past 120 m from its middle: out of the
+  lamps' reach its triangles are only cut to 12 m, where the sun lights a flat face the same all
+  over (half the triangles: 660 k against 1.4 M on the town square). The levels dither into each
+  other, as the consoles' screen-door transparency did. What moves is drawn up to a distance set
+  by its size (`game/draw_distance.rs`): past it, it would cover under two lines even through the
+  narrowest aim, or stand beyond the haze.
 - **Atmosphere.** Sky, haze, sun, ambient, lamps and the colour filter are one table of values
   per moment of the day (`game/atmosphere.rs`), mixed with the weather: the sun goes down, the
   moon lights the night from the same place, lamps come on, clouds, rain, fog and snow thicken the haze (fog shrinks the view to a few dozen meters). The
@@ -757,7 +764,7 @@ crates/
     │                 wounds, hitmarker, effects (gunfire, explosions), decals, death screen, camera, aiming,
     │                 input, HUD, ammunition counter, player list, item wheel, vibrations, hands
     │                 holding ledges (grips), rendering (render, textures, atmosphere, rain, coronas,
-    │                 blob shadows), impact sounds, name tags, chat, emotes and gestures, voice
+    │                 blob shadows, draw distances), impact sounds, name tags, chat, emotes and gestures, voice
     │                 (microphone, playback)
     └── assets/
         ├── textures/   world textures, fur and feathers, the petting hand, blood, smoke, flashes,

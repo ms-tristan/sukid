@@ -127,7 +127,7 @@ impl Default for VideoSettings {
     }
 }
 
-/// How many lines the world is drawn with (the interface always has the window's resolution).
+/// How many lines the world and the interface are drawn with (see `screen::picture_size`).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Resolution {
     /// 448 lines, as most PS2 games put on a TV.

@@ -154,6 +154,10 @@ and sound" in the README.
   (`Arena::is_open_sky`).
 - **Shadows are blobs** (`BlobShadow` on whatever moves), lamps and the sun get coronas
   (`Corona`). New lamps go through `Canvas::light`: they're baked and lit from there.
+- **Levels of detail.** City zones are drawn twice (`city::Detail`): cut finely near, coarsely past
+  120 m except within a lamp's reach, dithered into each other by `retro.wesl`
+  (`VISIBILITY_RANGE_DITHER`: keep it in a new world shader). A new kind of thing that moves gets
+  a `DrawDistance` of its size on the entity its meshes are spawned under.
 - **Colors and light come from `game/atmosphere.rs`.** Tune the sky, haze, sun, ambient, lamps
   and colour filter there, not in individual materials.
 - **Textures:** small (64 to 256 px), tiling, at most 256 colors, made by

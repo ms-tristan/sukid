@@ -12,6 +12,7 @@
 
 use super::PresentationSystems;
 use super::blob_shadows::BlobShadow;
+use super::draw_distance::DrawDistance;
 use super::render::{Lighting, RetroMaterial, RetroWorld};
 use bevy::ecs::system::SystemParam;
 use bevy::gltf::GltfMaterialName;
@@ -399,6 +400,7 @@ fn spawn_visuals(
         commands.entity(entity).insert((
             PlayerVisuals,
             LeavesABody,
+            DrawDistance::of_size(player::HEIGHT),
             BlobShadow { radius: 0.45 },
             BodyHeight(player::HEIGHT),
             Motion::default(),
@@ -533,9 +535,8 @@ pub(super) struct Wardrobe<'w, 's> {
 pub(super) struct Looks(HashMap<((u8, [u8; 4]), String), Handle<RetroMaterial>>);
 
 impl Wardrobe<'_, '_> {
-    /// Dresses the model spawned under `model`. Returns its meshes.
-    pub fn dress(&mut self, model: Entity, outfit: Outfit, commands: &mut Commands) -> Vec<Entity> {
-        let mut meshes = Vec::new();
+    /// Dresses the model spawned under `model`.
+    pub fn dress(&mut self, model: Entity, outfit: Outfit, commands: &mut Commands) {
         for entity in self.children.iter_descendants(model) {
             let Ok(zone) = self.zones.get(entity) else {
                 continue;
@@ -554,9 +555,7 @@ impl Wardrobe<'_, '_> {
                 .entity(entity)
                 .remove::<MeshMaterial3d<StandardMaterial>>()
                 .insert(MeshMaterial3d(handle));
-            meshes.push(entity);
         }
-        meshes
     }
 
     /// The material of the mesh `entity`, a `zone` of the model, in `outfit`.
