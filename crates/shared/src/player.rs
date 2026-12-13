@@ -3,7 +3,7 @@
 //! Prediction only works if the client computes exactly what the server computes from the same
 //! inputs, so this module must stay deterministic: fixed timestep, no randomness, no local state.
 
-use crate::aim::Aiming;
+use crate::aim::{Aiming, Gaze};
 use crate::arena::Arena;
 use crate::doors::{self, Door, DoorSwing};
 use crate::life::Life;
@@ -217,13 +217,26 @@ pub fn blocking_props<'a>(
     })
 }
 
-/// Shows where players aim while they aim or use something (see [`Aiming`]).
-fn update_aiming(mut players: Query<(&ActionState<PlayerInput>, &mut Aiming, Option<&Life>)>) {
-    for (input, mut aiming, life) in &mut players {
+/// Shows where players aim while they aim or use something (see [`Aiming`]), and how far up or
+/// down they look (see [`Gaze`]).
+fn update_aiming(
+    mut players: Query<(
+        &ActionState<PlayerInput>,
+        &mut Aiming,
+        Option<&mut Gaze>,
+        Option<&Life>,
+    )>,
+) {
+    for (input, mut aiming, gaze, life) in &mut players {
         let actions = input.0.actions();
         let aims = actions.contains(Actions::AIM) || actions.contains(Actions::USE);
         let alive = life.is_none_or(Life::is_alive);
         aiming.set_if_neq(Aiming((aims && alive).then_some(input.0.aim())));
+        if let Some(mut gaze) = gaze
+            && alive
+        {
+            gaze.set_if_neq(Gaze::of(input.0.aim()));
+        }
     }
 }
 

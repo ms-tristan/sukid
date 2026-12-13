@@ -11,7 +11,7 @@ use lightyear::prelude::input::native::{ActionState, NativeStateSequence};
 use lightyear::prelude::server::input::{InputValidationAppExt, authorize_controlled_targets};
 use lightyear::prelude::server::*;
 use lightyear::prelude::*;
-use sukid_shared::aim::Aiming;
+use sukid_shared::aim::{Aiming, Gaze};
 use sukid_shared::arena::Arena;
 use sukid_shared::emotes::Emote;
 use sukid_shared::inventory::{Inventory, SelectedSlot};
@@ -157,6 +157,7 @@ fn spawn_player(
                 LastUse::default(),
                 Trigger::default(),
                 Aiming::default(),
+                Gaze::default(),
                 Emote::default(),
                 Latency::default(),
             ),

@@ -74,7 +74,8 @@ cats and zombies live in the city.
   body, and the head is hidden in its own view only. *Settings → Gameplay → Head bob* steadies it.
 - **Animated character.** Idle, walk, run, jump, crouch, slide and climb clips, with footsteps
   where the feet land; items sit in the hand, and the arm aims, raises, swings and reaches over the
-  clips. Guns are held in both hands, and reloaded by the other one.
+  clips. Guns are held in both hands, and reloaded by the other one; aimed, they come up to the eyes,
+  just under the crosshair. Players' heads look up and down where they look.
 - **Names, chat, emotes and voice.** Names float above heads (nobody's health does), and a list of
   the players, with their latency, shows while Tab is held. A text
   chat, five emotes (wave, cheer, point, shrug, dance) and push-to-talk proximity voice: a voice
@@ -860,7 +861,8 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
 - **Aiming.** The crosshair belongs to the client's camera. Inputs only carry the direction from the
   player's eyes to what is under it (a prop, a player or the city), and the server looks for a
   target along it, within reach. Players face their aim at once (predicted), except feet first in a
-  slide and against a wall they climb; others see where they aim through the replicated `Aiming`.
+  slide and against a wall they climb; others see where they aim through the replicated `Aiming`,
+  and their head look up and down through `Gaze` (one byte, sent only when it changes).
 - **Lag compensation.** Clients report their interpolation delay with their inputs. The server
   keeps the last quarter second of every player's position, and judges a hit against where the
   shooter saw its target, never further back than that.

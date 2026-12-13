@@ -63,10 +63,11 @@ const NEAR_PLANE: f32 = 0.04;
 const MAX_STEADYING: f32 = 0.06;
 /// How fast the steady head follows the animated one, per second: slower than a step.
 const STEADY_SPEED: f32 = 6.0;
-/// While aiming, the field of view narrows to this fraction of the setting's, and the mouse turns
-/// the camera this much slower: aiming at a distant target stays as precise as close up.
-const AIM_FIELD_OF_VIEW: f32 = 0.6;
-const AIM_SENSITIVITY: f32 = 0.55;
+/// While aiming, the field of view narrows to this fraction of the setting's (a little: seen
+/// through the eyes, a stronger zoom felt like a scope), and the mouse turns the camera this much
+/// slower: aiming at a distant target stays as precise as close up.
+const AIM_FIELD_OF_VIEW: f32 = 0.8;
+const AIM_SENSITIVITY: f32 = 0.75;
 /// How fast the zoom follows the aim button, per second.
 const AIM_SPEED: f32 = 14.0;
 /// How far the strongest shake moves the camera, in meters, how fast it trembles, in radians per
@@ -140,16 +141,8 @@ impl PlayerCamera {
         Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch, 0.0)
     }
 
-    /// Where the camera is, from the head's bone, in the space of the player: on the sphere around
-    /// the head, forward, a little higher as the player looks up and lower as it looks down.
     fn offset(&self) -> Vec3 {
-        let follows = if self.pitch > 0.0 {
-            SPHERE_FOLLOWS_PITCH_UP
-        } else {
-            SPHERE_FOLLOWS_PITCH_DOWN
-        };
-        let (sin, cos) = ops::sin_cos(self.pitch * follows);
-        SPHERE_CENTER + Vec3::new(0.0, sin, -cos) * SPHERE_RADIUS
+        eye_offset(self.pitch)
     }
 
     /// Where the camera is, and how it's turned, for a player standing at `root` whose head's bone
@@ -170,6 +163,20 @@ impl PlayerCamera {
         self.steady_head = Some(steady);
         steady.lerp(animated, bob.clamp(0.0, 1.0))
     }
+}
+
+/// Where the camera is, from the head's bone, in the space of a player looking `pitch` radians
+/// up (negative: down): on the sphere around the head, forward, a little higher as the player
+/// looks up and lower as it looks down. Guns are aimed from there too (see `held_items`), so that
+/// they're seen where the others see them.
+pub(super) fn eye_offset(pitch: f32) -> Vec3 {
+    let follows = if pitch > 0.0 {
+        SPHERE_FOLLOWS_PITCH_UP
+    } else {
+        SPHERE_FOLLOWS_PITCH_DOWN
+    };
+    let (sin, cos) = ops::sin_cos(pitch * follows);
+    SPHERE_CENTER + Vec3::new(0.0, sin, -cos) * SPHERE_RADIUS
 }
 
 pub(super) fn plugin(app: &mut App) {
@@ -400,7 +407,7 @@ mod tests {
     #[test]
     fn aiming_narrows_the_view_smoothly() {
         assert_eq!(field_of_view(45.0, 0.0), 45f32.to_radians());
-        assert!((field_of_view(45.0, 1.0) - 27f32.to_radians()).abs() < 1e-5);
+        assert!((field_of_view(45.0, 1.0) - 36f32.to_radians()).abs() < 1e-5);
         // A frame at 60 Hz goes part of the way; a quarter of a second gets there.
         let first = approach(0.0, 1.0, 1.0 / 60.0);
         assert!(first > 0.1 && first < 0.5, "{first}");
