@@ -52,10 +52,15 @@ fn crouching_lasts_while_held() {
 }
 
 #[test]
-fn players_turn_towards_their_movement() {
-    let state = run(PlayerInput::from_direction(Vec2::X), on_avenue(), 64);
-    let forward = state.heading.to_quat() * Vec3::NEG_Z;
-    assert!(forward.distance(Vec3::X) < 0.02, "{forward}");
+fn players_face_where_they_look_whichever_way_they_walk() {
+    // Seen through its eyes, a player's body is always under the view: it walks sideways and
+    // backwards rather than turning towards where it goes.
+    let aim = Aim::from_direction(Vec3::new(1.0, -0.5, 0.0));
+    for direction in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::ZERO] {
+        let input = PlayerInput::from_direction(direction).with_aim(aim);
+        let forward = tick(input, on_avenue()).heading.to_quat() * Vec3::NEG_Z;
+        assert!(forward.distance(Vec3::X) < 1e-3, "{direction}: {forward}");
+    }
 }
 
 #[test]
@@ -87,9 +92,6 @@ fn players_walk_up_onto_the_square() {
 #[test]
 fn players_face_their_aim_while_using_something() {
     let aim = Aim::from_direction(Vec3::new(1.0, -0.5, 0.0));
-    let walking = PlayerInput::from_direction(Vec2::NEG_X).with_aim(aim);
-    let forward = run(walking, on_avenue(), 64).heading.to_quat() * Vec3::NEG_Z;
-    assert!(forward.distance(Vec3::NEG_X) < 0.02, "{forward}");
     // At once, whichever way it walks: nobody shoots behind its back.
     for actions in [Actions::USE, Actions::AIM] {
         let using = PlayerInput::new(Vec2::NEG_X, actions).with_aim(aim);

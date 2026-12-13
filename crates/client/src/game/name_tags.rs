@@ -3,7 +3,7 @@
 //! shows within [`SHOWN_WITHIN`], and not through the city's walls.
 
 use super::PresentationSystems;
-use super::camera::OrbitCamera;
+use super::camera::PlayerCamera;
 use super::players::{BodyHeight, PlayerVisuals, name_color};
 use crate::AppState;
 use crate::ui;
@@ -94,7 +94,7 @@ fn despawn_orphans(
 /// Puts each tag where its player's head is on screen, once the camera has moved.
 fn place_tags(
     arena: Res<Arena>,
-    camera: Single<(&Camera, &Transform), With<OrbitCamera>>,
+    camera: Single<(&Camera, &Transform), With<PlayerCamera>>,
     ui_scale: Res<UiScale>,
     players: Query<(&Transform, &BodyHeight, &Life)>,
     mut tags: Query<(&NameTag, &mut Node, &mut Visibility)>,

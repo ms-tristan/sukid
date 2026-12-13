@@ -34,7 +34,7 @@ pub(super) fn plugin(app: &mut App) {
         // Before the camera turns: the wheel takes the right stick from it.
         choose
             .after(InputButtonSystems)
-            .before(super::camera::orbit)
+            .before(super::camera::look)
             .run_if(in_state(GameState::Playing)),
     );
     app.add_systems(OnExit(GameState::Playing), close);

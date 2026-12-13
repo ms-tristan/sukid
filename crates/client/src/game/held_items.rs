@@ -13,7 +13,7 @@
 
 use super::GameState;
 use super::aiming::{Bodies, first_body};
-use super::camera::OrbitCamera;
+use super::camera::PlayerCamera;
 use super::effects::Effects;
 use super::grips;
 use super::models::{ModelStyle, Models};
@@ -27,14 +27,14 @@ use bevy::math::ops;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use core::f32::consts::FRAC_PI_2;
-use lightyear::prelude::Tick;
+use lightyear::prelude::{Controlled, Tick};
 use sukid_shared::aim::Aiming;
 use sukid_shared::config::TICK_DURATION;
 use sukid_shared::inventory::{Inventory, SelectedSlot};
 use sukid_shared::items::{AmmoKind, ItemKind, LastUse, UseKind, UseStyle};
 use sukid_shared::player;
 use sukid_shared::props::{PropCaster, PropKind};
-use sukid_shared::protocol::{Heading, Health, Position, Stance};
+use sukid_shared::protocol::{Health, Position, Stance};
 
 /// How long swings are shown, in seconds.
 const SWING_DURATION: f32 = 0.32;
@@ -262,10 +262,10 @@ fn show_uses(
         &Position,
         &Stance,
         &Hand,
-        Has<lightyear::prelude::Controlled>,
+        Has<Controlled>,
     )>,
     hands: Query<&GlobalTransform>,
-    camera: Single<&Transform, With<OrbitCamera>>,
+    camera: Single<&Transform, With<PlayerCamera>>,
     props: PropCaster,
     bodies: Bodies,
     mut effects: Effects,
@@ -484,21 +484,26 @@ pub(super) struct ArmPoseSystems;
 
 /// Poses the arms of each player over its clip (and its gesture), and puts its hand (what it
 /// holds) at the end.
+///
+/// The local player's arms aim where its camera looks, from its body as shown (see
+/// [`super::first_person`]): the replicated aim changes only at the simulation's ticks.
 fn pose_arms(
     time: Res<Time>,
+    camera: Option<Single<&PlayerCamera>>,
     mut players: Query<(
+        Entity,
         &Hand,
         &ArmBones,
         Option<&GestureBones>,
         &mut ShownUse,
         &Aiming,
-        &Heading,
+        Has<Controlled>,
     )>,
     items: Query<&ShownItem>,
     mut transforms: Query<&mut Transform>,
 ) {
     let dt = time.delta_secs();
-    for (hand, bones, gesture_bones, mut shown, aiming, heading) in &mut players {
+    for (player, hand, bones, gesture_bones, mut shown, aiming, is_local) in &mut players {
         if let Some(animation) = &mut shown.animation {
             animation.elapsed += dt;
             if animation.progress().is_none() {
@@ -506,8 +511,14 @@ fn pose_arms(
             }
         }
         let item = items.get(hand.0).ok().and_then(|shown| shown.0);
-        let to_player = heading.to_quat().inverse();
-        let aim = aiming.0.map(|aim| to_player * aim.direction());
+        let Ok(facing) = transforms.get(player).map(|player| player.rotation) else {
+            continue;
+        };
+        let aim = aiming.0.map(|aim| match &camera {
+            Some(camera) if is_local => camera.rotation() * Vec3::NEG_Z,
+            _ => aim.direction(),
+        });
+        let aim = aim.map(|aim| facing.inverse() * aim);
         let target = arm_target(&shown, item, aim);
         let wanted = if target.is_some() { 1.0 } else { 0.0 };
         shown.weight += (wanted - shown.weight) * (1.0 - ops::exp(-ARM_SPEED * dt));

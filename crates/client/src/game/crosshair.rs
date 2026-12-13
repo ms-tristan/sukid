@@ -15,7 +15,7 @@ use sukid_shared::pickups::Supply;
 use sukid_shared::protocol::Health;
 
 const SIZE: f32 = 4.0;
-/// How far on the right of the crosshair the prompt is, in pixels: the player is on its left.
+/// How far on the right of the crosshair the prompt is, in pixels.
 const PROMPT_OFFSET: f32 = 12.0;
 
 pub(super) fn plugin(app: &mut App) {

@@ -3,7 +3,7 @@
 
 use super::GameState;
 use super::aiming::Aiming;
-use super::camera::OrbitCamera;
+use super::camera::PlayerCamera;
 use super::hotbar::WantedSlot;
 use super::players::LocalPlayer;
 use crate::AppState;
@@ -158,7 +158,7 @@ fn write_input(
     buttons: Res<ButtonInput<InputButton>>,
     settings: Res<Settings>,
     state: Option<Res<State<GameState>>>,
-    camera: Option<Single<&OrbitCamera>>,
+    camera: Option<Single<&PlayerCamera>>,
     wanted_slot: Res<WantedSlot>,
     aiming: Aiming,
     gamepads: Query<&Gamepad>,

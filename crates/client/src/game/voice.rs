@@ -14,7 +14,7 @@
 mod stream;
 
 use super::GameState;
-use super::camera::OrbitCamera;
+use super::camera::PlayerCamera;
 use super::hotbar;
 use super::players::{LocalPlayer, PlayerVisuals};
 use crate::AppState;
@@ -425,7 +425,7 @@ fn quiet_down(time: Res<Time>, mut talking: Query<&mut Talking>) {
 fn set_voice_volumes(
     settings: Res<Settings>,
     global_volume: Res<GlobalVolume>,
-    camera: Single<&Transform, With<OrbitCamera>>,
+    camera: Single<&Transform, With<PlayerCamera>>,
     players: Query<(&Transform, &VoicePlayback)>,
     mut sinks: Query<&mut SpatialAudioSink>,
 ) {

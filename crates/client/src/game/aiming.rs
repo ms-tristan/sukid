@@ -1,10 +1,12 @@
 //! What the local player aims at.
 //!
-//! The crosshair is in the middle of the screen, but the camera is behind the player's shoulder:
-//! the player aims from its eyes at whatever is under the crosshair. The server only gets that
-//! direction, and looks from the player's eyes too, so it never depends on the client's camera.
+//! The crosshair is in the middle of the screen, and the camera is in the player's head, a few
+//! centimeters from where the rules put its eyes (it follows the animated head, on a sphere around
+//! it: see [`super::camera`]). The player aims from its eyes at whatever is under the crosshair.
+//! The server only gets that direction, and looks from the player's eyes too, so it never depends
+//! on the client's camera.
 
-use super::camera::OrbitCamera;
+use super::camera::PlayerCamera;
 use super::players::LocalPlayer;
 use crate::AppState;
 use bevy::ecs::system::SystemParam;
@@ -85,7 +87,7 @@ pub(super) fn first_body(
 /// Works out where the local player aims.
 #[derive(SystemParam)]
 pub(super) struct Aiming<'w, 's> {
-    camera: Query<'w, 's, &'static Transform, With<OrbitCamera>>,
+    camera: Query<'w, 's, &'static Transform, With<PlayerCamera>>,
     player: Query<
         'w,
         's,
@@ -148,8 +150,8 @@ impl Aiming<'_, '_> {
     }
 
     /// How far along the crosshair's line the first door is, if any: a closed door is aimed at,
-    /// not what stands behind it (the eyes are beside the camera: aiming beyond the door would
-    /// aim from them past its edge).
+    /// not what stands behind it (the eyes are a little off the camera: aiming beyond the door
+    /// would aim from them past its edge).
     fn door_distance(&self, crosshair: &Crosshair) -> Option<f32> {
         doors::nearest(
             self.doors.iter(),

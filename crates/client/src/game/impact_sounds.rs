@@ -12,7 +12,7 @@ use sukid_shared::pickups::PickupKind;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::Position;
 
-use super::camera::OrbitCamera;
+use super::camera::PlayerCamera;
 
 /// How often a prop's velocity is measured, in seconds: positions arrive 32 times a second.
 const SAMPLE_PERIOD: f32 = 1.0 / 30.0;
@@ -55,7 +55,7 @@ fn track_props(
 
 fn listen_to_props(
     time: Res<Time>,
-    camera: Option<Single<&Transform, With<OrbitCamera>>>,
+    camera: Option<Single<&Transform, With<PlayerCamera>>>,
     mut props: Query<(&PropKind, &Position, &mut ImpactTracker)>,
     mut commands: Commands,
 ) {

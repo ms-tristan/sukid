@@ -10,7 +10,7 @@
 //! transforms to propagate, check and sort every frame, and as many draws.
 
 use super::atmosphere::SkyClock;
-use super::camera::OrbitCamera;
+use super::camera::PlayerCamera;
 use super::render::{Lighting, RetroMaterial, RetroWorld};
 use crate::AppState;
 use bevy::asset::RenderAssetUsages;
@@ -160,7 +160,7 @@ fn write_quads(
 fn fall(
     time: Res<Time>,
     clock: Res<SkyClock>,
-    camera: Single<&Transform, With<OrbitCamera>>,
+    camera: Single<&Transform, With<PlayerCamera>>,
     arena: Option<Res<Arena>>,
     rain: Single<(&mut Rain, &Mesh3d, &mut Visibility)>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -183,7 +183,7 @@ fn fall(
 fn drift(
     time: Res<Time>,
     clock: Res<SkyClock>,
-    camera: Single<&Transform, With<OrbitCamera>>,
+    camera: Single<&Transform, With<PlayerCamera>>,
     arena: Option<Res<Arena>>,
     snow: Single<(&mut Snow, &Mesh3d, &mut Visibility)>,
     mut meshes: ResMut<Assets<Mesh>>,
