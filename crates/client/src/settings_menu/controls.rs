@@ -118,6 +118,16 @@ pub(super) const GAMEPLAY: &[SettingSpec] = &[
         },
     },
     SettingSpec {
+        label: "Head bob",
+        control: Control::Slider {
+            get: |settings| settings.gameplay.head_bob,
+            set: |settings, value| settings.gameplay.head_bob = value,
+            range: settings::VOLUME_RANGE,
+            step: 0.1,
+            format: percentage,
+        },
+    },
+    SettingSpec {
         label: "Run",
         control: Control::Choice {
             options: HOLD_OR_TOGGLE,

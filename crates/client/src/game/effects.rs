@@ -7,7 +7,7 @@
 //! of the time, sprites fade in steps: each one takes one of a few materials of decreasing opacity.
 
 use super::PresentationSystems;
-use super::camera::{CameraShake, OrbitCamera, Viewer};
+use super::camera::{CameraShake, PlayerCamera, Viewer};
 use super::decals::DecalMesh;
 use super::players::LocalPlayer;
 use super::render::{Lighting, RetroMaterial, RetroWorld};
@@ -640,7 +640,7 @@ impl Effects<'_, '_> {
 /// Shows, makes heard and makes felt the explosions the server tells about.
 fn receive_explosions(
     mut receivers: Query<&mut MessageReceiver<Explosion>, With<Client>>,
-    camera: Option<Single<&Transform, With<OrbitCamera>>>,
+    camera: Option<Single<&Transform, With<PlayerCamera>>>,
     player: Query<&Transform, LocalPlayer>,
     mut shake: ResMut<CameraShake>,
     mut effects: Effects,

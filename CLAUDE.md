@@ -1,6 +1,6 @@
 # Sukid
 
-Online third-person 3D game: Rust workspace with Bevy 0.20, Lightyear 0.31 (netcode) and
+Online first-person 3D game: Rust workspace with Bevy 0.20, Lightyear 0.31 (netcode) and
 Avian 0.8 (physics). The server is authoritative; clients predict their own player.
 
 ## Crates

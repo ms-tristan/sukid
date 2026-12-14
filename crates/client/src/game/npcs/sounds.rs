@@ -4,7 +4,7 @@
 //!
 //! Calls come now and then, at random: each client hears its own, which is all ambience needs.
 
-use super::super::camera::OrbitCamera;
+use super::super::camera::PlayerCamera;
 use super::NpcVisuals;
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect, distance_volume};
@@ -60,7 +60,7 @@ fn give_voices(
 
 fn speak(
     time: Res<Time>,
-    camera: Option<Single<&Transform, With<OrbitCamera>>>,
+    camera: Option<Single<&Transform, With<PlayerCamera>>>,
     mut creatures: Query<(&Npc, &Activity, &Life, &Transform, &mut Voice), With<NpcVisuals>>,
     mut commands: Commands,
 ) {

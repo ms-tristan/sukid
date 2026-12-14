@@ -6,7 +6,7 @@
 //! `0.8 - 0.05 × squeeze` high, on its bottom edge. Each pat here is those ten frames, stepped like
 //! the GIF, the creature at its feet in place of the picture.
 
-use super::super::camera::OrbitCamera;
+use super::super::camera::PlayerCamera;
 use super::super::render::{Lighting, RetroMaterial, RetroWorld};
 use super::super::textures::{Texture, TextureLibrary};
 use super::{Figure, NpcVisuals};
@@ -132,7 +132,7 @@ fn give_hands(
 /// Starts a pat for each new one, one after the other, with its sound.
 fn pat(
     time: Res<Time>,
-    camera: Option<Single<&Transform, With<OrbitCamera>>>,
+    camera: Option<Single<&Transform, With<PlayerCamera>>>,
     mut creatures: Query<(&Npc, &Pats, &Transform, &mut Petting)>,
     mut commands: Commands,
 ) {
@@ -174,9 +174,9 @@ fn pat(
 
 /// Squashes the petted creature, and brings the hand down on its head, facing the camera.
 fn squish(
-    camera: Single<&Transform, With<OrbitCamera>>,
-    creatures: Query<(&Npc, &Transform, &Petting, Option<&Figure>), Without<OrbitCamera>>,
-    mut transforms: Query<(&mut Transform, &mut Visibility), (Without<OrbitCamera>, Without<Npc>)>,
+    camera: Single<&Transform, With<PlayerCamera>>,
+    creatures: Query<(&Npc, &Transform, &Petting, Option<&Figure>), Without<PlayerCamera>>,
+    mut transforms: Query<(&mut Transform, &mut Visibility), (Without<PlayerCamera>, Without<Npc>)>,
 ) {
     for (npc, transform, petting, figure) in &creatures {
         let frame = petting.frame();

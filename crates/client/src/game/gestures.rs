@@ -3,7 +3,8 @@
 //! Like what players hold (see [`super::held_items`]), gestures are posed over the clips: after
 //! the animation, before the arm that holds an item is posed and the transforms are propagated.
 //! An emote turns the upper body and points both arms; a talking player's head bobs with the
-//! loudness of its voice, which is how the others see who speaks, without any icon.
+//! loudness of its voice, which is how the others see who speaks, without any icon. Before them,
+//! the heads of the others look up and down with their gaze.
 
 use super::held_items::{Arm, ArmPoseSystems};
 use super::players::{ArmBones, GestureBones};
@@ -13,6 +14,8 @@ use bevy::app::AnimationSystems;
 use bevy::math::ops;
 use bevy::prelude::*;
 use core::f32::consts::TAU;
+use lightyear::prelude::Controlled;
+use sukid_shared::aim::Gaze;
 use sukid_shared::emotes::{Emote, EmoteKind};
 
 /// How fast a gesture takes over the clip, and gives it back, per second.
@@ -23,14 +26,46 @@ const TALK_RELEASE: f32 = 6.0;
 /// How much a talking head nods, in radians, at full loudness.
 const TALK_NOD: f32 = 0.16;
 
+/// How far the head goes up or down with the gaze, in radians: a neck doesn't bend further, the
+/// eyes do the rest.
+const MAX_HEAD_PITCH: f32 = 1.1;
+/// How much of it the neck takes, the head turning on it with the rest.
+const NECK_SHARE: f32 = 0.4;
+
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         PostUpdate,
-        pose_gestures
+        (follow_gazes, pose_gestures)
+            .chain()
             .after(AnimationSystems)
             .before(ArmPoseSystems)
             .run_if(in_state(AppState::InGame)),
     );
+}
+
+/// Raises or lowers the heads of the others with their gaze, over the clips: their body already
+/// faces where they look. Ours is hidden from us, and the camera looks for it.
+fn follow_gazes(
+    players: Query<(&Gaze, &GestureBones), Without<Controlled>>,
+    mut transforms: Query<&mut Transform>,
+) {
+    for (gaze, bones) in &players {
+        let pitch = gaze.pitch().clamp(-MAX_HEAD_PITCH, MAX_HEAD_PITCH);
+        if pitch == 0.0 {
+            continue;
+        }
+        let mut arm = Arm {
+            transforms: &mut transforms,
+        };
+        let Some(parent) = arm.compose(&bones.neck.parents) else {
+            continue;
+        };
+        let neck_turn = Quat::from_rotation_x(pitch * NECK_SHARE);
+        if let Some(neck) = arm.turn(&parent, bones.neck.bone, |current| neck_turn * current, 1.0) {
+            let head_turn = Quat::from_rotation_x(pitch * (1.0 - NECK_SHARE));
+            arm.turn(&neck, bones.head, |current| head_turn * current, 1.0);
+        }
+    }
 }
 
 /// How a player's gesture is shown.

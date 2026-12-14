@@ -5,7 +5,7 @@
 //! Like the knocks of props, it's seen from the replicated state: when a player's or a creature's
 //! [`Health`] drops, it was hurt. The server sends nothing more.
 
-use super::camera::OrbitCamera;
+use super::camera::PlayerCamera;
 use super::decals::DecalMesh;
 use super::render::{Lighting, RetroMaterial, RetroWorld};
 use super::textures::{Texture, TextureLibrary};
@@ -101,7 +101,7 @@ struct Droplet {
 
 /// Starts a spurt of blood from each body whose health dropped.
 fn bleed(
-    camera: Option<Single<&Transform, With<OrbitCamera>>>,
+    camera: Option<Single<&Transform, With<PlayerCamera>>>,
     mut bodies: Query<
         (
             Entity,

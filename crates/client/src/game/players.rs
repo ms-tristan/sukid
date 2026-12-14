@@ -725,7 +725,7 @@ fn enable_frame_interpolation(
     }
 }
 
-fn sync_transforms(
+pub(super) fn sync_transforms(
     mut players: Query<
         (&Position, &Heading, &mut Transform),
         (

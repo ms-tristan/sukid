@@ -3,7 +3,7 @@
 //! Prediction only works if the client computes exactly what the server computes from the same
 //! inputs, so this module must stay deterministic: fixed timestep, no randomness, no local state.
 
-use crate::aim::Aiming;
+use crate::aim::{Aiming, Gaze};
 use crate::arena::Arena;
 use crate::doors::{self, Door, DoorSwing};
 use crate::life::Life;
@@ -31,7 +31,7 @@ pub const JUMP_SPEED: f32 = 8.0;
 /// Downward acceleration, in meters per second squared. With [`JUMP_SPEED`], a jump rises about
 /// 1.3 m and lasts about 0.67 s: snappier than real gravity, as usual in games.
 pub const GRAVITY: f32 = 24.0;
-/// How fast a player turns to face its movement direction, in radians per second.
+/// How fast a player turns to face its slide, or the wall it climbs, in radians per second.
 pub const TURN_SPEED: f32 = 12.0;
 /// Radius of a player's body, in meters.
 pub const RADIUS: f32 = 0.4;
@@ -217,13 +217,26 @@ pub fn blocking_props<'a>(
     })
 }
 
-/// Shows where players aim while they aim or use something (see [`Aiming`]).
-fn update_aiming(mut players: Query<(&ActionState<PlayerInput>, &mut Aiming, Option<&Life>)>) {
-    for (input, mut aiming, life) in &mut players {
+/// Shows where players aim while they aim or use something (see [`Aiming`]), and how far up or
+/// down they look (see [`Gaze`]).
+fn update_aiming(
+    mut players: Query<(
+        &ActionState<PlayerInput>,
+        &mut Aiming,
+        Option<&mut Gaze>,
+        Option<&Life>,
+    )>,
+) {
+    for (input, mut aiming, gaze, life) in &mut players {
         let actions = input.0.actions();
         let aims = actions.contains(Actions::AIM) || actions.contains(Actions::USE);
         let alive = life.is_none_or(Life::is_alive);
         aiming.set_if_neq(Aiming((aims && alive).then_some(input.0.aim())));
+        if let Some(mut gaze) = gaze
+            && alive
+        {
+            gaze.set_if_neq(Gaze::of(input.0.aim()));
+        }
     }
 }
 
@@ -237,9 +250,10 @@ fn update_aiming(mut players: Query<(&ActionState<PlayerInput>, &mut Aiming, Opt
 ///   the button. Letting it go while going up cuts the jump short.
 /// - Jumping towards a wall within reach climbs onto it, also during a jump (see [`climb`]).
 /// - Players keep control of their horizontal movement in the air.
-/// - Players turn to face where they move. While they aim or use something, they face where they
-///   aim at once: they never shoot or swing behind their back. Sliding, they face the slide, unless
-///   they aim behind it.
+/// - Players face where they look (their aim), at once: the game is seen through their eyes, so
+///   their body is always under the view, and they never shoot or swing behind their back.
+///   Sliding, they face the slide, unless they aim behind it; climbing, the wall, unless they aim
+///   or use something.
 /// - The city (see [`Arena`]) and heavy props (`obstacles`) stop players, who can stand on them,
 ///   and walk up and down ramps and steps.
 pub fn step<'a>(
@@ -369,14 +383,9 @@ pub fn step<'a>(
     // an aim behind it turns the body round.
     let aims_ahead = input.aim().direction().xz().dot(velocity) >= 0.0;
     let heading = if stance == Stance::Sliding && aims_ahead {
-        turn(
-            PlayerInput::new(direction, Actions::NONE),
-            state.heading,
-            velocity,
-            dt,
-        )
+        turn(state.heading, velocity, dt)
     } else {
-        turn(input, state.heading, direction, dt)
+        input.aim().heading()
     };
     PlayerState {
         position: Position(position),
@@ -399,9 +408,16 @@ fn climbing(input: PlayerInput, state: PlayerState, climb: Climb, dt: f32) -> Pl
     } else {
         (Stance::Standing, Traversal::Free)
     };
+    // Up a wall, the body faces it, unless the player aims or uses something.
+    let actions = input.actions();
+    let heading = if actions.contains(Actions::USE) || actions.contains(Actions::AIM) {
+        input.aim().heading()
+    } else {
+        turn(state.heading, climb.direction(), dt)
+    };
     PlayerState {
         position: Position(climb.position()),
-        heading: turn(input, state.heading, climb.direction(), dt),
+        heading,
         vertical_velocity: VerticalVelocity(0.0),
         horizontal_velocity: HorizontalVelocity(Vec2::ZERO),
         stance,
@@ -425,13 +441,9 @@ pub fn has_room<'a>(
     arena.has_room(feet, body_height(stance)) && !obstacles::overlaps(obstacles, feet, stance)
 }
 
-/// Where a player faces after `dt` seconds going `towards` (on the ground plane): its aim at once
-/// while it aims or uses something, otherwise turning towards where it goes.
-fn turn(input: PlayerInput, heading: Heading, towards: Vec2, dt: f32) -> Heading {
-    let actions = input.actions();
-    if actions.contains(Actions::USE) || actions.contains(Actions::AIM) {
-        input.aim().heading()
-    } else if towards == Vec2::ZERO {
+/// Where a player faces after `dt` seconds turning `towards` a direction (on the ground plane).
+fn turn(heading: Heading, towards: Vec2, dt: f32) -> Heading {
+    if towards == Vec2::ZERO {
         heading
     } else {
         heading.rotated_towards(Heading::facing(towards), TURN_SPEED * dt)

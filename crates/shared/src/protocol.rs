@@ -5,7 +5,7 @@
 //! Besides, they talk: chat messages, emote requests and voice packets, which the server checks
 //! too before passing them on (see [`crate::chat`], [`crate::emotes`] and [`crate::voice`]).
 
-use crate::aim::{Aim, Aiming};
+use crate::aim::{Aim, Aiming, Gaze};
 use crate::chat::{ChatChannel, ChatLine, SendChat};
 use crate::doors::{Door, DoorKnocks, DoorSwing};
 use crate::emotes::{Emote, PlayEmote};
@@ -112,6 +112,11 @@ impl Plugin for ProtocolPlugin {
             .replicate()
             .predict()
             .add_interpolation_with(Aiming::interpolate);
+        // Others see players' heads look up and down, all the time; the owner predicts it too.
+        app.component::<Gaze>()
+            .replicate()
+            .predict()
+            .add_interpolation_with(Gaze::interpolate);
 
         // Props are simulated by the server alone: every client interpolates them.
         app.component::<PropKind>().replicate_once();

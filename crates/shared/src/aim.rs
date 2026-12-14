@@ -83,6 +83,37 @@ impl Aiming {
     }
 }
 
+/// How far up or down a player looks, for everyone to see its head follow. Its heading already
+/// says which way it faces: players face where they look (see [`crate::player::step`]).
+///
+/// One byte, a fraction of a quarter turn above (positive) or below the horizon: precise to less
+/// than a degree, and only sent when it changes.
+#[derive(
+    Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect,
+)]
+pub struct Gaze(i8);
+
+impl Gaze {
+    const STEPS: f32 = i8::MAX as f32;
+
+    /// How far up or down `aim` looks.
+    pub fn of(aim: Aim) -> Self {
+        let fraction = f32::from(aim.pitch) / Aim::PITCH_STEPS;
+        Self((fraction.clamp(-1.0, 1.0) * Self::STEPS).round() as i8)
+    }
+
+    /// How far up (positive) or down the player looks, in radians.
+    pub fn pitch(self) -> f32 {
+        (f32::from(self.0) / Self::STEPS).clamp(-1.0, 1.0) * FRAC_PI_2
+    }
+
+    /// Others see the head turn smoothly between two updates.
+    pub(crate) fn interpolate(start: Self, end: Self, t: f32) -> Self {
+        let pitch = f32::from(start.0) + (f32::from(end.0) - f32::from(start.0)) * t;
+        Self(pitch.round() as i8)
+    }
+}
+
 impl From<[u8; 4]> for Aim {
     fn from([yaw_low, yaw_high, pitch_low, pitch_high]: [u8; 4]) -> Self {
         Self {
@@ -154,6 +185,25 @@ mod tests {
         assert!(halfway.distance(expected) < 1e-3, "{halfway}");
         assert_eq!(Aiming::interpolate(Aiming(None), ahead, 0.9), Aiming(None));
         assert_eq!(Aiming::interpolate(Aiming(None), ahead, 1.0), ahead);
+    }
+
+    #[test]
+    fn gazes_say_how_far_up_or_down_players_look_in_a_byte() {
+        for y in [-1.0, -0.5, 0.0, 0.3, 1.0] {
+            let direction = Vec3::new(0.2, y, -1.0);
+            let expected = ops::asin(direction.normalize().y);
+            let pitch = Gaze::of(Aim::from_direction(direction)).pitch();
+            assert!((pitch - expected).abs() < 0.01, "{expected} -> {pitch}");
+        }
+        assert_eq!(
+            Gaze::of(Aim::from_direction(Vec3::NEG_Y)).pitch(),
+            -FRAC_PI_2
+        );
+        assert_eq!(postcard::to_stdvec(&Gaze(-5)).unwrap().len(), 1);
+        // Any byte decodes to a pitch between straight down and straight up.
+        assert_eq!(Gaze(i8::MIN).pitch(), -FRAC_PI_2);
+        let halfway = Gaze::interpolate(Gaze(-10), Gaze(30), 0.5);
+        assert_eq!(halfway, Gaze(10));
     }
 
     #[test]

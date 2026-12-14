@@ -2,7 +2,7 @@
 
 # Sukid
 
-**An online third-person 3D game with an authoritative server and client-side prediction.**
+**An online first-person 3D game with an authoritative server and client-side prediction.**
 
 [![CI](https://github.com/ms-tristan/sukid/actions/workflows/ci.yml/badge.svg)](https://github.com/ms-tristan/sukid/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -68,9 +68,14 @@ cats and zombies live in the city.
 - **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
   close; cats stroll, sit and nap, run from running players, and can be petted; zombies shamble
   after the closest player and hit it. They're hurt like players, and leave a ragdoll too.
+- **Seen through the eyes.** The camera is in the head of the player's own body, the one the others
+  see: looking down shows its chest, arms, legs and feet, playing the same clips. It moves on a
+  small sphere around the head (forward over the chest when looking down), so it never enters the
+  body, and the head is hidden in its own view only. *Settings → Gameplay → Head bob* steadies it.
 - **Animated character.** Idle, walk, run, jump, crouch, slide and climb clips, with footsteps
   where the feet land; items sit in the hand, and the arm aims, raises, swings and reaches over the
-  clips. Guns are held in both hands, and reloaded by the other one.
+  clips. Guns are held in both hands, and reloaded by the other one; aimed, they come up to the eyes,
+  just under the crosshair. Players' heads look up and down where they look.
 - **Names, chat, emotes and voice.** Names float above heads (nobody's health does), and a list of
   the players, with their latency, shows while Tab is held. A text
   chat, five emotes (wave, cheer, point, shrug, dance) and push-to-talk proximity voice: a voice
@@ -248,7 +253,7 @@ their maker, or their name for pads made by others, and shows their symbols or l
 ones are named like Xbox pads (so are pads emulating one). In the menus, a bar or a line says what
 each button does.
 
-The default layout follows most third-person and shooting games. Buttons are listed by position:
+The default layout follows most shooting games. Buttons are listed by position:
 
 | Action | Xbox | PlayStation | Nintendo |
 | --- | --- | --- | --- |
@@ -284,7 +289,8 @@ another one uses asks for confirmation, then swaps the two: the other action get
 Nintendo's are `⊕` and `⊖`, the D-pad `✚` and the left stick `◉`. Typing (chat, name, server
 address) needs a keyboard.
 
-*Settings → Gameplay* sets how fast the right stick turns the camera (*Stick sensitivity*) and the
+*Settings → Gameplay* sets how fast the right stick turns the camera (*Stick sensitivity*), how much the
+view follows the head as the body walks (*Head bob*, 50 % by default, 0 % steadies it), and the
 dead zone of both sticks (*Stick dead zone*, 20 % by default: raise it if a stick drifts). While it's
 what you use, the gamepad vibrates when you get hurt, die, fire a gun or a blast goes off nearby
 (*Gamepad vibration*,
@@ -773,7 +779,8 @@ crates/
     │                 waterfalls, glass, swings, vehicles, players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
-    │                 wounds, hitmarker, effects (gunfire, explosions), decals, death screen, camera, aiming,
+    │                 wounds, hitmarker, effects (gunfire, explosions), decals, death screen, camera, own body
+    │                 seen in first person (first_person), aiming,
     │                 input, HUD, ammunition counter, player list, item wheel, vibrations, hands
     │                 holding ledges (grips), rendering (render, textures, atmosphere, rain, coronas,
     │                 blob shadows, draw distances), impact sounds, name tags, chat, emotes and gestures, voice
@@ -853,8 +860,9 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   every 2 s, for the list of players.
 - **Aiming.** The crosshair belongs to the client's camera. Inputs only carry the direction from the
   player's eyes to what is under it (a prop, a player or the city), and the server looks for a
-  target along it, within reach. While aiming or using something, players face their aim at once
-  (predicted); others see where they aim through the replicated `Aiming`.
+  target along it, within reach. Players face their aim at once (predicted), except feet first in a
+  slide and against a wall they climb; others see where they aim through the replicated `Aiming`,
+  and their head look up and down through `Gaze` (one byte, sent only when it changes).
 - **Lag compensation.** Clients report their interpolation delay with their inputs. The server
   keeps the last quarter second of every player's position, and judges a hit against where the
   shooter saw its target, never further back than that.

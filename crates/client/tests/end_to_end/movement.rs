@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use core::time::Duration;
 use lightyear::prelude::input::native::InputMarker;
 use sukid_client::connection::{ConnectionStatus, LeaveServer};
+use sukid_shared::aim::{Aim, Gaze};
 use sukid_shared::arena::Arena;
 use sukid_shared::city::{TRAINING_WALL_HEIGHTS, training_wall_foot};
 use sukid_shared::map::Map;
@@ -167,6 +168,17 @@ fn players_jump_crouch_and_run() {
     harness.run_until("A to stand up", |h| {
         h.stance(Some(b), peer_a) == Some(Stance::Standing)
     });
+
+    // Looking down is replicated, for the others to see the head follow.
+    let down = Aim::from_direction(Vec3::new(0.0, -1.0, -1.0));
+    harness.send(a, PlayerInput::default().with_aim(down));
+    harness.run_until("B to see A look down", |h| {
+        h.player::<Gaze>(None, peer_a) == Some(Gaze::of(down))
+            && h.player::<Gaze>(Some(b), peer_a) == Some(Gaze::of(down))
+    });
+    let seen = harness.player::<Gaze>(Some(b), peer_a).unwrap().pitch();
+    assert!((seen + core::f32::consts::FRAC_PI_4).abs() < 0.02, "{seen}");
+    harness.set_input(a, Vec2::ZERO);
 
     // Running is faster than walking.
     let (_, start) = harness.server_player(peer_a).unwrap();

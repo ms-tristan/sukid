@@ -3,8 +3,9 @@
 //! The held item is in the character's right hand: it follows the hand's bone as the clips move
 //! it. While a player aims or uses something, its arm leaves the clip: it raises a club, ready to
 //! strike, swings it, or reaches out for what it grabs. A gun is held in both hands: the right one
-//! brings it up before the eyes (bending the elbow, by inverse kinematics), the left one holds it
-//! underneath; during a reload, the left hand pulls the magazine, slaps a new one in and racks the
+//! brings it up to the eyes (bending the elbow, by inverse kinematics), just under the line of
+//! sight, so that its owner, who sees through its eyes (see [`super::camera`]), sees it below the
+//! crosshair while it aims, and only then; the left one holds it underneath; during a reload, the left hand pulls the magazine, slaps a new one in and racks the
 //! gun. The arms are posed after the clips, before the transforms are propagated, so the item and
 //! the hands never lag behind each other.
 //!
@@ -13,7 +14,7 @@
 
 use super::GameState;
 use super::aiming::{Bodies, first_body};
-use super::camera::OrbitCamera;
+use super::camera::{self, PlayerCamera};
 use super::effects::Effects;
 use super::grips;
 use super::models::{ModelStyle, Models};
@@ -27,14 +28,14 @@ use bevy::math::ops;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use core::f32::consts::FRAC_PI_2;
-use lightyear::prelude::Tick;
+use lightyear::prelude::{Controlled, Tick};
 use sukid_shared::aim::Aiming;
 use sukid_shared::config::TICK_DURATION;
 use sukid_shared::inventory::{Inventory, SelectedSlot};
 use sukid_shared::items::{AmmoKind, ItemKind, LastUse, UseKind, UseStyle};
 use sukid_shared::player;
 use sukid_shared::props::{PropCaster, PropKind};
-use sukid_shared::protocol::{Heading, Health, Position, Stance};
+use sukid_shared::protocol::{Health, Position, Stance};
 
 /// How long swings are shown, in seconds.
 const SWING_DURATION: f32 = 0.32;
@@ -43,6 +44,8 @@ const SWING_RAISED: f32 = 2.2;
 const SWING_STRUCK: f32 = -0.6;
 /// How high a club is held, ready, while aiming with it, in radians above the horizon.
 const READY: f32 = 0.9;
+/// How much of its length an arm stretches to, at most, to hold a gun up: never quite straight.
+const ARM_STRETCH: f32 = 0.97;
 /// How fast the arm reaches its pose and goes back to the clip's, per second.
 const ARM_SPEED: f32 = 18.0;
 /// Where a handle is in the hand, from the wrist, in meters, in the space of the hand's bone: its
@@ -128,8 +131,12 @@ struct Gun {
     support: Vec3,
     magazine: Vec3,
     rack: Vec3,
-    /// How far in front of the shoulder the right wrist holds it, in meters, and how far towards
-    /// the middle of the body: a pistol at arm's length, a rifle against the shoulder.
+    /// Where the right wrist holds it while aiming, from the eyes, in the space of the view (its
+    /// `-Z` is where the player looks, `+X` its right): on the right of the line of sight and below
+    /// it, a pistol at arm's length, a rifle closer, its stock against the cheek.
+    sight: Vec3,
+    /// During a reload, how far in front of the shoulder the right wrist holds it, in meters, and
+    /// how far towards the middle of the body.
     reach: f32,
     inwards: f32,
     /// How much a shot kicks it up, in radians, and for how long, in seconds.
@@ -147,6 +154,7 @@ fn gun(item: Option<ItemKind>) -> Option<Gun> {
             support: Vec3::new(-0.06, -0.09, 0.09),
             magazine: Vec3::new(-0.02, -0.13, 0.1),
             rack: Vec3::new(-0.04, 0.06, 0.1),
+            sight: Vec3::new(0.04, -0.07, -0.32),
             reach: 0.45,
             inwards: 0.1,
             recoil: (0.35, 0.16),
@@ -158,6 +166,7 @@ fn gun(item: Option<ItemKind>) -> Option<Gun> {
             support: Vec3::new(-0.04, -0.04, -0.17),
             magazine: Vec3::new(-0.02, -0.15, -0.06),
             rack: Vec3::new(-0.06, 0.07, 0.05),
+            sight: Vec3::new(0.05, -0.07, -0.3),
             reach: 0.24,
             inwards: 0.04,
             recoil: (0.12, 0.09),
@@ -262,10 +271,10 @@ fn show_uses(
         &Position,
         &Stance,
         &Hand,
-        Has<lightyear::prelude::Controlled>,
+        Has<Controlled>,
     )>,
     hands: Query<&GlobalTransform>,
-    camera: Single<&Transform, With<OrbitCamera>>,
+    camera: Single<&Transform, With<PlayerCamera>>,
     props: PropCaster,
     bodies: Bodies,
     mut effects: Effects,
@@ -425,6 +434,30 @@ fn arm_target(shown: &ShownUse, item: Option<ItemKind>, aim: Option<Vec3>) -> Op
     }
 }
 
+/// Where the right wrist holds a gun aimed `direction` (in the space of the player), its sight being
+/// `sight` (see [`Gun::sight`]), for a player whose head's bone is at `head`, and whose arm, from
+/// its shoulder, reaches `reach` meters. Out of reach (looking high up), the gun comes closer to
+/// the eyes, along the same line from them: it stays where the player sees it.
+fn sighted_wrist(head: Vec3, direction: Vec3, sight: Vec3, shoulder: Vec3, reach: f32) -> Vec3 {
+    let pitch = ops::asin(direction.y.clamp(-1.0, 1.0));
+    let eye = head + camera::eye_offset(pitch);
+    let view = Transform::IDENTITY.looking_to(direction, Vec3::Y).rotation;
+    let wrist = eye + view * sight;
+    if wrist.distance_squared(shoulder) <= reach * reach {
+        return wrist;
+    }
+    // The furthest point of the line from the eyes to the wrist within reach: `|o + t d| = reach`.
+    let (d, o) = (wrist - eye, eye - shoulder);
+    let (a, b, c) = (d.dot(d), 2.0 * o.dot(d), o.dot(o) - reach * reach);
+    let discriminant = b * b - 4.0 * a * c;
+    if c > 0.0 || discriminant < 0.0 {
+        // Even the eyes are out of reach: the arm stretches towards the wrist.
+        return wrist;
+    }
+    let t = (-b + ops::sqrt(discriminant)) / (2.0 * a);
+    eye + d * t.clamp(0.0, 1.0)
+}
+
 /// The bones of a player's arm, in the space of the player, as the clip and then this pose them.
 pub(super) struct Arm<'a, 'w, 's, 't> {
     pub transforms: &'a mut Query<'w, 's, &'t mut Transform>,
@@ -484,21 +517,26 @@ pub(super) struct ArmPoseSystems;
 
 /// Poses the arms of each player over its clip (and its gesture), and puts its hand (what it
 /// holds) at the end.
+///
+/// The local player's arms aim where its camera looks, from its body as shown (see
+/// [`super::first_person`]): the replicated aim changes only at the simulation's ticks.
 fn pose_arms(
     time: Res<Time>,
+    camera: Option<Single<&PlayerCamera>>,
     mut players: Query<(
+        Entity,
         &Hand,
         &ArmBones,
         Option<&GestureBones>,
         &mut ShownUse,
         &Aiming,
-        &Heading,
+        Has<Controlled>,
     )>,
     items: Query<&ShownItem>,
     mut transforms: Query<&mut Transform>,
 ) {
     let dt = time.delta_secs();
-    for (hand, bones, gesture_bones, mut shown, aiming, heading) in &mut players {
+    for (player, hand, bones, gesture_bones, mut shown, aiming, is_local) in &mut players {
         if let Some(animation) = &mut shown.animation {
             animation.elapsed += dt;
             if animation.progress().is_none() {
@@ -506,8 +544,14 @@ fn pose_arms(
             }
         }
         let item = items.get(hand.0).ok().and_then(|shown| shown.0);
-        let to_player = heading.to_quat().inverse();
-        let aim = aiming.0.map(|aim| to_player * aim.direction());
+        let Ok(facing) = transforms.get(player).map(|player| player.rotation) else {
+            continue;
+        };
+        let aim = aiming.0.map(|aim| match &camera {
+            Some(camera) if is_local => camera.rotation() * Vec3::NEG_Z,
+            _ => aim.direction(),
+        });
+        let aim = aim.map(|aim| facing.inverse() * aim);
         let target = arm_target(&shown, item, aim);
         let wanted = if target.is_some() { 1.0 } else { 0.0 };
         shown.weight += (wanted - shown.weight) * (1.0 - ops::exp(-ARM_SPEED * dt));
@@ -521,14 +565,34 @@ fn pose_arms(
             transforms: &mut transforms,
         };
         if let Some(gun) = gun {
-            // The wrist comes up before the eyes, the elbow bent.
-            let Some([_, upper_arm, _]) = arm.joints(bones) else {
+            // The wrist comes up to the eyes, the elbow bent; during a reload, before the chest.
+            let Some([_, upper_arm, forearm]) = arm.joints(bones) else {
                 continue;
             };
-            let wrist = upper_arm.translation
-                + direction * gun.reach
-                + Vec3::NEG_X * gun.inwards
-                + Vec3::NEG_Y * 0.04;
+            let head = gesture_bones.and_then(|bones| {
+                let chain = [bones.neck.bone, bones.head];
+                arm.compose(&[bones.neck.parents.as_slice(), &chain].concat())
+            });
+            let hand = arm
+                .transforms
+                .get(bones.hand)
+                .map_or(0.0, |hand| (forearm.rotation * hand.translation).length());
+            let length = upper_arm.translation.distance(forearm.translation) + hand;
+            let wrist = match head {
+                Some(head) if reload.is_none() => sighted_wrist(
+                    head.translation,
+                    direction,
+                    gun.sight,
+                    upper_arm.translation,
+                    length * ARM_STRETCH,
+                ),
+                _ => {
+                    upper_arm.translation
+                        + direction * gun.reach
+                        + Vec3::NEG_X * gun.inwards
+                        + Vec3::NEG_Y * 0.04
+                }
+            };
             grips::reach(&mut arm, bones, wrist, RIGHT_ELBOW, weight);
         } else {
             let Some(shoulder) = arm.compose(&bones.chain) else {
@@ -744,6 +808,34 @@ mod tests {
                 let size = item.definition().prop.shape.size();
                 assert!(gun.muzzle.z < -size.z * 0.4, "{item:?}");
                 assert!(gun.muzzle.abs().cmple(size / 2.0 + 0.01).all(), "{item:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn aimed_guns_are_seen_below_the_crosshair_and_held_within_reach() {
+        // The rest pose, from the head's bone: the right shoulder, and the arm's length.
+        let head = Vec3::new(0.0, 1.69, 0.04);
+        let shoulder = head + Vec3::new(0.175, -0.15, 0.0);
+        let reach = 0.56 * ARM_STRETCH;
+        for item in [ItemKind::Pistol, ItemKind::Rifle] {
+            let gun = gun(Some(item)).unwrap();
+            for step in 0..=20 {
+                let pitch = -1.2 + 2.4 * step as f32 / 20.0;
+                let direction = Vec3::new(0.0, ops::sin(pitch), -ops::cos(pitch));
+                let wrist = sighted_wrist(head, direction, gun.sight, shoulder, reach);
+                assert!(wrist.distance(shoulder) <= reach + 1e-3, "{item:?} {pitch}");
+                // From the eyes, the wrist is under the line of sight, within the narrowest view
+                // (aiming the default 60° zooms in to 48° from top to bottom).
+                let eye = head + camera::eye_offset(pitch);
+                let angle = (wrist - eye).angle_between(direction).to_degrees();
+                assert!(angle > 5.0 && angle < 17.0, "{item:?} {pitch}: {angle}°");
+                let view = Transform::IDENTITY.looking_to(direction, Vec3::Y).rotation;
+                let seen = view.inverse() * (wrist - eye);
+                assert!(
+                    seen.y < 0.0 && seen.x > 0.0 && seen.z < 0.0,
+                    "{item:?} {seen}"
+                );
             }
         }
     }

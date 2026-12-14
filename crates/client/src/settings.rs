@@ -52,6 +52,8 @@ pub(crate) struct GameplaySettings {
     /// How strongly the gamepad vibrates, from 0 (never) to 1.
     pub vibration: f32,
     pub invert_vertical_look: bool,
+    /// How much the view follows the head as the body walks and runs, from 0 (steady) to 1.
+    pub head_bob: f32,
     pub run_mode: ButtonMode,
     pub crouch_mode: ButtonMode,
 }
@@ -64,6 +66,7 @@ impl Default for GameplaySettings {
             stick_dead_zone: 0.2,
             vibration: 1.0,
             invert_vertical_look: false,
+            head_bob: 0.5,
             run_mode: ButtonMode::Hold,
             crouch_mode: ButtonMode::Hold,
         }
@@ -120,8 +123,8 @@ impl Default for VideoSettings {
             display_mode: DisplayMode::Windowed,
             vsync: true,
             frame_rate_limit: FrameRateLimit::Off,
-            // Bevy's default perspective.
-            field_of_view: 45.0,
+            // Wide enough to see one's own arms and what they hold, seen through the eyes.
+            field_of_view: 60.0,
             resolution: Resolution::Authentic,
             screen_filter: ScreenFilter::Composite,
             shadows: true,
@@ -270,6 +273,7 @@ impl Settings {
             VOLUME_RANGE,
             defaults.gameplay.vibration,
         );
+        gameplay.head_bob = clamp(gameplay.head_bob, VOLUME_RANGE, defaults.gameplay.head_bob);
         let hud = &mut self.hud;
         hud.interface_scale = clamp(
             hud.interface_scale,

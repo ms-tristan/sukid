@@ -17,6 +17,7 @@ mod doors;
 mod draw_distance;
 mod effects;
 mod emotes;
+mod first_person;
 mod gestures;
 mod glass;
 mod grips;
@@ -78,7 +79,7 @@ pub(crate) enum GameState {
 enum PresentationSystems {
     /// Write the `Transform` of players and props from their (interpolated) simulation state.
     SyncTransforms,
-    /// Place the camera behind the local player.
+    /// Place the camera in the local player's head.
     Camera,
 }
 
@@ -119,7 +120,11 @@ pub(crate) fn plugin(app: &mut App) {
         hotbar::plugin,
         player_sounds::plugin,
     ))
-    .add_plugins((ammo_counter::plugin, player_list::plugin))
+    .add_plugins((
+        ammo_counter::plugin,
+        player_list::plugin,
+        first_person::plugin,
+    ))
     .add_plugins((
         coronas::plugin,
         rain::plugin,
