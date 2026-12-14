@@ -209,6 +209,15 @@ pub fn of(element: &Element) -> Option<Footprint> {
             yaw: clip.yaw,
         },
         Element::Ambient(ambient) => disc(ambient.at, 1.0, 1.0),
+        Element::Module(module) => {
+            let (min, max) = module.kind.extent();
+            let middle = Vec2::new(min.x + max.x, min.z + max.z) / 2.0;
+            Footprint::Turned {
+                center: module.at + turn_by(middle, module.yaw),
+                half: (Vec2::new(max.x - min.x, max.z - min.z) / 2.0).max(Vec2::splat(0.5)),
+                yaw: module.yaw,
+            }
+        }
         Element::Part(part) => {
             let (center, half, yaw) = part.bounds();
             Footprint::Turned {

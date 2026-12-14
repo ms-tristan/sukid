@@ -22,6 +22,7 @@ mod fixture;
 mod material;
 pub mod rng;
 mod swing;
+pub mod tunnel;
 mod water;
 
 use bevy::math::{Vec2, Vec3};
@@ -36,8 +37,8 @@ pub use builder::{Solid, turn_by};
 pub use elements::{
     Ambient, Awning, BENCH_RADIUS, Bench, Clip, CouncilPalace, DROP_LEDGE_TOP, DROP_TOWER_TOP,
     DropTower, Element, FOUNTAIN_RADIUS, Face, Faces, Fixture, Fountain, GENTLE_RAMP_DEGREES,
-    Imported, LANTERN_RADIUS, Lantern, MAX_PART_SIZE, Part, PartShape, Rooftops, Row, SCALES,
-    STALL_HALF, STEEP_RAMP_DEGREES, Stall, TRAINING_WALL_HEIGHTS, TREE_RADIUS, TownHall,
+    Imported, LANTERN_RADIUS, Lantern, MAX_PART_SIZE, Module, Part, PartShape, Rooftops, Row,
+    SCALES, STALL_HALF, STEEP_RAMP_DEGREES, Stall, TRAINING_WALL_HEIGHTS, TREE_RADIUS, TownHall,
     TrainingYard, Tree, box_faces, gentle_ramp, steep_ramp, training_wall_foot,
 };
 pub use fixture::{
@@ -147,6 +148,8 @@ pub enum Mark {
     Solid,
     /// A flight of stairs, as bodies walk it.
     Slope,
+    /// Where a tunnel module meets the next (see [`tunnel::Portal`]): its opening.
+    Portal,
 }
 
 /// What kind of light a lamp gives: each has its color, in the client's atmosphere.
@@ -240,11 +243,25 @@ pub trait Canvas {
     /// A lamp of some kind (its color), as bright as `intensity` (a street lamp gives 350,000) and
     /// lighting what is within `range` meters.
     fn light(&mut self, _transform: Transform, _intensity: f32, _range: f32, _kind: LampKind) {}
+    /// A failing lamp, whose light comes and goes: it can't be baked with the rest. It is a lamp
+    /// like the others for a canvas that doesn't tell them apart.
+    fn flickering_light(
+        &mut self,
+        transform: Transform,
+        intensity: f32,
+        range: f32,
+        kind: LampKind,
+    ) {
+        self.light(transform, intensity, range, kind);
+    }
     /// A sound looping at `at`, heard around it.
     fn sound(&mut self, _at: Vec3, _sound: AmbientSound) {}
     /// A face of a part, of `material`, through its four `corners` (counter-clockwise seen from
     /// its front), in the world.
     fn quad(&mut self, _material: Material, _corners: [Vec3; 4]) {}
+    /// Whether what is drawn from now on is underground (a tunnel module): the sun and the sky
+    /// hardly light it, whatever is around it.
+    fn underground(&mut self, _below: bool) {}
     /// What the game doesn't draw and an editor shows: a box of `size`, placed by `transform`.
     fn mark(&mut self, _mark: Mark, _transform: Transform, _size: Vec3) {}
     /// Water flowing (see [`Water`]): its surface, drawn moving.
@@ -276,6 +293,10 @@ pub struct Frame {
     pub waters: Vec<Water>,
     /// The panes of glass, which break (see [`crate::glass`]).
     pub panes: Vec<crate::glass::Pane>,
+    /// The paths trains follow (see [`tunnel`]).
+    pub rails: Vec<tunnel::Stretch>,
+    /// Where tunnel modules meet.
+    pub portals: Vec<tunnel::Portal>,
 }
 
 /// Builds the city of `map` onto `canvas`, and returns what it is made of.
@@ -291,6 +312,8 @@ pub fn build(map: &Map, canvas: &mut dyn Canvas) -> Frame {
         doors: builder.doors,
         waters: builder.waters,
         panes: builder.panes,
+        rails: builder.rails,
+        portals: builder.portals,
     }
 }
 

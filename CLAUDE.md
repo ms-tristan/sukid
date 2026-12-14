@@ -9,7 +9,8 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
   rules (`player::step`, with `jump`, `slide` and `climb`), props, items (guns, rounds, reloads),
   inventory, supplies (`pickups`), explosions, creatures (`npc`), ragdoll skeletons, doors, glass,
   vehicles, the map (`map`, files in `maps/`) and its `arena`, the fixtures' layouts and parts
-  (`fixtures/`), auth wire format, constants.
+  (`fixtures/`), the metro's tunnel modules (`city/tunnel`, files in `tunnels/`), auth wire
+  format, constants.
 - `crates/server` (`sukid_server`): headless authoritative server. Library + small `main.rs`.
 - `crates/client` (`sukid_client`): game client (menus, rendering, audio, HUD). Library + small
   `main.rs`. `ClientNetworkPlugin` runs headless, which the end-to-end test uses.
@@ -31,6 +32,7 @@ cargo run -p sukid_editor                     # map editor; `-- <map>` opens a .
 cargo run -p sukid_server -- --map crates/shared/maps/kedrovy.sukmap   # the winter map
 cargo run -p sukid_client --example photo -- <map> <shots.ron> <dir>  # look at a map, no input
 cargo run -p sukid_shared --example break_apart -- <map> [kinds]      # fixtures into parts
+cargo run -p sukid_shared --example tunnel_modules [-- map]  # lays out the tunnel modules, maps/tunnels.ron
 blender -b --factory-startup --python tools/blender/fixtures/build.py [-- names]  # fixtures
 cargo test --workspace                        # unit + end-to-end (real sockets on localhost)
 cargo test -p sukid_client --test end_to_end  # end-to-end only
@@ -100,6 +102,8 @@ README).
   draws a box and writes its collider, so never hand-copy collider sizes from a model. The script
   writes the `.glb` (client) and the layout `.ron` (shared), and the same piece by piece
   (`pieces.py`: `<name>.parts.ron`, `<name>.parts.glb`): commit them all, rebuild after a change.
+  A shape modelled in Sculta is a mesh (`fixtures/meshes/<name>.obj` and the `.sculta` program
+  beside it) that a script draws with the kit (`models/metro.py`), its colliders written there.
   The scripts keep design numbers; the kit builds everything `SCALE` (1.15) times bigger, and
   `city::FIXTURE_SCALE` (the doors' leaves, vehicles, Kedrovy's generator) must say the same. A
   placed fixture doesn't scale. Stairs are walked as a `Solid::Slope` (treads shallower than a
@@ -110,6 +114,16 @@ README).
   colliders into the city's, the client merges what they draw into the scenery's batches (glass,
   water and swings apart). A box of a glass `Material` is a pane that breaks; water drowns. Keep the
   test that a fixture broken apart builds the same colliders, doors, lamps and sounds as whole.
+- **Tunnels are modules.** A tunnel module is a map of parts (`crates/shared/tunnels/`, listed in
+  `city/tunnel/catalog.rs` with its `Course`), placed whole by `Element::Module`, absolute like
+  parts. Its shells (`PartShape::Bore`) are drawn and collided from the same code (`tunnel/bore.rs`),
+  its rails (`PartShape::Rail`, `Arena::rails`) are what trains follow and collide with nothing,
+  its portals sit on the floor in the middle of the standard opening (`tunnel::PROFILE`), facing
+  out, the entry at its origin facing `-x`. Every portal opens on that profile; a chamber wider
+  than a tunnel gets short shells at its portals. `city/tunnel/tests.rs` joins every module to
+  every other and drives a car of `tunnel::car`'s size through each: keep them passing, and
+  rewrite `maps/tunnels.ron` (`--example tunnel_modules -- map`) after changing a module, which
+  `tests/tunnels.rs` walks end to end. The modules' files are part of `PROTOCOL_ID`.
 - **Doors** are server entities (`server/doors.rs`) indexed by the arena's doorways; they're
   obstacles of every body's movement (players and creatures) and stop shots. Using one is the
   pick-up press (`doors::used`; nearest of an item and a door wins). Locked doors never swing; a
@@ -148,7 +162,10 @@ and sound" in the README.
   systems nor alpha animation per entity.
 - **Time of day:** the static city is baked once for `ATMOSPHERE` (the late afternoon, `START_TIME`).
   Other moments scale that light in the shader (`prelit_scale`): the vertex alpha holds the lamps'
-  share of it, plus 2 under a roof (`render::shelter`), so keep both when changing `bake_light`.
+  share of it, plus 2 under a roof (`render::shelter`), plus 4 more underground
+  (`render::below_ground`: what a tunnel module builds, which the time of day doesn't change and
+  the sky hardly lights), so keep all three when changing `bake_light`. Failing lamps (`flicker`)
+  aren't baked: the shader adds them, flickering as their coronas do (`render::flicker`).
   The weather is the server's (`Sky` message). Snow on the ground is `Atmosphere::snow_cover`,
   which the shader reads (in the fog's entry of `world`) to whiten the prelit surfaces facing up in
   the open; a map's `permanent_snow` keeps it for good. Rain and snow don't fall under a roof
@@ -237,6 +254,8 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
 - `tools/generate_button_font.py`: regenerates `SukidButtons.ttf`, the gamepad symbols. Text that
   names gamepad buttons is written through `ui::GlyphText`.
 - `tools/blender/fixtures/`: builds the fixtures and the doors' leaves (see the rule above).
+- `crates/shared/examples/tunnel_modules.rs`: laid the tunnel modules out once (the editor is their
+  source since) and writes `maps/tunnels.ron`, which `crates/shared/tests/tunnels.rs` walks.
 - `crates/shared/examples/kedrovy.rs`: laid Kedrovy out once, before it was broken apart and its
   river, swings and vehicles were added; the editor is its source since.
   `crates/shared/tests/kedrovy.rs` checks it as players meet it (spawns, props, doors' swings,

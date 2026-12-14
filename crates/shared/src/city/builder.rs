@@ -5,6 +5,7 @@ use bevy::math::{Quat, Vec2, Vec3};
 use bevy::transform::components::Transform;
 
 use super::rng::Rng;
+use super::tunnel::{self, Portal, Stretch};
 use super::{
     AmbientSound, Canvas, HouseKind, LampKind, Mark, Material, Model, Paint, Shape, Swing, Water,
 };
@@ -179,6 +180,10 @@ pub struct CityBuilder<'a> {
     pub doors: Vec<Doorway>,
     pub waters: Vec<Water>,
     pub panes: Vec<Pane>,
+    /// The paths trains follow, in world space (see [`crate::city::tunnel`]).
+    pub rails: Vec<Stretch>,
+    /// Where tunnel modules meet, in world space.
+    pub portals: Vec<Portal>,
 }
 
 impl<'a> CityBuilder<'a> {
@@ -200,6 +205,8 @@ impl<'a> CityBuilder<'a> {
             doors: Vec::new(),
             waters: Vec::new(),
             panes: Vec::new(),
+            rails: Vec::new(),
+            portals: Vec::new(),
         }
     }
 
@@ -422,6 +429,26 @@ impl<'a> CityBuilder<'a> {
         self.canvas.swing(&swing);
     }
 
+    /// Whether what is built from now on is underground (see [`Canvas::underground`]).
+    pub fn underground(&mut self, below: bool) {
+        self.canvas.underground(below);
+    }
+
+    /// A path trains follow, in the world. Its track is drawn apart: nothing of it collides.
+    pub fn rail(&mut self, stretch: Stretch) {
+        self.rails.push(stretch);
+    }
+
+    /// Where a tunnel module meets the next, in the world: an editor shows its opening.
+    pub fn portal(&mut self, portal: Portal) {
+        let middle = portal.at + Vec3::Y * (tunnel::HEIGHT / 2.0);
+        let t =
+            Transform::from_translation(middle).with_rotation(Quat::from_rotation_y(portal.yaw));
+        let size = Vec3::new(0.1, tunnel::HEIGHT, 2.0 * tunnel::HALF_WIDTH);
+        self.canvas.mark(Mark::Portal, t, size);
+        self.portals.push(portal);
+    }
+
     /// What an editor shows of what the game doesn't draw, placed by `t` in the world.
     pub fn mark(&mut self, mark: Mark, t: Transform, size: Vec3) {
         self.canvas.mark(mark, t, size);
@@ -524,6 +551,13 @@ impl<'a> CityBuilder<'a> {
     /// A lamp of the town square's warm kind.
     pub fn light(&mut self, group: Group, intensity: f32, range: f32, t: Transform) {
         self.lamp(group, intensity, range, t, LampKind::Lantern);
+    }
+
+    /// A failing lamp, in the world, whose light comes and goes (see
+    /// [`Canvas::flickering_light`]).
+    pub fn flickering_lamp(&mut self, intensity: f32, range: f32, at: Vec3, kind: LampKind) {
+        let t = Transform::from_translation(at);
+        self.canvas.flickering_light(t, intensity, range, kind);
     }
 
     /// A lamp of any kind.

@@ -1,0 +1,43 @@
+#![enable(implicit_some)]
+#![enable(unwrap_variant_newtypes)]
+(
+    seed: 1935,
+    half_extent: (877.7056, 259.29437),
+    spawns: [
+        (position: (2.0, 0.0, -2.0), yaw: -1.5707964),
+    ],
+    elements: [
+        Module(kind: StraightShort, at: (0.0, 0.0), height: 0.0, yaw: 0.0),
+        Module(kind: StraightLong, at: (20.0, 0.0), height: 0.0, yaw: 0.0),
+        Module(kind: GentleLeft, at: (60.0, 0.0), height: 0.0, yaw: 0.0),
+        Module(kind: GentleRight, at: (102.42641, -17.573593), height: 0.0, yaw: 0.7853982),
+        Module(kind: StationSide, at: (144.85281, -35.147186), height: 0.0, yaw: 0.0),
+        Module(kind: StraightWorn, at: (224.85281, -35.147186), height: 0.0, yaw: 0.0),
+        Module(kind: BendLeft, at: (244.85281, -35.147186), height: 0.0, yaw: 0.0),
+        Module(kind: BendRight, at: (274.8528, -65.14719), height: 0.0, yaw: 1.5707964),
+        Module(kind: JunctionLeft, at: (304.8528, -95.14719), height: 0.0, yaw: 0.0),
+        Module(kind: DeadEndBuffer, at: (366.8528, -104.14719), height: 0.0, yaw: 0.0),
+        Module(kind: StraightBrick, at: (366.8528, -95.14719), height: 0.0, yaw: 0.0),
+        Module(kind: JunctionRight, at: (406.8528, -95.14719), height: 0.0, yaw: 0.0),
+        Module(kind: DeadEndRubble, at: (468.8528, -86.14719), height: 0.0, yaw: 0.0),
+        Module(kind: GentleLeftWorn, at: (468.8528, -95.14719), height: 0.0, yaw: 0.0),
+        Module(kind: GentleRightWorn, at: (511.27924, -112.72078), height: 0.0, yaw: 0.7853982),
+        Module(kind: BendLeftBrick, at: (553.7056, -130.29437), height: 0.0, yaw: 0.0),
+        Module(kind: BendRightBrick, at: (583.7056, -160.29437), height: 0.0, yaw: 1.5707964),
+        Module(kind: JunctionLeftWorn, at: (613.7056, -190.29437), height: 0.0, yaw: 0.0),
+        Module(kind: DeadEndBuffer, at: (675.7056, -199.29437), height: 0.0, yaw: 0.0),
+        Module(kind: StationAbandoned, at: (675.7056, -190.29437), height: 0.0, yaw: 0.0),
+        Module(kind: JunctionRightWorn, at: (755.7056, -190.29437), height: 0.0, yaw: 0.0),
+        Module(kind: DeadEndRubble, at: (817.7056, -181.29437), height: 0.0, yaw: 0.0),
+        Module(kind: DeadEndBricked, at: (817.7056, -190.29437), height: 0.0, yaw: 0.0),
+    ],
+    props: [],
+    creatures: [],
+    terrain: None,
+    sky: (
+        time: 0.7,
+        weather: Clear,
+        frozen: true,
+        permanent_snow: false,
+    ),
+)

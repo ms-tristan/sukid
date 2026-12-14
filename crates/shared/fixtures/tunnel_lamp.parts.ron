@@ -1,0 +1,15 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    groups: [
+        "sculpted",
+    ],
+    parts: [
+        (group: 1, at: (0.0, 0.0, -0.153), yaw: 0.0, shape: Model(fixture: TunnelLamp, index: 0, size: (0.18, 0.18, 0.106))),
+        (group: 1, at: (0.0, 0.0, -0.065), yaw: 0.0, shape: Model(fixture: TunnelLamp, index: 1, size: (0.19, 0.1807, 0.07))),
+        (group: 1, at: (0.0, 0.32, -0.045), yaw: 0.0, shape: Model(fixture: TunnelLamp, index: 2, size: (0.03, 0.4, 0.026))),
+        (group: 1, at: (0.0, 0.0, -0.14), yaw: 0.0, shape: Model(fixture: TunnelLamp, index: 3, size: (0.15, 0.1427, 0.085))),
+        (group: 1, at: (0.0, 0.0, -0.015), yaw: 0.0, shape: Model(fixture: TunnelLamp, index: 4, size: (0.26, 0.26, 0.03))),
+        (group: 1, at: (0.0, 0.0, -0.105), yaw: 0.0, shape: Model(fixture: TunnelLamp, index: 5, size: (0.176, 0.1674, 0.02))),
+        (group: 0, at: (0.0, 0.0, -0.4), yaw: 0.0, shape: Lamp(kind: Bulb, intensity: 120000.0, range: 8.0)),
+    ],
+)

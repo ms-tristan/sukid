@@ -1,0 +1,17 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    groups: [
+        "sculpted",
+    ],
+    parts: [
+        (group: 1, at: (-0.115, 2.42, 0.0), yaw: 0.0, shape: Model(fixture: TrackSignal, index: 0, size: (0.02, 0.124, 0.124))),
+        (group: 1, at: (0.0, 0.06, 0.0), yaw: 0.0, shape: Model(fixture: TrackSignal, index: 1, size: (0.4, 0.12, 0.4))),
+        (group: 1, at: (0.0, 2.55, 0.0), yaw: 0.0, shape: Model(fixture: TrackSignal, index: 2, size: (0.22, 0.62, 0.32))),
+        (group: 1, at: (-0.16, 2.56, 0.0), yaw: 0.0, shape: Model(fixture: TrackSignal, index: 3, size: (0.12, 0.43, 0.15))),
+        (group: 1, at: (0.0, 1.15, 0.0), yaw: 0.0, shape: Model(fixture: TrackSignal, index: 4, size: (0.12, 2.3, 0.12))),
+        (group: 1, at: (0.12, 2.55, 0.0), yaw: 0.0, shape: Model(fixture: TrackSignal, index: 5, size: (0.02, 0.7, 0.36))),
+        (group: 1, at: (-0.115, 2.7, 0.0), yaw: 0.0, shape: Model(fixture: TrackSignal, index: 6, size: (0.02, 0.124, 0.124))),
+        (group: 0, at: (0.0, 1.15, 0.0), yaw: 0.0, shape: Collider(size: (0.16, 2.3, 0.16))),
+        (group: 0, at: (0.0, 2.55, 0.0), yaw: 0.0, shape: Collider(size: (0.24, 0.62, 0.34))),
+    ],
+)

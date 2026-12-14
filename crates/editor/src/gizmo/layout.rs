@@ -2,7 +2,7 @@
 
 use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
-use sukid_shared::city::{Element, Rooftops, Row};
+use sukid_shared::city::{Element, PartShape, Rooftops, Row};
 
 use super::Mode;
 use super::drag::{self, Grab};
@@ -346,9 +346,19 @@ fn single_limitation(document: &Document, selection: Selection, mode: Mode) -> O
                 (_, Some(Element::Fixture(_))) => {
                     format!("{name} is made for a player's size: break it apart to size its parts")
                 }
-                (_, Some(Element::Part(_))) => {
-                    format!("{name} has no size of its own: a door is as big as its style")
-                }
+                (_, Some(Element::Module(_))) => format!(
+                    "{name} is made to meet other modules at their portals: it only moves and turns"
+                ),
+                (_, Some(Element::Part(part))) => match part.shape {
+                    PartShape::Bore { .. } | PartShape::Rail { .. } => format!(
+                        "{name} has the standard profile, which every portal meets: set its \
+                         length and bend in the inspector"
+                    ),
+                    PartShape::Portal => {
+                        format!("{name} is as big as every portal: the standard opening")
+                    }
+                    _ => format!("{name} has no size of its own: a door is as big as its style"),
+                },
                 (_, Some(Element::Ambient(_))) => format!("{name} is a sound: it has no size"),
                 _ => format!("{name} can't be resized: its size is part of the game's physics"),
             })

@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Build;
 use crate::city::builder::{CityBuilder, Group};
+use crate::city::tunnel::{self, Portal, Stretch};
 use crate::city::{
     AmbientSound, FixtureKind, Hinge, LampKind, MAX_CHAIN, Mark, Material, Model, Swing, Water,
 };
@@ -85,6 +86,9 @@ pub enum PartShape {
         kind: LampKind,
         intensity: f32,
         range: f32,
+        /// Failing: its light comes and goes (see [`crate::city::Canvas::flickering_light`]).
+        #[serde(default, skip_serializing_if = "is_false")]
+        flicker: bool,
     },
     /// Water flowing along the part's yaw, deadly (see [`Water`]): `size` is its length, depth
     /// and width, `at` the middle of its surface, which drops by `drop` along its length.
@@ -96,6 +100,25 @@ pub enum PartShape {
     Perch,
     /// A sound looping where it is.
     Sound(AmbientSound),
+    /// The shell of a tunnel (see [`crate::city::tunnel`]): its profile swept from the part's
+    /// place (the middle of its floor) along its yaw, `length` meters, turning by `bend` radians
+    /// (to the left when positive) on its way.
+    Bore {
+        length: f32,
+        #[serde(default)]
+        bend: f32,
+        lining: Material,
+    },
+    /// A rail: the path a train follows from the part's place (between the rails, on the floor)
+    /// along its yaw, `length` meters, turning by `bend` radians, drawn as a track.
+    Rail {
+        length: f32,
+        #[serde(default)]
+        bend: f32,
+    },
+    /// Where a tunnel module meets the next: the middle of the opening on the floor, the part's
+    /// yaw facing out of the module.
+    Portal,
 }
 
 fn is_zero(value: &u16) -> bool {
@@ -239,6 +262,9 @@ impl PartShape {
             Self::Lamp { .. } => "Lamp",
             Self::Perch => "Perch",
             Self::Sound(_) => "Sound",
+            Self::Bore { .. } => "Tunnel shell",
+            Self::Rail { .. } => "Rail",
+            Self::Portal => "Tunnel portal",
         }
     }
 
@@ -251,6 +277,8 @@ impl PartShape {
                 | Self::Door { .. }
                 | Self::Water { .. }
                 | Self::Swing { .. }
+                | Self::Bore { .. }
+                | Self::Rail { .. }
         )
     }
 
@@ -324,6 +352,12 @@ impl Part {
             PartShape::Lamp { .. } | PartShape::Perch | PartShape::Sound(_) => {
                 (self.at, Vec3::splat(0.25), self.yaw)
             }
+            PartShape::Bore { .. } | PartShape::Rail { .. } => self.stretch_bounds(),
+            PartShape::Portal => (
+                self.at + Vec3::Y * (tunnel::HEIGHT / 2.0),
+                Vec3::new(0.05, tunnel::HEIGHT / 2.0, tunnel::HALF_WIDTH),
+                self.yaw,
+            ),
         }
     }
 
@@ -354,9 +388,81 @@ impl Part {
             PartShape::Swing { length, seat } => {
                 length.is_finite() && length > 0.0 && length <= MAX_CHAIN && size_ok(seat)
             }
-            PartShape::Door { .. } | PartShape::Perch | PartShape::Sound(_) => true,
+            PartShape::Bore { length, bend, .. } | PartShape::Rail { length, bend } => {
+                length.is_finite()
+                    && length > 0.0
+                    && length <= MAX_PART_SIZE
+                    && bend.is_finite()
+                    && bend.abs() <= core::f32::consts::TAU
+            }
+            PartShape::Door { .. } | PartShape::Perch | PartShape::Sound(_) | PartShape::Portal => {
+                true
+            }
         };
         shape && self.at.is_finite() && self.yaw.is_finite()
+    }
+
+    /// The path of a rail or of a tunnel's shell, in the world.
+    pub fn stretch(&self) -> Option<Stretch> {
+        match self.shape {
+            PartShape::Bore { length, bend, .. } | PartShape::Rail { length, bend } => {
+                Some(Stretch {
+                    start: self.at,
+                    yaw: self.yaw,
+                    length,
+                    bend,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// The path of a rail, in the world.
+    pub fn rail(&self) -> Option<Stretch> {
+        matches!(self.shape, PartShape::Rail { .. })
+            .then(|| self.stretch())
+            .flatten()
+    }
+
+    /// The box around a rail or a tunnel's shell, turned with its start: its curve, as wide as
+    /// the shell or the track, as high.
+    fn stretch_bounds(&self) -> (Vec3, Vec3, f32) {
+        let (side, bottom, top) = match self.shape {
+            PartShape::Bore { .. } => (
+                tunnel::HALF_WIDTH + tunnel::LINING,
+                -tunnel::LINING,
+                tunnel::HEIGHT + tunnel::LINING,
+            ),
+            _ => (tunnel::GAUGE / 2.0 + 0.5, 0.0, tunnel::RAIL_TOP),
+        };
+        let local = Stretch {
+            start: Vec3::ZERO,
+            yaw: 0.0,
+            ..self.stretch().unwrap_or(Stretch {
+                start: Vec3::ZERO,
+                yaw: 0.0,
+                length: 1.0,
+                bend: 0.0,
+            })
+        };
+        let pieces = local.pieces(tunnel::MAX_TURN);
+        let (mut min, mut max) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
+        for i in 0..=pieces {
+            let s = local.length * i as f32 / pieces as f32;
+            for side in [-side, side] {
+                let p = local.beside(s, side, 0.0);
+                min = min.min(Vec2::new(p.x, p.z));
+                max = max.max(Vec2::new(p.x, p.z));
+            }
+        }
+        let middle = (min + max) / 2.0;
+        let half = (max - min) / 2.0;
+        let center = Vec3::new(middle.x, (bottom + top) / 2.0, middle.y);
+        (
+            self.at + Quat::from_rotation_y(self.yaw) * center,
+            Vec3::new(half.x, (top - bottom) / 2.0, half.y),
+            self.yaw,
+        )
     }
 
     /// The part moved by `by` and turned by `yaw` around `pivot` on the ground plane: how a
@@ -452,6 +558,7 @@ impl Build for Part {
                 kind,
                 intensity,
                 range,
+                flicker: false,
             } => b.lamp(
                 w,
                 intensity,
@@ -459,6 +566,12 @@ impl Build for Part {
                 Transform::from_translation(self.at),
                 kind,
             ),
+            PartShape::Lamp {
+                kind,
+                intensity,
+                range,
+                flicker: true,
+            } => b.flickering_lamp(intensity, range, self.at, kind),
             PartShape::Water { size, drop, speed } => b.water(Water {
                 at: self.at,
                 yaw: self.yaw,
@@ -474,6 +587,31 @@ impl Build for Part {
             }),
             PartShape::Perch => b.perch(w, self.at),
             PartShape::Sound(sound) => b.sound(w, self.at, sound),
+            PartShape::Bore { lining, .. } => {
+                let Some(stretch) = self.stretch() else {
+                    return;
+                };
+                let shell = tunnel::shell(&stretch, lining);
+                for (material, corners) in shell.faces {
+                    b.quad(material, corners);
+                }
+                for block in shell.blocks {
+                    b.turned_block(w, block.center, block.size, block.yaw);
+                }
+            }
+            PartShape::Rail { .. } => {
+                let Some(stretch) = self.stretch() else {
+                    return;
+                };
+                for (material, corners) in tunnel::track(&stretch) {
+                    b.quad(material, corners);
+                }
+                b.rail(stretch);
+            }
+            PartShape::Portal => b.portal(Portal {
+                at: self.at,
+                yaw: self.yaw,
+            }),
         }
     }
 }

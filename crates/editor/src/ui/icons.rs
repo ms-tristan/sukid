@@ -3,6 +3,7 @@
 
 use bevy_egui::egui::Painter;
 use bevy_egui::egui::{Color32, Pos2, Rect, Shape, Stroke, vec2};
+use sukid_shared::city::tunnel::Course;
 use sukid_shared::city::{Awning, FixtureGroup};
 
 use crate::catalog::{Category, Entry, PartCard};
@@ -24,6 +25,7 @@ pub fn paint(painter: &Painter, area: Rect, entry: Entry) {
         Entry::Clip => return clip(&pen),
         Entry::Ambient(_) => return sound(&pen),
         Entry::Part(card) => return part(&pen, card),
+        Entry::Module(kind) => return module(&pen, kind.course()),
         _ => {}
     }
     match entry.category() {
@@ -31,7 +33,7 @@ pub fn paint(painter: &Painter, area: Rect, entry: Entry) {
         Category::Scenery => scenery(&pen, entry),
         Category::Landmarks => landmarks(&pen, entry),
         Category::Spawns => spawn(&pen),
-        Category::Parts => {}
+        Category::Parts | Category::Tunnels => {}
         Category::Imported => imported(&pen, entry),
         // Drawn from their models.
         Category::Props | Category::Items | Category::Supplies | Category::Creatures => {}
@@ -244,6 +246,15 @@ fn fixture(pen: &Pen<'_>, group: FixtureGroup) {
                 );
             }
         }
+        // A caged lamp on a tunnel's wall.
+        FixtureGroup::Metro => {
+            pen.rect(0.2, 0.1, 0.4, 0.9, STONE.gamma_multiply(0.6));
+            pen.rect(0.4, 0.38, 0.5, 0.62, DARK);
+            pen.circle(0.58, 0.5, 0.11, GLOW);
+            for y in [0.42, 0.5, 0.58] {
+                pen.line([(0.5, y), (0.7, y)], DARK, 1.5);
+            }
+        }
         // Blocks far away at night: silhouettes and lit windows.
         FixtureGroup::Backdrop => {
             pen.rect(0.06, 0.35, 0.4, 0.86, DARK);
@@ -325,6 +336,91 @@ fn part(pen: &Pen<'_>, card: PartCard) {
             pen.line([(0.15, 0.7), (0.85, 0.7)], DARK, 3.0);
             pen.circle(0.5, 0.55, 0.1, STONE);
             pen.triangle([(0.58, 0.52), (0.7, 0.55), (0.58, 0.58)], GLOW);
+        }
+        PartCard::Shell => opening(pen, STONE),
+        PartCard::Rail => {
+            for i in 0..5 {
+                let y = 0.18 + 0.16 * i as f32;
+                pen.rect(0.25, y, 0.75, y + 0.06, WOOD);
+            }
+            pen.line([(0.38, 0.12), (0.38, 0.9)], STONE, 3.0);
+            pen.line([(0.62, 0.12), (0.62, 0.9)], STONE, 3.0);
+        }
+        PartCard::Portal => {
+            opening(pen, STONE.gamma_multiply(0.5));
+            pen.line([(0.5, 0.55), (0.5, 0.9)], ROOF, 2.0);
+            pen.triangle([(0.42, 0.62), (0.5, 0.5), (0.58, 0.62)], ROOF);
+        }
+    }
+}
+
+/// The mouth of a tunnel: its profile, chamfered, dark inside.
+fn opening(pen: &Pen<'_>, wall: Color32) {
+    pen.rect(0.1, 0.12, 0.9, 0.9, wall);
+    pen.polygon(
+        [
+            (0.22, 0.9),
+            (0.22, 0.4),
+            (0.36, 0.24),
+            (0.64, 0.24),
+            (0.78, 0.4),
+            (0.78, 0.9),
+        ],
+        DARK,
+    );
+}
+
+/// A tunnel module seen from above: where its track leads.
+fn module(pen: &Pen<'_>, course: Course) {
+    let track = |points: &[(f32, f32)]| {
+        for pair in points.windows(2) {
+            pen.line([pair[0], pair[1]], STONE, 7.0);
+        }
+        for pair in points.windows(2) {
+            pen.line([pair[0], pair[1]], DARK, 2.0);
+        }
+    };
+    let straight = [(0.5, 0.92), (0.5, 0.08)];
+    let gentle = |side: f32| {
+        [
+            (0.5, 0.92),
+            (0.5, 0.6),
+            (0.5 + side * 0.12, 0.32),
+            (0.5 + side * 0.32, 0.1),
+        ]
+    };
+    let bend = |side: f32| {
+        [
+            (0.5, 0.92),
+            (0.5, 0.62),
+            (0.5 + side * 0.08, 0.42),
+            (0.5 + side * 0.22, 0.28),
+            (0.5 + side * 0.42, 0.24),
+        ]
+    };
+    match course {
+        Course::Straight => track(&straight),
+        Course::GentleLeft => track(&gentle(-1.0)),
+        Course::GentleRight => track(&gentle(1.0)),
+        Course::BendLeft => track(&bend(-1.0)),
+        Course::BendRight => track(&bend(1.0)),
+        Course::JunctionLeft | Course::JunctionRight => {
+            let side = if course == Course::JunctionLeft {
+                -1.0
+            } else {
+                1.0
+            };
+            track(&straight);
+            track(&gentle(side));
+        }
+        Course::DeadEnd => {
+            track(&[(0.5, 0.92), (0.5, 0.3)]);
+            pen.rect(0.3, 0.2, 0.7, 0.28, ROOF);
+        }
+        Course::Station => {
+            track(&straight);
+            pen.rect(0.62, 0.22, 0.84, 0.78, WALL);
+            pen.line([(0.62, 0.22), (0.62, 0.78)], GLOW, 2.0);
         }
     }
 }

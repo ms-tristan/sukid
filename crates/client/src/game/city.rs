@@ -14,7 +14,9 @@ use super::coronas::Corona;
 use super::glass::PaneVisual;
 use super::imported::{Imports, mesh_of};
 use super::materials::named_surfaces;
-use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld, bake_light, city_lamps, shelter};
+use super::render::{
+    Lamp, Lighting, RetroMaterial, RetroWorld, bake_light, below_ground, city_lamps, shelter,
+};
 use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
 use bevy::asset::RenderAssetUsages;
@@ -293,6 +295,7 @@ fn build_city(
         waters: Vec::new(),
         panes: Vec::new(),
         swings: Vec::new(),
+        underground: false,
     };
     let mut bringer = Bringer {
         assets: &assets,
@@ -361,6 +364,7 @@ struct Palette {
     clip: Surface,
     solid_mark: Surface,
     slope_mark: Surface,
+    portal_mark: Surface,
 }
 
 /// Makes the surfaces of the palette.
@@ -496,6 +500,13 @@ impl Palette {
             slope_mark: s.add(
                 world
                     .material(Color::srgba(0.3, 1.0, 0.4, 0.3), Lighting::Fullbright)
+                    .with_alpha_mode(AlphaMode::Blend),
+                Lighting::Fullbright,
+                None,
+            ),
+            portal_mark: s.add(
+                world
+                    .material(Color::srgba(1.0, 0.2, 0.8, 0.3), Lighting::Fullbright)
                     .with_alpha_mode(AlphaMode::Blend),
                 Lighting::Fullbright,
                 None,
@@ -665,6 +676,7 @@ fn baked_light(
     batch: &Batch,
     grid: &LampGrid,
     arena: &Arena,
+    underground: bool,
 ) -> Option<Vec<[f32; 4]>> {
     (surface.lighting == Lighting::Prelit).then(|| {
         batch
@@ -673,11 +685,14 @@ fn baked_light(
             .zip(&batch.normals)
             .map(|(p, n)| {
                 let (p, n) = (Vec3::from(*p), Vec3::from(*n));
-                shelter(
-                    bake_light(&ATMOSPHERE, p, n, grid.near(p)),
-                    arena.is_open_sky(p),
-                )
-                .to_array()
+                // A failing lamp isn't baked: the shader lights with it (see retro.wesl).
+                let steady = grid.near(p).iter().filter(|lamp| !lamp.flicker);
+                let light = bake_light(&ATMOSPHERE, p, n, steady);
+                if underground {
+                    below_ground(light).to_array()
+                } else {
+                    shelter(light, arena.is_open_sky(p)).to_array()
+                }
             })
             .collect()
     })
@@ -909,6 +924,8 @@ impl LampGrid {
 struct BatchKey {
     material: AssetId<RetroMaterial>,
     zone: (i32, i32),
+    /// Baked underground (see [`below_ground`]).
+    underground: bool,
 }
 
 struct CityCanvas {
@@ -940,6 +957,8 @@ struct CityCanvas {
     panes: Vec<(usize, Vec<(Material, [Vec3; 4])>)>,
     /// The swings, drawn moving (see `swings`).
     swings: Vec<Swing>,
+    /// Whether what is drawn now is underground (see [`Canvas::underground`]).
+    underground: bool,
 }
 
 impl CityCanvas {
@@ -974,6 +993,7 @@ impl CityCanvas {
         let key = BatchKey {
             material: surface.material.id(),
             zone,
+            underground: self.underground,
         };
         let metres = surface.metres;
         self.batches
@@ -991,6 +1011,7 @@ impl CityCanvas {
         let key = BatchKey {
             material: surface.material.id(),
             zone,
+            underground: self.underground,
         };
         let metres = surface.metres;
         self.batches
@@ -1016,6 +1037,7 @@ impl CityCanvas {
                     Mark::Clip => self.palette.clip.clone(),
                     Mark::Solid => self.palette.solid_mark.clone(),
                     Mark::Slope => self.palette.slope_mark.clone(),
+                    Mark::Portal => self.palette.portal_mark.clone(),
                 };
                 self.add(surface, &cube, &t.with_scale(size));
             }
@@ -1024,7 +1046,7 @@ impl CityCanvas {
         for (key, (surface, lods)) in self.batches {
             let origin = zone_middle(key.zone);
             for (batch, range) in lods.levels() {
-                let light = baked_light(&surface, &batch, grid, arena);
+                let light = baked_light(&surface, &batch, grid, arena, key.underground);
                 let mut zone = commands.spawn((
                     CityPart,
                     DespawnOnExit(AppState::InGame),
@@ -1048,7 +1070,7 @@ impl CityCanvas {
             }
             for (material, batch) in parts {
                 let surface = self.palette.by_name(material.name());
-                let light = baked_light(surface, &batch, grid, arena);
+                let light = baked_light(surface, &batch, grid, arena, false);
                 commands.spawn((
                     Name::new("Pane"),
                     CityPart,
@@ -1063,7 +1085,7 @@ impl CityCanvas {
             commands.spawn((
                 CityPart,
                 DespawnOnExit(AppState::InGame),
-                Corona::lamp(lamp.position, lamp.brightness, lamp.kind),
+                Corona::lamp(lamp),
             ));
         }
         for (at, sound) in self.sounds {
@@ -1119,8 +1141,24 @@ impl Canvas for CityCanvas {
     }
 
     fn light(&mut self, transform: Transform, intensity: f32, range: f32, kind: LampKind) {
-        self.lamps
-            .push(Lamp::new(&transform, intensity, range, kind));
+        self.lamps.push(Lamp {
+            underground: self.underground,
+            ..Lamp::new(&transform, intensity, range, kind)
+        });
+    }
+
+    fn flickering_light(
+        &mut self,
+        transform: Transform,
+        intensity: f32,
+        range: f32,
+        kind: LampKind,
+    ) {
+        self.lamps.push(Lamp {
+            underground: self.underground,
+            flicker: true,
+            ..Lamp::new(&transform, intensity, range, kind)
+        });
     }
 
     fn sound(&mut self, at: Vec3, sound: AmbientSound) {
@@ -1142,6 +1180,10 @@ impl Canvas for CityCanvas {
 
     fn swing(&mut self, swing: &Swing) {
         self.swings.push(*swing);
+    }
+
+    fn underground(&mut self, below: bool) {
+        self.underground = below;
     }
 
     fn mark(&mut self, mark: Mark, transform: Transform, size: Vec3) {
@@ -1175,6 +1217,7 @@ impl Canvas for CityCanvas {
             let key = BatchKey {
                 material: surface.material.id(),
                 zone,
+                underground: false,
             };
             let metres = surface.metres;
             self.batches
@@ -1568,6 +1611,8 @@ mod tests {
             range: 14.0,
             brightness: 1.0,
             kind: LampKind::Lantern,
+            flicker: false,
+            underground: false,
         };
         let grid = LampGrid::new(&[lamp]);
         assert_eq!(grid.near(Vec3::new(40.0, 0.0, 25.0)), &[lamp]);

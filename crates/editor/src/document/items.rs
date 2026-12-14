@@ -329,6 +329,7 @@ pub fn element_label(element: &Element) -> String {
         Element::Lantern(_) => "Lantern".into(),
         Element::Imported(_) => "Imported model".into(),
         Element::Fixture(fixture) => fixture.kind.label().into(),
+        Element::Module(module) => format!("Tunnel: {}", module.kind.label()),
         Element::Clip(_) => "Invisible wall".into(),
         Element::Ambient(ambient) => format!("Sound: {}", ambient.sound.label()),
         Element::Part(part) => match part.shape {

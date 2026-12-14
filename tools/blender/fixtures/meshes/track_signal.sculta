@@ -1,0 +1,10 @@
+# A signal beside a track, in Sculta-Pipe (Z up, meters): its mast at the origin, its lenses facing
+# -x, towards the trains coming. Exported (scene, .obj) to track_signal.obj, which models/metro.py
+# reads.
+mast = cyl(0.06, 2.3, segs=8) | move(0, 0, 1.15) | mat("metal_dark", color=(0.2,0.2,0.22))
+foot = box(0.4, 0.4, 0.12) | move(0, 0, 0.06) | mat("concrete", color=(0.6,0.6,0.6))
+head = box(0.22, 0.32, 0.62) | move(0, 0, 2.55) | mat("metal_dark", color=(0.2,0.2,0.22))
+hoods = pipe(0.075, 0.065, 0.12, segs=8) | rot(0,90,0) | move(-0.16, 0, 2.7) | add(pipe(0.075, 0.065, 0.12, segs=8) | rot(0,90,0), at=(-0.16, 0, 2.42)) | mat("metal_dark", color=(0.2,0.2,0.22))
+red = cyl(0.062, 0.02, segs=8, axis=x) | move(-0.115, 0, 2.7) | mat("red_light", color=(1,0.1,0.1))
+dark = cyl(0.062, 0.02, segs=8, axis=x) | move(-0.115, 0, 2.42) | mat("glass", color=(0.15,0.25,0.2))
+plate = box(0.02, 0.36, 0.7) | move(0.12, 0, 2.55) | mat("metal_dark", color=(0.2,0.2,0.22))

@@ -28,3 +28,5 @@ mod sky;
 mod social;
 #[path = "end_to_end/terrain.rs"]
 mod terrain;
+#[path = "end_to_end/tunnels.rs"]
+mod tunnels;

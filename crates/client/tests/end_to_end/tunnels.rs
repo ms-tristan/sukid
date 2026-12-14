@@ -1,0 +1,54 @@
+//! The tunnels: a map made of tunnel modules reaches the clients whole, they rebuild the same
+//! rails and openings as the server, and a player walks along a tunnel between its walls.
+
+use bevy::prelude::*;
+use core::time::Duration;
+use std::path::Path;
+use sukid_shared::arena::Arena;
+use sukid_shared::city::tunnel::HALF_WIDTH;
+use sukid_shared::map::Map;
+
+use crate::harness::Harness;
+
+/// The map chaining every module (see the `tunnel_modules` example).
+fn tunnels() -> Map {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../shared/maps/tunnels.ron");
+    Map::load(&path).expect("the map of the tunnels opens")
+}
+
+#[test]
+fn clients_rebuild_the_tunnels_and_players_walk_them() {
+    let map = tunnels();
+    let mut harness = Harness::with_map(map.clone());
+    let (a, peer) = harness.join();
+
+    // The client got the modules with its token, and built the same track and openings.
+    assert_eq!(harness.clients[a].world().resource::<Map>(), &map);
+    let client = harness.clients[a].world().resource::<Arena>();
+    let (rails, portals) = (client.rails().to_vec(), client.portals().to_vec());
+    assert!(rails.len() > 20 && portals.len() > 20);
+    assert_eq!(rails, harness.arena().rails());
+    assert_eq!(portals, harness.arena().portals());
+
+    // A player walks down the first tunnel, along its track, on its floor, between its walls.
+    let (_, start) = harness.server_player(peer).unwrap();
+    harness.set_input(a, Vec2::X);
+    harness.run_for(Duration::from_secs(2));
+    harness.set_input(a, Vec2::ZERO);
+    harness.run_for(Duration::from_millis(500));
+    let (_, moved) = harness.server_player(peer).unwrap();
+    assert!(moved.x > start.x + 5.0, "{start} -> {moved}");
+    assert!(moved.y.abs() < 0.05, "on the tunnel's floor: {moved}");
+    assert!(moved.z.abs() < HALF_WIDTH, "between the walls: {moved}");
+    // Pushing into the left wall, it stays inside.
+    harness.set_input(a, Vec2::NEG_Y);
+    harness.run_for(Duration::from_secs(2));
+    harness.set_input(a, Vec2::ZERO);
+    harness.run_for(Duration::from_millis(500));
+    let (_, pressed) = harness.server_player(peer).unwrap();
+    assert!(pressed.z > -HALF_WIDTH, "through the wall: {pressed}");
+    assert!(
+        pressed.z < moved.z - 0.3,
+        "it didn't move: {moved} -> {pressed}"
+    );
+}
