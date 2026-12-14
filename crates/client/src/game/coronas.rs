@@ -5,7 +5,7 @@
 use super::PresentationSystems;
 use super::atmosphere::{Atmosphere, lamp_color};
 use super::camera::Viewer;
-use super::render::{Lighting, RetroMaterial, RetroWorld};
+use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld, flicker};
 use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
 use bevy::prelude::*;
@@ -28,16 +28,28 @@ pub(super) struct Corona {
 
 #[derive(Clone, Copy, Debug)]
 enum CoronaKind {
-    Lamp { position: Vec3, kind: LampKind },
+    Lamp {
+        position: Vec3,
+        kind: LampKind,
+        /// A tunnel's: lit day and night.
+        underground: bool,
+        /// A failing lamp's: it comes and goes with its light (see [`flicker`]).
+        flicker: Option<u32>,
+    },
     Sun,
 }
 
 impl Corona {
-    /// The glow of a lamp at `position`, `brightness` times as bright as a street lamp.
-    pub fn lamp(position: Vec3, brightness: f32, kind: LampKind) -> Self {
+    /// The glow of `lamp`, as big as it is bright.
+    pub fn lamp(lamp: &Lamp) -> Self {
         Self {
-            kind: CoronaKind::Lamp { position, kind },
-            size: 1.4 * brightness.sqrt().clamp(0.5, 2.0),
+            kind: CoronaKind::Lamp {
+                position: lamp.position,
+                kind: lamp.kind,
+                underground: lamp.underground,
+                flicker: lamp.flicker_seed(),
+            },
+            size: 1.4 * lamp.brightness.sqrt().clamp(0.5, 2.0),
         }
     }
 
@@ -145,6 +157,7 @@ fn draw_corona(
 fn face_camera(
     camera: Option<Single<&Transform, (With<Viewer>, Without<Corona>)>>,
     atmosphere: Res<Atmosphere>,
+    time: Res<Time>,
     mut coronas: Query<(&Corona, &mut Transform, &mut Visibility)>,
 ) {
     let Some(camera) = camera else {
@@ -153,10 +166,21 @@ fn face_camera(
     let eye = camera.translation;
     for (corona, mut transform, mut visibility) in &mut coronas {
         let (position, scale) = match corona.kind {
-            CoronaKind::Lamp { position, .. } => {
+            CoronaKind::Lamp {
+                position,
+                underground,
+                flicker: seed,
+                ..
+            } => {
                 let distance = position.distance(eye);
                 let lifted = position + (eye - position).normalize_or_zero() * LIFT;
-                let lit = (atmosphere.lamp_gain() - 0.2).clamp(0.0, 1.0);
+                let lit = if underground {
+                    1.0
+                } else {
+                    (atmosphere.lamp_gain() - 0.2).clamp(0.0, 1.0)
+                };
+                // With the shaders' clock, as their light flickers.
+                let lit = lit * seed.map_or(1.0, |seed| flicker(seed, time.elapsed_secs_wrapped()));
                 (
                     lifted,
                     corona.size * lamp_scale(distance, atmosphere.fog_end) * lit,

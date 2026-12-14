@@ -28,6 +28,12 @@ pub(super) const MAX_LIGHT: f32 = 2.0;
 /// Added to the baked alpha (the share of the light from lamps, 0 to 1) of what's under a roof: the
 /// snow doesn't settle there (see retro.wesl).
 const SHELTERED: f32 = 2.0;
+/// How much of the sun and the sky reaches underground (see [`below_ground`]): a little, so that
+/// a tunnel between its lamps is dark, not black.
+const UNDERGROUND_SKY: f32 = 0.15;
+/// Added to the baked alpha of what is underground, over [`SHELTERED`]: the time of day doesn't
+/// change its light (see retro.wesl).
+const UNDERGROUND: f32 = 4.0;
 /// Where the first lamp starts in the buffer: after the light, the haze and the prelit scales.
 const FIRST_LAMP: usize = 7;
 
@@ -162,6 +168,10 @@ pub(super) struct Lamp {
     /// Compared to a street lamp.
     pub brightness: f32,
     pub kind: LampKind,
+    /// Failing: its light comes and goes (see [`flicker`]), so it isn't baked.
+    pub flicker: bool,
+    /// In a tunnel: lit whatever the time of day.
+    pub underground: bool,
 }
 
 impl Lamp {
@@ -171,7 +181,26 @@ impl Lamp {
             range,
             brightness: intensity / STREET_LAMP_INTENSITY,
             kind,
+            flicker: false,
+            underground: false,
         }
+    }
+
+    /// How lit it is at a moment whose lamps are `gain` times as lit as the afternoon's: the
+    /// lamps of the tunnels burn day and night.
+    pub fn gain(&self, gain: f32) -> f32 {
+        if self.underground { 1.0 } else { gain }
+    }
+
+    /// What its flicker comes from (see [`flicker`]), if it flickers: where it is, so the shader
+    /// and its corona agree whatever the order of the lamps.
+    pub fn flicker_seed(&self) -> Option<u32> {
+        self.flicker.then(|| {
+            let p = self.position;
+            let mixed = hash(p.x.to_bits() ^ hash(p.y.to_bits() ^ hash(p.z.to_bits())));
+            // Within what a float holds exactly: the buffer carries it as one.
+            (mixed & 0x00ff_ffff) | 1
+        })
     }
 
     /// The light it gives to a point at `position` facing `normal`.
@@ -192,13 +221,64 @@ impl Lamp {
     }
 }
 
+/// A hash of 32 bits (Chris Wellons' `lowbias32`), the same as retro.wesl's.
+pub(super) fn hash(n: u32) -> u32 {
+    let mut x = n;
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x7feb_352d);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x846c_a68b);
+    x ^= x >> 16;
+    x
+}
+
+/// How lit a failing lamp is at `time` (seconds, as the shaders' clock wraps them): steady most of
+/// the time, it stutters on and off one window of two seconds in three. retro.wesl computes the
+/// same, from the same integers.
+pub(super) fn flicker(seed: u32, time: f32) -> f32 {
+    let window = (time * 0.5) as u32;
+    if !hash(window ^ seed).is_multiple_of(3) {
+        return 1.0;
+    }
+    let step = (time * 15.0) as u32;
+    if hash(step ^ seed.wrapping_mul(0x9e37_79b9)) & 1 == 1 {
+        1.0
+    } else {
+        0.1
+    }
+}
+
 /// Collects the lamps of the city.
 #[derive(Default)]
-struct LampCanvas(Vec<Lamp>);
+struct LampCanvas {
+    lamps: Vec<Lamp>,
+    underground: bool,
+}
 
 impl Canvas for LampCanvas {
     fn light(&mut self, transform: Transform, intensity: f32, range: f32, kind: LampKind) {
-        self.0.push(Lamp::new(&transform, intensity, range, kind));
+        self.lamps.push(Lamp {
+            underground: self.underground,
+            ..Lamp::new(&transform, intensity, range, kind)
+        });
+    }
+
+    fn flickering_light(
+        &mut self,
+        transform: Transform,
+        intensity: f32,
+        range: f32,
+        kind: LampKind,
+    ) {
+        self.lamps.push(Lamp {
+            underground: self.underground,
+            flicker: true,
+            ..Lamp::new(&transform, intensity, range, kind)
+        });
+    }
+
+    fn underground(&mut self, below: bool) {
+        self.underground = below;
     }
 }
 
@@ -206,13 +286,15 @@ impl Canvas for LampCanvas {
 pub(super) fn city_lamps(map: &Map) -> Vec<Lamp> {
     let mut canvas = LampCanvas::default();
     city::build(map, &mut canvas);
-    canvas.0
+    canvas.lamps
 }
 
 /// The light every material reads, in one storage buffer of `vec4`s (see retro.wesl):
 /// sun direction, sun color, ambient, fog color, `(fog start, fog end, lamp count, fog max)`, how
 /// much the sun and the ambient light (then the lamps) light the prelit city compared to when it was
-/// baked (see [`prelit_scale`]), then two per lamp: `(position, range)` and `(color, 0)`.
+/// baked (see [`prelit_scale`]) with how many lamps flicker, then two per lamp: `(position, range)`
+/// and `(color, flicker seed or 0)`, the flickering ones first (the prelit city adds them itself:
+/// they aren't baked).
 ///
 /// It changes with the map and the time of day ([`light_the_map`]): the lamps are known before the
 /// city is drawn.
@@ -277,6 +359,7 @@ impl RetroWorld {
 
 fn world_data(atmosphere: &Atmosphere, lamps: &[Lamp]) -> Vec<[f32; 4]> {
     let fog = LinearRgba::from(atmosphere.fog);
+    let flickering = lamps.iter().filter(|lamp| lamp.flicker).count();
     let mut data = vec![
         atmosphere.sun_direction().extend(0.0).to_array(),
         atmosphere.sun.to_f32_array(),
@@ -288,14 +371,20 @@ fn world_data(atmosphere: &Atmosphere, lamps: &[Lamp]) -> Vec<[f32; 4]> {
             lamps.len() as f32,
             atmosphere.fog_max,
         ],
-        prelit_scale(atmosphere).0.extend(0.0).to_array(),
+        prelit_scale(atmosphere)
+            .0
+            .extend(flickering as f32)
+            .to_array(),
         prelit_scale(atmosphere).1.extend(0.0).to_array(),
     ];
     debug_assert_eq!(data.len(), FIRST_LAMP);
-    for lamp in lamps {
+    let (failing, steady): (Vec<&Lamp>, Vec<&Lamp>) = lamps.iter().partition(|lamp| lamp.flicker);
+    for lamp in failing.into_iter().chain(steady) {
         data.push(lamp.position.extend(lamp.range).to_array());
-        let color = rgb(lamp_color(lamp.kind)) * (atmosphere.lamp_gain() * lamp.brightness);
-        data.push(color.extend(0.0).to_array());
+        let gain = lamp.gain(atmosphere.lamp_gain());
+        let color = rgb(lamp_color(lamp.kind)) * (gain * lamp.brightness);
+        let seed = lamp.flicker_seed().unwrap_or(0) as f32;
+        data.push(color.extend(seed).to_array());
     }
     data
 }
@@ -340,6 +429,18 @@ pub(super) fn bake_light<'a>(
     light.min(Vec3::splat(MAX_LIGHT)).extend(lamp_share)
 }
 
+/// Baked `light` (see [`bake_light`]) underground: the share from the lamps stays, the sun and the
+/// sky hardly get there. It is marked under a roof and underground: no snow settles, and the time
+/// of day changes nothing of it.
+pub(super) fn below_ground(light: Vec4) -> Vec4 {
+    let total = light.truncate();
+    let lamps = total * light.w;
+    let sky = total - lamps;
+    let dimmed = lamps + sky * UNDERGROUND_SKY;
+    let share = lamps.element_sum() / dimmed.element_sum().max(1e-4);
+    dimmed.extend(share + SHELTERED + UNDERGROUND)
+}
+
 /// Marks baked `light` as under a roof unless `open_sky`: a floor indoors stays bare when the snow
 /// whitens what faces up outside.
 pub(super) fn shelter(light: Vec4, open_sky: bool) -> Vec4 {
@@ -360,6 +461,8 @@ mod tests {
             range: 10.0,
             brightness: 1.0,
             kind: LampKind::Lantern,
+            flicker: false,
+            underground: false,
         }
     }
 
@@ -404,6 +507,50 @@ mod tests {
         let lamps = vec![lamp_at(Vec3::ZERO); 20];
         let light = bake_light(&ATMOSPHERE, Vec3::Y * 0.1, Vec3::Y, &lamps);
         assert!(light.truncate().max_element() <= MAX_LIGHT);
+    }
+
+    #[test]
+    fn underground_only_the_lamps_light_fully() {
+        let lamps = [lamp_at(Vec3::new(0.0, 3.0, 0.0))];
+        let unlit = below_ground(bake_light(&ATMOSPHERE, Vec3::ZERO, Vec3::Y, []));
+        let open = bake_light(&ATMOSPHERE, Vec3::ZERO, Vec3::Y, []);
+        assert!(unlit.truncate().element_sum() < open.truncate().element_sum() * 0.2);
+        let lit = bake_light(&ATMOSPHERE, Vec3::ZERO, Vec3::Y, &lamps);
+        let lit_below = below_ground(lit);
+        // Marked under a roof and underground, over the lamps' share.
+        let share = lit_below.w - SHELTERED - UNDERGROUND;
+        assert!((0.0..=1.0).contains(&share));
+        // What the lamp gives stays, and it is most of the light there.
+        let lamp_part = |l: Vec4, share: f32| l.truncate() * share;
+        assert!((lamp_part(lit, lit.w) - lamp_part(lit_below, share)).length() < 1e-4);
+        assert!(share > lit.w);
+    }
+
+    #[test]
+    fn a_failing_lamp_stutters_now_and_then_and_its_seed_is_its_place() {
+        let lamp = Lamp {
+            flicker: true,
+            ..lamp_at(Vec3::new(3.0, 2.5, -7.0))
+        };
+        let seed = lamp.flicker_seed().unwrap();
+        assert_eq!(lamp.flicker_seed(), Some(seed));
+        assert!(seed < 1 << 24, "a float carries it exactly");
+        assert_eq!(lamp_at(Vec3::ZERO).flicker_seed(), None);
+        let samples: Vec<f32> = (0..6000).map(|i| flicker(seed, i as f32 / 60.0)).collect();
+        let dark = samples.iter().filter(|&&f| f < 0.5).count();
+        // Mostly lit, dark now and then.
+        assert!(dark > 100 && dark < 2000, "{dark} dark frames of 6000");
+    }
+
+    #[test]
+    fn the_lamps_of_the_tunnels_burn_at_noon() {
+        let street = lamp_at(Vec3::ZERO);
+        let tunnel = Lamp {
+            underground: true,
+            ..street
+        };
+        assert_eq!(street.gain(0.05), 0.05);
+        assert_eq!(tunnel.gain(0.05), 1.0);
     }
 
     #[test]

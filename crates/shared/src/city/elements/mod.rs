@@ -7,6 +7,7 @@ mod ground;
 mod horizon;
 mod house;
 mod imported;
+mod module;
 mod monuments;
 mod part;
 mod street_furniture;
@@ -18,6 +19,7 @@ pub use ground::{Boundaries, Ground, Plaza};
 pub use horizon::Horizon;
 pub use house::{Rooftops, Row};
 pub use imported::Imported;
+pub use module::Module;
 pub use monuments::{CouncilPalace, TownHall};
 pub use part::{Face, Faces, MAX_PART_SIZE, Part, PartShape, box_faces};
 pub use street_furniture::{
@@ -89,6 +91,8 @@ pub enum Element {
     Ambient(Ambient),
     /// A piece of a fixture broken apart: it stands where it says in the world.
     Part(Part),
+    /// A tunnel module (see [`crate::city::tunnel`]): it stands where it says in the world.
+    Module(Module),
 }
 
 impl Element {
@@ -119,6 +123,13 @@ impl Element {
             Self::Clip(e) => Some(turning!(e)),
             // Made for a player's size: its stairs and doors would stop fitting.
             Self::Fixture(e) => Some(Spot {
+                at: &mut e.at,
+                height: &mut e.height,
+                yaw: Some(&mut e.yaw),
+                scale: None,
+            }),
+            // Made to meet other modules: it only moves and turns.
+            Self::Module(e) => Some(Spot {
                 at: &mut e.at,
                 height: &mut e.height,
                 yaw: Some(&mut e.yaw),
@@ -285,12 +296,21 @@ impl Element {
     }
 
     pub(super) fn build(&self, b: &mut CityBuilder) {
-        if let Self::Part(part) = self {
-            // Where it says, whatever the ground.
-            b.elevate(0.0);
-            b.stand_on_the_floor();
-            part.build(b);
-            return;
+        match self {
+            // Where they say, whatever the ground.
+            Self::Part(part) => {
+                b.elevate(0.0);
+                b.stand_on_the_floor();
+                part.build(b);
+                return;
+            }
+            Self::Module(module) => {
+                b.elevate(0.0);
+                b.stand_on_the_floor();
+                module.build(b);
+                return;
+            }
+            _ => {}
         }
         b.elevate(self.height().unwrap_or(0.0));
         match self.anchor() {
@@ -317,7 +337,7 @@ impl Element {
             Self::Fixture(element) => element.build(b),
             Self::Clip(element) => element.build(b),
             Self::Ambient(element) => element.build(b),
-            Self::Part(_) => {}
+            Self::Part(_) | Self::Module(_) => {}
         }
     }
 }

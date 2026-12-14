@@ -285,6 +285,9 @@ pub struct Arena {
     waters: Vec<city::Water>,
     /// The panes of glass, which break (see [`crate::glass`]).
     panes: Vec<crate::glass::Pane>,
+    /// The paths trains follow.
+    rails: Vec<city::tunnel::Stretch>,
+    portals: Vec<city::tunnel::Portal>,
 }
 
 // A thousand obstacles say nothing: what tells arenas apart.
@@ -306,6 +309,8 @@ impl Arena {
             doors,
             waters,
             panes,
+            rails,
+            portals,
         } = city::frame(map);
         let terrain = map.terrain.clone();
         // Nobody appears under the ground.
@@ -336,7 +341,19 @@ impl Arena {
             doors,
             waters,
             panes,
+            rails,
+            portals,
         }
+    }
+
+    /// The paths trains follow, in the order of the map (see [`city::tunnel`]).
+    pub fn rails(&self) -> &[city::tunnel::Stretch] {
+        &self.rails
+    }
+
+    /// Where the map's tunnel modules meet.
+    pub fn portals(&self) -> &[city::tunnel::Portal] {
+        &self.portals
     }
 
     /// The panes of glass of the map, in the order their bits are kept (see

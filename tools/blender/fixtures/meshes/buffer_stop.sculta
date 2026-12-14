@@ -1,0 +1,12 @@
+# A buffer stop at the end of a dead-end track, in Sculta-Pipe (Z up, meters): the track along x,
+# the train coming from -x, its face at x = 0 between the rails. Exported (scene, .obj) to
+# buffer_stop.obj, which models/metro.py reads.
+beam = box(0.22, 1.9, 0.32) | move(0.0, 0, 0.95) | mat("metal_red", color=(0.6,0.1,0.08))
+stripe_a = box(0.02, 0.25, 0.3) | move(-0.115, 0.45, 0.95) | mat("paint_white", color=(0.9,0.9,0.9))
+stripe_b = box(0.02, 0.25, 0.3) | move(-0.115, -0.45, 0.95) | mat("paint_white", color=(0.9,0.9,0.9))
+pad = cyl(0.17, 0.12, segs=10, axis=x) | move(-0.17, 0, 0.95) | mat("rubber", color=(0.1,0.1,0.1))
+posts = box(0.14, 0.14, 1.0) | move(0.05, 0.76, 0.6) | add(box(0.14, 0.14, 1.0), at=(0.05, -0.76, 0.6)) | mat("rust", color=(0.45,0.25,0.15))
+braces = tube([(0.05, 0.76, 1.0), (1.7, 0.76, 0.2)], r=0.06) | add(tube([(0.05, -0.76, 1.0), (1.7, -0.76, 0.2)], r=0.06)) | mat("rust", color=(0.45,0.25,0.15))
+feet = box(1.9, 0.16, 0.08) | move(0.85, 0.76, 0.14) | add(box(1.9, 0.16, 0.08), at=(0.85, -0.76, 0.14)) | mat("rust", color=(0.45,0.25,0.15))
+lamp_box = box(0.16, 0.16, 0.2) | move(0.05, 0, 1.22) | mat("metal_dark", color=(0.2,0.2,0.22))
+lens = box(0.02, 0.1, 0.1) | move(-0.04, 0, 1.24) | mat("red_light", color=(1,0.1,0.1))

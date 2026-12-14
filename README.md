@@ -23,6 +23,7 @@ cats and zombies live in the city.
 - [Getting started](#getting-started)
 - [Playing](#playing)
 - [Kedrovy](#kedrovy)
+- [Tunnels](#tunnels)
 - [Look and sound](#look-and-sound)
 - [Map editor](#map-editor)
 - [Configuration](#configuration)
@@ -65,6 +66,10 @@ cats and zombies live in the city.
   snow and a slight fog, its panel block, garages, boiler house, shop, militia post and road
   tunnel to be entered, climbed and crossed by the roofs, a forgotten shelter, and a river fed by a
   waterfall. See [Kedrovy](#kedrovy).
+- **Metro tunnels.** Hand-made modules of a metro's tunnels (straights, gentle and tight bends,
+  junctions, dead ends, a station with no way up), each in variants, which meet at their portals
+  in any order: the kit a network is assembled from. Each holds the path its track takes, for the
+  trains, and lamps, some of them failing and flickering. See [Tunnels](#tunnels).
 - **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
   close; cats stroll, sit and nap, run from running players, and can be petted; zombies shamble
   after the closest player and hit it. They're hurt like players, and leave a ragdoll too.
@@ -337,6 +342,49 @@ broken apart (`--example break_apart`), and its river, swings and vehicles added
 once; the editor is its source since, and running the first again would overwrite all of that.
 The design is in `.10x/specs/2026-12-01-kedrovy-map.md`.
 
+## Tunnels
+
+```sh
+cargo run -p sukid_server -- --map crates/shared/maps/tunnels.ron   # every module, end to end
+cargo run -p sukid_editor -- crates/shared/tunnels/bend_left.ron    # edit a module
+```
+
+The metro's tunnels are made of **modules** (`crates/shared/tunnels/*.ron`, listed in
+`city/tunnel/catalog.rs`): straights (20 and 40 m), gentle bends (45° on a 60 m radius) and
+tight ones (90° on 30 m), left and right, junctions whose branch leaves to one side and goes on
+beside the main line, 9 m aside, dead ends (a buffer stop, a cave-in, a bricked-up line) and a
+station with no way up (a platform, stairs down to the track at its ends). Each comes in variants:
+plain, worn and wet, old brick, tiled or abandoned.
+
+A module is a map made of parts, so the map editor opens and edits it like any other. Three parts
+make it a module:
+
+- a **tunnel shell**: the standard profile (7 m wide, a flat floor, upright walls, chamfers, the
+  ceiling 5 m up, 0.5 m of lining) swept along a straight line or an arc. The same code gives
+  what is drawn and the boxes that collide, a few per 5° of a bend, so they can't disagree;
+- a **rail**: the path a train follows, a straight line or an arc from where the part stands,
+  drawn as a track (sleepers and rails, which nothing collides with). A junction's rails part at
+  its switch; a dead end's track ends where a train's front stops at the buffer;
+- a **portal**: where the module meets the next, on the floor in the middle of the opening,
+  facing out. The entry is at the module's origin, facing `-x`: its track leaves along `+x`.
+
+Every portal opens on the same profile, so any exit meets any entry. Chambers wider than a
+tunnel (a junction's, a station's hall) are built of blocks between short shells at their
+portals. A map places a module whole (`Element::Module`: its entry where it says, at its own
+height whatever the ground); what a module builds is underground: the sun and the sky hardly
+light it, and its lamps burn day and night.
+
+The room a train needs is fixed ahead of it (`tunnel::car`): a car 20 m long, 3.1 m wide and
+4 m high above the rails, on bogies 14 m apart; a platform is level with its floor (1.3 m) and a
+car's width and a gap from the track. Tests drive such a car through every module (cutting
+inside the bends at its middle and overhanging at its ends), join every module to every other,
+check the opening on both sides of each joint, walk a player through
+`maps/tunnels.ron`, which chains them all, and send that map to a client in the end-to-end test.
+
+The modules were laid out by an example program (`cargo run -p sukid_shared --example
+tunnel_modules`, which also writes `maps/tunnels.ron`; `-- map` rewrites the map alone, run it
+again once the modules changed, as the binaries embed them). The editor is their source since.
+
 ## Look and sound
 
 The game imitates a PS2-era open-world game, with the techniques of the time:
@@ -369,7 +417,10 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   city's baked light is the late afternoon's: the shader scales it by how much the sun and
   ambient light (and, apart, the lamps: their share of each vertex's light is baked in its alpha)
   differ from it, so a facade doesn't change sides with the sun. Lamps are of a kind: lanterns,
-  sodium street lamps, bulbs, fluorescent tubes, flames, each its colour. Rain is streaks and snow is flakes in a box around the
+  sodium street lamps, bulbs, fluorescent tubes, flames, each its colour. A failing lamp isn't
+  baked: the shader adds its light, which stutters now and then (`render::flicker`, its corona
+  with it). Underground (what a tunnel module builds), the sun and the sky hardly get in, and
+  neither the time of day nor its lamps' hours change the baked light (marked in the alpha). Rain is streaks and snow is flakes in a box around the
   camera (`game/rain.rs`, one mesh each, rewritten every frame), each falling where it is in the
   world (walking doesn't carry them along), each with a loop whose volume follows it; none falls under a roof. The snow on the ground is a
   value of the atmosphere that the shader reads (in the fog's entry): it whitens the prelit city's
@@ -434,7 +485,11 @@ sounds, the clips its stairs need and the slopes bodies walk its stairs on (step
 body is wide would catch it). Its materials are named after the client's palette
 (`game/materials.rs`, and `Material` in `shared/city/material.rs`), and a test checks every name.
 The scripts keep the numbers things were designed with; the kit builds them `SCALE` (1.15) times
-bigger, models and layouts alike, and the doors' leaves follow (`FIXTURE_SCALE`).
+bigger, models and layouts alike, and the doors' leaves follow (`FIXTURE_SCALE`). Shapes the kit
+can't make well are modelled in Sculta (a modeller driven by short programs) and kept as meshes
+(`tools/blender/fixtures/meshes/<name>.obj`, beside the `.sculta` program that made them), which
+a fixture script draws with the kit and gives its colliders: the tunnels' lamps, signals and
+buffer stops (`models/metro.py`, true to size).
 
 The same script writes the fixture **piece by piece** (`pieces.py`): `<name>.parts.ron` lists a
 part for each call of the kit (a box and its material, solid or not, a collider, a clip, a flight
@@ -523,9 +578,11 @@ Things worth knowing:
   window), again the group above (the wall, then the building); the inspector's breadcrumbs do the
   same. *Scale* gives a part a handle on each face: dragging one sizes it along that axis, the
   opposite face staying put. The inspector sets a part's size, material, whether it is solid or
-  stops bodies only, a door's style, a lamp's light, a water's drop and speed. Colliders without a
-  drawing show blue, stairs as walked green, invisible walls orange. The drawer's *Parts* tab
-  places blocks, colliders, stairs, doors, lamps, perches and flowing water. Glass breaks in the
+  stops bodies only, a door's style, a lamp's light (and whether it is failing), a water's drop
+  and speed, a tunnel shell's or a rail's length and bend. Colliders without a drawing show blue,
+  stairs as walked green, invisible walls orange, tunnels' portals magenta. The drawer's *Parts*
+  tab places blocks, colliders, stairs, doors, lamps, perches, flowing water, tunnel shells, rails
+  and portals; its *Tunnels* tab places whole tunnel modules (see [Tunnels](#tunnels)). Glass breaks in the
   game, whatever box is made of it. *Invisible walls* stop players
   and creatures (not props nor shots) and are only drawn in the editor, orange; place them where
   the terrain could be climbed out. They mark the end of play: the population never brings a
@@ -699,17 +756,22 @@ crates/
 │   ├── voice.rs      voice packets, PS-ADPCM codec
 │   ├── discovery.rs  LAN discovery packets (probe and announce), their wire format
 │   ├── city/         the elements a map lists (houses, monuments, street furniture, the drop
-│   │                 tower, the training yard, fixtures, invisible walls, sounds, parts),
+│   │                 tower, the training yard, fixtures, invisible walls, sounds, parts, tunnel
+│   │                 modules),
 │   │                 building them into colliders (boxes, cylinders, blocks, ramps, slopes),
 │   │                 clips, doorways, perches of birds and what a canvas draws; `fixture.rs`
 │   │                 reads the fixtures' layouts and parts (`fixtures/`, written by
 │   │                 `tools/blender/fixtures`) and breaks a fixture apart; `material.rs` the
-│   │                 materials parts are made of; `water.rs` flowing water; `swing.rs` swings
+│   │                 materials parts are made of; `water.rs` flowing water; `swing.rs` swings;
+│   │                 `tunnel/` the metro's modules (`tunnels/`), their shells, tracks, rails and
+│   │                 portals, the room a train needs
 │   ├── auth.rs       connect-token handshake (wire format)
 │   ├── maps/         map files: town_square.ron, the default, built into both binaries;
-│   │                 kedrovy.sukmap and the textures of its ground (kedrovy_assets/)
+│   │                 kedrovy.sukmap and the textures of its ground (kedrovy_assets/);
+│   │                 tunnels.ron, every tunnel module end to end
+│   ├── tunnels/      the tunnel modules, maps of parts built into both binaries
 │   └── examples/     kedrovy.rs, which laid Kedrovy out; break_apart.rs, which breaks a map's
-│                     fixtures into parts
+│                     fixtures into parts; tunnel_modules.rs, which laid the tunnel modules out
 ├── server/     headless, authoritative server
 │   ├── network.rs    netcode server, token endpoint, links, graceful shutdown
 │   ├── netcode_log.rs  why connections fail, reported at a bounded rate
@@ -976,6 +1038,12 @@ Before going to production:
   bounds, its fields in the editor (`ui/part_fields.rs`) and, if it is placed by hand, its card
   (`PartCard` in `catalog.rs`). If the kit should write it, a method of `kit.py` and its record in
   `pieces.py`.
+- **New tunnel modules:** a map of parts in `crates/shared/tunnels/` (made in the editor: a tunnel
+  shell, rails and portals, its entry at the origin facing `-x`), and a line in the `modules!`
+  list of `city/tunnel/catalog.rs` saying where its track leads (its `Course`). The tests check
+  its portals, its track, its openings, every joint and a train's room; add it to the `CHAIN` of
+  `examples/tunnel_modules.rs` and rewrite `maps/tunnels.ron` (`-- map`) so the walk-through
+  covers it. Its files travel in the binaries: a changed module changes the wire format.
 - **Maps:** a map is a RON file listing elements, spawn points, limits, props, creatures and an
   optional terrain (`map.rs`); an editor changes the `Map` resource and the arena, the server's
   city body and the client's scenery follow. The [map editor](#map-editor) writes these files:

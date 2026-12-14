@@ -134,6 +134,7 @@ fn fields(ui: &mut egui::Ui, part: &mut Part) {
             kind,
             intensity,
             range,
+            flicker,
         } => {
             widgets::row(ui, "Light", |ui| {
                 let mut changed = false;
@@ -166,7 +167,21 @@ fn fields(ui: &mut egui::Ui, part: &mut Part) {
                 )
                 .changed()
             });
+            widgets::row(ui, "", |ui| {
+                ui.checkbox(flicker, "Failing")
+                    .on_hover_text("Its light comes and goes")
+                    .changed()
+            });
         }
+        PartShape::Bore {
+            length,
+            bend,
+            lining,
+        } => {
+            path_fields(ui, length, bend);
+            widgets::row(ui, "Lining", |ui| material_box(ui, "part-lining", lining));
+        }
+        PartShape::Rail { length, bend } => path_fields(ui, length, bend),
         PartShape::Sound(sound) => {
             widgets::row(ui, "Sound", |ui| {
                 let mut changed = false;
@@ -215,8 +230,37 @@ fn fields(ui: &mut egui::Ui, part: &mut Part) {
             });
             widgets::row(ui, "Seat", |ui| size_fields(ui, seat, ["x", "y", "z"]));
         }
-        PartShape::Model { .. } | PartShape::Perch => {}
+        PartShape::Model { .. } | PartShape::Perch | PartShape::Portal => {}
     }
+}
+
+/// The length and the bend of a rail or a tunnel's shell, the bend in degrees.
+fn path_fields(ui: &mut egui::Ui, length: &mut f32, bend: &mut f32) {
+    widgets::row(ui, "Length", |ui| {
+        ui.add(
+            egui::DragValue::new(length)
+                .range(0.5..=MAX_PART_SIZE)
+                .speed(0.1)
+                .suffix(" m"),
+        )
+        .changed()
+    });
+    widgets::row(ui, "Bends", |ui| {
+        let mut degrees = bend.to_degrees();
+        let changed = ui
+            .add(
+                egui::DragValue::new(&mut degrees)
+                    .range(-360.0..=360.0)
+                    .speed(0.5)
+                    .suffix("°"),
+            )
+            .on_hover_text("Over its length, to the left when positive")
+            .changed();
+        if changed {
+            *bend = degrees.to_radians();
+        }
+        changed
+    });
 }
 
 /// Three lengths, in meters.

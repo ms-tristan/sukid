@@ -22,8 +22,8 @@ struct Retro {
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var base_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var base_sampler: sampler;
 // sun direction, sun color, ambient, (fog color, how much snow covers the ground), (fog start, fog end, lamp count, fog max),
-// how much the sun and the ambient light, then the lamps, light the prelit city compared to when it was baked,
-// then per lamp: (position, range), (color, 0)
+// how much the sun and the ambient light (and how many lamps flicker), then the lamps, light the prelit city compared to when
+// it was baked, then per lamp: (position, range), (color, flicker seed or 0), the flickering ones first
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var<storage, read> world: array<vec4<f32>>;
 
 const MAX_LIGHT: f32 = 2.0;
@@ -62,19 +62,60 @@ fn is_dithered_out(frag_coord: vec4<f32>, dither: i32) -> bool {
     return (dither >= 0 && dither + threshold >= 16) || (dither < 0 && 1 + dither + threshold <= 0);
 }
 
+// A hash of 32 bits (`lowbias32`), the same as render.rs's.
+fn hash(n: u32) -> u32 {
+    var x = n;
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    x ^= x >> 16u;
+    return x;
+}
+
+// How lit a failing lamp is now (render.rs's `flicker`, from the same integers): steady, but one window of two seconds in
+// three it stutters on and off.
+fn flicker(seed: u32) -> f32 {
+    let time = globals.time;
+    if hash(u32(time * 0.5) ^ seed) % 3u != 0u {
+        return 1.0;
+    }
+    return select(0.1, 1.0, (hash(u32(time * 15.0) ^ (seed * 0x9e3779b9u)) & 1u) == 1u);
+}
+
+// The light of the `i`th lamp at a point facing `normal`, flickering if it fails.
+fn lamp_light(i: u32, position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    let lamp = world[FIRST_LAMP + 2u * i];
+    let to_lamp = lamp.xyz - position;
+    let distance = length(to_lamp);
+    if distance >= lamp.w {
+        return vec3<f32>(0.0);
+    }
+    let falloff = 1.0 - distance / lamp.w;
+    let facing = max(dot(normal, to_lamp / max(distance, 1e-4)), 0.0) * 0.6 + 0.4;
+    let color = world[FIRST_LAMP + 2u * i + 1u];
+    var light = color.rgb * (falloff * falloff * facing);
+    if color.w > 0.0 {
+        light *= flicker(u32(color.w));
+    }
+    return light;
+}
+
 fn dynamic_light(position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     var light = world[2].rgb + world[1].rgb * max(dot(normal, world[0].xyz), 0.0);
     let lamps = u32(world[4].z);
     for (var i = 0u; i < lamps; i++) {
-        let lamp = world[FIRST_LAMP + 2u * i];
-        let to_lamp = lamp.xyz - position;
-        let distance = length(to_lamp);
-        if distance >= lamp.w {
-            continue;
-        }
-        let falloff = 1.0 - distance / lamp.w;
-        let facing = max(dot(normal, to_lamp / max(distance, 1e-4)), 0.0) * 0.6 + 0.4;
-        light += world[FIRST_LAMP + 2u * i + 1u].rgb * (falloff * falloff * facing);
+        light += lamp_light(i, position, normal);
+    }
+    return light;
+}
+
+// What the failing lamps give a point of the prelit city: they aren't baked.
+fn failing_light(position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    var light = vec3<f32>(0.0);
+    let failing = u32(world[5].w);
+    for (var i = 0u; i < failing; i++) {
+        light += lamp_light(i, position, normal);
     }
     return light;
 }
@@ -99,12 +140,14 @@ fn vertex(v: Vertex) -> Varyings {
 
     var vertex_color = vec3<f32>(1.0);
     // For the prelit city, the share of the baked light that comes from lamps, plus 2 under a roof
-    // (see `render::shelter`).
+    // (see `render::shelter`), plus 4 more underground (see `render::below_ground`).
     var lamp_share = 0.0;
 @if(VERTEX_COLORS)
     vertex_color = u.color.rgb;
 @if(VERTEX_COLORS)
     lamp_share = u.color.a;
+    let underground = lamp_share > 3.5;
+    lamp_share -= select(0.0, 4.0, underground);
     let sheltered = lamp_share > 1.5;
     lamp_share -= select(0.0, 2.0, sheltered);
 
@@ -112,7 +155,13 @@ fn vertex(v: Vertex) -> Varyings {
     if material.lighting == 0u {
         light = dynamic_light(position, normal) * vertex_color;
     } else if material.lighting == 1u {
-        light = vertex_color * mix(world[5].rgb, world[6].rgb, lamp_share);
+        // Underground, the time of day changes nothing.
+        if underground {
+            light = vertex_color;
+        } else {
+            light = vertex_color * mix(world[5].rgb, world[6].rgb, lamp_share);
+        }
+        light += failing_light(position, normal);
     }
     out.light = min(light, vec3<f32>(MAX_LIGHT));
     out.snow = 0.0;

@@ -8,8 +8,8 @@ use bevy::math::Vec2;
 use bevy::math::Vec3;
 use sukid_shared::city::{
     Ambient, AmbientSound, Awning, Bench, Clip, CouncilPalace, DropTower, Element, Fixture,
-    FixtureGroup, FixtureKind, Fountain, LampKind, Lantern, Material, Part, PartShape, Stall,
-    TownHall, TrainingYard, Tree,
+    FixtureGroup, FixtureKind, Fountain, LampKind, Lantern, Material, Module, Part, PartShape,
+    Stall, TownHall, TrainingYard, Tree, tunnel::ModuleKind,
 };
 use sukid_shared::doors::DoorStyle;
 use sukid_shared::npc::NpcKind;
@@ -26,6 +26,8 @@ pub enum Category {
     Supplies,
     Creatures,
     Spawns,
+    /// The metro's tunnel modules.
+    Tunnels,
     /// Pieces to build with, as the fixtures broken apart are made of.
     Parts,
     /// What the map brings: its models and textures.
@@ -34,7 +36,7 @@ pub enum Category {
 
 impl Category {
     /// Every tab, in the order of the drawer.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Buildings,
         Self::Scenery,
         Self::Landmarks,
@@ -43,6 +45,7 @@ impl Category {
         Self::Supplies,
         Self::Creatures,
         Self::Spawns,
+        Self::Tunnels,
         Self::Parts,
         Self::Imported,
     ];
@@ -58,6 +61,7 @@ impl Category {
             Self::Supplies => "Supplies",
             Self::Creatures => "Creatures",
             Self::Spawns => "Spawns",
+            Self::Tunnels => "Tunnels",
             Self::Parts => "Parts",
             Self::Imported => "Imported",
         }
@@ -106,6 +110,8 @@ pub enum Entry {
     Clip,
     /// A sound looping in one place.
     Ambient(AmbientSound),
+    /// A tunnel module of the metro.
+    Module(ModuleKind),
     /// A piece to build with (see [`PartCard`]).
     Part(PartCard),
     /// The `n`th model the map brings, placed as a static object.
@@ -128,10 +134,16 @@ pub enum PartCard {
     Perch,
     /// Water flowing: deadly, where a map would otherwise need an invisible wall.
     Water,
+    /// The shell of a tunnel, straight or bent: what a module is made of.
+    Shell,
+    /// A rail: the path a train follows, drawn as a track.
+    Rail,
+    /// Where a tunnel module meets the next.
+    Portal,
 }
 
 impl PartCard {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 10] = [
         Self::Block,
         Self::Collider,
         Self::Stairs,
@@ -139,6 +151,9 @@ impl PartCard {
         Self::Lamp,
         Self::Perch,
         Self::Water,
+        Self::Shell,
+        Self::Rail,
+        Self::Portal,
     ];
 
     /// The part, standing on flat ground at `at`, facing `yaw`.
@@ -181,6 +196,7 @@ impl PartCard {
                     kind: LampKind::Bulb,
                     intensity: 140_000.0,
                     range: 6.0,
+                    flicker: false,
                 },
                 2.5,
             ),
@@ -193,6 +209,22 @@ impl PartCard {
                 },
                 0.3,
             ),
+            Self::Shell => (
+                PartShape::Bore {
+                    length: 20.0,
+                    bend: 0.0,
+                    lining: Material::Concrete,
+                },
+                0.0,
+            ),
+            Self::Rail => (
+                PartShape::Rail {
+                    length: 20.0,
+                    bend: 0.0,
+                },
+                0.0,
+            ),
+            Self::Portal => (PartShape::Portal, 0.0),
         };
         Part {
             group: 0,
@@ -231,6 +263,7 @@ impl Entry {
         entries.extend(PropKind::all().map(Self::Prop));
         entries.extend(NpcKind::ALL.map(Self::Creature));
         entries.push(Self::PlayerSpawn);
+        entries.extend(ModuleKind::ALL.iter().map(|&kind| Self::Module(kind)));
         entries.extend(PartCard::ALL.map(Self::Part));
         entries
     }
@@ -250,6 +283,7 @@ impl Entry {
                     Category::Scenery
                 }
                 FixtureGroup::Backdrop => Category::Landmarks,
+                FixtureGroup::Metro => Category::Tunnels,
             },
             Self::Ground
             | Self::Plaza
@@ -264,6 +298,7 @@ impl Entry {
             Self::Prop(_) => Category::Props,
             Self::Creature(_) => Category::Creatures,
             Self::PlayerSpawn => Category::Spawns,
+            Self::Module(_) => Category::Tunnels,
             Self::Part(_) => Category::Parts,
             Self::Model(_) | Self::Texture(_) => Category::Imported,
         }
@@ -295,6 +330,7 @@ impl Entry {
             Self::Prop(kind) => kind.definition().label.into(),
             Self::Creature(kind) => kind.definition().label.into(),
             Self::PlayerSpawn => "Player spawn".into(),
+            Self::Module(kind) => kind.label().into(),
             Self::Part(PartCard::Block) => "Block".into(),
             Self::Part(PartCard::Collider) => "Collider".into(),
             Self::Part(PartCard::Stairs) => "Stairs (walked)".into(),
@@ -302,6 +338,9 @@ impl Entry {
             Self::Part(PartCard::Lamp) => "Lamp".into(),
             Self::Part(PartCard::Perch) => "Perch".into(),
             Self::Part(PartCard::Water) => "Flowing water".into(),
+            Self::Part(PartCard::Shell) => "Tunnel shell".into(),
+            Self::Part(PartCard::Rail) => "Rail".into(),
+            Self::Part(PartCard::Portal) => "Tunnel portal".into(),
             Self::Model(n) => format!("Model {}", n + 1),
             Self::Texture(n) => format!("Texture {}", n + 1),
         }
@@ -343,6 +382,11 @@ impl Entry {
                 "A creature standing here when the server starts. Q and E turn it as you place it."
             }
             Self::PlayerSpawn => "Where players appear (one is picked at random).",
+            Self::Module(_) => {
+                "A tunnel module: its entry where you click, its track leaving along its \
+                 direction. Its portals meet any other module's. It stands at its own height, \
+                 whatever the ground; Q and E turn it."
+            }
             Self::Part(PartCard::Block) => {
                 "A solid box: a wall, a floor, a step. Size it by its faces (Scale), choose its \
                  material in the inspector."
@@ -366,6 +410,19 @@ impl Entry {
             Self::Part(PartCard::Water) => {
                 "A river's rapids, or a waterfall when its drop is steep: whoever goes in deeper \
                  than a wade drowns. Nothing stops bodies at its edge."
+            }
+            Self::Part(PartCard::Shell) => {
+                "The shell of a tunnel: its standard profile from where you click, along its \
+                 direction. Its length, bend and lining are in the inspector; its ends meet any \
+                 portal's opening."
+            }
+            Self::Part(PartCard::Rail) => {
+                "A rail: the path trains follow from where you click (between the rails), along \
+                 its direction, its length and bend in the inspector. Nothing of it collides."
+            }
+            Self::Part(PartCard::Portal) => {
+                "Where a tunnel module meets the next: on the floor in the middle of the opening, \
+                 facing out. A module's entry is at its origin, facing -x."
             }
             Self::Model(_) => {
                 "A model of the map: a static object, solid from its bounds. Q and E turn it."
@@ -397,6 +454,7 @@ impl Entry {
             Category::Supplies => [220, 110, 100],
             Category::Creatures => [190, 130, 200],
             Category::Spawns => [100, 220, 220],
+            Category::Tunnels => [150, 140, 120],
             Category::Parts => [200, 200, 210],
             Category::Imported => [230, 200, 120],
         }
@@ -406,6 +464,12 @@ impl Entry {
     pub fn element(self, at: Vec2, yaw: f32) -> Option<Element> {
         Some(match self {
             Self::Part(card) => Element::Part(card.part(at, yaw)),
+            Self::Module(kind) => Element::Module(Module {
+                kind,
+                at,
+                height: 0.0,
+                yaw,
+            }),
             Self::TownHall => Element::TownHall(TownHall {
                 at,
                 yaw,

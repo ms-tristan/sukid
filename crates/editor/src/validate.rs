@@ -5,7 +5,7 @@
 
 use bevy::math::{Vec2, Vec3};
 use sukid_shared::arena::Arena;
-use sukid_shared::city::Element;
+use sukid_shared::city::{Element, PartShape};
 
 use crate::document::{Document, Selection};
 
@@ -52,7 +52,13 @@ pub fn check(document: &Document) -> Vec<Problem> {
         }];
     }
     let mut problems = Vec::new();
-    if !map.elements.contains(&Element::Ground) {
+    // A tunnel module, or a map of tunnels alone, is underground: it needs no ground.
+    let tunnels = map.elements.iter().any(|element| match element {
+        Element::Module(_) => true,
+        Element::Part(part) => matches!(part.shape, PartShape::Bore { .. }),
+        _ => false,
+    });
+    if !map.elements.contains(&Element::Ground) && !tunnels {
         problems.push(Problem {
             severity: Severity::Warning,
             message: "There is no Ground element: the map has no floor to see".into(),
@@ -138,6 +144,18 @@ mod tests {
         let path =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../shared/maps/kedrovy.sukmap");
         let document = Document::open(&path).unwrap();
+        assert_eq!(check(&document), Vec::new());
+    }
+
+    #[test]
+    fn every_tunnel_module_and_the_map_of_them_have_no_problems() {
+        let shared = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../shared");
+        for &kind in sukid_shared::city::tunnel::ModuleKind::ALL {
+            let path = shared.join("tunnels").join(format!("{}.ron", kind.name()));
+            let document = Document::open(&path).unwrap();
+            assert_eq!(check(&document), Vec::new(), "{kind:?}");
+        }
+        let document = Document::open(&shared.join("maps/tunnels.ron")).unwrap();
         assert_eq!(check(&document), Vec::new());
     }
 

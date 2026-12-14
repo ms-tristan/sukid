@@ -31,6 +31,8 @@ pub enum FixtureGroup {
     Nature,
     /// Scenery beyond the limits of a map, never reached.
     Backdrop,
+    /// What a metro's tunnels are fitted with: lamps, signals, buffer stops.
+    Metro,
 }
 
 macro_rules! fixtures {
@@ -152,6 +154,14 @@ fixtures! {
         "The town's blocks down the valley, their windows lit: beyond the limits only.";
     Ridge: "ridge", Backdrop, "Mountain ridge",
         "A ridge of rock and snow, beyond the limits.";
+    TunnelLamp: "tunnel_lamp", Metro, "Tunnel lamp",
+        "A caged bulkhead lamp, its back on a wall, facing its front. True to size.";
+    TunnelLampDead: "tunnel_lamp_dead", Metro, "Tunnel lamp (dead)",
+        "A bulkhead lamp gone out: dark glass, no light.";
+    TrackSignal: "track_signal", Metro, "Track signal",
+        "A signal beside a track, its red lens towards the trains coming (its -x).";
+    BufferStop: "buffer_stop", Metro, "Buffer stop",
+        "A buffer stop across a track along its +x, braced back to the rails.";
 }
 
 impl FixtureKind {

@@ -28,23 +28,28 @@ pub const DISCOVERY_PORT: u16 = DEFAULT_PORT + 1;
 /// the map, the plaza apart from the ground, hit confirmations; 11: monuments and stalls turn; 12:
 /// painted terrain, the map as a compressed pack sent after the token; 13: scaled props; 14: the
 /// time of day and the weather; 15: fixtures, doors, clips and ambient sounds; 16: fixtures broken
-/// apart into parts, and their groups, flowing water and drowning, glass that breaks, vehicles).
+/// apart into parts, and their groups, flowing water and drowning, glass that breaks, vehicles; 17:
+/// heads follow the gaze; 18: tunnel modules, their shells, rails and portals, failing lamps).
 /// The map travels with it, so changing [`crate::map::Map`] or what it lists (elements, props)
 /// changes the wire format too.
-const PROTOCOL_REVISION: u32 = 17;
+const PROTOCOL_REVISION: u32 = 18;
 
 /// Identifies this version of the network protocol.
 ///
-/// It is derived from the crate version and [`PROTOCOL_REVISION`]: clients and servers built from
-/// different releases or revisions refuse each other during the connect-token handshake instead of
-/// misinterpreting each other's packets. Lightyear additionally checks, once connected, that both
-/// sides registered the same protocol.
-pub const PROTOCOL_ID: u64 = fnv1a_64(
+/// It is derived from the crate version, [`PROTOCOL_REVISION`] and the tunnel modules' files:
+/// clients and servers built from different releases or revisions refuse each other during the
+/// connect-token handshake instead of misinterpreting each other's packets, and so do builds with
+/// different modules (a map names them, both sides build them from their own copies). Lightyear
+/// additionally checks, once connected, that both sides registered the same protocol.
+pub const PROTOCOL_ID: u64 = fnv1a_files(
     fnv1a_64(
-        FNV_OFFSET_BASIS,
-        concat!("sukid@", env!("CARGO_PKG_VERSION")).as_bytes(),
+        fnv1a_64(
+            FNV_OFFSET_BASIS,
+            concat!("sukid@", env!("CARGO_PKG_VERSION")).as_bytes(),
+        ),
+        &PROTOCOL_REVISION.to_le_bytes(),
     ),
-    &PROTOCOL_REVISION.to_le_bytes(),
+    crate::city::tunnel::ModuleKind::FILES,
 );
 
 const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
@@ -56,6 +61,16 @@ const fn fnv1a_64(mut hash: u64, bytes: &[u8]) -> u64 {
     while i < bytes.len() {
         hash ^= bytes[i] as u64;
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        i += 1;
+    }
+    hash
+}
+
+/// [`fnv1a_64`] of every file of `files` in turn, from `hash`.
+const fn fnv1a_files(mut hash: u64, files: &[&str]) -> u64 {
+    let mut i = 0;
+    while i < files.len() {
+        hash = fnv1a_64(hash, files[i].as_bytes());
         i += 1;
     }
     hash
