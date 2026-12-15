@@ -24,6 +24,8 @@ pub use catalog::{BRANCH_OFFSET, Course, ModuleKind};
 pub use stretch::{Stretch, heading, right_of};
 pub use track::track;
 
+pub mod network;
+
 use bevy::math::Vec3;
 
 /// Half the width of a tunnel inside, from the middle of its track to a wall.

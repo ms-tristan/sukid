@@ -33,6 +33,8 @@ cargo run -p sukid_server -- --map crates/shared/maps/kedrovy.sukmap   # the win
 cargo run -p sukid_client --example photo -- <map> <shots.ron> <dir>  # look at a map, no input
 cargo run -p sukid_shared --example break_apart -- <map> [kinds]      # fixtures into parts
 cargo run -p sukid_shared --example tunnel_modules [-- map]  # lays out the tunnel modules, maps/tunnels.ron
+cargo run -p sukid_shared --example tunnel_network -- <seed> <dir>  # a network from a seed: SVG + map
+cargo run -p sukid_server -- --seed 42                       # grows a network at startup instead of a map
 blender -b --factory-startup --python tools/blender/fixtures/build.py [-- names]  # fixtures
 cargo test --workspace                        # unit + end-to-end (real sockets on localhost)
 cargo test -p sukid_client --test end_to_end  # end-to-end only
@@ -124,6 +126,12 @@ README).
   every other and drives a car of `tunnel::car`'s size through each: keep them passing, and
   rewrite `maps/tunnels.ron` (`--example tunnel_modules -- map`) after changing a module, which
   `tests/tunnels.rs` walks end to end. The modules' files are part of `PROTOCOL_ID`.
+- **Networks grow from a seed** (`city/tunnel/network`), deterministically on every machine: no
+  `rand`, no `HashMap` iteration, no `std` trigonometry in a decision (headings are eighths of a
+  turn through an exact table, arcs `libm`, positions snapped to millimetres). A module joins only
+  where it overlaps nothing and leaves room for a dead end at each exit. `network/tests.rs` pins
+  three seeds' fingerprints: a changed module or rule changes them; look at the networks
+  (`--example tunnel_network`) before writing the new ones.
 - **Doors** are server entities (`server/doors.rs`) indexed by the arena's doorways; they're
   obstacles of every body's movement (players and creatures) and stop shots. Using one is the
   pick-up press (`doors::used`; nearest of an item and a door wins). Locked doors never swing; a
