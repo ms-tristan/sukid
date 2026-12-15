@@ -346,6 +346,8 @@ The design is in `.10x/specs/2026-12-01-kedrovy-map.md`.
 
 ```sh
 cargo run -p sukid_server -- --map crates/shared/maps/tunnels.ron   # every module, end to end
+cargo run -p sukid_server -- --seed 42                               # a network grown from a seed
+cargo run -p sukid_shared --example tunnel_network -- 42 out/        # its picture from above, its map
 cargo run -p sukid_editor -- crates/shared/tunnels/bend_left.ron    # edit a module
 ```
 
@@ -384,6 +386,33 @@ check the opening on both sides of each joint, walk a player through
 The modules were laid out by an example program (`cargo run -p sukid_shared --example
 tunnel_modules`, which also writes `maps/tunnels.ron`; `-- map` rewrites the map alone, run it
 again once the modules changed, as the binaries embed them). The editor is their source since.
+
+### Networks from a seed
+
+`city/tunnel/network` grows a **network** out of the modules from a seed (`generate`): the same
+seed gives the same network on every machine. It is a tree, grown from a station at the origin:
+lines of straights and bends, junctions whose two lines are turned apart, stations along them,
+and a dead end at every end. Each exit nothing is joined to yet keeps a dead end reserved, so a
+module is placed only where it overlaps no other tunnel (circles of a shell's radius along its
+shells and track, and over the box of a chamber: a station's hall, a junction's) and leaves room
+to close each of its exits; once the
+track is long enough, every exit gets its dead end. A network that boxes itself in early is grown
+again from a seed derived from the first. The decisions are made with headings in whole eighths
+of a turn turned by an exact table, positions snapped to millimetres and arcs sampled with `libm`,
+so another processor or system's maths library can't change them; a test pins the networks of
+three seeds, which CI regrows.
+
+`NetworkParams` tunes it: the length of track (2 km), the junctions (4), the track between
+stations along a line (350 m, a quarter more or less), the share of stations with stairs to the
+surface (half), and the limits it stays in (500 m around the origin). The first station always
+leads to the surface; each `Station` says how far along the track it is from it, a measure of
+how deep into the network a mission sends players. Stations to the surface are only marked for
+now: their module is ticket 4's. There are no loops: the modules' lengths don't close a circuit
+on eighths of a turn without a module of adjustable length. Tests grow hundreds of networks and
+check that no two tunnels overlap, every portal meets another, one track reaches every rail and
+station, and every network has stations to the surface; the end-to-end test sends one to a
+client. `--seed` makes the server grow one at startup instead of loading a map; clients receive
+it as any map.
 
 ## Look and sound
 
@@ -611,6 +640,7 @@ Things worth knowing:
 | `--day-minutes` | `SUKID_DAY_MINUTES` | `20` | How long a day lasts, from one noon to the next (0.1 to 1440); a map that keeps its sky ignores it |
 | `--npcs` | `SUKID_NPCS` | 18 pigeons, 6 cats, 4 zombies | Creatures of the city, changing the default: `kind=count` pairs, such as `zombie=0,cat=10` |
 | `--map` | `SUKID_MAP` | the town square | A map file (`.sukmap` pack, or RON: see `crates/shared/maps/`, such as `kedrovy.sukmap`): clients receive it when they join |
+| `--seed` | `SUKID_SEED` | none | Grow a network of metro tunnels from this seed at startup instead of loading a map (see [Tunnels](#tunnels)) |
 | — | `SUKID_PRIVATE_KEY` | random per process | 64 hex characters, shared with a token backend |
 
 The server needs **UDP and TCP on the same port**: TCP is only used to hand out connect tokens.
@@ -1043,7 +1073,9 @@ Before going to production:
   list of `city/tunnel/catalog.rs` saying where its track leads (its `Course`). The tests check
   its portals, its track, its openings, every joint and a train's room; add it to the `CHAIN` of
   `examples/tunnel_modules.rs` and rewrite `maps/tunnels.ron` (`-- map`) so the walk-through
-  covers it. Its files travel in the binaries: a changed module changes the wire format.
+  covers it. Its files travel in the binaries: a changed module changes the wire format. A
+  network picks it by its `Course`; a changed module changes the networks too, so check a few
+  with the `tunnel_network` example and update the pinned fingerprints of `network/tests.rs`.
 - **Maps:** a map is a RON file listing elements, spawn points, limits, props, creatures and an
   optional terrain (`map.rs`); an editor changes the `Map` resource and the arena, the server's
   city body and the client's scenery follow. The [map editor](#map-editor) writes these files:

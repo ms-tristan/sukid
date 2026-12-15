@@ -6,6 +6,7 @@ use clap::Parser;
 use core::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use sukid_server::{PRIVATE_KEY_ENV, Population, ServerPlugin, ServerSettings};
+use sukid_shared::city::tunnel::network::{NetworkParams, generate};
 use sukid_shared::config::{DEFAULT_PORT, DISCOVERY_PORT, TICK_DURATION};
 use sukid_shared::map;
 use sukid_shared::pack::MapPack;
@@ -46,6 +47,11 @@ struct Cli {
     #[arg(long, env = "SUKID_MAP")]
     map: Option<PathBuf>,
 
+    /// Grow a network of metro tunnels from this seed and run it, instead of a map file: the same
+    /// seed always gives the same network.
+    #[arg(long, env = "SUKID_SEED", conflicts_with = "map")]
+    seed: Option<u64>,
+
     /// How long a day lasts, from one noon to the next, in minutes.
     #[arg(long, env = "SUKID_DAY_MINUTES", default_value_t = 20.0, value_parser = day_minutes)]
     day_minutes: f32,
@@ -68,9 +74,10 @@ fn main() -> AppExit {
             return AppExit::error();
         }
     };
-    let pack = match &cli.map {
-        Some(path) => MapPack::load(path),
-        None => MapPack::from_bytes(map::TOWN_SQUARE.as_bytes()),
+    let pack = match (&cli.map, cli.seed) {
+        (Some(path), _) => MapPack::load(path),
+        (None, Some(seed)) => Ok(MapPack::of(generate(seed, &NetworkParams::default()).map())),
+        (None, None) => MapPack::from_bytes(map::TOWN_SQUARE.as_bytes()),
     };
     let MapPack { map, assets } = match pack {
         Ok(pack) => pack,

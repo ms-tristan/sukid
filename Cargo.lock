@@ -8112,6 +8112,7 @@ dependencies = [
  "flate2",
  "futures-lite",
  "gltf",
+ "libm",
  "lightyear",
  "postcard",
  "ron",

@@ -6,6 +6,7 @@ use core::time::Duration;
 use std::path::Path;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::HALF_WIDTH;
+use sukid_shared::city::tunnel::network::{NetworkParams, generate};
 use sukid_shared::map::Map;
 
 use crate::harness::Harness;
@@ -50,5 +51,26 @@ fn clients_rebuild_the_tunnels_and_players_walk_them() {
     assert!(
         pressed.z < moved.z - 0.3,
         "it didn't move: {moved} -> {pressed}"
+    );
+}
+
+#[test]
+fn clients_rebuild_a_network_grown_from_a_seed() {
+    let map = generate(3, &NetworkParams::default()).map();
+    let mut harness = Harness::with_map(map.clone());
+    let (a, peer) = harness.join();
+
+    // The client got the network with its token, and built the same track and openings.
+    assert_eq!(harness.clients[a].world().resource::<Map>(), &map);
+    let client = harness.clients[a].world().resource::<Arena>();
+    assert!(client.rails().len() > 40);
+    assert_eq!(client.rails(), harness.arena().rails());
+    assert_eq!(client.portals(), harness.arena().portals());
+
+    // The player appears in the first station, beside its track, on the tunnel's floor.
+    let (_, start) = harness.server_player(peer).unwrap();
+    assert!(
+        start.y.abs() < 0.05 && start.z.abs() < HALF_WIDTH,
+        "{start}"
     );
 }
