@@ -61,6 +61,13 @@ impl CarDoorway {
     }
 }
 
+/// The opening in each end wall onto the next car, on the floor in its middle.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Gangway {
+    pub width: f32,
+    pub height: f32,
+}
+
 /// A lamp of the car, which it carries along.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 pub struct CarLamp {
@@ -109,6 +116,7 @@ pub struct CarLayout {
     pub doors: Vec<CarDoorway>,
     /// The size of a leaf of its doors: its width along the car, its height, its thickness.
     pub leaf: Vec3,
+    pub gangway: Gangway,
     pub lamps: Vec<CarLamp>,
     /// Where its couplers' faces are, the rear one first: another car's meets them there.
     pub couplers: Vec<Vec3>,
@@ -119,6 +127,22 @@ impl CarLayout {
     /// The height of its floor over the rail tops.
     pub fn floor(&self) -> f32 {
         self.inside.0.y
+    }
+
+    /// The way through the gangway at its rear end (0) or its front end (1), from the room inside
+    /// out to the coupler's face, where the next car's starts: what a player walks through, and
+    /// what its end door fills while nothing is coupled there.
+    pub fn passage(&self, end: usize) -> Block {
+        let (inner, outer) = (self.inside.1.x, self.couplers[end].x.abs());
+        let sign = if end == 0 { -1.0 } else { 1.0 };
+        Block {
+            center: Vec3::new(
+                sign * (inner + outer) / 2.0,
+                self.floor() + self.gangway.height / 2.0,
+                0.0,
+            ),
+            size: Vec3::new(outer - inner, self.gangway.height, self.gangway.width),
+        }
     }
 }
 
@@ -150,6 +174,15 @@ pub(super) fn leaf_collider() -> &'static Collider {
         Collider::cuboid(leaf.x, leaf.y, leaf.z)
     });
     &LEAF
+}
+
+/// The collider of a shut end door: as big as its gangway's passage.
+pub(super) fn end_door_collider() -> &'static Collider {
+    static END_DOOR: LazyLock<Collider> = LazyLock::new(|| {
+        let size = layout().passage(0).size;
+        Collider::cuboid(size.x, size.y, size.z)
+    });
+    &END_DOOR
 }
 
 /// A leaf as big as a player aiming at it to use it needs it.

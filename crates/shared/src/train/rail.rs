@@ -138,6 +138,21 @@ pub fn rolled(rails: &[Stretch], middle: RailPlace, cars: u8, by: f32) -> Option
     (travel(rails, next, leading).1 < 1e-4).then_some(next)
 }
 
+/// The place `by` meters further along the track from `place`, if the track goes on that far.
+pub fn reached(rails: &[Stretch], place: RailPlace, by: f32) -> Option<RailPlace> {
+    let (place, short) = travel(rails, place, by);
+    (short < 1e-4).then_some(place)
+}
+
+/// Whether a train of `cars` cars whose middle is at `middle` stands whole on the track: both its
+/// couplers on it.
+pub fn fits(rails: &[Stretch], middle: RailPlace, cars: u8) -> bool {
+    let half = f32::from(cars) * car::LENGTH / 2.0;
+    [half, -half]
+        .into_iter()
+        .all(|by| travel(rails, middle, by).1 < 1e-4)
+}
+
 /// Where a car whose middle is at `middle` on the track stands: between its bogies' pivots, half
 /// [`car::BOGIES`] ahead and behind, on the rail tops, turned from the rear one to the front one.
 pub fn car_place(rails: &[Stretch], middle: RailPlace) -> CarPlace {

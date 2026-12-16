@@ -557,6 +557,42 @@ def main():
         ),
         peak=0.55,
     )
+    # A train arriving brakes hard: steel squealing on steel, wavering, over the hiss of the brake
+    # blocks, fading as it slows down.
+    write(
+        "train_brakes.wav",
+        reverb(
+            mix(
+                voice(1480, 1320, 3.6, [1.0, 0.35, 0.2], attack=0.3, vibrato=(7, 0.02)),
+                voice(2210, 2050, 3.6, [0.6, 0.2], attack=0.5, vibrato=(5, 0.015)),
+                noise(3.8, None, 0.35, 0.6, seed=60),
+                noise(3.8, None, 0.3, 0.95, seed=61),
+            ),
+            0.3,
+            seconds=1.0,
+        ),
+        peak=0.5,
+    )
+    # Two cars coupling: the heavy thump of the buffers, the ring of their steel, then the latch
+    # dropping home.
+    write(
+        "train_coupling.wav",
+        reverb(
+            mix(
+                sweep(70, 35, 0.6, decay=0.18, amplitude=1.0, shape=0.5),
+                noise(0.4, 0.08, 1.0, 0.85, seed=62),
+                sweep(310, 305, 1.2, decay=0.35, amplitude=0.5),
+                sweep(780, 770, 0.9, decay=0.22, amplitude=0.35),
+                sweep(1430, 1420, 0.6, decay=0.12, amplitude=0.25),
+                noise(0.03, 0.006, 0.9, 0.3, seed=63),
+                sweep(520, 515, 0.4, decay=0.08, amplitude=0.5),
+                offsets=[0.0, 0.0, 0.0, 0.0, 0.0, 0.45, 0.45],
+            ),
+            0.35,
+            seconds=1.2,
+        ),
+        peak=0.9,
+    )
     write("rain.wav", rain(12.0), peak=0.5)
     write("wind.wav", wind(12.0), peak=0.4)
 

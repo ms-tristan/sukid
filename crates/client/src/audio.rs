@@ -136,10 +136,14 @@ pub(crate) enum SoundEffect {
     DoorHeavy,
     /// A pane of glass broke.
     GlassBreak,
+    /// A train arriving braked hard.
+    Brakes,
+    /// Two trains coupled.
+    Coupling,
 }
 
 impl SoundEffect {
-    const ALL: [Self; 37] = [
+    const ALL: [Self; 39] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -177,6 +181,8 @@ impl SoundEffect {
         Self::DoorRattle,
         Self::DoorHeavy,
         Self::GlassBreak,
+        Self::Brakes,
+        Self::Coupling,
     ];
 
     /// The sound file, relative to the `assets` folder.
@@ -219,6 +225,8 @@ impl SoundEffect {
             Self::DoorRattle => "sounds/door_rattle.wav",
             Self::DoorHeavy => "sounds/door_heavy.wav",
             Self::GlassBreak => "sounds/glass_break.wav",
+            Self::Brakes => "sounds/train_brakes.wav",
+            Self::Coupling => "sounds/train_coupling.wav",
         }
     }
 
@@ -257,7 +265,9 @@ impl SoundEffect {
             | Self::DoorClose
             | Self::DoorRattle
             | Self::DoorHeavy
-            | Self::GlassBreak => SoundCategory::Effects,
+            | Self::GlassBreak
+            | Self::Brakes
+            | Self::Coupling => SoundCategory::Effects,
         }
     }
 }

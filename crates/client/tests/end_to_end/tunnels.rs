@@ -1,5 +1,6 @@
 //! The tunnels: a map made of tunnel modules reaches the clients whole, they rebuild the same
-//! rails and openings as the server, and a player walks along a tunnel between its walls.
+//! rails and openings as the server, a player walks along a tunnel between its walls, and wakes in
+//! a train of its own on a network.
 
 use bevy::prelude::*;
 use core::time::Duration;
@@ -8,6 +9,8 @@ use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::HALF_WIDTH;
 use sukid_shared::city::tunnel::network::{NetworkParams, generate};
 use sukid_shared::map::Map;
+use sukid_shared::protocol::FramePosition;
+use sukid_shared::train::{Car, CarPlace};
 
 use crate::harness::Harness;
 
@@ -31,8 +34,10 @@ fn clients_rebuild_the_tunnels_and_players_walk_them() {
     assert_eq!(rails, harness.arena().rails());
     assert_eq!(portals, harness.arena().portals());
 
-    // A player walks down the first tunnel, along its track, on its floor, between its walls.
-    let (_, start) = harness.server_player(peer).unwrap();
+    // From the spawn point, a player walks down the first tunnel, along its track, on its floor,
+    // between its walls.
+    let start = harness.arena().spawn_points().next().unwrap();
+    harness.teleport(a, peer, start);
     harness.set_input(a, Vec2::X);
     harness.run_for(Duration::from_secs(2));
     harness.set_input(a, Vec2::ZERO);
@@ -67,10 +72,17 @@ fn clients_rebuild_a_network_grown_from_a_seed() {
     assert_eq!(client.rails(), harness.arena().rails());
     assert_eq!(client.portals(), harness.arena().portals());
 
-    // The player appears in the first station, beside its track, on the tunnel's floor.
-    let (_, start) = harness.server_player(peer).unwrap();
-    assert!(
-        start.y.abs() < 0.05 && start.z.abs() < HALF_WIDTH,
-        "{start}"
-    );
+    // The player wakes standing in a car of its own, on the track.
+    let car = harness
+        .player::<FramePosition>(None, peer)
+        .and_then(|frame| frame.car)
+        .expect("the player wakes in a car");
+    let (_, feet) = harness.server_player(peer).unwrap();
+    let world = harness.server.world_mut();
+    let mut cars = world.query::<(&Car, &CarPlace)>();
+    let (_, place) = cars
+        .iter(world)
+        .find(|(other, _)| **other == car)
+        .expect("its car stands on the track");
+    assert!(place.holds(feet + Vec3::Y * 0.5), "{feet} not in {place:?}");
 }

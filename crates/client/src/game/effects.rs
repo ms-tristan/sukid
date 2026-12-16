@@ -447,6 +447,23 @@ impl Effects<'_, '_> {
         }
     }
 
+    /// `count` sparks thrown out of `at`, steel grinding on steel: under a braking train's wheels,
+    /// between two cars coupling.
+    pub fn sparks(&mut self, at: Vec3, count: usize) {
+        for _ in 0..count {
+            let velocity = self.scatter(Vec3::Y, 1.2) * self.rng().range(2.0, 5.0);
+            let lifetime = self.rng().range(0.15, 0.35);
+            self.spawn_sprite(
+                at,
+                Sprite {
+                    velocity,
+                    acceleration: Vec3::NEG_Y * GRAVITY,
+                    ..Sprite::new(Look::Spark, (0.05, 0.03), lifetime)
+                },
+            );
+        }
+    }
+
     /// A tongue of fire out of a burning wreck whose middle is `at`, as big as `strength` (1 when
     /// the fire starts), and now and then soot rising from it.
     pub fn flame(&mut self, at: Vec3, strength: f32) {

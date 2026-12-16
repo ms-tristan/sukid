@@ -8,7 +8,9 @@
 //!
 //! Its doors slide, a side at a time ([`CarDoors`]): the server opens and closes them for the
 //! players who use them, and the leaves' places are a pure function of how far they're open, which
-//! both sides compute alike.
+//! both sides compute alike. Its end doors open onto the gangway to the next car while one is
+//! coupled there, and only then: a player walks from car to car of a moving train, never out of
+//! it.
 //!
 //! A car stands on the rails by its two bogies, [`car::BOGIES`] apart (see [`rail`]): its middle
 //! between their pivots, turned from the rear one to the front one. The server moves trains along
@@ -23,7 +25,7 @@ pub mod motion;
 pub mod rail;
 
 pub use layout::{
-    CarDoorway, CarLamp, CarLayout, FILE as LAYOUT_FILE, Mount, MountKind, Side, layout,
+    CarDoorway, CarLamp, CarLayout, FILE as LAYOUT_FILE, Gangway, Mount, MountKind, Side, layout,
 };
 
 use avian3d::prelude::Collider;
@@ -43,6 +45,9 @@ pub const SHUT: f32 = 0.02;
 /// How much further than its leaves a door reaches whoever aims at it to use it, in meters: aiming
 /// at its edge is enough, as with a door of the city.
 const USE_MARGIN: f32 = 0.1;
+/// How far past its coupler's face a car's gangway still holds who walks through it, in meters:
+/// on the tightest bend, two coupled cars' faces stand 0.17 m apart there.
+const GANGWAY_OVERLAP: f32 = 0.25;
 
 /// A car of a train: which train, and its place in it from the front (0).
 #[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Reflect)]
@@ -105,11 +110,18 @@ impl CarPlace {
     }
 }
 
-/// Whether `local`, a point of a car's frame, is inside its body. A player whose middle is in
-/// there rides the car.
+/// Whether `local`, a point of a car's frame, is inside its body, its gangways out to its
+/// couplers' faces included. A player whose middle is in there rides the car: walking through a
+/// gangway, it rides the next car as soon as it leaves this one.
 pub fn inside(local: Vec3) -> bool {
-    let (low, high) = layout().inside;
-    local.cmpge(low).all() && local.cmple(high).all()
+    let within = |(low, high): (Vec3, Vec3)| local.cmpge(low).all() && local.cmple(high).all();
+    let layout = layout();
+    within(layout.inside)
+        || (0..2).any(|end| {
+            let passage = layout.passage(end);
+            let half = passage.size / 2.0 + Vec3::X * GANGWAY_OVERLAP;
+            within((passage.center - half, passage.center + half))
+        })
 }
 
 /// The world as a player in a car sees it, in the car's frame: nothing but the car's own
@@ -122,21 +134,34 @@ pub fn interior() -> &'static Arena {
 }
 
 /// How far a car's doors are open, from 0 (shut) to 1, on its left side then its right side (see
-/// [`Side`]): a side's doors open together, as a driver opens them.
+/// [`Side`]): a side's doors open together, as a driver opens them. And whether its end doors, at
+/// its rear then its front, are open: while another car is coupled there.
 #[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Reflect)]
-pub struct CarDoors(pub [f32; 2]);
+pub struct CarDoors {
+    pub sides: [f32; 2],
+    pub ends: [bool; 2],
+}
 
 impl Ease for CarDoors {
     fn interpolating_curve_unbounded(start: Self, end: Self) -> impl Curve<Self> {
-        FunctionCurve::new(Interval::EVERYWHERE, move |t| {
-            Self([0, 1].map(|i| start.0[i] + (end.0[i] - start.0[i]) * t))
+        FunctionCurve::new(Interval::EVERYWHERE, move |t| Self {
+            sides: [0, 1].map(|i| start.sides[i] + (end.sides[i] - start.sides[i]) * t),
+            ends: if t < 1.0 { start.ends } else { end.ends },
         })
     }
 }
 
 impl CarDoors {
+    /// Its side doors as open as `sides` says, its end doors shut.
+    pub const fn sides(sides: [f32; 2]) -> Self {
+        Self {
+            sides,
+            ends: [false; 2],
+        }
+    }
+
     pub fn side(&self, side: Side) -> f32 {
-        self.0[side as usize]
+        self.sides[side as usize]
     }
 
     /// The opening of `side`'s doors after `dt` seconds going towards `target`.
@@ -152,7 +177,7 @@ impl CarDoors {
 }
 
 /// Everything of a car that stops a body, a shot or a prop, in the world: its walls, its floor,
-/// its roof, and its doors' leaves as open as `doors` says. Their colliders live as long as the
+/// its roof, its doors' leaves as open as `doors` says, and its end doors that are shut. Their colliders live as long as the
 /// program: any shorter lifetime will do.
 pub fn obstacles<'b>(
     place: CarPlace,
@@ -179,7 +204,14 @@ pub fn obstacles<'b>(
                 orientation: rotation,
             })
     });
-    walls.chain(leaves)
+    let ends = (0..2)
+        .filter(move |&end| !doors.ends[end])
+        .map(move |end| Obstacle {
+            collider: layout::end_door_collider(),
+            position: place.to_world(layout.passage(end).center),
+            orientation: rotation,
+        });
+    walls.chain(leaves).chain(ends)
 }
 
 /// The cars near `feet` that stop a body there, as obstacles of its movement.

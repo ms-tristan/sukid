@@ -74,7 +74,9 @@ cats and zombies live in the city.
 - **Trains.** A metro car of the 1970s, stripped to a bare shell: players walk in and around it,
   open and shut its sliding doors a side at a time, and stand on its floor, level with the
   platforms. Each car is a reference frame of its own, coupled to the next at its couplers; a map
-  stands trains on its rails. Players pull a train by hand along the track, its front leading
+  stands trains on its rails, and every player wakes in a train of its own; a newcomer's arrives
+  through the tunnels, braking, and couples to the others' into one block, which players walk
+  through from car to car. Players pull a train by hand along the track, its front leading
   through the bends, and it stops at the middle of a platform; who rides it walks, runs, jumps and
   crouches in it as on the ground. See [Trains](#trains).
 - **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
@@ -433,7 +435,7 @@ A train is one or more **cars** (`crates/shared/src/train/`), each an entity of 
 front along its yaw) that everything of the car is laid out in. That layout,
 `crates/shared/trains/car.ron`, is written with the model by `tools/blender/fixtures/models/train.py`
 from the same calls: the walls, floor and roof that collide, the doorways, the lamps, the inner
-room, the couplers at both ends, and the marked places where parts go later (an engine, its
+room, the couplers at both ends, the gangway in each end wall, and the marked places where parts go later (an engine, its
 batteries, what a crew brings back). Its bogies and couplers are modelled in Sculta
 (`meshes/train_*.sculta`). The car fits the room the tunnels leave a train (`tunnel::car`): 20 m
 over its couplers, 3.1 m wide, its roof 4 m and its floor 1.1 m over the rails, level with a
@@ -456,11 +458,36 @@ it, one of them failing: the client puts them in the light every material reads,
 included (they aren't baked), with their coronas. Nothing reaches through its walls: no shot, no
 hand picking up or dragging what lies in a shut car.
 
+Each end wall has a gangway onto the next car: an opening 1.3 m wide, a floor plate and bellows out
+to the coupler's face. Its end door is shut while nothing is coupled there and open while a car is
+(`CarDoors::ends`, which the server sets for the cars of each block), so a player walks from car
+to car of a moving train but never out of its ends. A car holds whoever is in its gangway, a
+little past its coupler's face (two coupled cars' faces part by 0.17 m on the tightest bend), and
+a player leaving one car through it rides the next at once, without a tick in the world.
+
 A map stands a train with `Element::Train` (`ParkedTrain`: its middle on the track nearest where
 it is put, up to 4 m away, and from 1 to 4 cars); the server spawns its cars when the map loads,
 the editor shows them where they'll stand and says so when one is too far from any rail.
 `maps/tunnels.ron` has a train of two cars in its side station, and a network grown from a seed
 one at its first platform, a short walk from where players appear.
+
+**Waking.** A player who joins a map with track wakes standing in a train of its own: one bare
+car. If players are there already, it arrives to couple to their block (`trains::arrival`): it
+starts 120 m down the track behind it (ahead of it without room behind), on track no other train
+stands on, runs at 12 m/s and brakes at 1.2 m/s² to meet it at 0.4 m/s (`motion::arriving`), then
+couples and opens its doors; a block holds four trains at most, and one arrives at a time. An
+arrival that stops short (the end of the track, a train in the way that is full) or overruns
+(what it headed for left) arrives where it is. Otherwise the server stands it where it fits whole
+on the track, clear of the other trains and of the spawn points (the farthest from them of a few
+random places, `trains::free_place`). The newcomer sleeps while its car moves; once it stands
+still, the world comes slowly out of the dark as the car creaks. A braking arrival squeals and
+throws sparks under its wheels (a client sees it by how fast the car goes, faster than hands push
+one), and two cars coupling clank, throw sparks and shake the camera of whoever stands near (a
+client sees it by a car's front end door opening). A player who dies comes back in it, if it still stands;
+it goes when the player leaves, and whoever rides it is put back on the track, the trains coupled
+on either side of it staying apart where they stand (`trains::split`); a player who comes
+back wakes somewhere else, as everyone does when the map changes. Without track, or room on it, a
+player appears at a spawn point, and comes back there.
 
 **Moving.** A train's place is its middle on the track and a speed along it, which only the server
 knows (`train/motion.rs`); it stands its cars where that puts them, every tick, and clients
@@ -474,7 +501,10 @@ gets a car going slowly and a train of four hardly at all, and a train never goe
 alone it rolls on and slows down, unless it rolls within 3 m of a station's platform middle
 (`Arena::stops`): then it eases onto it and stops there. It never runs off the track: its leading
 coupler stops where the rail ends. At a junction it goes on along the first stretch listed; choosing is for later. A car's
-kinematic body moves by its velocity, so a crate on its floor rides along.
+kinematic body moves by its velocity, so a crate on its floor rides along. Coupled trains run as
+one block (`trains::Block`, its trains front first, each car keeping its name): pulled by a hand
+on any of its cars, as heavy as all of them, every car following the bends on its own. A train
+pulled into another stops at its coupler (`trains::bumps`); only an arriving one couples.
 
 **Riding.** A player in a car moves in the car's frame (`FramePosition`: the car it rides and its
 feet there, or no car and its feet in the world). The same `player::step` runs there
@@ -1021,13 +1051,14 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   swings it (`DoorSwing`, interpolated by every client like a prop) and counts the tries of a
   locked one (`DoorKnocks`). Where a leaf is follows from its doorway and its swing, so the owner's
   prediction collides with the door it sees; a moving door may be mispredicted, like a prop.
-- **Trains.** The server spawns one entity per car of every train the arena stands on its rails
-  (`Car`, its train and its place in it), places it (`CarPlace`, its frame) and slides its doors
-  (`CarDoors`), both interpolated by every client. Where its walls and leaves are follows from
+- **Trains.** The server spawns one entity per car of every train the arena stands on its rails,
+  and of every player's own (`Car`, its train and its place in it), places it (`CarPlace`, its frame) and slides its doors
+  (`CarDoors`, its end doors too), both interpolated by every client. Where its walls and leaves are follows from
   them and the car's layout, which both sides embed, so the owner's prediction collides with the
   car it sees. A train's motion is the server's alone: a player pulls it by grabbing a car as it
   grabs a prop (`Grabbed`, on the car), so it may be mispredicted against a moving one, like against
-  a moving prop.
+  a moving prop. A client may hear of a passenger before its car: the passenger waits for it,
+  and only the server puts a rider of a car gone back in the world.
 - **Explosions.** The server decides when a barrel goes off and what the blast does, and tells every
   client where it happened (`Explosion`, reliable but unordered, on its own channel) for them to
   show and hear it. The rest is replicated as usual: the barrel gone, props flying, health lost.

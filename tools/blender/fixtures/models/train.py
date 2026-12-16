@@ -13,6 +13,10 @@ platform. The bogies and the couplers are modelled in Sculta (`meshes/train_*.sc
 
 Its doors slide: each opening has two leaves (`train_door.glb`, drawn around its middle, its
 outer face along +z) riding outside the wall, which part along the car to open.
+
+Each end wall has a gangway: an opening onto the next car coupled there, a floor plate and
+bellows out to the coupler's face, where the next car's meet them. The game shuts it with two
+leaves while nothing is coupled there.
 """
 
 import math
@@ -40,6 +44,10 @@ DOOR_HEIGHT = 1.95
 LEAF_THICKNESS = 0.03
 # Where the leaves ride: their middle, just outside the side.
 LEAF_PLANE = HALF_WIDTH + 0.005 + LEAF_THICKNESS / 2
+
+# The gangway at each end: its opening, on the floor in the middle of the end wall.
+GANGWAY_WIDTH = 1.3
+GANGWAY_HEIGHT = 1.95
 
 # Its windows' sill and top, over the floor.
 SILL = FLOOR + 0.85
@@ -113,6 +121,7 @@ class Car:
                          f"side: {name}),")
         lines.append("    ],")
         lines.append(f"    leaf: {v((DOOR_WIDTH / 2, DOOR_HEIGHT, LEAF_THICKNESS))},")
+        lines.append(f"    gangway: (width: {r4(GANGWAY_WIDTH)!r}, height: {r4(GANGWAY_HEIGHT)!r}),")
         lines.append("    lamps: [")
         for at, intensity, range_, flicker in self.lamps:
             lines.append(f"        (at: {v(at)}, kind: Tube, intensity: {float(intensity)!r}, "
@@ -170,16 +179,25 @@ def side(c, s):
 
 
 def end(c, e):
-    """The end wall at the front (+1) or the rear (-1): a door to the next car, drawn shut (who
-    walks from one car to the next is for later), its coupler, its marker lamps."""
+    """The end wall at the front (+1) or the rear (-1): its gangway to the next car, its coupler,
+    its marker lamps."""
     x = e * (HALF_LENGTH - WALL / 2)
     out, in_ = ("east", "west") if e > 0 else ("west", "east")
-    c.block(BODY, (x, (FLOOR + CANT) / 2, 0.0), (WALL, CANT - FLOOR, 2 * HALF_WIDTH),
-            mats={out: BODY, in_: INSIDE})
-    for face in (1, -1):
-        fx = x + face * (WALL / 2 + 0.01)
-        c.box("metal_grey", (fx, FLOOR + 0.95, 0.0), (0.02, 1.9, 0.75))
-        c.box("glass", (fx + face * 0.012, FLOOR + 1.45, 0.0), (0.01, 0.6, 0.45))
+    mats = {out: BODY, in_: INSIDE}
+    top = FLOOR + GANGWAY_HEIGHT
+    # The wall either side of the opening, and over it.
+    post = HALF_WIDTH - GANGWAY_WIDTH / 2
+    for s in (-1, 1):
+        c.block(BODY, (x, (FLOOR + CANT) / 2, s * (GANGWAY_WIDTH / 2 + post / 2)),
+                (WALL, CANT - FLOOR, post), mats=mats)
+    c.block(BODY, (x, (top + CANT) / 2, 0.0), (WALL, CANT - top, GANGWAY_WIDTH), mats=mats)
+    # The gangway out to the coupler's face: a floor plate, and bellows on its sides and over it.
+    reach, middle = COUPLER - HALF_LENGTH, e * (HALF_LENGTH + COUPLER) / 2
+    c.block("metal_grey", (middle, FLOOR - 0.05, 0.0), (reach, 0.1, GANGWAY_WIDTH + 2 * WALL))
+    for s in (-1, 1):
+        c.block("rubber", (middle, (FLOOR + top) / 2, s * (GANGWAY_WIDTH + WALL) / 2),
+                (reach, GANGWAY_HEIGHT, WALL))
+    c.block("rubber", (middle, top + WALL / 2, 0.0), (reach, WALL, GANGWAY_WIDTH + 2 * WALL))
     # The end of the underframe and the marker lamps either side, red behind, white in front.
     c.box("metal_red", (e * (HALF_LENGTH + 0.015), FLOOR - 0.2, 0.0), (0.03, 0.4, 2 * HALF_WIDTH - 0.1))
     for z in (-1.1, 1.1):
