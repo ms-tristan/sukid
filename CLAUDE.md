@@ -142,7 +142,14 @@ README).
   train standing still, which only moves with every door shut. A map stands trains with
   `Element::Train`, snapped to the nearest rail. A train's motion is the server's
   (`train/motion.rs`): players pull it by hand, grabbing a car as they grab a prop (`grabs.rs`
-  starts the grab, `trains.rs` pulls); stations' platform middles are `Arena::stops`.
+  starts the grab, `trains.rs` pulls); stations' platform middles are `Arena::stops`. Every player
+wakes in a one-car train of its own (`trains::wake_in_trains`), placed clear of other trains and
+of spawn points, comes back in after a death (`OwnTrain`), taken away when it leaves; its id counts
+down from `u16::MAX`, the map's up from 0. A newcomer's train arrives to couple to the players'
+block (`trains::arrival`); coupled trains run as one `Block`, their cars keeping their names
+(passengers know them by them). A car's end doors (`CarDoors::ends`) are open only onto a car
+coupled there, so nobody steps out of a moving train; a player crossing a gangway rides the next
+car at once (`player::move_players`).
 - **Players move in their frame.** `FramePosition` (the car ridden and the feet in it, or the world)
   is what the owner predicts and rollbacks compare, and what players are drawn from; `Position`
   stays in the world for every other rule and never triggers a rollback. Anything on the server

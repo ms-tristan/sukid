@@ -166,10 +166,17 @@ fn move_players(
         if life.is_some_and(|life| !life.is_alive()) {
             continue;
         }
-        // A car gone (the map changed) leaves its passengers where they were.
-        let ride = frame
-            .car
-            .and_then(|car| cars.iter().find(|(other, ..)| **other == car));
+        let ride = match frame.car {
+            Some(car) => {
+                // Not seen yet, as a client hears of a passenger before its car: it waits for it.
+                // The server puts back in the world whoever rides a car gone.
+                let Some(ride) = cars.iter().find(|(other, ..)| **other == car) else {
+                    continue;
+                };
+                Some(ride)
+            }
+            None => None,
+        };
         let state = PlayerState {
             position: ride.map_or(*position, |_| Position(frame.feet)),
             heading: *heading,
@@ -194,11 +201,32 @@ fn move_players(
                     step_aboard(input.0, state, place, *car_doors, props.iter().copied(), dt);
                 let world = place.to_world(next.position.0);
                 if next.traversal == Traversal::Free && !train::inside(next.position.0 + MIDDLE) {
-                    let next = PlayerState {
-                        horizontal_velocity: turned(next.horizontal_velocity, place.rotation()),
-                        ..next
-                    };
-                    (next, FramePosition::world(world), world)
+                    let velocity = turned(next.horizontal_velocity, place.rotation());
+                    // Through a gangway, straight into the next car: never a tick in the world,
+                    // which a moving train would leave behind.
+                    let next_car = cars
+                        .iter()
+                        .find(|(other, place, _)| **other != car && place.holds(world + MIDDLE));
+                    match next_car {
+                        Some((&other, place, _)) => {
+                            let next = PlayerState {
+                                horizontal_velocity: turned(velocity, place.rotation().inverse()),
+                                ..next
+                            };
+                            let frame = FramePosition {
+                                car: Some(other),
+                                feet: place.to_local(world),
+                            };
+                            (next, frame, world)
+                        }
+                        None => {
+                            let next = PlayerState {
+                                horizontal_velocity: velocity,
+                                ..next
+                            };
+                            (next, FramePosition::world(world), world)
+                        }
+                    }
                 } else {
                     let frame = FramePosition {
                         car: Some(car),

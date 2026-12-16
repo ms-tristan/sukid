@@ -190,8 +190,18 @@ impl Harness {
         }
     }
 
-    pub(crate) fn run_until(&mut self, what: &str, mut condition: impl FnMut(&mut Self) -> bool) {
-        let deadline = Instant::now() + TIMEOUT;
+    pub(crate) fn run_until(&mut self, what: &str, condition: impl FnMut(&mut Self) -> bool) {
+        self.run_until_within(TIMEOUT, what, condition);
+    }
+
+    /// As [`Self::run_until`], for what takes longer than its usual timeout.
+    pub(crate) fn run_until_within(
+        &mut self,
+        timeout: Duration,
+        what: &str,
+        mut condition: impl FnMut(&mut Self) -> bool,
+    ) {
+        let deadline = Instant::now() + timeout;
         while !condition(self) {
             assert!(Instant::now() < deadline, "timed out waiting for: {what}");
             self.update();
@@ -290,12 +300,11 @@ impl Harness {
     pub(crate) fn teleport(&mut self, client: usize, peer: PeerId, position: Vec3) {
         let position = position.with_y(self.arena().ground(position));
         let (entity, _) = self.server_player(peer).unwrap();
+        // Out of the car it rides, if any.
         self.server
             .world_mut()
             .entity_mut(entity)
-            .get_mut::<Position>()
-            .unwrap()
-            .0 = position;
+            .insert((Position(position), FramePosition::world(position)));
         // Where it shows it: a correction eases the jump there.
         self.run_until("the client to show its player there", |h| {
             h.player::<FramePosition>(Some(client), peer)

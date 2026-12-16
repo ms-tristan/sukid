@@ -7,6 +7,9 @@
 //! rolls hard, so a player gets a short train going slowly, and a long one hardly at all alone.
 //! Left alone, it slows down, unless it rolls into a station: then it eases onto the middle of the
 //! platform, and stops there.
+//!
+//! A newcomer's train arrives by itself, through the tunnels, to couple to the trains of the
+//! players it joins: fast, then braking to meet them gently (see [`arriving`]).
 
 use super::rail::{self, RailPlace};
 use crate::city::tunnel::{Stretch, heading};
@@ -24,6 +27,21 @@ pub const STOP_REACH: f32 = 3.0;
 const STOP_EASE: f32 = 1.5;
 /// A train this near a platform's middle is there, in meters.
 const STOPPED: f32 = 0.005;
+
+/// How fast a newcomer's train arrives, in meters per second...
+pub const ARRIVAL_SPEED: f32 = 12.0;
+/// ...how hard it brakes before the trains it couples to, in meters per second squared...
+pub const BRAKING: f32 = 1.2;
+/// ...and how fast it meets them, in meters per second.
+pub const COUPLING_SPEED: f32 = 0.4;
+
+/// How fast a train arriving to couple goes `left` meters short of the trains it couples to: at
+/// full speed, then braking in time to meet them at [`COUPLING_SPEED`].
+pub fn arriving(left: f32) -> f32 {
+    (2.0 * BRAKING * left.max(0.0))
+        .sqrt()
+        .clamp(COUPLING_SPEED, ARRIVAL_SPEED)
+}
 
 /// Where a train is on the track and how fast it goes along it, in meters per second (positive
 /// towards its front).

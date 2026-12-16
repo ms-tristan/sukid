@@ -30,7 +30,7 @@ fn the_car_fits_the_room_the_tunnels_leave_it() {
     assert!(layout.min.y >= 0.0);
     assert!((layout.floor() - car::FLOOR).abs() < 1e-3);
     // Everything that stops a body is within the room too, its leaves riding outside its sides.
-    for obstacle in obstacles(CarPlace::default(), CarDoors([1.0, 1.0])) {
+    for obstacle in obstacles(CarPlace::default(), CarDoors::sides([1.0, 1.0])) {
         let half_size = obstacle.collider.shape().as_cuboid().unwrap().half_extents;
         let (low, high) = (obstacle.position - half_size, obstacle.position + half_size);
         assert!(
@@ -103,7 +103,7 @@ fn doors_slide_open_in_their_time_without_overshooting() {
     let mut doors = CarDoors::default();
     let mut ticks = 0_usize;
     while doors.side(Side::Right) < 1.0 {
-        doors.0[Side::Right as usize] = doors.slid(Side::Right, 1.0, DT);
+        doors.sides[Side::Right as usize] = doors.slid(Side::Right, 1.0, DT);
         ticks += 1;
         assert!(doors.side(Side::Right) <= 1.0);
     }
@@ -252,7 +252,7 @@ fn players_step_in_through_open_doors_only() {
         stopped.position
     );
 
-    let open = [(place, CarDoors([0.0, 1.0]))];
+    let open = [(place, CarDoors::sides([0.0, 1.0]))];
     let inside = walk(&arena, &open, on_platform, into_car, 128);
     assert!(
         place.holds(inside.position.0 + Vec3::Y),
@@ -333,7 +333,7 @@ fn shots_stop_at_its_walls_and_go_through_open_doors() {
     assert!((shut - (5.0 - door.at.z.abs() - layout().leaf.z / 2.0)).abs() < 1e-3);
     // Open on its side, it goes through the doorway and meets the far side's shut doors.
     let mut doors = CarDoors::default();
-    doors.0[door.side as usize] = 1.0;
+    doors.sides[door.side as usize] = 1.0;
     let open = cast(place, doors, origin, towards, 20.0).unwrap();
     assert!(open > 5.0 + 1.0, "{open}");
     let (_, hit) = nearest([((), &place, &doors)], origin, towards, 20.0).unwrap();
@@ -579,4 +579,172 @@ fn a_passenger_walks_alike_wherever_its_car_is() {
     let end = still.last().unwrap();
     assert!(end.x > 3.0 && inside(*end + Vec3::Y), "{end}");
     assert!((end.y - layout().floor()).abs() < 1e-3);
+}
+
+#[test]
+fn a_car_stood_mid_tunnel_lets_its_players_out_and_back_in() {
+    // Where a player's own train may wake it: a tunnel, no platform; its right doors open.
+    let mut map = Map::empty(Vec2::new(100.0, 40.0));
+    map.elements.push(Element::Module(Module {
+        kind: ModuleKind::StraightLong,
+        at: Vec2::ZERO,
+        height: 0.0,
+        yaw: 0.0,
+    }));
+    let arena = Arena::new(&map);
+    let place = rail::car_place(
+        arena.rails(),
+        RailPlace {
+            stretch: 0,
+            along: 20.0,
+        },
+    );
+    let door = layout()
+        .doors
+        .iter()
+        .find(|door| door.side == Side::Right)
+        .copied()
+        .unwrap();
+    let open = [(place, CarDoors::sides([0.0, 1.0]))];
+    let in_car = PlayerState {
+        position: Position(place.to_world(Vec3::new(door.at.x, layout().floor(), 0.0))),
+        ..default()
+    };
+
+    // Out through the doorway, it drops onto the tunnel's floor, between the car and the wall.
+    let out = walk(&arena, &open, in_car, Vec2::Y, 128);
+    assert!(!place.holds(out.position.0 + Vec3::Y * 0.5), "{out:?}");
+    assert!(out.is_grounded() && out.position.y.abs() < 0.05, "{out:?}");
+    assert!(
+        out.position.z < tunnel::HALF_WIDTH - player::RADIUS + 0.05,
+        "{out:?}"
+    );
+    // It walks along the car, beside it.
+    let along = walk(&arena, &open, out, Vec2::X, 64);
+    assert!(along.position.x > out.position.x + 2.0, "{along:?}");
+    // Back at the doorway, it climbs in, onto the car's floor.
+    let mut back = out;
+    let jump = PlayerInput::new(Vec2::NEG_Y, Actions::JUMP);
+    for _ in 0..96 {
+        let obstacles: Vec<_> = blocking_cars(
+            open.iter().map(|(place, doors)| (place, doors)),
+            back.position.0,
+        )
+        .collect();
+        back = step(jump, back, &arena, obstacles.iter().copied(), DT);
+    }
+    let back = walk(&arena, &open, back, Vec2::ZERO, 64);
+    assert!(place.holds(back.position.0 + Vec3::Y * 0.5), "{back:?}");
+    assert!((back.position.y - PLATFORM_HEIGHT).abs() < 0.05, "{back:?}");
+}
+
+#[test]
+fn players_walk_through_a_gangway_into_the_next_car_even_on_the_tightest_bend() {
+    // The tightest bend of the modules, long enough for two cars.
+    let radius = ModuleKind::ALL
+        .iter()
+        .flat_map(|&kind| {
+            let mut map = Map::empty(Vec2::splat(400.0));
+            map.elements.push(Element::Module(Module {
+                kind,
+                at: Vec2::ZERO,
+                height: 0.0,
+                yaw: 0.0,
+            }));
+            Arena::new(&map).rails().to_vec()
+        })
+        .filter(|stretch| !stretch.is_straight())
+        .map(|stretch| stretch.length / stretch.bend.abs())
+        .fold(f32::INFINITY, f32::min);
+    assert!(radius.is_finite());
+    let rails = [Stretch {
+        start: Vec3::ZERO,
+        yaw: 0.0,
+        length: 60.0,
+        bend: 60.0 / radius,
+    }];
+    let cars = rail::train_places(
+        &rails,
+        RailPlace {
+            stretch: 0,
+            along: 30.0,
+        },
+        2,
+    );
+    let (front, rear) = (cars[0], cars[1]);
+    let coupled = |ends| CarDoors { ends, ..default() };
+
+    // From the rear car to the front one: it never leaves one without being in the other.
+    let middle = Vec3::Y * 0.5;
+    let (mut place, mut doors) = (rear, coupled([false, true]));
+    let mut state = PlayerState {
+        position: Position(Vec3::new(6.0, layout().floor(), 0.0)),
+        ..default()
+    };
+    let mut crossed = false;
+    for _ in 0..256 {
+        let input = PlayerInput::new(Vec2::X, Actions::NONE);
+        state = crate::player::step_aboard(input, state, &place, doors, core::iter::empty(), DT);
+        if inside(state.position.0 + middle) {
+            continue;
+        }
+        let world = place.to_world(state.position.0);
+        assert!(
+            !crossed && front.holds(world + middle),
+            "out of the train at {world}"
+        );
+        state.position = Position(front.to_local(world));
+        (place, doors, crossed) = (front, coupled([true, false]), true);
+    }
+    assert!(crossed);
+    assert!(state.position.x > -6.0 && state.is_grounded(), "{state:?}");
+    assert!(
+        (state.position.y - layout().floor()).abs() < 1e-3,
+        "{state:?}"
+    );
+
+    // At the end of a train, its end door is shut.
+    let mut state = PlayerState {
+        position: Position(Vec3::new(6.0, layout().floor(), 0.0)),
+        ..default()
+    };
+    for _ in 0..256 {
+        let input = PlayerInput::new(Vec2::X, Actions::NONE);
+        state = crate::player::step_aboard(
+            input,
+            state,
+            &front,
+            coupled([true, false]),
+            core::iter::empty(),
+            DT,
+        );
+    }
+    assert!(inside(state.position.0 + middle), "{state:?}");
+    assert!(state.position.x < layout().inside.1.x, "{state:?}");
+}
+
+#[test]
+fn an_end_door_shutting_on_a_player_in_its_gangway_lets_it_back_in() {
+    // The car coupled there left: its end door shuts around whoever stood in the gangway.
+    let mut state = PlayerState {
+        position: Position(Vec3::new(9.8, layout().floor(), 0.0)),
+        ..default()
+    };
+    for _ in 0..128 {
+        let input = PlayerInput::new(Vec2::NEG_X, Actions::NONE);
+        let place = CarPlace::default();
+        state = crate::player::step_aboard(
+            input,
+            state,
+            &place,
+            CarDoors::default(),
+            core::iter::empty(),
+            DT,
+        );
+    }
+    assert!(state.position.x < layout().inside.1.x - 1.0, "{state:?}");
+    assert!(
+        (state.position.y - layout().floor()).abs() < 1e-3,
+        "{state:?}"
+    );
 }

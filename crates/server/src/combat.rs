@@ -20,6 +20,7 @@ use crate::explosions::{self, Detonate, Wear, in_the_open};
 use crate::items::{hit_impulse, scatter_items};
 use crate::players::{Motion, PlayerActionSystems, spawn_point};
 use crate::ragdolls::Fallen;
+use crate::trains::{self, OwnTrain};
 use avian3d::prelude::{
     Collider, ComputedMass, Forces, LinearVelocity, Sleeping, WriteRigidBodyForces,
 };
@@ -47,7 +48,7 @@ use sukid_shared::protocol::{
     PlayerInput, Position, Stance, Traversal, VerticalVelocity,
 };
 use sukid_shared::ragdoll::{Corpse, Remains, Skeleton};
-use sukid_shared::train::{self, CarDoors, CarPlace};
+use sukid_shared::train::{self, Car, CarDoors, CarPlace};
 
 /// How far back the server looks for where a shooter saw its target, in ticks (250 ms). A client
 /// reports its own delay: this bounds what a modified one can claim.
@@ -635,14 +636,16 @@ fn kill(
     }
 }
 
-/// The dead come back, as new, at a spawn point, once they've waited and pressed Jump: they take
-/// their time to see what killed them. On the button's release, or the press would also jump at
-/// the spawn point (holding it jumps, see `JumpTiming`).
+/// The dead come back, as new, in their own train if it still stands, or else at a spawn point,
+/// once they've waited and pressed Jump: they take their time to see what killed them. On the
+/// button's release, or the press would also jump where they come back (holding it jumps, see
+/// `JumpTiming`).
 fn respawn(
     timeline: Res<LocalTimeline>,
     arena: Res<Arena>,
+    cars: Query<(&Car, &CarPlace)>,
     mut players: Query<(
-        &PlayerId,
+        (&PlayerId, Option<&OwnTrain>),
         &ActionState<PlayerInput>,
         &mut Life,
         &mut Health,
@@ -660,7 +663,7 @@ fn respawn(
     )>,
 ) {
     for (
-        id,
+        (id, own),
         input,
         mut life,
         mut health,
@@ -683,13 +686,27 @@ fn respawn(
         if timeline.tick() - death.respawn_tick() < 0 || !released {
             continue;
         }
-        // Not always the same spawn point.
-        let spawn = spawn_point(&arena, id.0.to_bits().wrapping_add(u64::from(death.corpse)));
+        let berth = own.and_then(|own| cars.iter().find(|(car, _)| **car == own.0));
+        let (spawn, next) = match berth {
+            Some((&car, place)) => {
+                let feet = trains::berth();
+                let next = FramePosition {
+                    car: Some(car),
+                    feet,
+                };
+                (place.to_world(feet), next)
+            }
+            None => {
+                // Not always the same spawn point; out of the car it died in, if any.
+                let spawn =
+                    spawn_point(&arena, id.0.to_bits().wrapping_add(u64::from(death.corpse)));
+                (spawn, FramePosition::world(spawn))
+            }
+        };
         *life = Life::Alive;
         *health = Health::full();
         position.0 = spawn;
-        // Out of the car it died in, if any.
-        *frame = FramePosition::world(spawn);
+        *frame = next;
         // Standing still: neither a fall, a slide nor a climb goes on from where it died.
         vertical_velocity.0 = 0.0;
         horizontal_velocity.0 = Vec2::ZERO;
