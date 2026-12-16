@@ -8,9 +8,9 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
 - `crates/shared` (`sukid_shared`): everything both sides must agree on: protocol, movement
   rules (`player::step`, with `jump`, `slide` and `climb`), props, items (guns, rounds, reloads),
   inventory, supplies (`pickups`), explosions, creatures (`npc`), ragdoll skeletons, doors, glass,
-  vehicles, the map (`map`, files in `maps/`) and its `arena`, the fixtures' layouts and parts
-  (`fixtures/`), the metro's tunnel modules (`city/tunnel`, files in `tunnels/`), auth wire
-  format, constants.
+  vehicles, trains (`train`, the car's layout in `trains/`), the map (`map`, files in `maps/`) and
+  its `arena`, the fixtures' layouts and parts (`fixtures/`), the metro's tunnel modules
+  (`city/tunnel`, files in `tunnels/`), auth wire format, constants.
 - `crates/server` (`sukid_server`): headless authoritative server. Library + small `main.rs`.
 - `crates/client` (`sukid_client`): game client (menus, rendering, audio, HUD). Library + small
   `main.rs`. `ClientNetworkPlugin` runs headless, which the end-to-end test uses.
@@ -35,7 +35,7 @@ cargo run -p sukid_shared --example break_apart -- <map> [kinds]      # fixtures
 cargo run -p sukid_shared --example tunnel_modules [-- map]  # lays out the tunnel modules, maps/tunnels.ron
 cargo run -p sukid_shared --example tunnel_network -- <seed> <dir>  # a network from a seed: SVG + map
 cargo run -p sukid_server -- --seed 42                       # grows a network at startup instead of a map
-blender -b --factory-startup --python tools/blender/fixtures/build.py [-- names]  # fixtures
+blender -b --factory-startup --python tools/blender/fixtures/build.py [-- names]  # fixtures, train_car
 cargo test --workspace                        # unit + end-to-end (real sockets on localhost)
 cargo test -p sukid_client --test end_to_end  # end-to-end only
 cargo clippy --workspace --all-targets -- -D warnings
@@ -132,6 +132,23 @@ README).
   where it overlaps nothing and leaves room for a dead end at each exit. `network/tests.rs` pins
   three seeds' fingerprints: a changed module or rule changes them; look at the networks
   (`--example tunnel_network`) before writing the new ones.
+- **Trains are cars, each a reference frame** (`shared/src/train/`): a car's colliders, doors,
+  lamps, couplers and mounts are laid out in its own frame (`CarPlace`) in `trains/car.ron`, which
+  `tools/blender/fixtures/models/train.py` writes with its model (rebuild both; a test keeps it in
+  `tunnel::car`'s room, and the file is part of `PROTOCOL_ID`). Nothing of a car is baked into the
+  city: it is an obstacle of movement (`blocking_cars`) for players and creatures, a kinematic body
+  for props, and stops shots in `combat.rs`; anything that collides with the world must meet it
+  too. Its doors (`CarDoors`) are the server's, used with the pick-up press, and only open on a
+  train standing still, which only moves with every door shut. A map stands trains with
+  `Element::Train`, snapped to the nearest rail. A train's motion is the server's
+  (`train/motion.rs`): players pull it by hand, grabbing a car as they grab a prop (`grabs.rs`
+  starts the grab, `trains.rs` pulls); stations' platform middles are `Arena::stops`.
+- **Players move in their frame.** `FramePosition` (the car ridden and the feet in it, or the world)
+  is what the owner predicts and rollbacks compare, and what players are drawn from; `Position`
+  stays in the world for every other rule and never triggers a rollback. Anything on the server
+  that moves a player into another frame (a respawn) writes `FramePosition` too; writing
+  `Position` alone is enough on foot. A passenger's input direction is in its car's frame, its aim
+  in the world.
 - **Doors** are server entities (`server/doors.rs`) indexed by the arena's doorways; they're
   obstacles of every body's movement (players and creatures) and stop shots. Using one is the
   pick-up press (`doors::used`; nearest of an item and a door wins). Locked doors never swing; a

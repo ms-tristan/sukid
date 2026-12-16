@@ -37,9 +37,10 @@ pub use builder::{Solid, turn_by};
 pub use elements::{
     Ambient, Awning, BENCH_RADIUS, Bench, Clip, CouncilPalace, DROP_LEDGE_TOP, DROP_TOWER_TOP,
     DropTower, Element, FOUNTAIN_RADIUS, Face, Faces, Fixture, Fountain, GENTLE_RAMP_DEGREES,
-    Imported, LANTERN_RADIUS, Lantern, MAX_PART_SIZE, Module, Part, PartShape, Rooftops, Row,
-    SCALES, STALL_HALF, STEEP_RAMP_DEGREES, Stall, TRAINING_WALL_HEIGHTS, TREE_RADIUS, TownHall,
-    TrainingYard, Tree, box_faces, gentle_ramp, steep_ramp, training_wall_foot,
+    Imported, LANTERN_RADIUS, Lantern, MAX_PARKED_CARS, MAX_PART_SIZE, Module, ParkedTrain, Part,
+    PartShape, Rooftops, Row, SCALES, STALL_HALF, STEEP_RAMP_DEGREES, Stall, TRAINING_WALL_HEIGHTS,
+    TREE_RADIUS, TownHall, TrainingYard, Tree, box_faces, gentle_ramp, steep_ramp,
+    training_wall_foot,
 };
 pub use fixture::{
     Emitter, FIXTURE_SCALE, FixtureGroup, FixtureKind, Hinge, Lamp, Layout, Piece, Pieces, Slope,
@@ -297,6 +298,10 @@ pub struct Frame {
     pub rails: Vec<tunnel::Stretch>,
     /// Where tunnel modules meet.
     pub portals: Vec<tunnel::Portal>,
+    /// Where the map stands trains, and how many cars each has (see [`crate::train`]).
+    pub trains: Vec<(Vec3, u8)>,
+    /// The middles of the stations' platforms, where trains stop.
+    pub stops: Vec<Vec3>,
 }
 
 /// Builds the city of `map` onto `canvas`, and returns what it is made of.
@@ -314,6 +319,8 @@ pub fn build(map: &Map, canvas: &mut dyn Canvas) -> Frame {
         panes: builder.panes,
         rails: builder.rails,
         portals: builder.portals,
+        trains: builder.trains,
+        stops: builder.stops,
     }
 }
 

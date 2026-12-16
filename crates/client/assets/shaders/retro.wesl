@@ -22,8 +22,9 @@ struct Retro {
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var base_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var base_sampler: sampler;
 // sun direction, sun color, ambient, (fog color, how much snow covers the ground), (fog start, fog end, lamp count, fog max),
-// how much the sun and the ambient light (and how many lamps flicker), then the lamps, light the prelit city compared to when
-// it was baked, then per lamp: (position, range), (color, flicker seed or 0), the flickering ones first
+// how much the sun and the ambient light (and how many lamps aren't baked), then the lamps, light the prelit city compared to
+// when it was baked, then per lamp: (position, range), (color, flicker seed or 0), those that aren't baked first (failing,
+// or carried by a train's car)
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var<storage, read> world: array<vec4<f32>>;
 
 const MAX_LIGHT: f32 = 2.0;
@@ -110,7 +111,7 @@ fn dynamic_light(position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     return light;
 }
 
-// What the failing lamps give a point of the prelit city: they aren't baked.
+// What the lamps that aren't baked give a point of the prelit city: the failing ones, and those a train's cars carry.
 fn failing_light(position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     var light = vec3<f32>(0.0);
     let failing = u32(world[5].w);

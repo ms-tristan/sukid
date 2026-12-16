@@ -24,6 +24,7 @@ cats and zombies live in the city.
 - [Playing](#playing)
 - [Kedrovy](#kedrovy)
 - [Tunnels](#tunnels)
+- [Trains](#trains)
 - [Look and sound](#look-and-sound)
 - [Map editor](#map-editor)
 - [Configuration](#configuration)
@@ -70,6 +71,12 @@ cats and zombies live in the city.
   junctions, dead ends, a station with no way up), each in variants, which meet at their portals
   in any order: the kit a network is assembled from. Each holds the path its track takes, for the
   trains, and lamps, some of them failing and flickering. See [Tunnels](#tunnels).
+- **Trains.** A metro car of the 1970s, stripped to a bare shell: players walk in and around it,
+  open and shut its sliding doors a side at a time, and stand on its floor, level with the
+  platforms. Each car is a reference frame of its own, coupled to the next at its couplers; a map
+  stands trains on its rails. Players pull a train by hand along the track, its front leading
+  through the bends, and it stops at the middle of a platform; who rides it walks, runs, jumps and
+  crouches in it as on the ground. See [Trains](#trains).
 - **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
   close; cats stroll, sit and nap, run from running players, and can be petted; zombies shamble
   after the closest player and hit it. They're hurt like players, and leave a ragdoll too.
@@ -413,6 +420,72 @@ check that no two tunnels overlap, every portal meets another, one track reaches
 station, and every network has stations to the surface; the end-to-end test sends one to a
 client. `--seed` makes the server grow one at startup instead of loading a map; clients receive
 it as any map.
+
+## Trains
+
+```sh
+cargo run -p sukid_server -- --map crates/shared/maps/tunnels.ron   # a train in the side station
+blender -b --factory-startup --python tools/blender/fixtures/build.py -- train_car train_door
+```
+
+A train is one or more **cars** (`crates/shared/src/train/`), each an entity of its own and a
+**reference frame** of its own: a `CarPlace` (its origin on the rail tops under its middle, its
+front along its yaw) that everything of the car is laid out in. That layout,
+`crates/shared/trains/car.ron`, is written with the model by `tools/blender/fixtures/models/train.py`
+from the same calls: the walls, floor and roof that collide, the doorways, the lamps, the inner
+room, the couplers at both ends, and the marked places where parts go later (an engine, its
+batteries, what a crew brings back). Its bogies and couplers are modelled in Sculta
+(`meshes/train_*.sculta`). The car fits the room the tunnels leave a train (`tunnel::car`): 20 m
+over its couplers, 3.1 m wide, its roof 4 m and its floor 1.1 m over the rails, level with a
+platform; a test checks it.
+
+Nothing of a car is baked into the city, so it can stand anywhere: it meets bodies as obstacles of
+their movement (`blocking_cars`), as the doors do, on the server and in prediction alike; the
+server also makes it a kinematic body, so props bump into it and lie on its floor, and its walls
+stop shots and creatures. It stands on the track by its two bogies, 14 m apart
+(`train/rail.rs`): its middle between them, turned from the rear one to the front one, so its
+middle cuts inside a bend. A place on the track is a stretch of the map's rails and a distance
+along it, and going on along the track carries on into the stretch that starts where one ends.
+
+Its doors slide, two leaves per doorway riding outside the side, and a side's doors open together
+(`CarDoors`): a player opens or shuts them with the pick-up button, aiming at a leaf (the nearest
+of an item, a door of the city and a car's door wins). The server slides them in 1.5 s, never
+shutting them on a body in the doorway; they only open on a train standing still, and a train
+only moves with every door shut. Its lamps ride with
+it, one of them failing: the client puts them in the light every material reads, the prelit city
+included (they aren't baked), with their coronas. Nothing reaches through its walls: no shot, no
+hand picking up or dragging what lies in a shut car.
+
+A map stands a train with `Element::Train` (`ParkedTrain`: its middle on the track nearest where
+it is put, up to 4 m away, and from 1 to 4 cars); the server spawns its cars when the map loads,
+the editor shows them where they'll stand and says so when one is too far from any rail.
+`maps/tunnels.ron` has a train of two cars in its side station, and a network grown from a seed
+one at its first platform, a short walk from where players appear.
+
+**Moving.** A train's place is its middle on the track and a speed along it, which only the server
+knows (`train/motion.rs`); it stands its cars where that puts them, every tick, and clients
+interpolate them. Until a train has an engine, players move it by hand, as they drag a heavy prop:
+on foot, empty-handed, a player holds the use button on a car to grab it by the point it aims at,
+and pulls that point towards where it aims (`trains::hand_force`): walking along keeps the train
+at its pace, standing still brakes it to rest where it is held. Only what goes along the track
+counts, within a player's strength, against 3 t a car and its rolling resistance: alone, a player
+gets a car going slowly and a train of four hardly at all, and a train never goes faster than
+1.5 m/s by hand. One player holds a car at a time; a passenger can't pull its own train. Left
+alone it rolls on and slows down, unless it rolls within 3 m of a station's platform middle
+(`Arena::stops`): then it eases onto it and stops there. It never runs off the track: its leading
+coupler stops where the rail ends. At a junction it goes on along the first stretch listed; choosing is for later. A car's
+kinematic body moves by its velocity, so a crate on its floor rides along.
+
+**Riding.** A player in a car moves in the car's frame (`FramePosition`: the car it rides and its
+feet there, or no car and its feet in the world). The same `player::step` runs there
+(`player::step_aboard`), against nothing but the car's own walls, floor and leaves (and the props in
+it), and its client sends its direction in the car's frame; the aim stays in the world, so shooting
+or using things from a moving car works as anywhere. A player steps in when its middle goes into a
+car and out when it leaves it, which only happens at a stop, through open doors. Its `Position`
+stays in the world for every other rule, worked out from the car's place. Players are drawn where
+they stand in their frame, wherever the car is that frame, and the view turns with the car.
+Creatures don't ride (they meet the car as a wall), and walking from car to car is for the coupling
+to come.
 
 ## Look and sound
 
@@ -772,6 +845,9 @@ crates/
 │   │                 door a player uses
 │   ├── glass.rs      panes of glass, which break: which are broken, one component for all
 │   ├── vehicles.rs   kinds of vehicles (size, mass, what they take), wrecks
+│   ├── train/        the trains' cars: their frames, their layout (`trains/car.ron`), their doors,
+│   │                 how they collide and stop shots; `rail.rs` where a car stands on the track,
+│   │                 `motion.rs` how a train moves along it, pulled by hand
 │   ├── terrain.rs    the relief: a grid of heights (centimeters) and what each cell is painted with
 │   ├── pose.rs       how a thing of the map stands (position, yaw, pitch, roll, scale) and
 │   │                 which of that it is free to change
@@ -800,6 +876,7 @@ crates/
 │   │                 kedrovy.sukmap and the textures of its ground (kedrovy_assets/);
 │   │                 tunnels.ron, every tunnel module end to end
 │   ├── tunnels/      the tunnel modules, maps of parts built into both binaries
+│   ├── trains/       car.ron, the layout of a train's car, written by tools/blender/fixtures
 │   └── examples/     kedrovy.rs, which laid Kedrovy out; break_apart.rs, which breaks a map's
 │                     fixtures into parts; tunnel_modules.rs, which laid the tunnel modules out
 ├── server/     headless, authoritative server
@@ -816,6 +893,8 @@ crates/
 │   ├── restock.rs    supplies and barrels used up come back where they were
 │   ├── sky.rs        the clock and the weather, told to clients when they join and now and then
 │   ├── doors.rs      hangs the map's doors, swings them, never through a body it can't push aside
+│   ├── trains.rs     puts the map's trains' cars on the rails, moves them as players pull them,
+│   │                 opens their doors for who uses them, slides them, never shut on a body
 │   ├── glass.rs      the broken panes, and which panes a shot or a blast breaks
 │   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, blasts, drowning,
 │   │                 first aid, deaths and respawns
@@ -868,7 +947,7 @@ crates/
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
     │                 creatures, thumbnails of them
     ├── game/         city (and the fixtures' materials), doors, rain and snow, the spray of
-    │                 waterfalls, glass, swings, vehicles, players, creatures
+    │                 waterfalls, glass, swings, vehicles, trains, players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
     │                 wounds, hitmarker, effects (gunfire, explosions), decals, death screen, camera, own body
@@ -908,9 +987,9 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
 - **One map on both sides.** The server loads the map and sends it with the connect token, so the
   client builds the same arena (`Arena`, from the `Map` resource) before its first tick, whatever
   files it has. The city is deterministic: elements in order, random details seeded by the map.
-- **Authoritative server.** The server applies inputs and replicates `Position`, `Heading`,
-  `VerticalVelocity`, `HorizontalVelocity`, `Stance`, `Traversal` and `JumpTiming` at 32 Hz, as
-  well as health, inventories and props.
+- **Authoritative server.** The server applies inputs and replicates `Position`, `FramePosition`,
+  `Heading`, `VerticalVelocity`, `HorizontalVelocity`, `Stance`, `Traversal` and `JumpTiming` at
+  32 Hz, as well as health, inventories and props.
 - **Jump timing.** Coyote time, the jump buffer and variable height are counted in ticks by
   `player::step` (`JumpTiming`: ticks left for each, and whether the button was held the tick
   before, to tell a press and a release). The owner predicts them, and a rollback replays them.
@@ -923,6 +1002,10 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
 - **Prediction.** A client simulates its own player immediately; when the server's state for a
   past tick disagrees, Lightyear rolls back and replays the newer inputs, and the visual error is
   smoothed out over a few frames (correction). Frame interpolation smooths rendering between ticks.
+  Where a player stands is checked in its frame (`FramePosition`), never as its `Position`: a
+  passenger's feet in its car don't depend on where its client sees the car, so walking in a moving
+  train is never corrected (the end-to-end test walks one under a poor network and counts no
+  rollback).
 - **Interpolation.** Other players are displayed slightly in the past, between two server updates.
 - **Props.** Only the server simulates physics; clients interpolate the result, so a dragged prop
   follows the crosshair with the latency of the connection. Props at rest sleep, and aren't re-sent.
@@ -938,6 +1021,13 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   swings it (`DoorSwing`, interpolated by every client like a prop) and counts the tries of a
   locked one (`DoorKnocks`). Where a leaf is follows from its doorway and its swing, so the owner's
   prediction collides with the door it sees; a moving door may be mispredicted, like a prop.
+- **Trains.** The server spawns one entity per car of every train the arena stands on its rails
+  (`Car`, its train and its place in it), places it (`CarPlace`, its frame) and slides its doors
+  (`CarDoors`), both interpolated by every client. Where its walls and leaves are follows from
+  them and the car's layout, which both sides embed, so the owner's prediction collides with the
+  car it sees. A train's motion is the server's alone: a player pulls it by grabbing a car as it
+  grabs a prop (`Grabbed`, on the car), so it may be mispredicted against a moving one, like against
+  a moving prop.
 - **Explosions.** The server decides when a barrel goes off and what the blast does, and tells every
   client where it happened (`Explosion`, reliable but unordered, on its own channel) for them to
   show and hear it. The rest is replicated as usual: the barrel gone, props flying, health lost.
@@ -1050,6 +1140,9 @@ Before going to production:
 - **New vehicles:** a `VehicleKind` in `vehicles.rs` (its size, mass and toughness) and its model,
   a function of `tools/blender/fixtures/models/vehicles.py` (`SIZES` says the same size): the
   client draws `models/fixtures/vehicle_<name>.glb`, burnt and without glass for a wreck.
+- **Trains:** the car is `train_car` in `tools/blender/fixtures/models/train.py`, which writes its
+  model and its layout (`crates/shared/trains/car.ron`): rebuild both after a change, and keep it in
+  `tunnel::car`'s room (a test checks). The layout is part of `PROTOCOL_ID`.
 - **New creatures:** add an `NpcKind` and its `NpcDefinition` in `npc.rs` (and a skeleton in
   `ragdoll/` if none fits), implement `Behavior` for its state of mind in the server's `npcs/` and
   register it with `add_behavior`, then give it a look on the client: shapes in

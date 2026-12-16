@@ -29,6 +29,7 @@ mod ragdolls;
 mod restock;
 mod settings;
 mod sky;
+mod trains;
 mod voice;
 
 pub use discovery::DiscoveryAddr;
@@ -83,6 +84,7 @@ impl Plugin for ServerPlugin {
             chat::plugin,
             emotes::plugin,
             voice::plugin,
+            trains::plugin,
         ));
     }
 }

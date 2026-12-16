@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Build;
 use crate::city::builder::CityBuilder;
-use crate::city::tunnel::{ModuleKind, Portal, Stretch};
+use crate::city::tunnel::{Course, ModuleKind, Portal, Stretch};
 
 /// A tunnel module, its entry portal at `at` on the ground plane and `height` meters up (not above
 /// the ground: a tunnel runs at its own level, whatever the relief over it), facing away from
@@ -70,5 +70,11 @@ impl Build for Module {
             part.placed(pivot, self.yaw).build(b);
         }
         b.underground(false);
+        // A station's platform runs its whole length, between its portals.
+        if self.kind.course() == Course::Station
+            && let [entry, exit] = self.portals()[..]
+        {
+            b.stop((entry.at + exit.at) / 2.0);
+        }
     }
 }

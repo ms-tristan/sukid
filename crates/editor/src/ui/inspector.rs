@@ -2,7 +2,7 @@
 //! problems and everything it holds.
 
 use bevy_egui::egui::{self, RichText};
-use sukid_shared::city::{AmbientSound, Awning, Element, FixtureKind};
+use sukid_shared::city::{AmbientSound, Awning, Element, FixtureKind, MAX_PARKED_CARS};
 use sukid_shared::npc::NpcKind;
 use sukid_shared::pack::AssetKind;
 use sukid_shared::props::PropKind;
@@ -238,6 +238,7 @@ fn element_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, chosen: Selection,
             | Element::Fixture(_)
             | Element::Clip(_)
             | Element::Ambient(_)
+            | Element::Train(_)
     );
     // The names of what the map brings, to choose from.
     let textures: Vec<String> = editor
@@ -313,6 +314,12 @@ fn element_fields(ui: &mut egui::Ui, editor: &mut Editor<'_>, chosen: Selection,
                         }
                     });
                 changed
+            });
+        }
+        Element::Train(train) => {
+            widgets::row(ui, "Cars", |ui| {
+                ui.add(egui::DragValue::new(&mut train.cars).range(1..=MAX_PARKED_CARS))
+                    .changed()
             });
         }
         Element::Clip(clip) => {

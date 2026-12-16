@@ -25,7 +25,9 @@ use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::pack::MapPack;
 use sukid_shared::player::eye_position;
 use sukid_shared::props::{Grabbed, PropKind};
-use sukid_shared::protocol::{Actions, Health, PlayerId, PlayerInput, Position, Stance};
+use sukid_shared::protocol::{
+    Actions, FramePosition, Health, PlayerId, PlayerInput, Position, Stance,
+};
 use sukid_shared::ragdoll::{Corpse, Remains};
 use sukid_shared::sky::Sky;
 use sukid_shared::voice::VoiceFrame;
@@ -131,15 +133,15 @@ impl Harness {
     }
 
     pub(crate) fn add_client(&mut self) -> usize {
-        self.add_named_client("Tester")
+        self.add_named_client("Tester", None)
     }
 
-    fn add_named_client(&mut self, name: &str) -> usize {
+    fn add_named_client(&mut self, name: &str, conditions: Option<LinkConditionerConfig>) -> usize {
         let mut client = App::new();
         client.add_plugins((MinimalPlugins, StatesPlugin));
         client.add_plugins(ClientNetworkPlugin {
             server: ServerAddress::default(),
-            link_conditions: None,
+            link_conditions: conditions,
         });
         client.init_resource::<TestInput>();
         client.add_systems(
@@ -259,7 +261,20 @@ impl Harness {
     }
 
     pub(crate) fn join_as(&mut self, name: &str) -> (usize, PeerId) {
-        let client = self.add_named_client(name);
+        self.join_through(name, None)
+    }
+
+    /// Connects a client whose network is as bad as `conditions` say (on what it receives).
+    pub(crate) fn join_over(&mut self, conditions: LinkConditionerConfig) -> (usize, PeerId) {
+        self.join_through("Tester", Some(conditions))
+    }
+
+    fn join_through(
+        &mut self,
+        name: &str,
+        conditions: Option<LinkConditionerConfig>,
+    ) -> (usize, PeerId) {
+        let client = self.add_named_client(name, conditions);
         self.run_until("the client to connect", |h| {
             h.status(client) == ConnectionStatus::Connected
         });
@@ -281,9 +296,10 @@ impl Harness {
             .get_mut::<Position>()
             .unwrap()
             .0 = position;
-        self.run_until("the client to know where its player is", |h| {
-            h.client_player(client, peer)
-                .is_some_and(|(_, predicted, _)| predicted.distance(position) < 0.02)
+        // Where it shows it: a correction eases the jump there.
+        self.run_until("the client to show its player there", |h| {
+            h.player::<FramePosition>(Some(client), peer)
+                .is_some_and(|shown| shown.car.is_none() && shown.feet.distance(position) < 0.02)
         });
     }
 

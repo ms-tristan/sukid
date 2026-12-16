@@ -43,10 +43,11 @@ use sukid_shared::obstacles::{self, BodyContact, Obstacle};
 use sukid_shared::player::{self, GRAVITY, STRENGTH};
 use sukid_shared::props::{Grabbed, PropCaster, PropKind, collider_radius};
 use sukid_shared::protocol::{
-    Actions, Heading, Health, HorizontalVelocity, JumpTiming, Orientation, PlayerId, PlayerInput,
-    Position, Stance, Traversal, VerticalVelocity,
+    Actions, FramePosition, Heading, Health, HorizontalVelocity, JumpTiming, Orientation, PlayerId,
+    PlayerInput, Position, Stance, Traversal, VerticalVelocity,
 };
 use sukid_shared::ragdoll::{Corpse, Remains, Skeleton};
+use sukid_shared::train::{self, CarDoors, CarPlace};
 
 /// How far back the server looks for where a shooter saw its target, in ticks (250 ms). A client
 /// reports its own delay: this bounds what a modified one can claim.
@@ -264,6 +265,7 @@ fn hit_with_items(
     mut victims: Query<(&mut Health, &mut Vitals)>,
     caster: PropCaster,
     doors: Query<(Entity, &Door, &DoorSwing)>,
+    cars: Query<(&CarPlace, &CarDoors)>,
     mut bodies: Query<(Forces, &ComputedMass)>,
     mut glazing: Query<&mut BrokenPanes>,
     mut wear: ResMut<Wear>,
@@ -293,11 +295,18 @@ fn hit_with_items(
         } else {
             (seen, overstep)
         };
-        // Through nothing of the city, nor a door.
+        // Through nothing of the city, nor a door, nor a train's car.
         let wall = arena.raycast(eye, direction, usage.range);
         let range = wall.unwrap_or(usage.range);
         let range = doors::nearest(doors.iter(), arena.doors(), eye, direction, range)
             .map_or(range, |(_, door)| door);
+        let range = train::nearest(
+            cars.iter().map(|(place, car_doors)| ((), place, car_doors)),
+            eye,
+            direction,
+            range,
+        )
+        .map_or(range, |(_, car)| car);
         let player_hit = targets
             .iter()
             .filter(|(target, _, life)| *target != shooter && life.is_alive())
@@ -637,7 +646,7 @@ fn respawn(
         &ActionState<PlayerInput>,
         &mut Life,
         &mut Health,
-        &mut Position,
+        (&mut Position, &mut FramePosition),
         (
             &mut VerticalVelocity,
             &mut HorizontalVelocity,
@@ -655,7 +664,7 @@ fn respawn(
         input,
         mut life,
         mut health,
-        mut position,
+        (mut position, mut frame),
         (mut vertical_velocity, mut horizontal_velocity, mut stance, mut traversal, mut jump),
         mut motion,
         mut vitals,
@@ -679,6 +688,8 @@ fn respawn(
         *life = Life::Alive;
         *health = Health::full();
         position.0 = spawn;
+        // Out of the car it died in, if any.
+        *frame = FramePosition::world(spawn);
         // Standing still: neither a fall, a slide nor a climb goes on from where it died.
         vertical_velocity.0 = 0.0;
         horizontal_velocity.0 = Vec2::ZERO;

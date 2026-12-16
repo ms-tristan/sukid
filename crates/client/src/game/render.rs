@@ -42,12 +42,14 @@ pub(super) fn plugin(app: &mut App) {
         .init_resource::<Atmosphere>()
         .add_plugins(MaterialPlugin::<RetroMaterial>::default())
         .init_resource::<RetroWorld>()
+        .init_resource::<CarriedLamps>()
         .add_systems(
             Update,
             light_the_map.run_if(
                 resource_exists_and_changed::<Map>
                     .or_else(resource_changed::<Air>)
-                    .or_else(resource_changed::<Atmosphere>),
+                    .or_else(resource_changed::<Atmosphere>)
+                    .or_else(resource_changed::<CarriedLamps>),
             ),
         );
 }
@@ -172,6 +174,9 @@ pub(super) struct Lamp {
     pub flicker: bool,
     /// In a tunnel: lit whatever the time of day.
     pub underground: bool,
+    /// What its flicker comes from, if not from where it is: a lamp a train's car carries
+    /// flickers the same wherever the car goes. Such a lamp moves: it isn't baked.
+    pub key: Option<u32>,
 }
 
 impl Lamp {
@@ -183,6 +188,7 @@ impl Lamp {
             kind,
             flicker: false,
             underground: false,
+            key: None,
         }
     }
 
@@ -197,10 +203,19 @@ impl Lamp {
     pub fn flicker_seed(&self) -> Option<u32> {
         self.flicker.then(|| {
             let p = self.position;
-            let mixed = hash(p.x.to_bits() ^ hash(p.y.to_bits() ^ hash(p.z.to_bits())));
+            let mixed = self.key.map_or_else(
+                || hash(p.x.to_bits() ^ hash(p.y.to_bits() ^ hash(p.z.to_bits()))),
+                hash,
+            );
             // Within what a float holds exactly: the buffer carries it as one.
             (mixed & 0x00ff_ffff) | 1
         })
+    }
+
+    /// Whether the static city has its light baked in (see [`bake_light`]): the failing lamps and
+    /// those a car carries are added by the shader instead.
+    pub fn is_baked(&self) -> bool {
+        !self.flicker && self.key.is_none()
     }
 
     /// The light it gives to a point at `position` facing `normal`.
@@ -282,6 +297,11 @@ impl Canvas for LampCanvas {
     }
 }
 
+/// The lamps that move with what carries them (a train's cars), where they are now: they join the
+/// city's in the buffer every material reads.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub(super) struct CarriedLamps(pub Vec<Lamp>);
+
 /// The lamps of the city of `map` (where they are depends on nothing else).
 pub(super) fn city_lamps(map: &Map) -> Vec<Lamp> {
     let mut canvas = LampCanvas::default();
@@ -292,9 +312,9 @@ pub(super) fn city_lamps(map: &Map) -> Vec<Lamp> {
 /// The light every material reads, in one storage buffer of `vec4`s (see retro.wesl):
 /// sun direction, sun color, ambient, fog color, `(fog start, fog end, lamp count, fog max)`, how
 /// much the sun and the ambient light (then the lamps) light the prelit city compared to when it was
-/// baked (see [`prelit_scale`]) with how many lamps flicker, then two per lamp: `(position, range)`
-/// and `(color, flicker seed or 0)`, the flickering ones first (the prelit city adds them itself:
-/// they aren't baked).
+/// baked (see [`prelit_scale`]) with how many lamps aren't baked, then two per lamp:
+/// `(position, range)` and `(color, flicker seed or 0)`, those that aren't baked first, failing or
+/// carried by a car (the prelit city adds them itself, see [`Lamp::is_baked`]).
 ///
 /// It changes with the map and the time of day ([`light_the_map`]): the lamps are known before the
 /// city is drawn.
@@ -332,12 +352,14 @@ fn light_the_map(
     map: Option<Res<Map>>,
     air: Res<Air>,
     now: Res<Atmosphere>,
+    carried: Res<CarriedLamps>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
 ) {
     if let Some(map) = map.filter(|map| map.is_changed()) {
         world.lamps = city_lamps(&map);
     }
-    let data = world_data(&air.atmosphere(&now), &world.lamps);
+    let lamps: Vec<Lamp> = world.lamps.iter().chain(&carried.0).copied().collect();
+    let data = world_data(&air.atmosphere(&now), &lamps);
     if let Some(mut buffer) = buffers.get_mut(&world.buffer) {
         *buffer = ShaderBuffer::new(data, RenderAssetUsages::RENDER_WORLD);
     }
@@ -359,7 +381,7 @@ impl RetroWorld {
 
 fn world_data(atmosphere: &Atmosphere, lamps: &[Lamp]) -> Vec<[f32; 4]> {
     let fog = LinearRgba::from(atmosphere.fog);
-    let flickering = lamps.iter().filter(|lamp| lamp.flicker).count();
+    let unbaked = lamps.iter().filter(|lamp| !lamp.is_baked()).count();
     let mut data = vec![
         atmosphere.sun_direction().extend(0.0).to_array(),
         atmosphere.sun.to_f32_array(),
@@ -371,15 +393,13 @@ fn world_data(atmosphere: &Atmosphere, lamps: &[Lamp]) -> Vec<[f32; 4]> {
             lamps.len() as f32,
             atmosphere.fog_max,
         ],
-        prelit_scale(atmosphere)
-            .0
-            .extend(flickering as f32)
-            .to_array(),
+        prelit_scale(atmosphere).0.extend(unbaked as f32).to_array(),
         prelit_scale(atmosphere).1.extend(0.0).to_array(),
     ];
     debug_assert_eq!(data.len(), FIRST_LAMP);
-    let (failing, steady): (Vec<&Lamp>, Vec<&Lamp>) = lamps.iter().partition(|lamp| lamp.flicker);
-    for lamp in failing.into_iter().chain(steady) {
+    let (unbaked, baked): (Vec<&Lamp>, Vec<&Lamp>) =
+        lamps.iter().partition(|lamp| !lamp.is_baked());
+    for lamp in unbaked.into_iter().chain(baked) {
         data.push(lamp.position.extend(lamp.range).to_array());
         let gain = lamp.gain(atmosphere.lamp_gain());
         let color = rgb(lamp_color(lamp.kind)) * (gain * lamp.brightness);
@@ -463,6 +483,7 @@ mod tests {
             kind: LampKind::Lantern,
             flicker: false,
             underground: false,
+            key: None,
         }
     }
 
@@ -527,6 +548,21 @@ mod tests {
     }
 
     #[test]
+    fn lamps_a_car_carries_light_the_prelit_city_as_failing_ones_do() {
+        let steady = lamp_at(Vec3::ZERO);
+        let carried = Lamp {
+            key: Some(3),
+            ..lamp_at(Vec3::X)
+        };
+        assert!(steady.is_baked() && !carried.is_baked());
+        let data = world_data(&ATMOSPHERE, &[steady, carried]);
+        // One lamp the prelit city adds itself, the first in the buffer.
+        assert_eq!(data[5][3], 1.0);
+        assert_eq!(data[FIRST_LAMP][0], 1.0);
+        assert_eq!(data[4][2], 2.0);
+    }
+
+    #[test]
     fn a_failing_lamp_stutters_now_and_then_and_its_seed_is_its_place() {
         let lamp = Lamp {
             flicker: true,
@@ -536,6 +572,17 @@ mod tests {
         assert_eq!(lamp.flicker_seed(), Some(seed));
         assert!(seed < 1 << 24, "a float carries it exactly");
         assert_eq!(lamp_at(Vec3::ZERO).flicker_seed(), None);
+        // A lamp a car carries flickers the same wherever the car is.
+        let carried = |at| Lamp {
+            flicker: true,
+            key: Some(7),
+            ..lamp_at(at)
+        };
+        assert_eq!(
+            carried(Vec3::ZERO).flicker_seed(),
+            carried(Vec3::new(40.0, 1.0, -3.0)).flicker_seed()
+        );
+        assert_ne!(carried(Vec3::ZERO).flicker_seed(), Some(seed));
         let samples: Vec<f32> = (0..6000).map(|i| flicker(seed, i as f32 / 60.0)).collect();
         let dark = samples.iter().filter(|&&f| f < 0.5).count();
         // Mostly lit, dark now and then.

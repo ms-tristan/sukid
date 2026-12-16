@@ -13,6 +13,7 @@ use crate::pickups::PickupKind;
 use crate::player;
 use crate::protocol::{Orientation, Position};
 use crate::ragdoll::BodyPart;
+use crate::train::{self, CarDoors, CarPlace};
 use crate::vehicles::VehicleKind;
 use avian3d::collision::collider::contact_query;
 use avian3d::prelude::Collider;
@@ -367,16 +368,20 @@ pub struct PropCaster<'w, 's> {
             &'static Collider,
         ),
     >,
+    cars: Query<'w, 's, (&'static CarPlace, &'static CarDoors)>,
 }
 
 impl PropCaster<'_, '_> {
     /// The first prop within `radius` of the line from `origin` along `direction` (a unit vector).
-    /// The line doesn't go through the city.
+    /// The line doesn't go through the city, nor through a train's car: what lies in a shut car
+    /// is out of reach from outside.
     pub fn cast(&self, origin: Vec3, direction: Vec3, range: f32, radius: f32) -> Option<PropHit> {
         let range = self
             .arena
             .raycast(origin, direction, range)
             .unwrap_or(range);
+        let cars = self.cars.iter().map(|(place, doors)| ((), place, doors));
+        let range = train::nearest(cars, origin, direction, range).map_or(range, |(_, car)| car);
         self.props
             .iter()
             .filter_map(|(entity, kind, position, orientation, collider)| {
@@ -506,6 +511,23 @@ mod tests {
         assert_eq!(target(&mut world, EYE, Vec3::NEG_Z), Some(PropKind::Ball));
         assert_eq!(target(&mut world, EYE, Vec3::Z), Some(PropKind::Crate));
         assert_eq!(target(&mut world, EYE, Vec3::X), None);
+    }
+
+    #[test]
+    fn what_lies_in_a_shut_car_is_out_of_reach_from_outside() {
+        // A train's car in the middle of the square, a ball on its floor by its right side.
+        let ball = Vec3::new(1.0, 1.4, 0.8);
+        let mut world = world_with(&[(PropKind::Ball, ball)]);
+        let outside = Vec3::new(1.0, 1.5, 3.0);
+        let towards = (ball - outside).normalize();
+        assert_eq!(target(&mut world, outside, towards), Some(PropKind::Ball));
+        world.spawn((CarPlace::default(), CarDoors::default()));
+        assert_eq!(target(&mut world, outside, towards), None);
+        let inside = Vec3::new(1.0, 1.5, -0.8);
+        assert_eq!(
+            target(&mut world, inside, (ball - inside).normalize()),
+            Some(PropKind::Ball)
+        );
     }
 
     #[test]

@@ -45,6 +45,7 @@ pub mod scene;
 mod spray;
 mod swings;
 mod textures;
+mod trains;
 mod vehicles;
 mod voice;
 mod world;
@@ -141,7 +142,12 @@ pub(crate) fn plugin(app: &mut App) {
         doors::plugin,
         spray::plugin,
     ))
-    .add_plugins((glass::plugin, swings::plugin, vehicles::plugin))
+    .add_plugins((
+        glass::plugin,
+        swings::plugin,
+        vehicles::plugin,
+        trains::plugin,
+    ))
     .add_plugins((
         name_tags::plugin,
         chat::plugin,

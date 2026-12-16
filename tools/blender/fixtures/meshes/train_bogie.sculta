@@ -1,0 +1,9 @@
+# A bogie of a metro car, in Sculta-Pipe (Z up, meters): its pivot over the origin, on the rail
+# tops (z = 0), the car along x, its wheels on a 1.52 m gauge. Exported (scene, .obj) to
+# train_bogie.obj, which models/train.py reads.
+frame = box(2.9, 0.16, 0.26) | move(0, 0.98, 0.58) | add(box(2.9, 0.16, 0.26), at=(0, -0.98, 0.58)) | add(box(0.5, 2.12, 0.22), at=(0, 0, 0.66)) | mat("metal_dark", color=(0.2,0.2,0.22))
+wheels = cyl(0.39, 0.12, segs=10, axis=y) | move(1.05, 0.76, 0.39) | add(cyl(0.39, 0.12, segs=10, axis=y), at=(1.05, -0.76, 0.39)) | add(cyl(0.39, 0.12, segs=10, axis=y), at=(-1.05, 0.76, 0.39)) | add(cyl(0.39, 0.12, segs=10, axis=y), at=(-1.05, -0.76, 0.39)) | mat("rust", color=(0.45,0.25,0.15))
+axles = cyl(0.08, 1.9, segs=6, axis=y) | move(1.05, 0, 0.39) | add(cyl(0.08, 1.9, segs=6, axis=y), at=(-1.05, 0, 0.39)) | mat("metal_grey", color=(0.6,0.6,0.62))
+boxes = box(0.3, 0.16, 0.26) | move(1.05, 0.98, 0.39) | add(box(0.3, 0.16, 0.26), at=(1.05, -0.98, 0.39)) | add(box(0.3, 0.16, 0.26), at=(-1.05, 0.98, 0.39)) | add(box(0.3, 0.16, 0.26), at=(-1.05, -0.98, 0.39)) | mat("metal_grey", color=(0.6,0.6,0.62))
+springs = cyl(0.1, 0.22, segs=8) | move(0.45, 0.98, 0.82) | add(cyl(0.1, 0.22, segs=8), at=(-0.45, 0.98, 0.82)) | add(cyl(0.1, 0.22, segs=8), at=(0.45, -0.98, 0.82)) | add(cyl(0.1, 0.22, segs=8), at=(-0.45, -0.98, 0.82)) | mat("rust", color=(0.45,0.25,0.15))
+pivot = cyl(0.22, 0.2, segs=8) | move(0, 0, 0.84) | mat("metal_grey", color=(0.6,0.6,0.62))

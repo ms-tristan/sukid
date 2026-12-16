@@ -1,6 +1,7 @@
 //! Where things stand on the ground plane, to draw their outline and to click on them.
 
 use bevy::math::Vec2;
+use sukid_shared::city::tunnel::car;
 use sukid_shared::city::{
     BENCH_RADIUS, Bench, CouncilPalace, DropTower, Element, FOUNTAIN_RADIUS, Fountain, HOUSE_DEPTH,
     LANTERN_RADIUS, Lantern, Rooftops, Row, STALL_HALF, Stall, TREE_RADIUS, TownHall, TrainingYard,
@@ -209,6 +210,8 @@ pub fn of(element: &Element) -> Option<Footprint> {
             yaw: clip.yaw,
         },
         Element::Ambient(ambient) => disc(ambient.at, 1.0, 1.0),
+        // Where it is asked to stand: it turns along the track it finds there.
+        Element::Train(train) => disc(train.at, car::WIDTH, 1.0),
         Element::Module(module) => {
             let (min, max) = module.kind.extent();
             let middle = Vec2::new(min.x + max.x, min.z + max.z) / 2.0;

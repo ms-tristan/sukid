@@ -29,27 +29,33 @@ pub const DISCOVERY_PORT: u16 = DEFAULT_PORT + 1;
 /// painted terrain, the map as a compressed pack sent after the token; 13: scaled props; 14: the
 /// time of day and the weather; 15: fixtures, doors, clips and ambient sounds; 16: fixtures broken
 /// apart into parts, and their groups, flowing water and drowning, glass that breaks, vehicles; 17:
-/// heads follow the gaze; 18: tunnel modules, their shells, rails and portals, failing lamps).
+/// heads follow the gaze; 18: tunnel modules, their shells, rails and portals, failing lamps; 19:
+/// trains' cars, their places and doors, trains standing in a map; 20: trains that move, players'
+/// positions in their frames).
 /// The map travels with it, so changing [`crate::map::Map`] or what it lists (elements, props)
 /// changes the wire format too.
-const PROTOCOL_REVISION: u32 = 18;
+const PROTOCOL_REVISION: u32 = 20;
 
 /// Identifies this version of the network protocol.
 ///
-/// It is derived from the crate version, [`PROTOCOL_REVISION`] and the tunnel modules' files:
-/// clients and servers built from different releases or revisions refuse each other during the
-/// connect-token handshake instead of misinterpreting each other's packets, and so do builds with
-/// different modules (a map names them, both sides build them from their own copies). Lightyear
+/// It is derived from the crate version, [`PROTOCOL_REVISION`], the tunnel modules' files and the
+/// layout of a train's car (see [`crate::train::CarLayout`]): clients and servers built from
+/// different releases or revisions refuse each other during the connect-token handshake instead of
+/// misinterpreting each other's packets, and so do builds with different modules or cars (a map
+/// names them, both sides build them from their own copies). Lightyear
 /// additionally checks, once connected, that both sides registered the same protocol.
-pub const PROTOCOL_ID: u64 = fnv1a_files(
-    fnv1a_64(
+pub const PROTOCOL_ID: u64 = fnv1a_64(
+    fnv1a_files(
         fnv1a_64(
-            FNV_OFFSET_BASIS,
-            concat!("sukid@", env!("CARGO_PKG_VERSION")).as_bytes(),
+            fnv1a_64(
+                FNV_OFFSET_BASIS,
+                concat!("sukid@", env!("CARGO_PKG_VERSION")).as_bytes(),
+            ),
+            &PROTOCOL_REVISION.to_le_bytes(),
         ),
-        &PROTOCOL_REVISION.to_le_bytes(),
+        crate::city::tunnel::ModuleKind::FILES,
     ),
-    crate::city::tunnel::ModuleKind::FILES,
+    crate::train::LAYOUT_FILE.as_bytes(),
 );
 
 const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;

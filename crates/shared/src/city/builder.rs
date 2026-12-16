@@ -184,6 +184,10 @@ pub struct CityBuilder<'a> {
     pub rails: Vec<Stretch>,
     /// Where tunnel modules meet, in world space.
     pub portals: Vec<Portal>,
+    /// Where the map stands trains, and how many cars each has (see [`crate::train`]).
+    pub trains: Vec<(Vec3, u8)>,
+    /// The middles of the stations' platforms, where trains stop, in world space.
+    pub stops: Vec<Vec3>,
 }
 
 impl<'a> CityBuilder<'a> {
@@ -207,6 +211,8 @@ impl<'a> CityBuilder<'a> {
             panes: Vec::new(),
             rails: Vec::new(),
             portals: Vec::new(),
+            trains: Vec::new(),
+            stops: Vec::new(),
         }
     }
 
@@ -432,6 +438,17 @@ impl<'a> CityBuilder<'a> {
     /// Whether what is built from now on is underground (see [`Canvas::underground`]).
     pub fn underground(&mut self, below: bool) {
         self.canvas.underground(below);
+    }
+
+    /// A train of `cars` cars standing on the track nearest `at`, in the world: the server puts it
+    /// there, nothing of it is built into the city.
+    pub fn train(&mut self, at: Vec3, cars: u8) {
+        self.trains.push((at, cars));
+    }
+
+    /// The middle of a station's platform, in the world: a train rolling in stops there.
+    pub fn stop(&mut self, at: Vec3) {
+        self.stops.push(at);
     }
 
     /// A path trains follow, in the world. Its track is drawn apart: nothing of it collides.
