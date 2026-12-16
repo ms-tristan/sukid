@@ -53,6 +53,13 @@ impl Corona {
         }
     }
 
+    /// Moves a lamp's glow with its lamp, which something carries (a train's car).
+    pub fn follow(&mut self, lamp: Vec3) {
+        if let CoronaKind::Lamp { position, .. } = &mut self.kind {
+            *position = lamp;
+        }
+    }
+
     fn sun() -> Self {
         Self {
             kind: CoronaKind::Sun,

@@ -3,7 +3,7 @@
 //! Prediction only works if the client computes exactly what the server computes from the same
 //! inputs, so this module must stay deterministic: fixed timestep, no randomness, no local state.
 
-use crate::aim::{Aiming, Gaze};
+use crate::aim::{Aim, Aiming, Gaze};
 use crate::arena::Arena;
 use crate::doors::{self, Door, DoorSwing};
 use crate::life::Life;
@@ -11,9 +11,10 @@ use crate::obstacles::{self, CONTACT_MARGIN, Obstacle};
 use crate::props::collider_radius;
 use crate::props::{Grabbed, PlayerContact, PropKind};
 use crate::protocol::{
-    Actions, Climb, Heading, HorizontalVelocity, JumpTiming, Orientation, PlayerId, PlayerInput,
-    Position, Stance, Traversal, VerticalVelocity,
+    Actions, Climb, FramePosition, Heading, HorizontalVelocity, JumpTiming, Orientation, PlayerId,
+    PlayerInput, Position, Stance, Traversal, VerticalVelocity,
 };
+use crate::train::{self, Car, CarDoors, CarPlace};
 use crate::{climb, slide};
 use avian3d::prelude::Collider;
 use bevy::prelude::*;
@@ -113,6 +114,11 @@ pub fn eye_position(feet: Vec3, stance: Stance) -> Vec3 {
 ///
 /// Clients see props a little in the past, so a player may mispredict bumping into a moving one:
 /// the correction is smoothed like any other. Props at rest are at the same place on both sides.
+///
+/// A player in a car moves in its frame (see [`step_aboard`]), and its position in the world is
+/// the car's wherever it is: a passenger walks in a moving car as on the ground. It steps in when
+/// its middle goes into a car, and out when it leaves it.
+#[allow(clippy::type_complexity)]
 fn move_players(
     time: Res<Time<Fixed>>,
     arena: Res<Arena>,
@@ -121,6 +127,7 @@ fn move_players(
             &PlayerId,
             &ActionState<PlayerInput>,
             &mut Position,
+            &mut FramePosition,
             &mut Heading,
             &mut VerticalVelocity,
             &mut HorizontalVelocity,
@@ -139,11 +146,14 @@ fn move_players(
         Option<&Grabbed>,
     )>,
     doors: Query<(&Door, &DoorSwing)>,
+    cars: Query<(&Car, &CarPlace, &CarDoors)>,
 ) {
+    let dt = time.delta_secs();
     for (
         id,
         input,
         mut position,
+        mut frame,
         mut heading,
         mut vertical_velocity,
         mut horizontal_velocity,
@@ -156,8 +166,12 @@ fn move_players(
         if life.is_some_and(|life| !life.is_alive()) {
             continue;
         }
+        // A car gone (the map changed) leaves its passengers where they were.
+        let ride = frame
+            .car
+            .and_then(|car| cars.iter().find(|(other, ..)| **other == car));
         let state = PlayerState {
-            position: *position,
+            position: ride.map_or(*position, |_| Position(frame.feet)),
             heading: *heading,
             vertical_velocity: *vertical_velocity,
             horizontal_velocity: *horizontal_velocity,
@@ -165,27 +179,117 @@ fn move_players(
             traversal: *traversal,
             jump: *jump,
         };
-        let feet = state.position.0;
-        // Gathered once: a step tests the obstacles several times, and each pass over every prop
-        // and door of the map cost more than the tests themselves.
-        let obstacles: Vec<Obstacle> = blocking_props(props.iter(), feet, Some(id.0))
-            .chain(doors::blocking_doors(doors.iter(), arena.doors(), feet))
-            .collect();
-        let next = step(
-            input.0,
-            state,
-            &arena,
-            obstacles.iter().copied(),
-            time.delta_secs(),
-        );
+        let (next, next_frame, world) = match ride {
+            Some((&car, place, car_doors)) => {
+                let turn = place.rotation().inverse();
+                let feet = place.to_world(frame.feet);
+                let props: Vec<Obstacle> = blocking_props(props.iter(), feet, Some(id.0))
+                    .map(|prop| Obstacle {
+                        position: place.to_local(prop.position),
+                        orientation: turn * prop.orientation,
+                        ..prop
+                    })
+                    .collect();
+                let next =
+                    step_aboard(input.0, state, place, *car_doors, props.iter().copied(), dt);
+                let world = place.to_world(next.position.0);
+                if next.traversal == Traversal::Free && !train::inside(next.position.0 + MIDDLE) {
+                    let next = PlayerState {
+                        horizontal_velocity: turned(next.horizontal_velocity, place.rotation()),
+                        ..next
+                    };
+                    (next, FramePosition::world(world), world)
+                } else {
+                    let frame = FramePosition {
+                        car: Some(car),
+                        feet: next.position.0,
+                    };
+                    (next, frame, world)
+                }
+            }
+            None => {
+                let feet = state.position.0;
+                // Gathered once: a step tests the obstacles several times, and each pass over
+                // every prop and door of the map cost more than the tests themselves.
+                let obstacles: Vec<Obstacle> = blocking_props(props.iter(), feet, Some(id.0))
+                    .chain(doors::blocking_doors(doors.iter(), arena.doors(), feet))
+                    .chain(train::blocking_cars(
+                        cars.iter().map(|(_, place, doors)| (place, doors)),
+                        feet,
+                    ))
+                    .collect();
+                let next = step(input.0, state, &arena, obstacles.iter().copied(), dt);
+                let world = next.position.0;
+                let boarded = (next.traversal == Traversal::Free)
+                    .then(|| {
+                        cars.iter()
+                            .find(|(_, place, _)| place.holds(world + MIDDLE))
+                    })
+                    .flatten();
+                match boarded {
+                    Some((&car, place, _)) => {
+                        let turn = place.rotation().inverse();
+                        let next = PlayerState {
+                            horizontal_velocity: turned(next.horizontal_velocity, turn),
+                            ..next
+                        };
+                        let frame = FramePosition {
+                            car: Some(car),
+                            feet: place.to_local(world),
+                        };
+                        (next, frame, world)
+                    }
+                    None => (next, FramePosition::world(world), world),
+                }
+            }
+        };
         // Only write actual changes: unchanged components are not re-sent over the network.
-        position.set_if_neq(next.position);
+        position.set_if_neq(Position(world));
+        frame.set_if_neq(next_frame);
         heading.set_if_neq(next.heading);
         vertical_velocity.set_if_neq(next.vertical_velocity);
         horizontal_velocity.set_if_neq(next.horizontal_velocity);
         stance.set_if_neq(next.stance);
         traversal.set_if_neq(next.traversal);
         jump.set_if_neq(next.jump);
+    }
+}
+
+/// A horizontal velocity of a frame in another, turned by `rotation` from the first.
+fn turned(velocity: HorizontalVelocity, rotation: Quat) -> HorizontalVelocity {
+    HorizontalVelocity((rotation * Vec3::new(velocity.x, 0.0, velocity.y)).xz())
+}
+
+/// How high above a player's feet its middle is, which says which car it is in, in meters.
+const MIDDLE: Vec3 = Vec3::new(0.0, 0.5, 0.0);
+
+/// Advances a player in a car by `dt` seconds: the rules of [`step`] in the car's frame, where its
+/// walls, its floor and its leaves (as open as `doors` says) stand still, with `props` (in its
+/// frame too). Nothing else stops it there (see [`train::interior`]).
+///
+/// `state` holds its feet and its horizontal velocity in the car's frame, its heading in the
+/// world, and so does the state returned. Its input's direction is in the car's frame (its client
+/// turns it), its aim in the world, as every other rule reads it: where the car is only turns the
+/// aim, which only the heading follows, so a passenger's feet never depend on it.
+pub fn step_aboard<'a>(
+    input: PlayerInput,
+    state: PlayerState,
+    place: &CarPlace,
+    doors: CarDoors,
+    props: impl Iterator<Item = Obstacle<'a>> + Clone,
+    dt: f32,
+) -> PlayerState {
+    let turn = place.rotation().inverse();
+    let input = input.with_aim(Aim::from_direction(turn * input.aim().direction()));
+    let state = PlayerState {
+        heading: Heading::new(state.heading.0 - place.yaw),
+        ..state
+    };
+    let obstacles = train::obstacles(CarPlace::default(), doors).chain(props);
+    let next = step(input, state, train::interior(), obstacles, dt);
+    PlayerState {
+        heading: Heading::new(next.heading.0 + place.yaw),
+        ..next
     }
 }
 

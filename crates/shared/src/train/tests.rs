@@ -1,0 +1,582 @@
+//! A car fits the room the tunnels leave a train, players fit through its doors and stand in it,
+//! shut doors keep them out, and trains stand on the rails as their bogies put them.
+
+use super::rail::{self, RailPlace};
+use super::*;
+use crate::city::tunnel::{
+    self, GAUGE, ModuleKind, PLATFORM_EDGE, PLATFORM_HEIGHT, RAIL_TOP, Stretch,
+};
+use crate::city::{Element, Module, ParkedTrain};
+use crate::map::Map;
+use crate::player::{PlayerState, has_room, step};
+use crate::protocol::{Actions, PlayerInput, Position, Stance};
+use bevy::math::Vec2;
+use core::f32::consts::FRAC_PI_2;
+
+const DT: f32 = 1.0 / 64.0;
+
+#[test]
+fn the_car_fits_the_room_the_tunnels_leave_it() {
+    let layout = layout();
+    let half = Vec3::new(car::LENGTH / 2.0, 0.0, car::WIDTH / 2.0);
+    assert!(
+        layout.min.cmpge(-half - Vec3::splat(1e-3)).all(),
+        "{:?}",
+        layout.min
+    );
+    assert!(layout.max.x <= half.x + 1e-3 && layout.max.z <= half.z + 1e-3);
+    assert!(layout.max.y <= car::HEIGHT + 1e-3, "{:?}", layout.max);
+    // On the rails, and level with a platform.
+    assert!(layout.min.y >= 0.0);
+    assert!((layout.floor() - car::FLOOR).abs() < 1e-3);
+    // Everything that stops a body is within the room too, its leaves riding outside its sides.
+    for obstacle in obstacles(CarPlace::default(), CarDoors([1.0, 1.0])) {
+        let half_size = obstacle.collider.shape().as_cuboid().unwrap().half_extents;
+        let (low, high) = (obstacle.position - half_size, obstacle.position + half_size);
+        assert!(
+            low.x >= -half.x - 1e-3 && high.x <= half.x + 1e-3,
+            "{low} {high}"
+        );
+        assert!(
+            low.z >= -half.z - 1e-3 && high.z <= half.z + 1e-3,
+            "{low} {high}"
+        );
+    }
+    // A coupler at each end, where the next car's meets it.
+    assert_eq!(layout.couplers.len(), 2);
+    assert!(
+        layout
+            .couplers
+            .iter()
+            .all(|c| (c.x.abs() - car::LENGTH / 2.0).abs() < 1e-3)
+    );
+    assert!(layout.couplers[0].x < 0.0 && layout.couplers[1].x > 0.0);
+}
+
+#[test]
+fn players_fit_through_its_doors_and_stand_in_it() {
+    let layout = layout();
+    assert!(!layout.doors.is_empty());
+    for side in Side::BOTH {
+        assert!(
+            layout.doors.iter().any(|door| door.side == side),
+            "{side:?}"
+        );
+    }
+    for door in &layout.doors {
+        assert!(door.width > 2.0 * player::RADIUS + 0.2, "{door:?}");
+        assert!(door.height > player::HEIGHT + 0.1, "{door:?}");
+        assert!((door.at.y - layout.floor()).abs() < 1e-3);
+    }
+    let (low, high) = layout.inside;
+    assert!(high.y - low.y > player::HEIGHT + 0.3, "headroom");
+    assert!(high.z - low.z > 4.0 * player::RADIUS, "its aisle");
+    // Any kind of part has its place.
+    for kind in [MountKind::Engine, MountKind::Battery, MountKind::Cargo] {
+        assert!(layout.mounts.iter().any(|mount| mount.kind == kind));
+    }
+    for mount in &layout.mounts {
+        let (a, b) = (
+            mount.center - mount.size / 2.0,
+            mount.center + mount.size / 2.0,
+        );
+        assert!(a.xz().cmpge(low.xz()).all() && b.xz().cmple(high.xz()).all());
+    }
+}
+
+#[test]
+fn shut_doors_meet_and_open_ones_leave_the_doorway_clear() {
+    let door = layout().doors[0];
+    let [rear, front] = door.leaves(0.0);
+    let leaf = layout().leaf;
+    // Shut, the two leaves meet in the middle of the doorway and fill it.
+    assert!((front.x - rear.x - leaf.x).abs() < 1e-4);
+    assert!((front.x + rear.x) / 2.0 - door.at.x < 1e-4);
+    // Open, each one is past the doorway's edge.
+    let [rear, front] = door.leaves(1.0);
+    assert!(front.x - leaf.x / 2.0 >= door.at.x + door.width / 2.0 - 1e-4);
+    assert!(rear.x + leaf.x / 2.0 <= door.at.x - door.width / 2.0 + 1e-4);
+}
+
+#[test]
+fn doors_slide_open_in_their_time_without_overshooting() {
+    let mut doors = CarDoors::default();
+    let mut ticks = 0_usize;
+    while doors.side(Side::Right) < 1.0 {
+        doors.0[Side::Right as usize] = doors.slid(Side::Right, 1.0, DT);
+        ticks += 1;
+        assert!(doors.side(Side::Right) <= 1.0);
+    }
+    assert!(
+        ticks.abs_diff((DOOR_TIME / DT).ceil() as usize) <= 1,
+        "{ticks}"
+    );
+    assert_eq!(doors.side(Side::Left), 0.0, "the other side stays shut");
+    assert_eq!(doors.slid(Side::Right, 0.0, 10.0), 0.0);
+}
+
+#[test]
+fn a_car_turns_the_shortest_way_between_two_places() {
+    let a = CarPlace {
+        position: Vec3::ZERO,
+        yaw: core::f32::consts::PI - 0.1,
+    };
+    let b = CarPlace {
+        position: Vec3::X,
+        yaw: -core::f32::consts::PI + 0.1,
+    };
+    let middle = CarPlace::interpolating_curve_unbounded(a, b).sample_unchecked(0.5);
+    assert!(
+        (middle.yaw.abs() - core::f32::consts::PI).abs() < 1e-4,
+        "{middle:?}"
+    );
+    assert_eq!(middle.position, Vec3::new(0.5, 0.0, 0.0));
+}
+
+#[test]
+fn a_cars_frame_carries_its_layout() {
+    let place = CarPlace {
+        position: Vec3::new(10.0, 2.0, -4.0),
+        yaw: FRAC_PI_2,
+    };
+    // Turned a quarter, its front (+x) points to -z, its right side (+z) to +x.
+    let front = place.to_world(Vec3::X);
+    assert!(front.distance(Vec3::new(10.0, 2.0, -5.0)) < 1e-5, "{front}");
+    let right = place.to_world(Vec3::Z);
+    assert!(right.distance(Vec3::new(11.0, 2.0, -4.0)) < 1e-5, "{right}");
+    let point = Vec3::new(3.0, 1.5, -0.5);
+    assert!(place.to_local(place.to_world(point)).distance(point) < 1e-5);
+    assert!(place.holds(place.to_world(Vec3::new(0.0, 1.5, 0.0))));
+    assert!(!place.holds(place.to_world(Vec3::new(0.0, 1.5, 2.0))));
+    assert!(
+        !place.holds(place.to_world(Vec3::new(0.0, 0.5, 0.0))),
+        "under its floor"
+    );
+}
+
+/// A side platform's station, a train of two cars standing at its middle.
+fn station() -> Map {
+    let mut map = Map::empty(Vec2::new(100.0, 40.0));
+    map.elements.push(Element::Module(Module {
+        kind: ModuleKind::StationSide,
+        at: Vec2::ZERO,
+        height: 0.0,
+        yaw: 0.0,
+    }));
+    map.elements.push(Element::Train(ParkedTrain {
+        at: Vec2::new(40.0, 0.3),
+        height: 0.0,
+        cars: 2,
+    }));
+    map
+}
+
+/// The cars of the arena's first train, where it stands them.
+fn first_train(arena: &Arena) -> Vec<CarPlace> {
+    let (middle, cars) = arena.trains()[0];
+    rail::train_places(arena.rails(), middle, cars)
+}
+
+fn walk(
+    arena: &Arena,
+    cars: &[(CarPlace, CarDoors)],
+    mut state: PlayerState,
+    direction: Vec2,
+    ticks: usize,
+) -> PlayerState {
+    let input = PlayerInput::new(direction, Actions::NONE);
+    for _ in 0..ticks {
+        let feet = state.position.0;
+        let obstacles: Vec<_> =
+            blocking_cars(cars.iter().map(|(place, doors)| (place, doors)), feet).collect();
+        state = step(input, state, arena, obstacles.iter().copied(), DT);
+    }
+    state
+}
+
+#[test]
+fn a_map_stands_its_train_on_the_rails_by_the_platform() {
+    let arena = Arena::new(&station());
+    assert_eq!(arena.trains().len(), 1, "{:?}", arena.trains());
+    let train = first_train(&arena);
+    assert_eq!(train.len(), 2);
+    for place in &train {
+        // On the track, along it, at the rail tops.
+        assert!(place.position.z.abs() < 1e-3, "{place:?}");
+        assert!(place.yaw.abs() < 1e-4);
+        assert!((place.position.y - RAIL_TOP).abs() < 1e-4);
+    }
+    // Its middle where it was put, its cars coupled: the front one ahead.
+    assert!(((train[0].position.x + train[1].position.x) / 2.0 - 40.0).abs() < 0.6);
+    let gap = train[0].to_world(layout().couplers[0]) - train[1].to_world(layout().couplers[1]);
+    assert!(gap.length() < 1e-3, "{gap}");
+    // Its floor is level with the platform.
+    let floor = train[0].to_world(Vec3::Y * layout().floor());
+    assert!((floor.y - PLATFORM_HEIGHT).abs() < 1e-3, "{floor}");
+    // A map's train far from any rail stands nowhere.
+    let mut far = station();
+    far.elements.push(Element::Train(ParkedTrain {
+        at: Vec2::new(40.0, 30.0),
+        height: 0.0,
+        cars: 1,
+    }));
+    assert_eq!(Arena::new(&far).trains().len(), 1);
+}
+
+#[test]
+fn players_step_in_through_open_doors_only() {
+    let arena = Arena::new(&station());
+    let place = first_train(&arena)[0];
+    // On the platform, facing a doorway on the car's right side.
+    let door = layout()
+        .doors
+        .iter()
+        .find(|door| door.side == Side::Right)
+        .copied()
+        .unwrap();
+    let outside = place
+        .to_world(Vec3::new(door.at.x, 0.0, 0.0))
+        .with_y(PLATFORM_HEIGHT)
+        + Vec3::Z * (PLATFORM_EDGE + 1.0);
+    let on_platform = PlayerState {
+        position: Position(outside),
+        ..default()
+    };
+    let into_car = Vec2::NEG_Y;
+
+    let shut = [(place, CarDoors::default())];
+    let stopped = walk(&arena, &shut, on_platform, into_car, 128);
+    assert!(
+        stopped.position.z > door.at.z + player::RADIUS - 0.05,
+        "walked through shut doors: {:?}",
+        stopped.position
+    );
+
+    let open = [(place, CarDoors([0.0, 1.0]))];
+    let inside = walk(&arena, &open, on_platform, into_car, 128);
+    assert!(
+        place.holds(inside.position.0 + Vec3::Y),
+        "{:?}",
+        inside.position
+    );
+    assert!(
+        (inside.position.y - PLATFORM_HEIGHT).abs() < 0.02,
+        "on its floor"
+    );
+    assert!(inside.is_grounded());
+    // Inside, a standing player fits and walks along the car, between its walls.
+    assert!(has_room(
+        &arena,
+        inside.position.0,
+        Stance::Standing,
+        blocking_cars(open.iter().map(|(p, d)| (p, d)), inside.position.0)
+    ));
+    let along = walk(&arena, &open, inside, Vec2::X, 96);
+    assert!(
+        along.position.x > inside.position.x + 4.0,
+        "{:?}",
+        along.position
+    );
+    assert!(place.holds(along.position.0 + Vec3::Y));
+    // Into the far side's shut doors, it stays in.
+    let pressed = walk(&arena, &open, along, Vec2::Y, 96);
+    assert!(
+        place.holds(pressed.position.0 + Vec3::Y),
+        "{:?}",
+        pressed.position
+    );
+}
+
+#[test]
+fn players_use_the_doors_they_aim_at() {
+    let arena = Arena::new(&station());
+    let place = first_train(&arena)[0];
+    let doors = CarDoors::default();
+    let door = layout()
+        .doors
+        .iter()
+        .find(|door| door.side == Side::Right)
+        .copied()
+        .unwrap();
+    let leaf = place.to_world(door.leaves(0.0)[1]);
+    let eye = player::eye_position(
+        leaf.with_y(PLATFORM_HEIGHT) + Vec3::Z * 1.5,
+        Stance::Standing,
+    );
+    let aim = (leaf - eye).normalize();
+    let (side, distance) = used_side(&arena, place, doors, eye, aim, None).unwrap();
+    assert_eq!(side, Side::Right);
+    assert!(distance < player::REACH);
+    // Not past a prop nearer, nor past its own walls: a window beside the doors.
+    assert_eq!(
+        used_side(&arena, place, doors, eye, aim, Some(distance - 0.2)),
+        None
+    );
+    let window = place.to_world(Vec3::new(door.at.x + 3.0, 2.4, door.at.z));
+    let aim = (window - eye).normalize();
+    assert_eq!(used_side(&arena, place, doors, eye, aim, None), None);
+    // Too far, nothing.
+    let far = eye + Vec3::Z * 3.0;
+    assert_eq!(
+        used_side(&arena, place, doors, far, (leaf - far).normalize(), None),
+        None
+    );
+}
+
+#[test]
+fn shots_stop_at_its_walls_and_go_through_open_doors() {
+    let place = CarPlace::default();
+    let door = layout().doors[0];
+    let origin = Vec3::new(door.at.x, 2.0, door.at.z.signum() * 5.0);
+    let towards = Vec3::new(0.0, 0.0, -door.at.z.signum());
+    let shut = cast(place, CarDoors::default(), origin, towards, 20.0).unwrap();
+    assert!((shut - (5.0 - door.at.z.abs() - layout().leaf.z / 2.0)).abs() < 1e-3);
+    // Open on its side, it goes through the doorway and meets the far side's shut doors.
+    let mut doors = CarDoors::default();
+    doors.0[door.side as usize] = 1.0;
+    let open = cast(place, doors, origin, towards, 20.0).unwrap();
+    assert!(open > 5.0 + 1.0, "{open}");
+    let (_, hit) = nearest([((), &place, &doors)], origin, towards, 20.0).unwrap();
+    assert_eq!(hit, open);
+}
+
+#[test]
+fn the_physics_knows_a_car_by_all_its_parts() {
+    let doors = CarDoors::default();
+    let body = body(doors);
+    let parts = body
+        .shape()
+        .as_compound()
+        .map(|compound| compound.shapes().len());
+    assert_eq!(parts, Some(obstacles(CarPlace::default(), doors).count()));
+}
+
+/// A straight stretch of `length` meters along +x from `start`, then a quarter bend to the left.
+fn straight_then_bend(start: Vec3, length: f32) -> [Stretch; 2] {
+    let straight = Stretch {
+        start,
+        yaw: 0.0,
+        length,
+        bend: 0.0,
+    };
+    let radius = 60.0;
+    let bend = Stretch {
+        start: straight.end().0,
+        yaw: 0.0,
+        length: radius * FRAC_PI_2,
+        bend: FRAC_PI_2,
+    };
+    [straight, bend]
+}
+
+#[test]
+fn places_go_on_from_one_stretch_into_the_next() {
+    let rails = straight_then_bend(Vec3::ZERO, 30.0);
+    let start = RailPlace {
+        stretch: 0,
+        along: 25.0,
+    };
+    let on = rail::moved(&rails, start, 10.0);
+    assert_eq!(on.stretch, 1);
+    assert!((on.along - 5.0).abs() < 1e-3);
+    assert_eq!(rail::moved(&rails, on, -10.0).stretch, 0);
+    // The track ends: a place stops there.
+    let end = rail::moved(&rails, start, 1_000.0);
+    assert_eq!((end.stretch, end.along), (1, rails[1].length));
+    assert_eq!(rail::moved(&rails, start, -1_000.0).along, 0.0);
+    // The nearest place to a point beside the bend, on the bend.
+    let beside = rails[1].beside(20.0, 1.0, 0.0);
+    let snapped = rail::snap(&rails, beside, 2.0).unwrap();
+    assert_eq!(snapped.stretch, 1);
+    assert!((snapped.along - 20.0).abs() < 0.05, "{snapped:?}");
+    assert_eq!(rail::snap(&rails, beside + Vec3::Z * 50.0, 2.0), None);
+}
+
+#[test]
+fn a_car_in_a_bend_stands_on_both_its_bogies() {
+    let rails = straight_then_bend(Vec3::ZERO, 30.0);
+    // Its middle deep in the bend.
+    let middle = RailPlace {
+        stretch: 1,
+        along: 40.0,
+    };
+    let place = rail::car_place(&rails, middle);
+    for along in [car::BOGIES / 2.0, -car::BOGIES / 2.0] {
+        let bogie = rail::point(&rails, rail::moved(&rails, middle, along));
+        let local = place.to_local(bogie + Vec3::Y * RAIL_TOP);
+        // Over the track's middle, its bogies on the car's axis, as far as they're apart.
+        assert!(local.z.abs() < 1e-3, "{local}");
+        assert!((local.x.abs() - car::BOGIES / 2.0).abs() < 0.05, "{local}");
+    }
+    // Its middle cuts inside the bend, within the gauge.
+    let track = rail::point(&rails, middle);
+    assert!(place.position.with_y(0.0).distance(track) < GAUGE / 2.0);
+    // A train of two through the bend: the cars still meet at their couplers.
+    let train = rail::train_places(&rails, middle, 2);
+    let layout = layout();
+    let gap = train[0].to_world(layout.couplers[0]) - train[1].to_world(layout.couplers[1]);
+    assert!(gap.length() < 0.3, "{gap}");
+    // The tunnel's own rail profile fits it: its sides stay in the tunnel's half width.
+    for place in &train {
+        for corner in [
+            Vec3::new(layout.max.x, 0.0, layout.max.z),
+            Vec3::new(layout.min.x, 0.0, layout.min.z),
+        ] {
+            let world = place.to_world(corner);
+            let snapped = rail::snap(&rails, world.with_y(0.0), 10.0).unwrap();
+            let off = world.with_y(0.0).distance(rail::point(&rails, snapped));
+            assert!(off < tunnel::HALF_WIDTH, "{off}");
+        }
+    }
+}
+
+/// `ticks` ticks of a train of `cars` cars, pulled by `force` newtons all along.
+fn roll(
+    rails: &[Stretch],
+    stops: &[RailPlace],
+    cars: u8,
+    run: motion::Run,
+    force: f32,
+    ticks: usize,
+) -> motion::Run {
+    (0..ticks).fold(run, |run, _| {
+        motion::advanced(rails, stops, cars, run, force, DT)
+    })
+}
+
+#[test]
+fn a_train_pulled_by_hand_rolls_on_slowly_then_stops() {
+    let rails = straight_then_bend(Vec3::ZERO, 200.0);
+    let start = motion::Run {
+        middle: RailPlace {
+            stretch: 0,
+            along: 100.0,
+        },
+        speed: 0.0,
+    };
+    let one = player::STRENGTH;
+    // At rest, it stays; a feeble pull doesn't get it going.
+    assert_eq!(roll(&rails, &[], 1, start, 0.0, 64), start);
+    assert_eq!(roll(&rails, &[], 2, start, one / 10.0, 64), start);
+    // A player alone gets a car going, slowly; two cars slower, two players faster.
+    let car = roll(&rails, &[], 1, start, one, 64).speed;
+    let train = roll(&rails, &[], 2, start, one, 64).speed;
+    let both = roll(&rails, &[], 2, start, 2.0 * one, 64).speed;
+    assert!(
+        car > train && both > train && train > 0.0,
+        "{car} {train} {both}"
+    );
+    assert!(car < 0.5, "{car}");
+    // Pulled long enough, it reaches a walk's pace, never faster.
+    let rolling = roll(&rails, &[], 1, start, one, 64 * 30);
+    assert_eq!(rolling.speed, motion::PUSH_SPEED);
+    assert!(rolling.middle.along > start.middle.along + 10.0);
+    // Pulled the other way, it goes back.
+    assert!(roll(&rails, &[], 1, start, -one, 64).speed < 0.0);
+    // Left alone, it rolls on a while, slows down and stops.
+    let left = roll(&rails, &[], 1, rolling, 0.0, 64 * 30);
+    assert_eq!(left.speed, 0.0);
+    assert!(left.middle.along > rolling.middle.along + 5.0);
+}
+
+#[test]
+fn a_train_stops_short_of_the_end_of_the_track() {
+    let rails = straight_then_bend(Vec3::ZERO, 100.0);
+    let start = motion::Run {
+        middle: RailPlace {
+            stretch: 0,
+            along: 30.0,
+        },
+        speed: 0.0,
+    };
+    // Pulled back to where the track starts, its rear coupler stops there, its cars whole.
+    let back = roll(&rails, &[], 2, start, -2.0 * player::STRENGTH, 64 * 60);
+    assert_eq!(back.speed, 0.0);
+    let rear = rail::train_places(&rails, back.middle, 2)[1].to_world(layout().couplers[0]);
+    assert!(rear.x > -0.1 && rear.x < 0.1, "{rear}");
+    for place in rail::train_places(&rails, back.middle, 2) {
+        let bogies = [car::BOGIES / 2.0, -car::BOGIES / 2.0].map(|x| place.to_world(Vec3::X * x));
+        assert!((bogies[0].distance(bogies[1]) - car::BOGIES).abs() < 1e-3);
+    }
+}
+
+#[test]
+fn a_train_rolling_into_a_station_stops_at_the_middle_of_its_platform() {
+    let arena = Arena::new(&station());
+    let [stop] = arena.stops() else {
+        panic!("{:?}", arena.stops());
+    };
+    // The platform's middle, half the station's length along it.
+    let at = rail::point(arena.rails(), *stop);
+    assert!((at - Vec3::new(40.0, 0.0, 0.0)).length() < 0.05, "{at}");
+    // Rolling towards it, left two meters short, it eases onto it and stops there exactly.
+    let short = motion::Run {
+        middle: rail::moved(arena.rails(), *stop, -2.0),
+        speed: motion::PUSH_SPEED,
+    };
+    let stopped = roll(arena.rails(), arena.stops(), 2, short, 0.0, 64 * 10);
+    assert_eq!(
+        stopped,
+        motion::Run {
+            middle: *stop,
+            speed: 0.0
+        }
+    );
+    // Left past it, it comes back to it.
+    let past = motion::Run {
+        middle: rail::moved(arena.rails(), *stop, 1.0),
+        speed: 0.5,
+    };
+    assert_eq!(
+        roll(arena.rails(), arena.stops(), 2, past, 0.0, 64 * 10).middle,
+        *stop
+    );
+    // Pulled on, it rolls through.
+    let through = roll(
+        arena.rails(),
+        arena.stops(),
+        2,
+        short,
+        player::STRENGTH,
+        64 * 4,
+    );
+    assert!(rail::point(arena.rails(), through.middle).x > at.x + 1.0);
+}
+
+#[test]
+fn a_passenger_walks_alike_wherever_its_car_is() {
+    // The same steps in a car standing still and in the same car elsewhere, turned, moving on: its
+    // feet in the car go the same way, which is what its client predicts.
+    let doors = CarDoors::default();
+    let start = PlayerState {
+        position: Position(Vec3::new(-6.0, layout().floor(), 0.0)),
+        ..default()
+    };
+    let walk = |place: &dyn Fn(usize) -> CarPlace| {
+        let mut state = start;
+        (0..128)
+            .map(|tick| {
+                let input = PlayerInput::new(Vec2::new(1.0, 0.2), Actions::RUN);
+                state = crate::player::step_aboard(
+                    input,
+                    state,
+                    &place(tick),
+                    doors,
+                    core::iter::empty(),
+                    DT,
+                );
+                state.position.0
+            })
+            .collect::<Vec<_>>()
+    };
+    let still = walk(&|_| CarPlace::default());
+    let moving = walk(&|tick| CarPlace {
+        position: Vec3::new(120.0, 0.2, -40.0) + Vec3::X * tick as f32 * 0.03,
+        yaw: 0.7 + tick as f32 * 1e-3,
+    });
+    assert_eq!(still, moving);
+    // It walked along the car, on its floor, between its walls.
+    let end = still.last().unwrap();
+    assert!(end.x > 3.0 && inside(*end + Vec3::Y), "{end}");
+    assert!((end.y - layout().floor()).abs() < 1e-3);
+}

@@ -8,8 +8,8 @@ use bevy::math::Vec2;
 use bevy::math::Vec3;
 use sukid_shared::city::{
     Ambient, AmbientSound, Awning, Bench, Clip, CouncilPalace, DropTower, Element, Fixture,
-    FixtureGroup, FixtureKind, Fountain, LampKind, Lantern, Material, Module, Part, PartShape,
-    Stall, TownHall, TrainingYard, Tree, tunnel::ModuleKind,
+    FixtureGroup, FixtureKind, Fountain, LampKind, Lantern, Material, Module, ParkedTrain, Part,
+    PartShape, Stall, TownHall, TrainingYard, Tree, tunnel::ModuleKind,
 };
 use sukid_shared::doors::DoorStyle;
 use sukid_shared::npc::NpcKind;
@@ -112,6 +112,8 @@ pub enum Entry {
     Ambient(AmbientSound),
     /// A tunnel module of the metro.
     Module(ModuleKind),
+    /// A train standing on the rails.
+    Train,
     /// A piece to build with (see [`PartCard`]).
     Part(PartCard),
     /// The `n`th model the map brings, placed as a static object.
@@ -264,6 +266,7 @@ impl Entry {
         entries.extend(NpcKind::ALL.map(Self::Creature));
         entries.push(Self::PlayerSpawn);
         entries.extend(ModuleKind::ALL.iter().map(|&kind| Self::Module(kind)));
+        entries.push(Self::Train);
         entries.extend(PartCard::ALL.map(Self::Part));
         entries
     }
@@ -298,7 +301,7 @@ impl Entry {
             Self::Prop(_) => Category::Props,
             Self::Creature(_) => Category::Creatures,
             Self::PlayerSpawn => Category::Spawns,
-            Self::Module(_) => Category::Tunnels,
+            Self::Module(_) | Self::Train => Category::Tunnels,
             Self::Part(_) => Category::Parts,
             Self::Model(_) | Self::Texture(_) => Category::Imported,
         }
@@ -331,6 +334,7 @@ impl Entry {
             Self::Creature(kind) => kind.definition().label.into(),
             Self::PlayerSpawn => "Player spawn".into(),
             Self::Module(kind) => kind.label().into(),
+            Self::Train => "Train".into(),
             Self::Part(PartCard::Block) => "Block".into(),
             Self::Part(PartCard::Collider) => "Collider".into(),
             Self::Part(PartCard::Stairs) => "Stairs (walked)".into(),
@@ -386,6 +390,11 @@ impl Entry {
                 "A tunnel module: its entry where you click, its track leaving along its \
                  direction. Its portals meet any other module's. It stands at its own height, \
                  whatever the ground; Q and E turn it."
+            }
+            Self::Train => {
+                "A train of the metro standing on the rails: its middle on the track nearest where \
+                 you click, facing along it. Players walk in and out through its doors; its cars \
+                 are in the inspector."
             }
             Self::Part(PartCard::Block) => {
                 "A solid box: a wall, a floor, a step. Size it by its faces (Scale), choose its \
@@ -469,6 +478,11 @@ impl Entry {
                 at,
                 height: 0.0,
                 yaw,
+            }),
+            Self::Train => Element::Train(ParkedTrain {
+                at,
+                height: 0.0,
+                cars: 2,
             }),
             Self::TownHall => Element::TownHall(TownHall {
                 at,

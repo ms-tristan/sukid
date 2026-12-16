@@ -23,8 +23,9 @@ def main():
     for name in names:
         fixture = REGISTRY[name]()
         # The doors and the vehicles are drawn by the client alone: the rules know a door's size
-        # from its style, a vehicle's from its kind.
-        fixture.save(layout=not name.startswith(("door_", "vehicle_")))
+        # from its style, a vehicle's from its kind. A train's car writes its own layout (see
+        # models/train.py).
+        fixture.save(layout=not name.startswith(("door_", "vehicle_", "train_")))
 
 
 main()

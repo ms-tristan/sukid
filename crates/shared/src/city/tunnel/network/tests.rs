@@ -71,9 +71,9 @@ fn the_network_is_the_same_on_every_machine() {
     assert_eq!(
         prints,
         [
-            5696253436137953458,
-            9765585530172139906,
-            12644951193043810880
+            11536340557737587475,
+            17284645965709506691,
+            10081795932118369729
         ]
     );
 }
@@ -258,4 +258,20 @@ fn the_footprint_covers_every_block() {
             }
         }
     }
+}
+
+#[test]
+fn a_train_waits_at_the_first_platform() {
+    let arena = Arena::new(&generate(1, &NetworkParams::default()).map());
+    let [(middle, cars)] = arena.trains() else {
+        panic!("{:?}", arena.trains());
+    };
+    assert_eq!(*cars, FIRST_TRAIN);
+    // Where trains stop, a short walk from where players appear.
+    assert_eq!(Some(middle), arena.stops().first());
+    let at = crate::train::rail::point(arena.rails(), *middle);
+    assert!(
+        at.distance(arena.spawn_points().next().unwrap()) < 50.0,
+        "{at}"
+    );
 }

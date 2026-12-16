@@ -15,6 +15,7 @@ use crate::obstacles::CONTACT_MARGIN;
 use crate::player;
 use crate::pose::Pose;
 use crate::terrain::Terrain;
+use crate::train::rail::{self, RailPlace};
 use avian3d::prelude::Collider;
 use bevy::ecs::resource::Resource;
 use bevy::math::{Quat, Vec2, Vec3, Vec3Swizzles};
@@ -288,6 +289,10 @@ pub struct Arena {
     /// The paths trains follow.
     rails: Vec<city::tunnel::Stretch>,
     portals: Vec<city::tunnel::Portal>,
+    /// The trains the map stands on its rails: each one's middle on the track, and its cars.
+    trains: Vec<(RailPlace, u8)>,
+    /// The middles of the stations' platforms on the track, where trains stop.
+    stops: Vec<RailPlace>,
 }
 
 // A thousand obstacles say nothing: what tells arenas apart.
@@ -311,6 +316,8 @@ impl Arena {
             panes,
             rails,
             portals,
+            trains,
+            stops,
         } = city::frame(map);
         let terrain = map.terrain.clone();
         // Nobody appears under the ground.
@@ -328,6 +335,15 @@ impl Arena {
             })
             .collect();
         let obstacles: Vec<Obstacle> = solids.iter().chain(&clips).map(|&s| s.into()).collect();
+        // A train far from any rail stands nowhere (the editor says so).
+        let trains = trains
+            .iter()
+            .filter_map(|&(at, cars)| Some((rail::snap(&rails, at, rail::REACH)?, cars)))
+            .collect();
+        let stops = stops
+            .iter()
+            .filter_map(|&at| rail::snap(&rails, at, rail::REACH))
+            .collect();
         Self {
             grid: Grid::new(&obstacles, map.half_extent),
             first_clip: solids.len() as u32,
@@ -343,12 +359,25 @@ impl Arena {
             panes,
             rails,
             portals,
+            trains,
+            stops,
         }
     }
 
     /// The paths trains follow, in the order of the map (see [`city::tunnel`]).
     pub fn rails(&self) -> &[city::tunnel::Stretch] {
         &self.rails
+    }
+
+    /// The trains the map stands on its rails, in its order: each one's middle on the track, and
+    /// how many cars it has (see [`rail::train_places`]).
+    pub fn trains(&self) -> &[(RailPlace, u8)] {
+        &self.trains
+    }
+
+    /// Where trains stop: the middles of the stations' platforms, on the track.
+    pub fn stops(&self) -> &[RailPlace] {
+        &self.stops
     }
 
     /// Where the map's tunnel modules meet.

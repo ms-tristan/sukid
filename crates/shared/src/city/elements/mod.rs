@@ -11,6 +11,7 @@ mod module;
 mod monuments;
 mod part;
 mod street_furniture;
+mod train;
 mod training_yard;
 
 pub use drop_tower::{DROP_LEDGE_TOP, DROP_TOWER_TOP, DropTower};
@@ -26,6 +27,7 @@ pub use street_furniture::{
     Awning, BENCH_RADIUS, Bench, FOUNTAIN_RADIUS, Fountain, LANTERN_RADIUS, Lantern, STALL_HALF,
     Stall, TREE_RADIUS, Tree,
 };
+pub use train::{MAX_PARKED_CARS, ParkedTrain};
 pub use training_yard::{
     GENTLE_RAMP_DEGREES, STEEP_RAMP_DEGREES, TRAINING_WALL_HEIGHTS, TrainingYard, gentle_ramp,
     steep_ramp, training_wall_foot,
@@ -93,6 +95,8 @@ pub enum Element {
     Part(Part),
     /// A tunnel module (see [`crate::city::tunnel`]): it stands where it says in the world.
     Module(Module),
+    /// A train standing on the rails (see [`crate::train`]): it stands where it says in the world.
+    Train(ParkedTrain),
 }
 
 impl Element {
@@ -149,6 +153,13 @@ impl Element {
                 scale: None,
             }),
             Self::TrainingYard(e) => Some(Spot {
+                at: &mut e.at,
+                height: &mut e.height,
+                yaw: None,
+                scale: None,
+            }),
+            // It faces along the track it stands on.
+            Self::Train(e) => Some(Spot {
                 at: &mut e.at,
                 height: &mut e.height,
                 yaw: None,
@@ -310,6 +321,10 @@ impl Element {
                 module.build(b);
                 return;
             }
+            Self::Train(train) => {
+                train.build(b);
+                return;
+            }
             _ => {}
         }
         b.elevate(self.height().unwrap_or(0.0));
@@ -337,7 +352,7 @@ impl Element {
             Self::Fixture(element) => element.build(b),
             Self::Clip(element) => element.build(b),
             Self::Ambient(element) => element.build(b),
-            Self::Part(_) | Self::Module(_) => {}
+            Self::Part(_) | Self::Module(_) | Self::Train(_) => {}
         }
     }
 }

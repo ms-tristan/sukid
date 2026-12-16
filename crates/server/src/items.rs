@@ -11,6 +11,7 @@ use crate::combat::Heal;
 use crate::doors::{Opening, use_door};
 use crate::players::{JustPressed, Motion, PlayerActionSystems};
 use crate::props::PropSpawn;
+use crate::trains::{DoorTargets, is_moving, use_car_doors};
 use bevy::math::ops;
 use bevy::prelude::*;
 use core::f32::consts::TAU;
@@ -23,6 +24,7 @@ use sukid_shared::pickups::Supply;
 use sukid_shared::player;
 use sukid_shared::props::{Grabbed, PropCaster, PropKind};
 use sukid_shared::protocol::{Actions, Health, PlayerId, PlayerInput, Position, Stance};
+use sukid_shared::train::{self, CarDoors, CarPlace};
 
 /// How fast items are thrown, in meters per second, besides the player's own speed.
 const THROW_SPEED: f32 = 7.0;
@@ -70,6 +72,7 @@ fn pick_up_items(
     loaded: Query<&Loaded>,
     arena: Res<Arena>,
     mut doors: Query<(Entity, &Door, &DoorSwing, &mut Opening, &mut DoorKnocks)>,
+    mut cars: Query<(Entity, Ref<CarPlace>, &CarDoors, &mut DoorTargets)>,
     mut heals: MessageWriter<Heal>,
     mut commands: Commands,
 ) {
@@ -83,8 +86,23 @@ fn pick_up_items(
         }
         let eye = player::eye_position(feet.0, *stance);
         let prop = caster.target(eye, input.0.aim());
-        // A door, if it is nearer than the prop and nothing of the city is in front of it.
+        // A door, if it is nearer than the prop and nothing of the city is in front of it: of the
+        // city, or of a train's car, the nearest.
         let direction = input.0.aim().direction();
+        let prop_distance = prop.as_ref().map(|prop| prop.distance);
+        let car_door = cars
+            .iter()
+            .filter_map(|(entity, place, car_doors, _)| {
+                let (side, distance) =
+                    train::used_side(&arena, *place, *car_doors, eye, direction, prop_distance)?;
+                Some((entity, side, distance))
+            })
+            .min_by(|(.., a), (.., b)| a.total_cmp(b));
+        let nearer = car_door
+            .map(|(.., distance)| distance)
+            .into_iter()
+            .chain(prop_distance)
+            .reduce(f32::min);
         let door = doors::used(
             &arena,
             doors.iter().filter_map(|(entity, door, swing, ..)| {
@@ -92,13 +110,19 @@ fn pick_up_items(
             }),
             eye,
             direction,
-            prop.as_ref().map(|prop| prop.distance),
+            nearer,
         );
         if let Some(entity) = door {
             if let Ok((_, door, swing, mut opening, mut knocks)) = doors.get_mut(entity)
                 && let Some(doorway) = arena.doors().get(usize::from(door.0))
             {
                 use_door(doorway, *swing, &mut opening, &mut knocks, eye);
+            }
+            continue;
+        }
+        if let Some((entity, side, _)) = car_door {
+            if let Ok((_, place, car_doors, mut targets)) = cars.get_mut(entity) {
+                use_car_doors(*car_doors, &mut targets, side, is_moving(&place));
             }
             continue;
         }

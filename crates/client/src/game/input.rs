@@ -6,6 +6,7 @@ use super::aiming::Aiming;
 use super::camera::PlayerCamera;
 use super::hotbar::WantedSlot;
 use super::players::LocalPlayer;
+use super::trains::ridden;
 use crate::AppState;
 use crate::gamepad;
 use crate::settings::{Action, ButtonMode, InputButton, InputButtonSystems, KeyBindings, Settings};
@@ -16,7 +17,8 @@ use lightyear::prelude::client::input::InputSystems;
 use lightyear::prelude::input::native::{ActionState, InputMarker};
 use sukid_shared::arena::Arena;
 use sukid_shared::life::Life;
-use sukid_shared::protocol::{Actions, PlayerInput};
+use sukid_shared::protocol::{Actions, FramePosition, PlayerInput};
+use sukid_shared::train::{Car, CarPlace};
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<ActionPresses>();
@@ -162,6 +164,8 @@ fn write_input(
     wanted_slot: Res<WantedSlot>,
     aiming: Aiming,
     gamepads: Query<&Gamepad>,
+    frame: Query<&FramePosition, LocalPlayer>,
+    cars: Query<(&Car, &CarPlace)>,
     mut presses: ResMut<ActionPresses>,
     mut inputs: Query<&mut ActionState<PlayerInput>, With<InputMarker<PlayerInput>>>,
 ) {
@@ -179,7 +183,10 @@ fn write_input(
                 Gamepad::left_stick,
                 gameplay.stick_dead_zone,
             );
-            let direction = movement_direction(bindings, &buttons, stick, camera.yaw);
+            // A passenger walks in its car: its direction is in the car's frame.
+            let ride = frame.single().ok().and_then(|frame| ridden(frame, &cars));
+            let yaw = camera.yaw - ride.map_or(0.0, |place| place.yaw);
+            let direction = movement_direction(bindings, &buttons, stick, yaw);
             // Stopping ends the run started with the gamepad.
             presses.pad.running &= direction != Vec2::ZERO;
             presses.pad.run_after_crouch &= direction != Vec2::ZERO;

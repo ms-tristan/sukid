@@ -22,7 +22,7 @@ use core::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_4};
 
 use super::{Course, HALF_WIDTH, LINING, ModuleKind, Stretch};
 use crate::city::rng::Rng;
-use crate::city::{Element, Module};
+use crate::city::{Element, Module, ParkedTrain};
 use crate::map::Map;
 use crate::pose::Pose;
 
@@ -83,11 +83,26 @@ pub struct Network {
 }
 
 impl Network {
-    /// The network as a map: its modules at height 0, players appearing in the first station.
+    /// The network as a map: its modules at height 0, players appearing in the first station, a
+    /// train of [`FIRST_TRAIN`] cars waiting at its platform.
     pub fn map(&self) -> Map {
         let mut map = Map::empty(self.reach + Vec2::splat(MARGIN));
         map.seed = self.seed;
         map.elements = self.modules.iter().copied().map(Element::Module).collect();
+        // At the middle of the platform, between the station's portals: where trains stop.
+        let portals = self
+            .modules
+            .first()
+            .map(Module::portals)
+            .unwrap_or_default();
+        if let [entry, exit] = portals[..] {
+            let middle = (entry.at + exit.at) / 2.0;
+            map.elements.push(Element::Train(ParkedTrain {
+                at: Vec2::new(middle.x, middle.z),
+                height: middle.y,
+                cars: FIRST_TRAIN,
+            }));
+        }
         // Beside the track, near the first station's entry.
         map.spawns =
             vec![Pose::at(Vec3::new(3.0, 0.0, -2.0)).facing(-core::f32::consts::FRAC_PI_2)];
@@ -96,6 +111,8 @@ impl Network {
     }
 }
 
+/// How many cars the train waiting in the first station has.
+const FIRST_TRAIN: u8 = 2;
 /// The open ground left around the tunnels, to the map's limits.
 const MARGIN: f32 = 40.0;
 /// The radius of a shell around its track: the circles a module's footprint is made of.

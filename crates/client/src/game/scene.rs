@@ -17,7 +17,7 @@ use super::render;
 pub use super::render::Air;
 use super::textures;
 use super::world;
-use super::{coronas, decals, effects, spray, swings, vehicles};
+use super::{coronas, decals, effects, spray, swings, trains, vehicles};
 use crate::AppState;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{RenderTarget, ScalingMode};
@@ -32,6 +32,7 @@ use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::props::PropKind;
 use sukid_shared::ragdoll::Skeleton;
 use sukid_shared::sky::MapSky;
+use sukid_shared::train::{Car, CarDoors, rail};
 
 /// Draws the map resource and its sky. The app needs `DefaultPlugins`, the game's assets folder
 /// (see [`crate::assets::directory`]) and a [`Camera3d`].
@@ -60,12 +61,13 @@ impl Plugin for ScenePlugin {
             spray::plugin,
             swings::plugin,
             vehicles::plugin,
+            trains::plugin,
         ));
         // What the game hides, an editor shows.
         app.insert_resource(ShowMarks(true));
         app.add_systems(
             PreUpdate,
-            preview_doors.run_if(resource_exists_and_changed::<Arena>),
+            (preview_doors, preview_trains).run_if(resource_exists_and_changed::<Arena>),
         );
         app.init_resource::<Models>()
             .init_resource::<CreatureModels>()
@@ -94,6 +96,36 @@ fn preview_doors(
             break;
         };
         commands.spawn((Name::new("Door"), DoorPreview, Door(index), DoorSwing(0.0)));
+    }
+}
+
+/// A car of a map's train shown where it stands, its doors shut: in an editor, no server puts
+/// them there.
+#[derive(Component)]
+struct TrainPreview;
+
+fn preview_trains(
+    arena: Res<Arena>,
+    previews: Query<Entity, With<TrainPreview>>,
+    mut commands: Commands,
+) {
+    for preview in &previews {
+        commands.entity(preview).despawn();
+    }
+    for (train, &(middle, cars)) in arena.trains().iter().enumerate() {
+        let Ok(train) = u16::try_from(train) else {
+            break;
+        };
+        let places = rail::train_places(arena.rails(), middle, cars);
+        for (index, place) in (0..=u8::MAX).zip(places) {
+            commands.spawn((
+                Name::new("Car"),
+                TrainPreview,
+                Car { train, index },
+                place,
+                CarDoors::default(),
+            ));
+        }
     }
 }
 

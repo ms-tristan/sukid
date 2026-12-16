@@ -686,7 +686,7 @@ fn baked_light(
             .map(|(p, n)| {
                 let (p, n) = (Vec3::from(*p), Vec3::from(*n));
                 // A failing lamp isn't baked: the shader lights with it (see retro.wesl).
-                let steady = grid.near(p).iter().filter(|lamp| !lamp.flicker);
+                let steady = grid.near(p).iter().filter(|lamp| lamp.is_baked());
                 let light = bake_light(&ATMOSPHERE, p, n, steady);
                 if underground {
                     below_ground(light).to_array()
@@ -1613,6 +1613,7 @@ mod tests {
             kind: LampKind::Lantern,
             flicker: false,
             underground: false,
+            key: None,
         };
         let grid = LampGrid::new(&[lamp]);
         assert_eq!(grid.near(Vec3::new(40.0, 0.0, 25.0)), &[lamp]);

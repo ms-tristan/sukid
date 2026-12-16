@@ -26,6 +26,7 @@ pub fn paint(painter: &Painter, area: Rect, entry: Entry) {
         Entry::Ambient(_) => return sound(&pen),
         Entry::Part(card) => return part(&pen, card),
         Entry::Module(kind) => return module(&pen, kind.course()),
+        Entry::Train => return train(&pen),
         _ => {}
     }
     match entry.category() {
@@ -426,6 +427,23 @@ fn module(pen: &Pen<'_>, course: Course) {
 }
 
 /// A loudspeaker and its waves.
+/// A car of the metro from its side: its windows, its doors, its wheels.
+fn train(pen: &Pen<'_>) {
+    const BLUE: Color32 = Color32::from_rgb(76, 110, 168);
+    pen.rect(0.06, 0.3, 0.94, 0.72, BLUE);
+    pen.rect(0.06, 0.3, 0.94, 0.4, BLUE.gamma_multiply(1.3));
+    for x in [0.12, 0.42, 0.72] {
+        pen.rect(x, 0.42, x + 0.16, 0.54, WATER);
+    }
+    for x in [0.3, 0.6] {
+        pen.rect(x, 0.42, x + 0.08, 0.72, BLUE.gamma_multiply(0.7));
+    }
+    pen.rect(0.06, 0.72, 0.94, 0.76, DARK);
+    for x in [0.18, 0.3, 0.7, 0.82] {
+        pen.circle(x, 0.8, 0.05, DARK);
+    }
+}
+
 fn sound(pen: &Pen<'_>) {
     pen.rect(0.16, 0.4, 0.3, 0.6, DARK);
     pen.quad([(0.3, 0.4), (0.46, 0.24), (0.46, 0.76), (0.3, 0.6)], DARK);

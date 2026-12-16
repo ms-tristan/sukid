@@ -61,12 +61,20 @@ impl Plugin for ProtocolPlugin {
             .replicate()
             .predict()
             .add_interpolation_with(Life::interpolate);
+        // Where a player stands in its frame is what the owner predicts, and what players are drawn
+        // from: the world position, worked out from it, moves with a car the client sees in the
+        // past, which isn't a misprediction.
+        app.component::<FramePosition>()
+            .replicate()
+            .predict()
+            .with_rollback_condition(FramePosition::should_rollback)
+            .add_linear_interpolation()
+            .add_correction();
         app.component::<Position>()
             .replicate()
             .predict()
-            .with_rollback_condition(Position::should_rollback)
-            .add_linear_interpolation()
-            .add_correction();
+            .with_rollback_condition(|_, _| false)
+            .add_linear_interpolation();
         app.component::<Heading>()
             .replicate()
             .predict()
@@ -143,6 +151,15 @@ impl Plugin for ProtocolPlugin {
             .replicate()
             .add_linear_interpolation();
         app.component::<DoorKnocks>().replicate();
+        // Trains' cars are placed and their doors slid by the server alone: every client
+        // interpolates them, like doors. Which car it is never changes.
+        app.component::<crate::train::Car>().replicate_once();
+        app.component::<crate::train::CarPlace>()
+            .replicate()
+            .add_linear_interpolation();
+        app.component::<crate::train::CarDoors>()
+            .replicate()
+            .add_linear_interpolation();
         // Which panes of glass are broken: one component for all of them, shown as it comes.
         app.component::<crate::glass::BrokenPanes>().replicate();
         // A vehicle that went off stays a wreck.
@@ -286,17 +303,68 @@ impl Ease for Position {
     }
 }
 
-impl Diffable for Position {
+/// Where a player stands in its frame: the car it rides and its feet in the car's frame (see
+/// [`crate::train`]), or no car and its feet in the world, as [`Position`] says.
+///
+/// It is what the owner predicts and the server checks: a car moving under a passenger never
+/// changes it, so where its client sees the car (in the past, interpolated) can't make it
+/// mispredict. [`Position`] stays in the world for every other rule, worked out from it.
+#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Reflect)]
+pub struct FramePosition {
+    pub car: Option<crate::train::Car>,
+    pub feet: Vec3,
+}
+
+impl FramePosition {
+    /// On foot in the world, at `feet`.
+    pub fn world(feet: Vec3) -> Self {
+        Self { car: None, feet }
+    }
+
+    fn should_rollback(confirmed: &Self, predicted: &Self) -> bool {
+        confirmed.car != predicted.car
+            || Position::should_rollback(&Position(confirmed.feet), &Position(predicted.feet))
+    }
+}
+
+impl Ease for FramePosition {
+    fn interpolating_curve_unbounded(start: Self, end: Self) -> impl Curve<Self> {
+        // Between two frames there's nothing to blend: the step in or out of a car is a jump from
+        // one frame to the other, not a move.
+        FunctionCurve::new(Interval::EVERYWHERE, move |t| {
+            if start.car == end.car {
+                Self {
+                    feet: start.feet.lerp(end.feet, t),
+                    ..end
+                }
+            } else if t < 1.0 {
+                start
+            } else {
+                end
+            }
+        })
+    }
+}
+
+impl Diffable for FramePosition {
     fn base_value() -> Self {
         Self::default()
     }
 
+    /// How far its feet moved in their frame; nothing from one frame to another, which are apart.
     fn diff(&self, new: &Self) -> Self {
-        Self(new.0 - self.0)
+        Self {
+            car: new.car,
+            feet: if new.car == self.car {
+                new.feet - self.feet
+            } else {
+                Vec3::ZERO
+            },
+        }
     }
 
     fn apply_diff(&mut self, delta: &Self) {
-        self.0 += delta.0;
+        self.feet += delta.feet;
     }
 }
 
@@ -468,7 +536,8 @@ impl VerticalVelocity {
     }
 }
 
-/// How fast a player moves on the ground plane (`x`, `z`), in meters per second.
+/// How fast a player moves on the ground plane (`x`, `z`), in meters per second, in its frame (see
+/// [`FramePosition`]): in the car it rides, or in the world.
 ///
 /// Walking and running follow the input at once; a slide carries on with this velocity, slowed by
 /// friction and pushed by slopes (see [`crate::slide`]).

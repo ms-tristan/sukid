@@ -30,6 +30,7 @@
         Module(kind: JunctionRightWorn, at: (755.7056, -190.29437), height: 0.0, yaw: 0.0),
         Module(kind: DeadEndRubble, at: (817.7056, -181.29437), height: 0.0, yaw: 0.0),
         Module(kind: DeadEndBricked, at: (817.7056, -190.29437), height: 0.0, yaw: 0.0),
+        Train(at: (184.85281, -35.147186), height: 0.0, cars: 2),
     ],
     props: [],
     creatures: [],

@@ -19,8 +19,8 @@ use sukid_shared::city::tunnel::{
     PLATFORM_HEIGHT, Portal, SPRING, Stretch, car,
 };
 use sukid_shared::city::{
-    AmbientSound, Element, Face, Faces, Fixture, FixtureKind, LampKind, Material, Module, Part,
-    PartShape,
+    AmbientSound, Element, Face, Faces, Fixture, FixtureKind, LampKind, Material, Module,
+    ParkedTrain, Part, PartShape,
 };
 use sukid_shared::map::Map;
 use sukid_shared::pose::Pose;
@@ -793,7 +793,7 @@ fn dead_end(end: End) -> Kit {
 /// track, stairs down to the track at both ends.
 fn station(style: Style) -> Kit {
     let mut kit = Kit::new(Course::Station);
-    let length = 80.0;
+    let length = 2.0 * STATION_MIDDLE;
     kit.rail(from_origin(length, 0.0));
     let ends = (6.0, length - 6.0);
     kit.shell(from_origin(ends.0, 0.0), style);
@@ -962,6 +962,9 @@ const CHAIN: &[ModuleKind] = {
     ]
 };
 
+/// How far along a station its platform's middle is (see [`station`]).
+const STATION_MIDDLE: f32 = 40.0;
+
 /// The dead ends closing the junctions' branches, in turn.
 const BRANCH_ENDS: &[ModuleKind] = &[
     ModuleKind::DeadEndBuffer,
@@ -979,10 +982,20 @@ fn chain() -> Map {
         yaw: 0.0,
     };
     let mut branch_ends = BRANCH_ENDS.iter().copied();
+    let mut trains = Vec::new();
     for &kind in CHAIN {
         let module = Module::joined_to(kind, next);
         let portals = module.portals();
         elements.push(Element::Module(module));
+        // A train of two cars standing at the side platform, to walk in.
+        if kind == ModuleKind::StationSide {
+            let middle = module.pivot() + tunnel::heading(module.yaw) * STATION_MIDDLE;
+            trains.push(Element::Train(ParkedTrain {
+                at: Vec2::new(middle.x, middle.z),
+                height: middle.y,
+                cars: 2,
+            }));
+        }
         if let Some(branch) = portals.get(2) {
             let end = branch_ends.next().unwrap_or(ModuleKind::DeadEndBuffer);
             elements.push(Element::Module(Module::joined_to(end, *branch)));
@@ -991,6 +1004,7 @@ fn chain() -> Map {
             next = *exit;
         }
     }
+    elements.extend(trains);
     let mut map = Map::empty(Vec2::splat(50.0));
     map.seed = 1935;
     map.elements = elements;

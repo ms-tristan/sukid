@@ -7,13 +7,15 @@
 //!   fixed ticks with frame interpolation;
 //! - other players are `Interpolated`: shown slightly in the past, between two server updates.
 //!
-//! Either way the networked components ([`Position`], [`Heading`]) hold the value to display by
-//! the end of the frame, so a single system copies them into the `Transform`.
+//! Either way the networked components ([`FramePosition`], [`Heading`]) hold the value to display
+//! by the end of the frame, so a single system turns them into the `Transform`: in the car's frame
+//! for a passenger.
 
 use super::PresentationSystems;
 use super::blob_shadows::BlobShadow;
 use super::draw_distance::DrawDistance;
 use super::render::{Lighting, RetroMaterial, RetroWorld};
+use super::trains::ridden;
 use bevy::ecs::system::SystemParam;
 use bevy::gltf::GltfMaterialName;
 use bevy::math::ops;
@@ -27,8 +29,11 @@ use sukid_shared::arena::Arena;
 use sukid_shared::config::TICK_DURATION;
 use sukid_shared::life::Life;
 use sukid_shared::player;
-use sukid_shared::protocol::{Heading, PlayerId, Position, Stance, Traversal, VerticalVelocity};
+use sukid_shared::protocol::{
+    FramePosition, Heading, PlayerId, Position, Stance, Traversal, VerticalVelocity,
+};
 use sukid_shared::ragdoll::{Corpse, Remains};
+use sukid_shared::train::{Car, CarPlace};
 
 const CHARACTER_MODEL: &str = "models/characters/character.glb";
 /// The bones of the character's right arm, from the shoulder to the hand that holds items.
@@ -725,18 +730,27 @@ fn enable_frame_interpolation(
     }
 }
 
+/// Puts players where they stand in their frame (corrections eased, see the protocol): a passenger
+/// in its car wherever the car is this frame, so that it moves with it, smoothly, however late the
+/// car is seen.
 pub(super) fn sync_transforms(
-    mut players: Query<
-        (&Position, &Heading, &mut Transform),
-        (
-            With<PlayerVisuals>,
-            Or<(Changed<Position>, Changed<Heading>)>,
-        ),
-    >,
+    mut players: Query<(&FramePosition, &Heading, &mut Transform), With<PlayerVisuals>>,
+    cars: Query<(&Car, &CarPlace)>,
 ) {
-    for (position, heading, mut transform) in &mut players {
-        transform.translation = position.0;
-        transform.rotation = heading.to_quat();
+    for (frame, heading, mut transform) in &mut players {
+        // A car not seen yet: its passenger stays where it was.
+        let at = match frame.car {
+            None => frame.feet,
+            Some(_) => match ridden(frame, &cars) {
+                Some(place) => place.to_world(frame.feet),
+                None => continue,
+            },
+        };
+        transform.set_if_neq(
+            Transform::from_translation(at)
+                .with_rotation(heading.to_quat())
+                .with_scale(transform.scale),
+        );
     }
 }
 

@@ -2,8 +2,12 @@
 //!
 //! A player pulls with a limited force, so a prop follows its crosshair the slower the heavier it
 //! is. The grabbed prop says who grabs it ([`Grabbed`]): that's the only state there is.
+//!
+//! A player on foot grabs a train's car the same way, by the point it aims at (see
+//! [`crate::trains`], which pulls it along the track).
 
 use crate::players::{JustPressed, PlayerActionSystems};
+use crate::trains::Grip;
 use avian3d::prelude::{Collider, ComputedMass, Forces, ReadRigidBodyForces, WriteRigidBodyForces};
 use bevy::prelude::*;
 use lightyear::prelude::PeerId;
@@ -14,12 +18,15 @@ use sukid_shared::npc::{NpcCaster, petted};
 use sukid_shared::obstacles::{self, Obstacle};
 use sukid_shared::player::{self, GRAVITY, REACH, STRENGTH};
 use sukid_shared::props::{Grabbed, PropCaster, PropKind};
-use sukid_shared::protocol::{Actions, Orientation, PlayerId, PlayerInput, Position, Stance};
+use sukid_shared::protocol::{
+    Actions, FramePosition, Orientation, PlayerId, PlayerInput, Position, Stance,
+};
+use sukid_shared::train::{self, Car, CarDoors, CarPlace};
 
 /// How far from the player's eyes props are held: not against its face, and within reach.
 const HOLD_DISTANCE_RANGE: (f32, f32) = (1.6, REACH);
 /// A prop that gets further than this from the player's eyes slips out of its hold.
-const SLIP_DISTANCE: f32 = REACH + 2.0;
+pub(crate) const SLIP_DISTANCE: f32 = REACH + 2.0;
 /// How eagerly props move towards where they're held: meters per second, per meter away.
 const FOLLOW_RATE: f32 = 10.0;
 const MAX_FOLLOW_SPEED: f32 = 9.0;
@@ -37,12 +44,13 @@ pub(crate) fn plugin(app: &mut App) {
     );
 }
 
+#[allow(clippy::type_complexity)]
 fn start_grabs(
     players: Query<(
         &PlayerId,
         &JustPressed,
         &ActionState<PlayerInput>,
-        &Position,
+        (&Position, &FramePosition),
         &Stance,
         &Inventory,
         &SelectedSlot,
@@ -51,16 +59,46 @@ fn start_grabs(
     caster: PropCaster,
     creatures: NpcCaster,
     props: Query<(&Position, &Orientation, &Collider, Has<Grabbed>), With<PropKind>>,
+    cars: Query<(Entity, &CarPlace, &CarDoors, Has<Grabbed>)>,
     mut commands: Commands,
 ) {
     let mut grabbed_now = Vec::new();
-    for (id, pressed, input, feet, stance, inventory, selected, life) in &players {
+    for (id, pressed, input, (feet, frame), stance, inventory, selected, life) in &players {
         let empty_hands = inventory.get(selected.0).is_none();
         if !pressed.contains(Actions::USE) || !empty_hands || !life.is_alive() {
             continue;
         }
         let eye = player::eye_position(feet.0, *stance);
-        let Some(hit) = caster.target(eye, input.0.aim()) else {
+        let prop = caster.target(eye, input.0.aim());
+        // A car nearer than any prop, by the point aimed at; not the one it rides: it would pull
+        // itself along.
+        let direction = input.0.aim().direction();
+        let car = frame
+            .car
+            .is_none()
+            .then(|| {
+                let near = cars
+                    .iter()
+                    .map(|(entity, place, doors, _)| (entity, place, doors));
+                train::nearest(near, eye, direction, REACH)
+            })
+            .flatten()
+            .filter(|&(_, distance)| prop.is_none_or(|hit| distance < hit.distance));
+        if let Some((entity, distance)) = car {
+            let Ok((_, place, _, already_grabbed)) = cars.get(entity) else {
+                continue;
+            };
+            if already_grabbed || grabbed_now.contains(&entity) {
+                continue;
+            }
+            grabbed_now.push(entity);
+            commands.entity(entity).try_insert((
+                Grabbed { by: id.0, distance },
+                Grip(place.to_local(eye + direction * distance)),
+            ));
+            continue;
+        }
+        let Some(hit) = prop else {
             continue;
         };
         // A click on a cat pets it (see `crate::npcs`).
@@ -91,7 +129,7 @@ fn start_grabs(
 }
 
 /// What decides where, and whether, players pull the props they grabbed.
-type Holders<'w, 's> = Query<
+pub(crate) type Holders<'w, 's> = Query<
     'w,
     's,
     (
@@ -106,7 +144,7 @@ type Holders<'w, 's> = Query<
 >;
 
 fn pull_grabbed_props(
-    mut props: Query<(Entity, &Grabbed, Forces, &ComputedMass)>,
+    mut props: Query<(Entity, &Grabbed, Forces, &ComputedMass), Without<Car>>,
     players: Holders,
     mut commands: Commands,
 ) {
@@ -128,7 +166,7 @@ fn pull_grabbed_props(
 
 /// Where the holder of a prop pulls it, as a line from its eyes; or `None` if it let the prop go: it
 /// released the button, has something in its hands, died or left the game.
-fn held_by(holder: PeerId, players: &Holders) -> Option<(Vec3, Vec3)> {
+pub(crate) fn held_by(holder: PeerId, players: &Holders) -> Option<(Vec3, Vec3)> {
     let (_, input, feet, stance, inventory, selected, life) =
         players.iter().find(|(id, ..)| id.0 == holder)?;
     let pulls = input.0.actions().contains(Actions::USE)

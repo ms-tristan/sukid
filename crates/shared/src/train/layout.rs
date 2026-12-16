@@ -1,0 +1,162 @@
+//! What the rules need of a car, in its own frame (see [`super::CarPlace`]): `trains/car.ron` in
+//! this crate, written with its model by `tools/blender/fixtures/models/train.py`.
+
+use std::sync::LazyLock;
+
+use avian3d::prelude::Collider;
+use bevy::math::Vec3;
+use serde::{Deserialize, Serialize};
+
+use crate::city::LampKind;
+
+/// The car's layout, as the script wrote it: part of [`crate::config::PROTOCOL_ID`], as both sides
+/// build every car from their own copy.
+pub const FILE: &str = include_str!("../../trains/car.ron");
+
+/// A side of a car, seen from inside facing its front.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, bevy::reflect::Reflect,
+)]
+pub enum Side {
+    Left = 0,
+    Right = 1,
+}
+
+impl Side {
+    pub const BOTH: [Self; 2] = [Self::Left, Self::Right];
+
+    /// Which way the side faces in the car's frame, along `z`.
+    pub const fn sign(self) -> f32 {
+        match self {
+            Self::Left => -1.0,
+            Self::Right => 1.0,
+        }
+    }
+}
+
+/// A box of the car that stops what meets it, along the car's axes.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Block {
+    pub center: Vec3,
+    pub size: Vec3,
+}
+
+/// A doorway in a side of the car: two leaves riding outside the side, which part along the car
+/// to open it.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct CarDoorway {
+    /// The middle of the opening on the floor, in the plane the leaves ride in.
+    pub at: Vec3,
+    pub width: f32,
+    pub height: f32,
+    pub side: Side,
+}
+
+impl CarDoorway {
+    /// The middles of its two leaves, open by `open` (0 to 1): the rear one, then the front one.
+    pub fn leaves(&self, open: f32) -> [Vec3; 2] {
+        let leaf = self.width / 2.0;
+        let along = leaf / 2.0 + leaf * open.clamp(0.0, 1.0);
+        [-along, along].map(|dx| self.at + Vec3::new(dx, self.height / 2.0, 0.0))
+    }
+}
+
+/// A lamp of the car, which it carries along.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct CarLamp {
+    pub at: Vec3,
+    pub kind: LampKind,
+    /// As bright as a street lamp at 350,000.
+    pub intensity: f32,
+    pub range: f32,
+    /// A failing tube: its light comes and goes.
+    #[serde(default)]
+    pub flicker: bool,
+}
+
+/// What may be mounted in a car later: its places are marked in the bare shell.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, bevy::reflect::Reflect,
+)]
+pub enum MountKind {
+    /// What drives the car by itself: a bare shell is moved by hand.
+    Engine,
+    /// What the engine draws on.
+    Battery,
+    /// Where a crew leaves what it brings back.
+    Cargo,
+}
+
+/// A place in the car where a part is mounted: the room it gives, standing on the floor at
+/// `center`.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Mount {
+    pub kind: MountKind,
+    pub center: Vec3,
+    pub size: Vec3,
+}
+
+/// What the rules need of a car, in its own frame.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CarLayout {
+    /// The box around everything it draws, couplers included.
+    pub min: Vec3,
+    pub max: Vec3,
+    /// The room inside it, from its floor to its ceiling, between its sides and its ends.
+    pub inside: (Vec3, Vec3),
+    /// What stops bodies, props and shots.
+    pub solids: Vec<Block>,
+    pub doors: Vec<CarDoorway>,
+    /// The size of a leaf of its doors: its width along the car, its height, its thickness.
+    pub leaf: Vec3,
+    pub lamps: Vec<CarLamp>,
+    /// Where its couplers' faces are, the rear one first: another car's meets them there.
+    pub couplers: Vec<Vec3>,
+    pub mounts: Vec<Mount>,
+}
+
+impl CarLayout {
+    /// The height of its floor over the rail tops.
+    pub fn floor(&self) -> f32 {
+        self.inside.0.y
+    }
+}
+
+/// The car's layout (see the module's documentation).
+pub fn layout() -> &'static CarLayout {
+    static LAYOUT: LazyLock<CarLayout> = LazyLock::new(|| {
+        // Checked by the tests: the file is the one the script wrote.
+        ron::from_str(FILE).unwrap_or_else(|error| panic!("trains/car.ron: {error}"))
+    });
+    &LAYOUT
+}
+
+/// The colliders of its solids, in their order.
+pub(super) fn solid_colliders() -> &'static [Collider] {
+    static COLLIDERS: LazyLock<Vec<Collider>> = LazyLock::new(|| {
+        layout()
+            .solids
+            .iter()
+            .map(|solid| Collider::cuboid(solid.size.x, solid.size.y, solid.size.z))
+            .collect()
+    });
+    &COLLIDERS
+}
+
+/// The collider of a leaf of its doors.
+pub(super) fn leaf_collider() -> &'static Collider {
+    static LEAF: LazyLock<Collider> = LazyLock::new(|| {
+        let leaf = layout().leaf;
+        Collider::cuboid(leaf.x, leaf.y, leaf.z)
+    });
+    &LEAF
+}
+
+/// A leaf as big as a player aiming at it to use it needs it.
+pub(super) fn leaf_handle() -> &'static Collider {
+    static HANDLE: LazyLock<Collider> = LazyLock::new(|| {
+        let leaf = layout().leaf + Vec3::splat(2.0 * super::USE_MARGIN);
+        Collider::cuboid(leaf.x, leaf.y, leaf.z)
+    });
+    &HANDLE
+}

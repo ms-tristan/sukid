@@ -6,6 +6,7 @@
 use bevy::math::{Vec2, Vec3};
 use sukid_shared::arena::Arena;
 use sukid_shared::city::{Element, PartShape};
+use sukid_shared::train::rail;
 
 use crate::document::{Document, Selection};
 
@@ -85,6 +86,20 @@ pub fn check(document: &Document) -> Vec<Problem> {
             ));
         }
     }
+    // A train stands on the track nearest where it is put, if there is one near enough.
+    for (id, element) in document.elements() {
+        if let Element::Train(train) = element
+            && rail::snap(arena.rails(), train.point(), rail::REACH).is_none()
+        {
+            problems.push(Problem::warning(
+                format!(
+                    "The train at ({:.0}, {:.0}) is far from any rail: the server won't place it",
+                    train.at.x, train.at.y
+                ),
+                id,
+            ));
+        }
+    }
     for (id, creature) in document.creatures() {
         let at = creature.at();
         let feet = Vec3::new(at.x, arena.floor(at), at.y);
@@ -131,6 +146,24 @@ mod tests {
         map.elements = vec![Element::Ground];
         map.spawns = vec![Pose::at(Vec3::new(20.0, 0.0, 20.0))];
         map
+    }
+
+    #[test]
+    fn a_train_far_from_any_rail_is_reported() {
+        let mut map = blank();
+        map.elements
+            .push(Element::Train(sukid_shared::city::ParkedTrain {
+                at: Vec2::new(10.0, 10.0),
+                height: 0.0,
+                cars: 1,
+            }));
+        let problems = check(&Document::new(map, None));
+        assert!(
+            problems
+                .iter()
+                .any(|problem| problem.message.contains("far from any rail")),
+            "{problems:?}"
+        );
     }
 
     #[test]

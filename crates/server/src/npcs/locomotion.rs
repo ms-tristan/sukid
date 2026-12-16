@@ -19,6 +19,7 @@ use sukid_shared::obstacles;
 use sukid_shared::player::{self, PlayerState};
 use sukid_shared::props::{Grabbed, PropKind};
 use sukid_shared::protocol::{Actions, Heading, Orientation, PlayerInput, Position, Stance};
+use sukid_shared::train::{self, CarDoors, CarPlace};
 
 /// How fast small creatures turn to face where they go, in radians per second.
 const TURN_SPEED: f32 = 9.0;
@@ -121,6 +122,7 @@ fn move_creatures(
         Without<Npc>,
     >,
     doors: Query<(&Door, &DoorSwing)>,
+    cars: Query<(&CarPlace, &CarDoors)>,
 ) {
     let dt = time.delta_secs();
     for (npc, intent, life, mut locomotion, mut position, mut heading, mut footing) in
@@ -133,6 +135,7 @@ fn move_creatures(
         // Gathered once, as for players (see `player::move_players`).
         let obstacles: Vec<obstacles::Obstacle> = player::blocking_props(props.iter(), feet, None)
             .chain(doors::blocking_doors(doors.iter(), arena.doors(), feet))
+            .chain(train::blocking_cars(cars.iter(), feet))
             .collect();
         let obstacles = obstacles.iter().copied();
         let (next, facing, blocked) = match (&mut *locomotion, intent.goal) {

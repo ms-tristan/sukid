@@ -52,6 +52,7 @@ pub mod ragdoll;
 pub mod sky;
 pub mod slide;
 pub mod terrain;
+pub mod train;
 pub mod vehicles;
 pub mod voice;
 
