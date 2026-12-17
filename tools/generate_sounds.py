@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generates the game's sound effects into crates/client/assets/sounds/.
 
-The sounds are synthesized (sine sweeps and filtered noise), so they're original and free of any
-licence. They're given the grain of PS2-era sound: 22 kHz samples, a short reverb on the world's
+The sounds are recorded clips of `tools/sounds/sources/` (public domain: see its SOURCES.md) or
+synthesized (sine sweeps and filtered noise), so that none needs a licence. They're given the grain of PS2-era sound: 22 kHz samples, a short reverb on the world's
 sounds (like the console's hardware reverb), and a round trip through PS-ADPCM ("VAG"), the
 console's 4-bit sample compression. Each sound of the world also gets a variant in `tunnel/`,
 through the longer, darker reverb of a metro tunnel, which the game plays underground. The output is deterministic: running this again produces the
@@ -21,6 +21,7 @@ from pathlib import Path
 
 SAMPLE_RATE = 22_050
 OUTPUT = Path(__file__).resolve().parent.parent / "crates" / "client" / "assets" / "sounds"
+SOURCES = Path(__file__).resolve().parent / "sounds" / "sources"
 
 
 def envelope(t, duration, attack=0.003, decay=None):
@@ -103,21 +104,35 @@ def scaled(samples, gain):
     return [sample * gain for sample in samples]
 
 
-def gunshot(crack, body_hz, body_decay, action_at, slap, seed):
-    """A gunshot in a street: the supersonic crack (a very short burst of bright noise), the blast
-    of the powder (dark noise and a falling thump), the click of the action cycling, and the
-    slapback of the walls around (a darker, later copy of the blast)."""
-    blast = mix(
-        noise(0.012, 0.0025, crack, 0.05, seed=seed),
-        noise(0.22, body_decay, 1.0, 0.86, seed=seed + 1),
-        sweep(body_hz, body_hz * 0.32, 0.2, decay=body_decay, amplitude=0.9, shape=0.4),
-    )
-    action = mix(
-        sweep(2600, 2300, 0.012, decay=0.003, amplitude=0.18),
-        noise(0.01, 0.003, 0.12, 0.3, seed=seed + 2),
-    )
-    echo = scaled(lowpass(blast, 0.7), 0.3)
-    return mix(blast, action, echo, offsets=[0.0, action_at, slap])
+def recorded(name):
+    """A recorded clip of `sounds/sources/` (see its SOURCES.md): 22 kHz mono, from -1 to 1."""
+    with wave.open(str(SOURCES / f"{name}.wav")) as file:
+        assert file.getframerate() == SAMPLE_RATE and file.getnchannels() == 1, name
+        frames = file.readframes(file.getnframes())
+    return [s / 32768 for s in struct.unpack(f"<{len(frames) // 2}h", frames)]
+
+
+def resampled(samples, speed):
+    """Played `speed` times as fast: lower and longer below 1, as a tape slowed down."""
+    count = int(len(samples) / speed)
+    out = []
+    for i in range(count):
+        x = i * speed
+        j = int(x)
+        nxt = samples[j + 1] if j + 1 < len(samples) else 0.0
+        out.append(samples[j] + (nxt - samples[j]) * (x - j))
+    return out
+
+
+def highpass(samples, smoothing):
+    """Takes the low end out (the opposite of `lowpass`): `smoothing` close to 1 keeps more."""
+    return [a - b for a, b in zip(samples, lowpass(samples, smoothing))]
+
+
+def faded(samples, fade_in, fade_out):
+    """Fades in and out over the given seconds, so that a clip cut from a recording doesn't click."""
+    rise, fall, last = int(fade_in * SAMPLE_RATE), int(fade_out * SAMPLE_RATE), len(samples) - 1
+    return [s * min(1.0, i / rise if rise else 1.0, (last - i) / fall if fall else 1.0) for i, s in enumerate(samples)]
 
 
 def mix(*tracks, offsets=None):
@@ -259,11 +274,11 @@ def main():
         peak=0.28,
     )
     # Gameplay: with a little of the street's echo.
-    write(
-        "footstep.wav",
-        reverb(mix(noise(0.08, 0.018, 1.0, 0.82, seed=1), sweep(110, 70, 0.06, decay=0.015, amplitude=0.6)), 0.12),
-        peak=0.45,
-    )
+    write("footstep.wav", reverb(faded(recorded("footstep_concrete"), 0.0, 0.08), 0.1), peak=0.45)
+    # A step on the other grounds a player walks: snow, a car's or a grating's steel, ballast.
+    write("footstep_snow.wav", reverb(faded(recorded("footstep_snow"), 0.0, 0.1), 0.06), peak=0.4)
+    write("footstep_metal.wav", reverb(faded(recorded("footstep_metal"), 0.0, 0.08), 0.12), peak=0.45)
+    write("footstep_gravel.wav", reverb(faded(recorded("footstep_gravel"), 0.0, 0.1), 0.08), peak=0.45)
     write(
         "jump.wav",
         reverb(mix(sweep(240, 560, 0.16, shape=0.6, amplitude=0.7), noise(0.16, 0.05, 0.5, 0.6, seed=2)), 0.12),
@@ -319,8 +334,8 @@ def main():
         peak=0.5,
     )
     # Guns: a pistol's sharp report, a rifle's heavier crack, both with the street's echo.
-    write("pistol_shot.wav", reverb(gunshot(1.0, 190, 0.035, 0.045, 0.11, seed=40), 0.32, seconds=0.8), peak=0.6)
-    write("rifle_shot.wav", reverb(gunshot(1.3, 150, 0.03, 0.03, 0.09, seed=44), 0.3, seconds=0.6), peak=0.62)
+    write("pistol_shot.wav", reverb(recorded("pistol"), 0.25, seconds=0.8), peak=0.6)
+    write("rifle_shot.wav", reverb(recorded("rifle"), 0.25, seconds=0.6), peak=0.62)
     # A reload, as long as a pistol's (the rifle's plays it slower): the magazine released and
     # slid out, the new one slapped in, the slide racked.
     write(
@@ -343,21 +358,10 @@ def main():
     )
     # The trigger of an empty gun: a dry click.
     write("gun_empty.wav", mix(sweep(3000, 2600, 0.01, decay=0.002), noise(0.008, 0.002, 0.5, 0.2, seed=51)), peak=0.35)
-    # A barrel going off: the crack of the blast, its deep boom rolling between the houses, and
-    # the debris raining down.
+    # A barrel going off: the blast, under its own boom an octave down.
     write(
         "explosion.wav",
-        reverb(
-            mix(
-                noise(0.03, 0.008, 1.0, 0.2, seed=52),
-                noise(1.6, 0.4, 1.0, 0.97, seed=53),
-                sweep(80, 28, 1.3, decay=0.35, amplitude=1.0, shape=0.5),
-                scaled(lowpass(bursts(0.9, 14, 0.03, 0.4, seed=54), 0.3), 0.35),
-                offsets=[0.0, 0.0, 0.0, 0.35],
-            ),
-            0.35,
-            seconds=1.4,
-        ),
+        reverb(mix(resampled(recorded("explosion"), 0.8), scaled(lowpass(resampled(recorded("explosion"), 0.45), 0.9), 2.0)), 0.35, seconds=1.4),
         peak=0.85,
     )
     # Supplies, the player's own business: no echo. Rounds rattling in their box, then a bandage
@@ -385,34 +389,9 @@ def main():
         ),
         peak=0.4,
     )
-    # Props hitting something: a hollow wooden knock, a ringing metal clank, a soft thud.
-    write(
-        "impact_wood.wav",
-        reverb(
-            mix(
-                sweep(190, 170, 0.12, decay=0.035),
-                sweep(430, 410, 0.08, decay=0.02, amplitude=0.6),
-                sweep(780, 760, 0.05, decay=0.012, amplitude=0.35),
-                noise(0.03, 0.006, 0.9, 0.55, seed=9),
-            ),
-            0.15,
-        ),
-        peak=0.55,
-    )
-    write(
-        "impact_metal.wav",
-        reverb(
-            mix(
-                sweep(410, 405, 0.5, decay=0.16),
-                sweep(1090, 1085, 0.4, decay=0.1, amplitude=0.6),
-                sweep(1830, 1820, 0.3, decay=0.06, amplitude=0.4),
-                sweep(2690, 2680, 0.2, decay=0.04, amplitude=0.3),
-                noise(0.02, 0.004, 0.8, 0.3, seed=10),
-            ),
-            0.2,
-        ),
-        peak=0.5,
-    )
+    # Props hitting something: a wooden knock, a metal clang, a soft thud.
+    write("impact_wood.wav", reverb(recorded("wood_thud"), 0.12), peak=0.55)
+    write("impact_metal.wav", reverb(recorded("metal_clang"), 0.15), peak=0.5)
     write(
         "impact_soft.wav",
         reverb(mix(sweep(150, 70, 0.12, decay=0.035), noise(0.05, 0.012, 0.6, 0.9, seed=11)), 0.1),
@@ -466,44 +445,10 @@ def main():
         peak=0.5,
     )
     # A zombie: a low, rough groan, and the snarl of its blow with the swish of its arm.
-    write(
-        "zombie_groan.wav",
-        reverb(
-            mix(
-                voice(118, 92, 1.3, [1.0, 0.8, 0.6, 0.45, 0.3, 0.2], attack=0.2, vibrato=(3.5, 0.04),
-                      tremolo=(31, 0.35)),
-                noise(1.3, None, 0.35, 0.8, seed=25),
-            ),
-            0.2,
-        ),
-        peak=0.4,
-    )
-    write(
-        "zombie_strike.wav",
-        reverb(
-            mix(
-                voice(210, 120, 0.4, [1.0, 0.7, 0.5, 0.4], attack=0.01, tremolo=(37, 0.5)),
-                noise(0.25, 0.08, 0.8, 0.85, seed=26),
-                offsets=[0.0, 0.15],
-            ),
-            0.15,
-        ),
-        peak=0.45,
-    )
+    write("zombie_groan.wav", reverb(resampled(recorded("zombie_groan"), 0.9), 0.15), peak=0.45)
+    write("zombie_strike.wav", reverb(recorded("zombie_gargle"), 0.12), peak=0.45)
     # A blow landing on a body: a dull, wet thud, with a short squelch.
-    write(
-        "hit_flesh.wav",
-        reverb(
-            mix(
-                sweep(140, 60, 0.12, decay=0.03),
-                noise(0.09, 0.025, 0.9, 0.7, seed=27),
-                noise(0.16, 0.05, 0.5, 0.93, seed=28),
-                offsets=[0.0, 0.0, 0.03],
-            ),
-            0.1,
-        ),
-        peak=0.55,
-    )
+    write("hit_flesh.wav", reverb(faded(recorded("punch"), 0.0, 0.15), 0.08), peak=0.55)
     write("ambience_city.wav", ambience(20.0), peak=0.5)
     write("ambience_winter.wav", winter(24.0), peak=0.55)
     # The places of a Siberian settlement, looping where they are (their pitches complete whole
@@ -517,47 +462,11 @@ def main():
     write("ambient_fire.wav", fire(6.0), peak=0.45)
     write("ambient_rapids.wav", rapids(10.0), peak=0.5)
     # Glass breaking: the crash, then shards ringing as they fall.
-    write(
-        "glass_break.wav",
-        reverb(
-            mix(
-                noise(0.14, 0.035, 1.0, 0.08, seed=71),
-                noise(0.08, 0.02, 0.6, 0.3, seed=72),
-                *[sweep(f, f * 0.985, 0.2, decay=0.045, amplitude=0.3)
-                  for f in (3100, 4300, 2600, 5200, 3700, 4800, 2900)],
-                offsets=[0.0, 0.01, 0.03, 0.07, 0.1, 0.15, 0.2, 0.27, 0.35],
-            ),
-            0.15,
-        ),
-        peak=0.6,
-    )
+    write("glass_break.wav", reverb(recorded("glass"), 0.1), peak=0.6)
     # Doors: a hinge creaking open and the latch, a slam, a locked handle shaken, a heavy steel
     # door or a gate groaning on its hinges.
-    write(
-        "door_open.wav",
-        reverb(
-            mix(
-                noise(0.03, 0.008, 0.8, 0.4, seed=41),
-                voice(620, 760, 0.45, [1.0, 0.5, 0.3, 0.15], attack=0.05, vibrato=(19, 0.05)),
-                offsets=[0.0, 0.06],
-            ),
-            0.12,
-        ),
-        peak=0.4,
-    )
-    write(
-        "door_close.wav",
-        reverb(
-            mix(
-                sweep(120, 55, 0.18, decay=0.05),
-                noise(0.12, 0.03, 0.9, 0.82, seed=42),
-                noise(0.03, 0.008, 0.6, 0.3, seed=43),
-                offsets=[0.0, 0.0, 0.05],
-            ),
-            0.15,
-        ),
-        peak=0.55,
-    )
+    write("door_open.wav", reverb(faded(recorded("door_creak")[: int(1.6 * SAMPLE_RATE)], 0.0, 0.3), 0.1), peak=0.4)
+    write("door_close.wav", reverb(resampled(recorded("wood_thud"), 0.75), 0.15), peak=0.55)
     write(
         "door_rattle.wav",
         reverb(
@@ -574,52 +483,29 @@ def main():
         "door_heavy.wav",
         reverb(
             mix(
-                voice(180, 140, 1.1, [1.0, 0.7, 0.5, 0.4, 0.25], attack=0.15, vibrato=(11, 0.07)),
-                noise(1.1, None, 0.25, 0.9, seed=48),
-                sweep(90, 50, 0.3, decay=0.08, amplitude=0.7),
-                noise(0.05, 0.015, 0.7, 0.5, seed=49),
-                offsets=[0.0, 0.0, 1.0, 1.0],
+                faded(resampled(recorded("door_creak")[: int(1.6 * SAMPLE_RATE)], 0.6), 0.0, 0.3),
+                scaled(faded(recorded("metal_slam")[: int(1.8 * SAMPLE_RATE)], 0.0, 0.6), 0.6),
+                offsets=[0.0, 2.2],
             ),
-            0.25,
+            0.2,
         ),
         peak=0.55,
     )
     # A train arriving brakes hard: steel squealing on steel, wavering, over the hiss of the brake
     # blocks, fading as it slows down.
-    write(
-        "train_brakes.wav",
-        reverb(
-            mix(
-                voice(1480, 1320, 3.6, [1.0, 0.35, 0.2], attack=0.3, vibrato=(7, 0.02)),
-                voice(2210, 2050, 3.6, [0.6, 0.2], attack=0.5, vibrato=(5, 0.015)),
-                noise(3.8, None, 0.35, 0.6, seed=60),
-                noise(3.8, None, 0.3, 0.95, seed=61),
-            ),
-            0.3,
-            seconds=1.0,
-        ),
-        peak=0.5,
-    )
+    write("train_brakes.wav", reverb(faded(highpass(recorded("train_brakes"), 0.97), 0.3, 0.6), 0.2), peak=0.5)
     # Two cars coupling: the heavy thump of the buffers, the ring of their steel, then the latch
     # dropping home.
-    write(
-        "train_coupling.wav",
-        reverb(
-            mix(
-                sweep(70, 35, 0.6, decay=0.18, amplitude=1.0, shape=0.5),
-                noise(0.4, 0.08, 1.0, 0.85, seed=62),
-                sweep(310, 305, 1.2, decay=0.35, amplitude=0.5),
-                sweep(780, 770, 0.9, decay=0.22, amplitude=0.35),
-                sweep(1430, 1420, 0.6, decay=0.12, amplitude=0.25),
-                noise(0.03, 0.006, 0.9, 0.3, seed=63),
-                sweep(520, 515, 0.4, decay=0.08, amplitude=0.5),
-                offsets=[0.0, 0.0, 0.0, 0.0, 0.0, 0.45, 0.45],
-            ),
-            0.35,
-            seconds=1.2,
-        ),
-        peak=0.9,
-    )
+    write("train_coupling.wav", reverb(resampled(recorded("metal_slam"), 0.75), 0.25), peak=0.9)
+    # A car's wheels over a joint of the rails; its side doors hissing open, then sliding shut on
+    # their rubber; its wheels rolling and an engine's hum, as loops whose speed the game follows.
+    write("rail_clack.wav", reverb(faded(highpass(recorded("rail_clack"), 0.98), 0.0, 0.15), 0.1), peak=0.6)
+    write("train_door_open.wav", reverb(faded(recorded("train_doors")[: int(1.8 * SAMPLE_RATE)], 0.02, 0.5), 0.1), peak=0.45)
+    write("train_door_close.wav", reverb(faded(recorded("train_doors"), 0.02, 0.2), 0.1), peak=0.5)
+    rolling = recorded("train_rolling")
+    write_one("train_rolling.wav", seamless(rolling, len(rolling)), peak=0.5)
+    motor = recorded("train_motor")
+    write_one("train_motor.wav", seamless(motor, len(motor), fade_seconds=0.4), peak=0.45)
     write("rain.wav", rain(12.0), peak=0.5)
     write("wind.wav", wind(12.0), peak=0.4)
 
@@ -791,23 +677,15 @@ def drips(duration):
 
 
 def tunnel(duration):
-    """Down a metro tunnel, looping seamlessly: the deep tone of the bore and of the earth over it,
-    the hum of the cables, water dripping, the steel ticking and groaning as it cools, and once a
-    loop a train far off, swelling and dying away, all through the tunnel's echo."""
-    rng = random.Random(90)
+    """Down a metro tunnel, looping seamlessly: the room tone of a great hollow space, water
+    dripping, the steel ticking and booming as it settles, and once a loop a train far off,
+    swelling and dying away, all through the tunnel's echo."""
     count = int(duration * SAMPLE_RATE)
-    room, low, mid = [], 0.0, 0.0
-    for i in range(count):
-        t = i / count
-        # Whole cycles over the loop, so that its end meets its start.
-        swell = 0.75 + 0.25 * math.sin(2 * math.pi * 2 * t) * math.sin(2 * math.pi * 3 * t + 0.7)
-        low = 0.998 * low + 0.002 * rng.uniform(-1, 1)
-        mid = 0.99 * mid + 0.01 * rng.uniform(-1, 1)
-        seconds = i / SAMPLE_RATE
-        hum = 0.02 * math.sin(2 * math.pi * 50 * seconds) + 0.008 * math.sin(2 * math.pi * 100 * seconds)
-        # The train far off, from a third to two thirds of the loop: a rumble rising and falling.
-        far = max(0.0, math.sin(math.pi * (t - 0.33) / 0.34)) if 0.33 < t < 0.67 else 0.0
-        room.append((low * 20.0 + mid * 1.2) * swell + hum + low * 40.0 * far * far)
+    tone = recorded("tunnel_room")
+    room = [tone[i % len(tone)] for i in range(count)]
+    # The rolling of a car, slowed and muffled: a train in another tunnel, from a third to two thirds
+    # of the loop.
+    far = lowpass(resampled(recorded("train_rolling"), 0.6), 0.93)
     events = [0.0] * count
     def place(sound, at):
         start = int(at * SAMPLE_RATE)
@@ -817,16 +695,16 @@ def tunnel(duration):
         # Steel ticking: a short, bright knock.
         place(sweep(2300 + 400 * k, 2100 + 400 * k, 0.05, decay=0.012, amplitude=0.25), 1.3 + 5.7 * k)
     for k, at in enumerate((4.0, 17.5)):
-        # A long groan of steel under load.
-        place(scaled(voice(68 + 9 * k, 55 + 7 * k, 2.2, [1.0, 0.7, 0.5, 0.35, 0.2], attack=0.5,
-                           vibrato=(6, 0.03), tremolo=(23, 0.25)), 0.35), at)
-    place(scaled(voice(930, 880, 3.0, [1.0, 0.3], attack=0.8, vibrato=(5, 0.01)), 0.05), duration * 0.45)
+        # Steel booming far down the bore as it settles.
+        place(scaled(lowpass(resampled(recorded("metal_slam"), 0.4 + 0.1 * k), 0.8), 0.2), at)
+    swell = int(duration * 0.34 * SAMPLE_RATE)
+    place([far[i % len(far)] * 0.8 * math.sin(math.pi * i / swell) ** 2 for i in range(swell)], duration * 0.33)
     place(scaled(drips(duration), 0.35), 0.0)
     echoed = tunnel_reverb(events)
     # The echoes past the end ring on at the start of the next loop.
     for i in range(count, len(echoed)):
         echoed[i - count] += echoed[i]
-    return seamless([a + b for a, b in zip(room, echoed[:count])], count)
+    return seamless([a * 3.0 + b for a, b in zip(room, echoed[:count])], count)
 
 
 def draught(duration):

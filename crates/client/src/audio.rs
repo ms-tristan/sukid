@@ -44,6 +44,9 @@ const AMBIENCES: [&str; 2] = ["sounds/ambience_city.wav", "sounds/ambience_winte
 /// What loops in the background down in the tunnels.
 const UNDERGROUND: &str = "sounds/ambience_tunnel.wav";
 const RAIN: &str = "sounds/rain.wav";
+/// A car's wheels rolling, and an engine's hum: loops the trains play as they go.
+pub(crate) const TRAIN_ROLLING: &str = "sounds/train_rolling.wav";
+pub(crate) const TRAIN_MOTOR: &str = "sounds/train_motor.wav";
 const WIND: &str = "sounds/wind.wav";
 
 /// What loops in the background of a map: the town's, or a winter night in the taiga where the
@@ -84,7 +87,14 @@ pub(crate) enum SoundEffect {
     Back,
     /// A player said something in the chat.
     Chat,
+    /// A step on concrete, stone, or anything built.
     Footstep,
+    /// A step in the snow.
+    FootstepSnow,
+    /// A step on steel: a car's floor or roof.
+    FootstepMetal,
+    /// A step on loose ground: earth, sand, grass.
+    FootstepGravel,
     Jump,
     Land,
     /// A slide started.
@@ -144,15 +154,24 @@ pub(crate) enum SoundEffect {
     Brakes,
     /// Two trains coupled.
     Coupling,
+    /// A car's wheels went over a joint of the rails.
+    RailClack,
+    /// A car's side doors started opening: a hiss of air.
+    TrainDoorOpen,
+    /// A car's side doors shut.
+    TrainDoorClose,
 }
 
 impl SoundEffect {
-    const ALL: [Self; 39] = [
+    const ALL: [Self; 45] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
         Self::Chat,
         Self::Footstep,
+        Self::FootstepSnow,
+        Self::FootstepMetal,
+        Self::FootstepGravel,
         Self::Jump,
         Self::Land,
         Self::Slide,
@@ -187,6 +206,9 @@ impl SoundEffect {
         Self::GlassBreak,
         Self::Brakes,
         Self::Coupling,
+        Self::RailClack,
+        Self::TrainDoorOpen,
+        Self::TrainDoorClose,
     ];
 
     /// The sound file, relative to the `assets` folder.
@@ -197,6 +219,9 @@ impl SoundEffect {
             Self::Back => "sounds/ui_back.wav",
             Self::Chat => "sounds/ui_chat.wav",
             Self::Footstep => "sounds/footstep.wav",
+            Self::FootstepSnow => "sounds/footstep_snow.wav",
+            Self::FootstepMetal => "sounds/footstep_metal.wav",
+            Self::FootstepGravel => "sounds/footstep_gravel.wav",
             Self::Jump => "sounds/jump.wav",
             Self::Land => "sounds/land.wav",
             Self::Slide => "sounds/slide.wav",
@@ -231,6 +256,9 @@ impl SoundEffect {
             Self::GlassBreak => "sounds/glass_break.wav",
             Self::Brakes => "sounds/train_brakes.wav",
             Self::Coupling => "sounds/train_coupling.wav",
+            Self::RailClack => "sounds/rail_clack.wav",
+            Self::TrainDoorOpen => "sounds/train_door_open.wav",
+            Self::TrainDoorClose => "sounds/train_door_close.wav",
         }
     }
 
@@ -246,6 +274,9 @@ impl SoundEffect {
         match self {
             Self::Focus | Self::Confirm | Self::Back | Self::Chat => SoundCategory::Interface,
             Self::Footstep
+            | Self::FootstepSnow
+            | Self::FootstepMetal
+            | Self::FootstepGravel
             | Self::Jump
             | Self::Land
             | Self::Slide
@@ -279,7 +310,10 @@ impl SoundEffect {
             | Self::DoorHeavy
             | Self::GlassBreak
             | Self::Brakes
-            | Self::Coupling => SoundCategory::Effects,
+            | Self::Coupling
+            | Self::RailClack
+            | Self::TrainDoorOpen
+            | Self::TrainDoorClose => SoundCategory::Effects,
         }
     }
 }
@@ -631,7 +665,7 @@ mod tests {
         for path in paths.iter().chain(&tunnel).map(String::as_str).chain(
             AMBIENCES
                 .into_iter()
-                .chain([UNDERGROUND, RAIN, WIND])
+                .chain([UNDERGROUND, RAIN, WIND, TRAIN_ROLLING, TRAIN_MOTOR])
                 .chain(places),
         ) {
             let path = assets.join(path);
