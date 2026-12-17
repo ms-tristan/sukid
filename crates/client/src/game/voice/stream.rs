@@ -2,7 +2,7 @@
 //!
 //! Packets come at an uneven pace, so a little is buffered before playing (a jitter buffer); when
 //! too much piles up, the oldest is dropped to keep the delay down. What plays passes through the
-//! street's short reverb, like every sound of the world.
+//! street's short reverb, like every sound of the world, and echoes more down a tunnel.
 
 use bevy::audio::{ChannelCount, Decodable, SampleRate, Source};
 use bevy::prelude::*;
@@ -18,6 +18,8 @@ const START_AFTER: usize = 2 * PACKET_SAMPLES;
 const MAX_BUFFERED: usize = 9 * PACKET_SAMPLES;
 /// How much of the street's echo is mixed in: as much as for footsteps.
 const REVERB_WET: f32 = 0.12;
+/// How much of it is mixed in down a tunnel, as for the world's sounds there.
+const TUNNEL_WET: f32 = 0.35;
 /// How many samples the audio thread takes at a time.
 const CHUNK: usize = 64;
 
@@ -26,6 +28,8 @@ const CHUNK: usize = 64;
 pub(super) struct StreamBuffer {
     samples: VecDeque<f32>,
     playing: bool,
+    /// How far underground the listener is (see `atmosphere::Depth`): the voice echoes the more.
+    pub depth: f32,
 }
 
 impl StreamBuffer {
@@ -69,6 +73,7 @@ impl Decodable for VoiceStream {
             buffer: self.buffer.clone(),
             chunk: [0.0; CHUNK],
             next: CHUNK,
+            wet: REVERB_WET,
             reverb: StreetReverb::default(),
         }
     }
@@ -79,6 +84,8 @@ pub(super) struct VoiceSource {
     buffer: Arc<Mutex<StreamBuffer>>,
     chunk: [f32; CHUNK],
     next: usize,
+    /// How much echo the current chunk gets.
+    wet: f32,
     reverb: StreetReverb,
 }
 
@@ -89,11 +96,12 @@ impl Iterator for VoiceSource {
         if self.next == CHUNK {
             let mut buffer = self.buffer.lock().unwrap_or_else(PoisonError::into_inner);
             buffer.pull(&mut self.chunk);
+            self.wet = REVERB_WET + (TUNNEL_WET - REVERB_WET) * buffer.depth;
             self.next = 0;
         }
         let dry = self.chunk[self.next];
         self.next += 1;
-        Some(self.reverb.process(dry))
+        Some(self.reverb.process(dry, self.wet))
     }
 }
 
@@ -146,7 +154,7 @@ impl Default for StreetReverb {
 impl StreetReverb {
     const ALL_PASS_GAIN: f32 = 0.5;
 
-    fn process(&mut self, dry: f32) -> f32 {
+    fn process(&mut self, dry: f32, wet: f32) -> f32 {
         let mut tail = 0.0;
         for (line, feedback) in &mut self.combs {
             let echo = line.oldest();
@@ -161,7 +169,7 @@ impl StreetReverb {
             outputs.push(out);
             tail = out;
         }
-        dry + REVERB_WET * tail
+        dry + wet * tail
     }
 }
 
@@ -221,8 +229,10 @@ mod tests {
     #[test]
     fn the_reverb_echoes_then_dies_out() {
         let mut reverb = StreetReverb::default();
-        assert_eq!(reverb.process(1.0), 1.0);
-        let tail: Vec<f32> = (0..SAMPLE_RATE * 3).map(|_| reverb.process(0.0)).collect();
+        assert_eq!(reverb.process(1.0, REVERB_WET), 1.0);
+        let tail: Vec<f32> = (0..SAMPLE_RATE * 3)
+            .map(|_| reverb.process(0.0, REVERB_WET))
+            .collect();
         let echo = tail[..SAMPLE_RATE as usize / 4]
             .iter()
             .fold(0.0_f32, |a, s| a.max(s.abs()));

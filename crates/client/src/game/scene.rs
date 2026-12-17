@@ -5,6 +5,7 @@
 //! the sky, in the same retro look as the game (see [`super::render`]). [`Looks`] gives props and
 //! creatures their models, so that what an editor places looks like what players will meet.
 
+pub use super::atmosphere::Depth;
 use super::atmosphere::{Atmosphere, levels, snow_cover};
 pub use super::camera::Viewer;
 use super::city;

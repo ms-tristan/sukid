@@ -130,7 +130,8 @@ pub(super) fn plugin(app: &mut App) {
             carry_lamps,
             carry_coronas,
             turn_with_car,
-            wake_up,
+            // Only the game wakes: an editor's scene has no screen to fade.
+            wake_up.run_if(resource_exists::<ScreenEffects>),
         )
             .chain(),
     );

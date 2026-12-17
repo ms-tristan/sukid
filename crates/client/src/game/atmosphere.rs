@@ -12,7 +12,8 @@ use bevy::prelude::*;
 use core::f32::consts::PI;
 use lightyear::prelude::MessageReceiver;
 use lightyear::prelude::client::Client;
-use sukid_shared::city::LampKind;
+use sukid_shared::city::{Element, LampKind};
+use sukid_shared::map::Map;
 use sukid_shared::sky::{Sky, Weather};
 
 /// How often the atmosphere is recomputed, in seconds: the day is slow enough for it not to show,
@@ -151,6 +152,71 @@ impl Atmosphere {
             ..*self
         }
     }
+}
+
+impl Atmosphere {
+    /// The air as seen from `depth` underground (see [`Depth`]): the tunnels' close, dark,
+    /// cold haze, no sun and the faint ambient their baked walls keep (`render::below_ground`).
+    /// The sky, the lamps and the snow stay this one's: the prelit city outside is lit by them.
+    pub fn seen_from(&self, depth: Depth) -> Self {
+        if depth.0 <= 0.0 {
+            return *self;
+        }
+        let below = Self {
+            fog: Color::srgb(0.035, 0.042, 0.04),
+            fog_start: 3.0,
+            fog_end: 42.0,
+            fog_max: 1.0,
+            sun: LinearRgba::BLACK,
+            ambient: ATMOSPHERE.ambient * UNDERGROUND_SKY,
+            colour_filter: LinearRgba::new(0.72, 0.92, 0.86, 0.16),
+            ..*self
+        };
+        self.mix(&below, depth.0)
+    }
+}
+
+/// How much of the sun and the sky reaches underground: a little, so that a tunnel between its
+/// lamps is dark, not black. Its baked walls (`render::below_ground`) and what moves in it (see
+/// [`Atmosphere::seen_from`]) get the same.
+pub(super) const UNDERGROUND_SKY: f32 = 0.07;
+
+/// How far down the camera is, from 0 out in the open to 1 in a tunnel module: the air
+/// ([`Atmosphere::seen_from`]) and the sound (`audio`) follow it, easing through a portal.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Depth(pub f32);
+
+/// How long [`Depth`] takes to get most of the way to a new value, in seconds.
+const DEPTH_EASING: f32 = 0.6;
+
+impl Depth {
+    /// `self` after `seconds` easing towards `target`, snapping to it once close.
+    fn toward(self, target: f32, seconds: f32) -> Self {
+        let next = self.0 + (target - self.0) * (1.0 - (-seconds / DEPTH_EASING).exp());
+        Self(if (target - next).abs() < 0.01 {
+            target
+        } else {
+            next
+        })
+    }
+}
+
+/// Whether the camera is down in one of the map's tunnel modules, and the depth easing there.
+fn measure_depth(
+    time: Res<Time>,
+    map: Option<Res<Map>>,
+    camera: Option<Single<&GlobalTransform, With<SpatialListener>>>,
+    mut depth: ResMut<Depth>,
+) {
+    let (Some(map), Some(camera)) = (map, camera) else {
+        return;
+    };
+    let at = camera.translation();
+    let below = map.elements.iter().any(|element| match element {
+        Element::Module(module) => module.contains(at),
+        _ => false,
+    });
+    depth.set_if_neq(depth.toward(f32::from(u8::from(below)), time.delta_secs()));
 }
 
 /// The color of a lamp of this kind, at the reference moment: what a surface right under it
@@ -504,14 +570,17 @@ pub(super) fn plugin(app: &mut App) {
     // last game left the day.
     app.add_systems(
         OnExit(AppState::InGame),
-        |mut clock: ResMut<SkyClock>, mut atmosphere: ResMut<Atmosphere>| {
+        |mut clock: ResMut<SkyClock>,
+         mut atmosphere: ResMut<Atmosphere>,
+         mut depth: ResMut<Depth>| {
             *clock = SkyClock::default();
             *atmosphere = Atmosphere::default();
+            *depth = Depth::default();
         },
     );
     app.add_systems(
         Update,
-        (receive_sky, run_sky_clock)
+        (receive_sky, run_sky_clock, measure_depth)
             .chain()
             .run_if(in_state(AppState::InGame)),
     );
@@ -551,6 +620,27 @@ fn run_sky_clock(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn underground_there_is_no_sun_and_the_haze_is_close() {
+        let open = Atmosphere::at(0.5);
+        assert_eq!(open.seen_from(Depth(0.0)), open);
+        let below = open.seen_from(Depth(1.0));
+        assert_eq!(below.sun, LinearRgba::BLACK);
+        assert!(below.fog_end < 50.0);
+        assert_eq!(below.lamp, open.lamp);
+    }
+
+    #[test]
+    fn depth_eases_then_settles() {
+        let mut depth = Depth(0.0);
+        depth = depth.toward(1.0, 1.0 / 60.0);
+        assert!(depth.0 > 0.0 && depth.0 < 0.1);
+        for _ in 0..600 {
+            depth = depth.toward(1.0, 1.0 / 60.0);
+        }
+        assert_eq!(depth, Depth(1.0));
+    }
 
     #[test]
     fn the_afternoon_is_the_reference() {

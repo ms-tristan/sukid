@@ -13,7 +13,7 @@
 //! whatever the window's size: it's as big on screen as it was on a TV. As it isn't drawn in the
 //! window, the mouse reaches it through a virtual pointer (see [`drive_interface_pointer`]).
 
-use crate::game::atmosphere::{ATMOSPHERE, Atmosphere};
+use crate::game::atmosphere::{ATMOSPHERE, Atmosphere, Depth};
 use crate::settings::{Resolution, ScreenFilter, Settings};
 use bevy::camera::{ImageRenderTarget, NormalizedRenderTarget, RenderTarget};
 use bevy::input::ButtonState;
@@ -220,6 +220,7 @@ fn fit_pictures(
     settings: Res<Settings>,
     effects: Res<ScreenEffects>,
     atmosphere: Res<Atmosphere>,
+    depth: Res<Depth>,
     window: Single<&Window, With<PrimaryWindow>>,
     mut pictures: ResMut<Pictures>,
     mut interface_camera: Single<&mut RenderTarget, With<InterfaceCamera>>,
@@ -241,6 +242,7 @@ fn fit_pictures(
         .any(|target| target.as_image() == Some(&pictures.world));
     let composite = u32::from(video.screen_filter == ScreenFilter::Composite);
     let source_size = size.as_vec2();
+    let colour_filter = atmosphere.seen_from(*depth).colour_filter;
     let changed = materials.get(&screen.0).is_some_and(|material| {
         material.world != pictures.world
             || material.interface != pictures.interface
@@ -250,7 +252,7 @@ fn fit_pictures(
             || material.death != effects.death
             || material.hurt != effects.hurt
             || material.dark != effects.dark
-            || material.colour_filter != atmosphere.colour_filter
+            || material.colour_filter != colour_filter
     });
     // Only touched when it changes: a modified material is sent to the GPU again.
     if changed && let Some(mut material) = materials.get_mut(&screen.0) {
@@ -262,7 +264,7 @@ fn fit_pictures(
         material.death = effects.death;
         material.hurt = effects.hurt;
         material.dark = effects.dark;
-        material.colour_filter = atmosphere.colour_filter;
+        material.colour_filter = colour_filter;
     }
 }
 
@@ -385,6 +387,7 @@ mod tests {
             .init_resource::<Settings>()
             .init_resource::<ScreenEffects>()
             .init_resource::<Atmosphere>()
+            .init_resource::<Depth>()
             .init_resource::<bevy::picking::pointer::PointerMap>()
             .add_systems(Startup, spawn_screen)
             .add_systems(Update, fit_pictures);

@@ -4,7 +4,8 @@
 The sounds are synthesized (sine sweeps and filtered noise), so they're original and free of any
 licence. They're given the grain of PS2-era sound: 22 kHz samples, a short reverb on the world's
 sounds (like the console's hardware reverb), and a round trip through PS-ADPCM ("VAG"), the
-console's 4-bit sample compression. The output is deterministic: running this again produces the
+console's 4-bit sample compression. Each sound of the world also gets a variant in `tunnel/`,
+through the longer, darker reverb of a metro tunnel, which the game plays underground. The output is deterministic: running this again produces the
 same files. Only the Python standard library is needed:
 
     python3 tools/generate_sounds.py
@@ -130,17 +131,23 @@ def mix(*tracks, offsets=None):
     return out
 
 
-def reverb(samples, wet, seconds=0.7):
+def reverb(samples, wet, seconds=0.7, size=1, longer=0.0, dark=0.0):
     """A small Schroeder reverb (four combs, two all-passes), as from a stone street: the dry
-    sound with `wet` of its echoes, followed by `seconds` of tail."""
+    sound with `wet` of its echoes, followed by `seconds` of tail. A bigger space has combs `size`
+    times as long, echoes `longer` lasting, and walls that swallow the highs (`dark`, 0 to 1)."""
     padded = samples + [0.0] * int(seconds * SAMPLE_RATE)
     combs = [(1116, 0.78), (1188, 0.76), (1277, 0.74), (1356, 0.72)]
     tail = [0.0] * len(padded)
     for delay, feedback in combs:
-        delay = delay * SAMPLE_RATE // 44100
+        delay = delay * size * SAMPLE_RATE // 44100
+        feedback += longer
         buffer = [0.0] * len(padded)
+        low = 0.0
         for i, sample in enumerate(padded):
             echo = buffer[i - delay] if i >= delay else 0.0
+            if dark:
+                low += (echo - low) * (1.0 - dark)
+                echo = low
             buffer[i] = sample + echo * feedback
             tail[i] += echo / len(combs)
     for delay, gain in [(556, 0.5), (441, 0.5)]:
@@ -157,6 +164,18 @@ def reverb(samples, wet, seconds=0.7):
     for i in range(fade):
         mixed[-1 - i] *= i / fade
     return mixed
+
+
+def tunnel_reverb(samples):
+    """A metro tunnel: the slap of the near wall, then a long, dark tail down the bore."""
+    slap = mix(samples, scaled(samples, 0.3), scaled(samples, 0.16), offsets=[0.0, 0.047, 0.089])
+    return reverb(slap, 0.4, seconds=1.4, size=2, longer=0.08, dark=0.35)
+
+
+def echoes_in_tunnels(name):
+    """Whether a sound is of the world, so that it gets a tunnel variant: not the interface's,
+    nor the backgrounds that loop."""
+    return not name.startswith(("ui_", "ambience", "ambient_")) and name not in ("rain.wav", "wind.wav")
 
 
 # The prediction filters of PS-ADPCM, in 64ths.
@@ -203,7 +222,14 @@ def normalize(samples, peak):
 
 
 def write(name, samples, peak):
-    OUTPUT.mkdir(parents=True, exist_ok=True)
+    """Writes a sound, and its tunnel variant if it is one of the world's."""
+    write_one(name, samples, peak)
+    if echoes_in_tunnels(name):
+        write_one("tunnel/" + name, tunnel_reverb(samples), peak)
+
+
+def write_one(name, samples, peak):
+    (OUTPUT / name).parent.mkdir(parents=True, exist_ok=True)
     samples = vag([round(s * 32767) for s in normalize(samples, peak)])
     with wave.open(str(OUTPUT / name), "wb") as file:
         file.setnchannels(1)
@@ -482,6 +508,7 @@ def main():
     write("ambience_winter.wav", winter(24.0), peak=0.55)
     # The places of a Siberian settlement, looping where they are (their pitches complete whole
     # cycles over the loop, so its end meets its start).
+    write("ambience_tunnel.wav", tunnel(30.0), peak=0.5)
     write("ambient_hum.wav", hum(4.0), peak=0.45)
     write("ambient_boiler.wav", boiler(8.0), peak=0.5)
     write("ambient_drip.wav", reverb(drips(6.0), 0.45, seconds=1.4)[: int(6.0 * SAMPLE_RATE)], peak=0.45)
@@ -761,6 +788,45 @@ def drips(duration):
                 out[start + j] += sample
         t += rng.uniform(0.35, 1.1)
     return out
+
+
+def tunnel(duration):
+    """Down a metro tunnel, looping seamlessly: the deep tone of the bore and of the earth over it,
+    the hum of the cables, water dripping, the steel ticking and groaning as it cools, and once a
+    loop a train far off, swelling and dying away, all through the tunnel's echo."""
+    rng = random.Random(90)
+    count = int(duration * SAMPLE_RATE)
+    room, low, mid = [], 0.0, 0.0
+    for i in range(count):
+        t = i / count
+        # Whole cycles over the loop, so that its end meets its start.
+        swell = 0.75 + 0.25 * math.sin(2 * math.pi * 2 * t) * math.sin(2 * math.pi * 3 * t + 0.7)
+        low = 0.998 * low + 0.002 * rng.uniform(-1, 1)
+        mid = 0.99 * mid + 0.01 * rng.uniform(-1, 1)
+        seconds = i / SAMPLE_RATE
+        hum = 0.02 * math.sin(2 * math.pi * 50 * seconds) + 0.008 * math.sin(2 * math.pi * 100 * seconds)
+        # The train far off, from a third to two thirds of the loop: a rumble rising and falling.
+        far = max(0.0, math.sin(math.pi * (t - 0.33) / 0.34)) if 0.33 < t < 0.67 else 0.0
+        room.append((low * 20.0 + mid * 1.2) * swell + hum + low * 40.0 * far * far)
+    events = [0.0] * count
+    def place(sound, at):
+        start = int(at * SAMPLE_RATE)
+        for j, sample in enumerate(sound):
+            events[(start + j) % count] += sample
+    for k in range(5):
+        # Steel ticking: a short, bright knock.
+        place(sweep(2300 + 400 * k, 2100 + 400 * k, 0.05, decay=0.012, amplitude=0.25), 1.3 + 5.7 * k)
+    for k, at in enumerate((4.0, 17.5)):
+        # A long groan of steel under load.
+        place(scaled(voice(68 + 9 * k, 55 + 7 * k, 2.2, [1.0, 0.7, 0.5, 0.35, 0.2], attack=0.5,
+                           vibrato=(6, 0.03), tremolo=(23, 0.25)), 0.35), at)
+    place(scaled(voice(930, 880, 3.0, [1.0, 0.3], attack=0.8, vibrato=(5, 0.01)), 0.05), duration * 0.45)
+    place(scaled(drips(duration), 0.35), 0.0)
+    echoed = tunnel_reverb(events)
+    # The echoes past the end ring on at the start of the next loop.
+    for i in range(count, len(echoed)):
+        echoed[i - count] += echoed[i]
+    return seamless([a + b for a, b in zip(room, echoed[:count])], count)
 
 
 def draught(duration):

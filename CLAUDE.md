@@ -208,7 +208,9 @@ and sound" in the README.
   (`render::below_ground`: what a tunnel module builds, which the time of day doesn't change and
   the sky hardly lights), so keep all three when changing `bake_light`. Failing lamps (`flicker`)
   aren't baked: the shader adds them, flickering as their coronas do (`render::flicker`).
-  The weather is the server's (`Sky` message). Snow on the ground is `Atmosphere::snow_cover`,
+  Down a tunnel module the camera sees the tunnels' air (`atmosphere::Depth`,
+  `Atmosphere::seen_from`): fog, sun, ambient and colour filter change, the prelit scales keep the
+  sky's. The weather is the server's (`Sky` message). Snow on the ground is `Atmosphere::snow_cover`,
   which the shader reads (in the fog's entry of `world`) to whiten the prelit surfaces facing up in
   the open; a map's `permanent_snow` keeps it for good. Rain and snow don't fall under a roof
   (`Arena::is_open_sky`).
@@ -234,7 +236,9 @@ and sound" in the README.
   (body 14 to 17 px, captions 11 to 12).
 - **Sound:** 22 kHz, through the PS-ADPCM round trip and, for world sounds, the short reverb of
   `tools/generate_sounds.py` (voice: 8 kHz, PS-ADPCM on the wire, the same reverb at playback). World sounds are positioned (`PlaySound::at`) and fade with
-  `distance_volume`. Keep the scripts deterministic and the assets free of third-party licences
+  `distance_volume`. Underground, the ambience is the tunnels' and the world's sounds play from
+  their `sounds/tunnel/` variant (the script writes one for each, the interface's excepted: a new
+  world sound needs it). Keep the scripts deterministic and the assets free of third-party licences
   (fonts excepted, under the OFL with their licence files).
 - **Check it by eye:** run a server and a client and look at the result (and listen) before
   reporting a visual or audio change as done.

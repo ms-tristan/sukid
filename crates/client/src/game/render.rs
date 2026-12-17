@@ -10,7 +10,7 @@
 //! lamps sit in one small storage buffer ([`RetroWorld`]) that every material shares. Shadows are
 //! blobs (see `blob_shadows`).
 
-use super::atmosphere::{ATMOSPHERE, Atmosphere, lamp_color};
+use super::atmosphere::{ATMOSPHERE, Atmosphere, Depth, UNDERGROUND_SKY, lamp_color};
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
@@ -28,9 +28,6 @@ pub(super) const MAX_LIGHT: f32 = 2.0;
 /// Added to the baked alpha (the share of the light from lamps, 0 to 1) of what's under a roof: the
 /// snow doesn't settle there (see retro.wesl).
 const SHELTERED: f32 = 2.0;
-/// How much of the sun and the sky reaches underground (see [`below_ground`]): a little, so that
-/// a tunnel between its lamps is dark, not black.
-const UNDERGROUND_SKY: f32 = 0.15;
 /// Added to the baked alpha of what is underground, over [`SHELTERED`]: the time of day doesn't
 /// change its light (see retro.wesl).
 const UNDERGROUND: f32 = 4.0;
@@ -40,6 +37,7 @@ const FIRST_LAMP: usize = 7;
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Air>()
         .init_resource::<Atmosphere>()
+        .init_resource::<Depth>()
         .add_plugins(MaterialPlugin::<RetroMaterial>::default())
         .init_resource::<RetroWorld>()
         .init_resource::<CarriedLamps>()
@@ -49,6 +47,7 @@ pub(super) fn plugin(app: &mut App) {
                 resource_exists_and_changed::<Map>
                     .or_else(resource_changed::<Air>)
                     .or_else(resource_changed::<Atmosphere>)
+                    .or_else(resource_changed::<Depth>)
                     .or_else(resource_changed::<CarriedLamps>),
             ),
         );
@@ -337,7 +336,7 @@ impl FromWorld for RetroWorld {
             .get_resource::<Atmosphere>()
             .copied()
             .unwrap_or_default();
-        let data = world_data(&air.atmosphere(&now), &lamps);
+        let data = world_data(&air.atmosphere(&now), Depth::default(), &lamps);
         let buffer = world
             .resource_mut::<Assets<ShaderBuffer>>()
             .add(ShaderBuffer::new(data, RenderAssetUsages::RENDER_WORLD));
@@ -352,6 +351,7 @@ fn light_the_map(
     map: Option<Res<Map>>,
     air: Res<Air>,
     now: Res<Atmosphere>,
+    depth: Res<Depth>,
     carried: Res<CarriedLamps>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
 ) {
@@ -359,7 +359,7 @@ fn light_the_map(
         world.lamps = city_lamps(&map);
     }
     let lamps: Vec<Lamp> = world.lamps.iter().chain(&carried.0).copied().collect();
-    let data = world_data(&air.atmosphere(&now), &lamps);
+    let data = world_data(&air.atmosphere(&now), *depth, &lamps);
     if let Some(mut buffer) = buffers.get_mut(&world.buffer) {
         *buffer = ShaderBuffer::new(data, RenderAssetUsages::RENDER_WORLD);
     }
@@ -379,19 +379,22 @@ impl RetroWorld {
     }
 }
 
-fn world_data(atmosphere: &Atmosphere, lamps: &[Lamp]) -> Vec<[f32; 4]> {
-    let fog = LinearRgba::from(atmosphere.fog);
+/// The buffer's data for the sky's `atmosphere` seen from `depth`: what moves and the haze take
+/// the air down there, the prelit city outside keeps the sky's light.
+fn world_data(atmosphere: &Atmosphere, depth: Depth, lamps: &[Lamp]) -> Vec<[f32; 4]> {
+    let seen = atmosphere.seen_from(depth);
+    let fog = LinearRgba::from(seen.fog);
     let unbaked = lamps.iter().filter(|lamp| !lamp.is_baked()).count();
     let mut data = vec![
-        atmosphere.sun_direction().extend(0.0).to_array(),
-        atmosphere.sun.to_f32_array(),
-        atmosphere.ambient.to_f32_array(),
-        [fog.red, fog.green, fog.blue, atmosphere.snow_cover],
+        seen.sun_direction().extend(0.0).to_array(),
+        seen.sun.to_f32_array(),
+        seen.ambient.to_f32_array(),
+        [fog.red, fog.green, fog.blue, seen.snow_cover],
         [
-            atmosphere.fog_start,
-            atmosphere.fog_end,
+            seen.fog_start,
+            seen.fog_end,
             lamps.len() as f32,
-            atmosphere.fog_max,
+            seen.fog_max,
         ],
         prelit_scale(atmosphere).0.extend(unbaked as f32).to_array(),
         prelit_scale(atmosphere).1.extend(0.0).to_array(),
@@ -555,7 +558,7 @@ mod tests {
             ..lamp_at(Vec3::X)
         };
         assert!(steady.is_baked() && !carried.is_baked());
-        let data = world_data(&ATMOSPHERE, &[steady, carried]);
+        let data = world_data(&ATMOSPHERE, Depth::default(), &[steady, carried]);
         // One lamp the prelit city adds itself, the first in the buffer.
         assert_eq!(data[5][3], 1.0);
         assert_eq!(data[FIRST_LAMP][0], 1.0);
@@ -612,14 +615,23 @@ mod tests {
     fn the_world_buffer_has_two_entries_per_lamp() {
         let lamps = city_lamps(&Map::town_square());
         assert!(!lamps.is_empty());
-        let data = world_data(&ATMOSPHERE, &lamps);
+        let data = world_data(&ATMOSPHERE, Depth::default(), &lamps);
         assert_eq!(data[3][3], 0.0, "bare ground, by default");
         let snowy = Atmosphere {
             snow_cover: 1.0,
             ..ATMOSPHERE
         };
-        assert_eq!(world_data(&snowy, &lamps)[3][3], 1.0);
+        assert_eq!(world_data(&snowy, Depth::default(), &lamps)[3][3], 1.0);
         assert_eq!(data.len(), FIRST_LAMP + 2 * lamps.len());
         assert_eq!(data[4][2] as usize, lamps.len());
+    }
+
+    #[test]
+    fn underground_the_sun_goes_but_the_city_outside_keeps_its_light() {
+        let open = world_data(&ATMOSPHERE, Depth(0.0), &[]);
+        let below = world_data(&ATMOSPHERE, Depth(1.0), &[]);
+        assert_eq!(below[1][..3], [0.0; 3], "no sun");
+        assert!(below[4][1] < open[4][1], "a closer haze");
+        assert_eq!(below[5..7], open[5..7], "the prelit scales");
     }
 }
