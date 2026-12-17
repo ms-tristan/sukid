@@ -167,6 +167,7 @@ pub fn car_place(rails: &[Stretch], middle: RailPlace) -> CarPlace {
     CarPlace {
         position: (front + rear) / 2.0 + Vec3::Y * RAIL_TOP,
         yaw,
+        speed: 0.0,
     }
 }
 

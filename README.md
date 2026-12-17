@@ -77,8 +77,11 @@ cats and zombies live in the city.
   stands trains on its rails, and every player wakes in a train of its own; a newcomer's arrives
   through the tunnels, braking, and couples to the others' into one block, which players walk
   through from car to car. Players pull a train by hand along the track, its front leading
-  through the bends, and it stops at the middle of a platform; who rides it walks, runs, jumps and
-  crouches in it as on the ground. See [Trains](#trains).
+  through the bends, and it stops at the middle of a platform; an engine, which waits on every
+  station's platform, dragged onto a car's mount drives it by itself as its lever says, and the
+  armchairs, lamps and gnomes beside it decorate it. Who rides it, inside or on its roof, walks,
+  runs, jumps and crouches there as on the ground; who steps off a moving train keeps its speed,
+  and a tunnel's mouth smashes who rides its roof. See [Trains](#trains).
 - **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
   close; cats stroll, sit and nap, run from running players, and can be petted; zombies shamble
   after the closest player and hit it. They're hurt like players, and leave a ragdoll too.
@@ -86,8 +89,9 @@ cats and zombies live in the city.
   see: looking down shows its chest, arms, legs and feet, playing the same clips. It moves on a
   small sphere around the head (forward over the chest when looking down), so it never enters the
   body, and the head is hidden in its own view only. *Settings → Gameplay → Head bob* steadies it.
-- **Animated character.** Idle, walk, run, jump, crouch, slide and climb clips, with footsteps
-  where the feet land; items sit in the hand, and the arm aims, raises, swings and reaches over the
+- **Animated character.** Idle, walk, run, jump, crouch, slide, climb and get-up clips, with
+  footsteps where the feet land, shown 1.44 m tall (`player::SIZE`, 0.8 of the model, so that the
+  trains and the city feel roomy; zombies too); items sit in the hand, and the arm aims, raises, swings and reaches over the
   clips. Guns are held in both hands, and reloaded by the other one; aimed, they come up to the eyes,
   just under the crosshair. Players' heads look up and down where they look.
 - **Names, chat, emotes and voice.** Names float above heads (nobody's health does), and a list of
@@ -197,8 +201,10 @@ level while push to talk is held (to test it, nothing is sent from the menu), an
 the voice chat off altogether.
 
 Hands are empty when the selected slot is. Players lift light props easily, struggle with barrels,
-only drag heavy crates, and can't move the steel block. Heavy props block players and can be
-climbed on.
+only drag heavy crates, and can't move the steel block. A prop is held by the point aimed at
+when grabbed, not by its middle: held by a corner it hangs from it, dragged by an end it turns,
+which is how a long one goes through a doorway (pulled sideways by its top, a heavy one tips
+over). Heavy props block players and can be climbed on.
 
 The bat, the hammer, the pistol and the rifle hurt players (25, 45, 20 and 14 health points).
 
@@ -435,8 +441,9 @@ A train is one or more **cars** (`crates/shared/src/train/`), each an entity of 
 front along its yaw) that everything of the car is laid out in. That layout,
 `crates/shared/trains/car.ron`, is written with the model by `tools/blender/fixtures/models/train.py`
 from the same calls: the walls, floor and roof that collide, the doorways, the lamps, the inner
-room, the couplers at both ends, the gangway in each end wall, and the marked places where parts go later (an engine, its
-batteries, what a crew brings back). Its bogies and couplers are modelled in Sculta
+room, the couplers at both ends, the gangway in each end wall, and the marked places where parts go
+(an engine, its batteries, what a crew brings back), against its sides, clear of the lane between
+its gangways (a test keeps them there). Its bogies and couplers are modelled in Sculta
 (`meshes/train_*.sculta`). The car fits the room the tunnels leave a train (`tunnel::car`): 20 m
 over its couplers, 3.1 m wide, its roof 4 m and its floor 1.1 m over the rails, level with a
 platform; a test checks it.
@@ -452,8 +459,8 @@ along it, and going on along the track carries on into the stretch that starts w
 Its doors slide, two leaves per doorway riding outside the side, and a side's doors open together
 (`CarDoors`): a player opens or shuts them with the pick-up button, aiming at a leaf (the nearest
 of an item, a door of the city and a car's door wins). The server slides them in 1.5 s, never
-shutting them on a body in the doorway; they only open on a train standing still, and a train
-only moves with every door shut. Its lamps ride with
+shutting them on a body in the doorway, whether the train stands or moves, and a train moves with
+them open. Its lamps ride with
 it, one of them failing: the client puts them in the light every material reads, the prelit city
 included (they aren't baked), with their coronas. Nothing reaches through its walls: no shot, no
 hand picking up or dragging what lies in a shut car.
@@ -479,11 +486,14 @@ couples and opens its doors; a block holds four trains at most, and one arrives 
 arrival that stops short (the end of the track, a train in the way that is full) or overruns
 (what it headed for left) arrives where it is. Otherwise the server stands it where it fits whole
 on the track, clear of the other trains and of the spawn points (the farthest from them of a few
-random places, `trains::free_place`). The newcomer sleeps while its car moves; once it stands
-still, the world comes slowly out of the dark as the car creaks. A braking arrival squeals and
+random places, `trains::free_place`). The newcomer sleeps on its car's floor, seeing nothing and
+going nowhere whatever it presses (`Traversal::Asleep`), until the car stands still, which the
+server alone knows (`trains::get_up`); then it gets up, 2.5 s in which it doesn't move either
+(`Traversal::Waking`), playing the get-up clip everyone sees, as the world comes out of the black,
+then out of the grey, and the car creaks. A braking arrival squeals and
 throws sparks under its wheels (a client sees it by how fast the car goes, faster than hands push
 one), and two cars coupling clank, throw sparks and shake the camera of whoever stands near (a
-client sees it by a car's front end door opening). A player who dies comes back in it, if it still stands;
+client sees it by a car's front end door opening). A player who dies comes back in it, if it still stands, getting up from its floor;
 it goes when the player leaves, and whoever rides it is put back on the track, the trains coupled
 on either side of it staying apart where they stand (`trains::split`); a player who comes
 back wakes somewhere else, as everyone does when the map changes. Without track, or room on it, a
@@ -506,16 +516,46 @@ one block (`trains::Block`, its trains front first, each car keeping its name): 
 on any of its cars, as heavy as all of them, every car following the bends on its own. A train
 pulled into another stops at its coupler (`trains::bumps`); only an arriving one couples.
 
+**Engines.** An engine (`PropKind::Engine`, 100 kg) is a prop: one waits on every station's
+platform (`train::on_platform`, until missions bring them back), and players drag it as
+they drag a heavy crate, into a car through its doors (pulled by an end, it goes in end first).
+Set down on the car's engine mount (`train::on_engine_mount`), the server holds it there,
+turned as the car and riding it (`trains::seat_engines`), one a car. Its `Lever` stands at reverse, stop, slow or full ahead
+(-3, 0, 3 or 8 m/s): the pick-up press on the engine moves it a notch towards the end of it aimed
+at, front or rear, and clients lean it and clunk. While a lever is off stop, the block is driven
+(`motion::driven`): pulled towards the average of its engines' levers, 0.6 m/s² a car alone and
+the slower the more cars, braked at 1.2 m/s² however long it is, never easing onto a platform (its
+driver stops it there). At stop, the engines hold the block still, unless players push it by
+hand. Grabbed, an engine comes off its mount in the hands
+of who grabs it, its lever back at stop; a train faster than a hand that loses its last engine
+brakes down to a walking pace. It needs no battery yet.
+
+**Decorations.** Players decorate their trains with props (`decorations::DecorationKind`): an
+armchair, a standing lamp, a potted plant, a teddy bear, a garden gnome. One of each waits on
+every station's platform beside its engine (`server::level`); players drag them into a car as any
+prop, where they ride its floor and everyone sees them. They give nothing in missions.
+
 **Riding.** A player in a car moves in the car's frame (`FramePosition`: the car it rides and its
 feet there, or no car and its feet in the world). The same `player::step` runs there
 (`player::step_aboard`), against nothing but the car's own walls, floor and leaves (and the props in
 it), and its client sends its direction in the car's frame; the aim stays in the world, so shooting
-or using things from a moving car works as anywhere. A player steps in when its middle goes into a
-car and out when it leaves it, which only happens at a stop, through open doors. Its `Position`
-stays in the world for every other rule, worked out from the car's place. Players are drawn where
-they stand in their frame, wherever the car is that frame, and the view turns with the car.
-Creatures don't ride (they meet the car as a wall), and walking from car to car is for the coupling
-to come.
+or using things from a moving car works as anywhere. A car carries whoever is in it or on it
+(`train::carries`): its middle in the car, or its feet over it from its floor up, past a jump over
+its roof, so a player rides a roof, or a doorway, as the inside. Its `Position` stays in the world
+for every other rule, worked out from the car's place. Players are drawn where they stand in their
+frame, wherever the car is that frame, and the view turns with the car. Creatures don't ride (they
+meet the car as a wall). A player walking through a gangway, or jumping from roof to roof, rides
+the next car as soon as it leaves its own.
+
+Getting off a moving car, through an open door or off its roof, a player keeps its speed (each
+car's place carries its speed for that): its `Momentum`, on top of its own steps, kept in the air
+and worn down on the ground (off a train at full speed, it slides about 3 m). Getting on one, the
+car's speed comes off it. What it runs into stops what goes into it at once, and that hurts
+(`combat::hurt_by_smashes`): nothing at a hand's pace, death at full speed. On a roof or in a
+doorway, the world reaches the player: where it has no room for it (the mouth of a tunnel, whose
+ceiling is too low over a roof), it is knocked off where it stood, at the car's speed, and smashes
+into it. The client works out getting on or off a moving car from where it shows the car, a little
+in the past: the server's word corrects it then, a small jump.
 
 ## Look and sound
 
@@ -603,6 +643,9 @@ blender -b --factory-startup --python tools/blender/crouch_clips.py -- \
     crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
 # Then its slide and climb clips, key poses made from its idle one:
 blender -b --factory-startup --python tools/blender/traversal_clips.py -- \
+    crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
+# Then its get-up clip, the same way:
+blender -b --factory-startup --python tools/blender/wake_clips.py -- \
     crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
 # The fixtures (buildings, street furniture, trees) and the doors' leaves, all or some of them:
 blender -b --factory-startup --python tools/blender/fixtures/build.py -- panel_block garages
@@ -862,6 +905,7 @@ crates/
 │   ├── props.rs      kinds of props (shape, weight...), and finding the one aimed at
 │   ├── items.rs      kinds of items, using them: guns' magazines, reloads
 │   ├── pickups.rs    supplies lying around: ammunition and first aid
+│   ├── decorations.rs what trains are decorated with: armchairs, lamps, plants, a gnome
 │   ├── explosions.rs blasts of the red barrels: reach, damage, the message telling clients
 │   ├── hits.rs       the message telling a shooter that a shot hurt someone (the hitmarker)
 │   ├── sky.rs        the time of day and the weather, and the map's starting sky
@@ -992,7 +1036,8 @@ crates/
         ├── sounds/     WAV sounds and ambience, generated by tools/generate_sounds.py
         ├── models/     glTF models (the character is lightened by tools/blender/lowpoly_character.py,
         │               its crouching clips made by tools/blender/crouch_clips.py, its slide and
-        │               climb clips by tools/blender/traversal_clips.py)
+        │               climb clips by tools/blender/traversal_clips.py, its get-up clip by
+        │               tools/blender/wake_clips.py)
         ├── shaders/    the world's material (retro.wesl) and the screen pass (screen.wesl)
         └── fonts/      the interface's fonts (SIL Open Font License, see the OFL files), and the
                         gamepad symbols, made by tools/generate_button_font.py
@@ -1029,6 +1074,9 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   hits and aims use like the other stances. A climb is a path decided when it starts
   (`Traversal::Climb`: from, to, ticks so far): the server finds the ledge itself, from the
   position and the inputs, and others see the climb switch in step with the interpolated position.
+  Waking is one too: the server puts a player to sleep (`Traversal::Asleep`) and wakes it, a
+  correction the owner can't foresee, and getting up (`Traversal::Waking`, ticks so far) is then
+  predicted to its end.
 - **Prediction.** A client simulates its own player immediately; when the server's state for a
   past tick disagrees, Lightyear rolls back and replays the newer inputs, and the visual error is
   smoothed out over a few frames (correction). Frame interpolation smooths rendering between ticks.
@@ -1183,6 +1231,9 @@ Before going to production:
   rendered from its model: only choose how it's turned, in `game/item_icons.rs`.
 - **New supplies:** a `PickupKind` and what it gives in `pickups.rs`, its model, and its place in
   the map: it comes back after being taken (`restock.rs`).
+- **New decorations:** a `DecorationKind` and its definition in `decorations.rs` (small enough for
+  a car's doorway), its model in `game/models.rs` (`decoration_parts`), and its place on the square
+  (`maps/town_square.ron`): every station's platform gets one at once.
 - **New fixtures:** a function in `tools/blender/fixtures/models/` building it with the kit
   (`kit.py`, `arch.py`), registered in its module's `FIXTURES`; then a line in the `fixtures!` list
   of `city/fixture.rs`. Every collider, door, lamp and sound comes from the script; the editor

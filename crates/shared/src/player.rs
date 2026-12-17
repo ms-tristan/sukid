@@ -11,8 +11,8 @@ use crate::obstacles::{self, CONTACT_MARGIN, Obstacle};
 use crate::props::collider_radius;
 use crate::props::{Grabbed, PlayerContact, PropKind};
 use crate::protocol::{
-    Actions, Climb, FramePosition, Heading, HorizontalVelocity, JumpTiming, Orientation, PlayerId,
-    PlayerInput, Position, Stance, Traversal, VerticalVelocity,
+    Actions, Climb, FramePosition, Heading, HorizontalVelocity, JumpTiming, Momentum, Orientation,
+    PlayerId, PlayerInput, Position, Stance, Traversal, VerticalVelocity,
 };
 use crate::train::{self, Car, CarDoors, CarPlace};
 use crate::{climb, slide};
@@ -34,28 +34,38 @@ pub const JUMP_SPEED: f32 = 8.0;
 pub const GRAVITY: f32 = 24.0;
 /// How fast a player turns to face its slide, or the wall it climbs, in radians per second.
 pub const TURN_SPEED: f32 = 12.0;
+/// How big players (and zombies) are against the character's model as it was made, 1.8 m tall:
+/// smaller, so that the world, its trains first, feels roomy around them. Their speeds, jumps and
+/// climbs are not scaled: they reach what they reached at full size.
+pub const SIZE: f32 = 0.8;
 /// Radius of a player's body, in meters.
-pub const RADIUS: f32 = 0.4;
+pub const RADIUS: f32 = 0.4 * SIZE;
 /// Height of a standing player's body, in meters.
-pub const HEIGHT: f32 = 1.8;
+pub const HEIGHT: f32 = 1.8 * SIZE;
 /// Height of a crouching player's body, in meters.
-pub const CROUCH_HEIGHT: f32 = 1.1;
+pub const CROUCH_HEIGHT: f32 = 1.1 * SIZE;
 /// Height of a sliding player's body, in meters: lying back, feet first.
-pub const SLIDE_HEIGHT: f32 = 0.9;
+pub const SLIDE_HEIGHT: f32 = 0.9 * SIZE;
 /// Health points a player spawns with and can never exceed.
 pub const MAX_HEALTH: f32 = 100.0;
 /// Height of a player's eyes below the top of its body, in meters.
-const EYES_BELOW_TOP: f32 = 0.2;
+const EYES_BELOW_TOP: f32 = 0.2 * SIZE;
 /// How far below its feet the ground may drop for a player walking on it to stay on it, in meters:
 /// it walks down a ramp or a step instead of falling off it.
 const STEP_DOWN: f32 = 0.3;
 /// A player moved less than this far from where it was going was blocked on the way, in meters.
 const BLOCKED: f32 = 1e-4;
+/// How fast the ground wears down what a player carries on with (see [`Momentum`]), in meters per
+/// second squared: off a train at full speed, it slides about 3 m.
+pub const GRIP: f32 = 10.0;
 /// How far from its eyes a player can grab props and pick up items, in meters.
 pub const REACH: f32 = 3.5;
 /// The force a player can pull props with, in newtons. As a prop weighs `mass × GRAVITY`, players
 /// can lift up to 50 kg, the slower the heavier, and drag somewhat heavier props on the floor.
 pub const STRENGTH: f32 = 1200.0;
+
+/// How long a player takes to get up from the floor it woke on, in ticks: 2.5 s.
+pub const GET_UP_TICKS: u8 = 160;
 
 /// The system set moving players, to order gameplay systems relative to it.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -84,6 +94,7 @@ pub struct PlayerState {
     pub stance: Stance,
     pub traversal: Traversal,
     pub jump: JumpTiming,
+    pub momentum: Momentum,
 }
 
 impl PlayerState {
@@ -115,9 +126,10 @@ pub fn eye_position(feet: Vec3, stance: Stance) -> Vec3 {
 /// Clients see props a little in the past, so a player may mispredict bumping into a moving one:
 /// the correction is smoothed like any other. Props at rest are at the same place on both sides.
 ///
-/// A player in a car moves in its frame (see [`step_aboard`]), and its position in the world is
-/// the car's wherever it is: a passenger walks in a moving car as on the ground. It steps in when
-/// its middle goes into a car, and out when it leaves it.
+/// A player on a car moves in its frame (see [`step_aboard`]), and its position in the world is
+/// the car's wherever it is: a passenger walks in a moving car, or on its roof, as on the ground.
+/// It gets on when a car carries it (see [`train::carries`]) and off when it no longer does,
+/// keeping the car's speed (see [`Momentum`]), or when the world has no room for it there.
 #[allow(clippy::type_complexity)]
 fn move_players(
     time: Res<Time<Fixed>>,
@@ -134,6 +146,7 @@ fn move_players(
             &mut Stance,
             &mut Traversal,
             &mut JumpTiming,
+            &mut Momentum,
             Option<&Life>,
         ),
         Without<PropKind>,
@@ -160,6 +173,7 @@ fn move_players(
         mut stance,
         mut traversal,
         mut jump,
+        mut momentum,
         life,
     ) in &mut players
     {
@@ -185,6 +199,7 @@ fn move_players(
             stance: *stance,
             traversal: *traversal,
             jump: *jump,
+            momentum: *momentum,
         };
         let (next, next_frame, world) = match ride {
             Some((&car, place, car_doors)) => {
@@ -199,38 +214,40 @@ fn move_players(
                     .collect();
                 let next =
                     step_aboard(input.0, state, place, *car_doors, props.iter().copied(), dt);
-                let world = place.to_world(next.position.0);
-                if next.traversal == Traversal::Free && !train::inside(next.position.0 + MIDDLE) {
-                    let velocity = turned(next.horizontal_velocity, place.rotation());
-                    // Through a gangway, straight into the next car: never a tick in the world,
-                    // which a moving train would leave behind.
-                    let next_car = cars
-                        .iter()
-                        .find(|(other, place, _)| **other != car && place.holds(world + MIDDLE));
+                let local = next.position.0;
+                let world = place.to_world(local);
+                let free = next.traversal == Traversal::Free;
+                if free && !train::carries(local) {
+                    // Off this car: onto the next one (through a gangway, over a roof's end),
+                    // never a tick in the world, which a moving train would leave behind; or into
+                    // the world, carrying on at the car's speed.
+                    let off = off(next, place);
+                    let next_car = cars.iter().find(|(other, place, _)| {
+                        **other != car && train::carries(place.to_local(world))
+                    });
                     match next_car {
                         Some((&other, place, _)) => {
-                            let next = PlayerState {
-                                horizontal_velocity: turned(velocity, place.rotation().inverse()),
-                                ..next
-                            };
                             let frame = FramePosition {
                                 car: Some(other),
                                 feet: place.to_local(world),
                             };
-                            (next, frame, world)
+                            (onto(off, place), frame, world)
                         }
-                        None => {
-                            let next = PlayerState {
-                                horizontal_velocity: velocity,
-                                ..next
-                            };
-                            (next, FramePosition::world(world), world)
-                        }
+                        None => (off, FramePosition::world(world), world),
                     }
+                } else if free
+                    && !train::inside(local + MIDDLE)
+                    && !arena.has_room(world, body_height(next.stance))
+                {
+                    // On its roof or in a doorway, the world reaches it: what has no room for it
+                    // there (a tunnel's mouth) knocks it off where it was, into the world, at the
+                    // car's speed, which it then strikes.
+                    let off = off(next, place);
+                    (off, FramePosition::world(position.0), position.0)
                 } else {
                     let frame = FramePosition {
                         car: Some(car),
-                        feet: next.position.0,
+                        feet: local,
                     };
                     (next, frame, world)
                 }
@@ -248,24 +265,25 @@ fn move_players(
                     .collect();
                 let next = step(input.0, state, &arena, obstacles.iter().copied(), dt);
                 let world = next.position.0;
+                // Onto a car: into it, or onto its roof if it doesn't carry the player where
+                // there's no room for it.
+                let boards = |place: &CarPlace| {
+                    let local = place.to_local(world);
+                    let carried = world + place.velocity().extend(0.0).xzy() * dt;
+                    train::carries(local)
+                        && (train::inside(local + MIDDLE)
+                            || arena.has_room(carried, body_height(next.stance)))
+                };
                 let boarded = (next.traversal == Traversal::Free)
-                    .then(|| {
-                        cars.iter()
-                            .find(|(_, place, _)| place.holds(world + MIDDLE))
-                    })
+                    .then(|| cars.iter().find(|(_, place, _)| boards(place)))
                     .flatten();
                 match boarded {
                     Some((&car, place, _)) => {
-                        let turn = place.rotation().inverse();
-                        let next = PlayerState {
-                            horizontal_velocity: turned(next.horizontal_velocity, turn),
-                            ..next
-                        };
                         let frame = FramePosition {
                             car: Some(car),
                             feet: place.to_local(world),
                         };
-                        (next, frame, world)
+                        (onto(next, place), frame, world)
                     }
                     None => (next, FramePosition::world(world), world),
                 }
@@ -280,12 +298,40 @@ fn move_players(
         stance.set_if_neq(next.stance);
         traversal.set_if_neq(next.traversal);
         jump.set_if_neq(next.jump);
+        momentum.set_if_neq(next.momentum);
     }
 }
 
 /// A horizontal velocity of a frame in another, turned by `rotation` from the first.
-fn turned(velocity: HorizontalVelocity, rotation: Quat) -> HorizontalVelocity {
-    HorizontalVelocity((rotation * Vec3::new(velocity.x, 0.0, velocity.y)).xz())
+fn turned(velocity: Vec2, rotation: Quat) -> Vec2 {
+    (rotation * Vec3::new(velocity.x, 0.0, velocity.y)).xz()
+}
+
+/// A rider's state in the world as it gets off a car: its velocities out of the car's frame, and
+/// the car's own carried on with.
+fn off(state: PlayerState, place: &CarPlace) -> PlayerState {
+    let turn = place.rotation();
+    PlayerState {
+        horizontal_velocity: HorizontalVelocity(turned(state.horizontal_velocity.0, turn)),
+        momentum: Momentum {
+            velocity: turned(state.momentum.velocity, turn) + place.velocity(),
+            ..state.momentum
+        },
+        ..state
+    }
+}
+
+/// A body's state in a car's frame as it gets on: what [`off`] undoes.
+fn onto(state: PlayerState, place: &CarPlace) -> PlayerState {
+    let turn = place.rotation().inverse();
+    PlayerState {
+        horizontal_velocity: HorizontalVelocity(turned(state.horizontal_velocity.0, turn)),
+        momentum: Momentum {
+            velocity: turned(state.momentum.velocity - place.velocity(), turn),
+            ..state.momentum
+        },
+        ..state
+    }
 }
 
 /// How high above a player's feet its middle is, which says which car it is in, in meters.
@@ -395,8 +441,10 @@ pub fn step<'a>(
     obstacles: impl Iterator<Item = Obstacle<'a>> + Clone,
     dt: f32,
 ) -> PlayerState {
-    if let Traversal::Climb(climb) = state.traversal {
-        return climbing(input, state, climb, dt);
+    match state.traversal {
+        Traversal::Climb(climb) => return climbing(input, state, climb, dt),
+        Traversal::Asleep | Traversal::Waking(_) => return lying(input, state),
+        Traversal::Free => {}
     }
     let actions = input.actions();
     let direction = input.direction();
@@ -452,6 +500,14 @@ pub fn step<'a>(
             }
     });
     let stands = |feet: Vec3| on_ground(feet, stance);
+    // What it carries on with: kept in the air, worn down on the ground.
+    let carried = state.momentum.velocity;
+    let carried = if grounded {
+        carried.clamp_length_max((carried.length() - GRIP * dt).max(0.0))
+    } else {
+        carried
+    };
+    let moving = velocity + carried;
 
     // Semi-implicit Euler: update the velocity, then move with the new one.
     let vertical_velocity = if jumps {
@@ -462,7 +518,7 @@ pub fn step<'a>(
         state.vertical_velocity.0 - GRAVITY * dt
     };
     let mut vertical_velocity = state.jump.cut(held, jumps, vertical_velocity);
-    let mut target = state.position.0 + Vec3::new(velocity.x, vertical_velocity, velocity.y) * dt;
+    let mut target = state.position.0 + Vec3::new(moving.x, vertical_velocity, moving.y) * dt;
     // A head going up stops under a ceiling, a lintel, a stair above: it doesn't go through it,
     // nor is it pushed aside.
     let mut bumped = false;
@@ -505,8 +561,17 @@ pub fn step<'a>(
         }
     }
 
-    // A wall stops what goes into it: a slide carries on along it, or not at all.
-    let horizontal_velocity = if (position - target).xz().length() > BLOCKED {
+    // A wall stops what goes into it: a slide carries on along it, or not at all. What the player
+    // carried on with into it is lost at once, and that's what it struck; along it, it goes on.
+    let blocked = (position - target).xz().length() > BLOCKED;
+    let lost = if blocked {
+        let into = (target - position).xz().normalize_or_zero();
+        into * carried.dot(into).max(0.0)
+    } else {
+        Vec2::ZERO
+    };
+    let kept = carried - lost;
+    let horizontal_velocity = if blocked {
         ((position - state.position.0).xz() / dt).clamp_length_max(velocity.length())
     } else {
         velocity
@@ -527,6 +592,32 @@ pub fn step<'a>(
         stance,
         traversal: Traversal::Free,
         jump: state.jump.next(held, grounded, jumps),
+        momentum: Momentum {
+            velocity: kept,
+            struck: lost.length(),
+        },
+    }
+}
+
+/// A tick on the floor: asleep, the player stays; getting up, it stands once it's over. Either way
+/// it doesn't move.
+fn lying(input: PlayerInput, state: PlayerState) -> PlayerState {
+    let traversal = match state.traversal {
+        Traversal::Waking(ticks) if ticks + 1 >= GET_UP_TICKS => Traversal::Free,
+        Traversal::Waking(ticks) => Traversal::Waking(ticks + 1),
+        traversal => traversal,
+    };
+    PlayerState {
+        vertical_velocity: VerticalVelocity(0.0),
+        horizontal_velocity: HorizontalVelocity(Vec2::ZERO),
+        stance: Stance::Standing,
+        traversal,
+        jump: JumpTiming {
+            held: input.actions().contains(Actions::JUMP),
+            ..JumpTiming::default()
+        },
+        momentum: Momentum::default(),
+        ..state
     }
 }
 
@@ -559,6 +650,8 @@ fn climbing(input: PlayerInput, state: PlayerState, climb: Climb, dt: f32) -> Pl
             held: input.actions().contains(Actions::JUMP),
             ..JumpTiming::default()
         },
+        // Hanging on a ledge stops it.
+        momentum: Momentum::default(),
     }
 }
 

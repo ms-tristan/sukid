@@ -60,6 +60,8 @@ pub(crate) struct ScreenEffects {
     pub death: f32,
     /// The player was just hurt: the world flushes red.
     pub hurt: f32,
+    /// The player's eyes are shut, asleep: the world is black.
+    pub dark: f32,
 }
 
 /// The images the world and the interface are drawn in. The game's camera draws in `world`.
@@ -105,6 +107,8 @@ struct ScreenMaterial {
     death: f32,
     #[uniform(0)]
     hurt: f32,
+    #[uniform(0)]
+    dark: f32,
     #[texture(1)]
     #[sampler(2)]
     world: Handle<Image>,
@@ -196,6 +200,7 @@ fn spawn_screen(
             show_world: 0,
             death: 0.0,
             hurt: 0.0,
+            dark: 0.0,
             world: pictures.world.clone(),
             interface: pictures.interface.clone(),
         })),
@@ -244,6 +249,7 @@ fn fit_pictures(
             || material.show_world != u32::from(show_world)
             || material.death != effects.death
             || material.hurt != effects.hurt
+            || material.dark != effects.dark
             || material.colour_filter != atmosphere.colour_filter
     });
     // Only touched when it changes: a modified material is sent to the GPU again.
@@ -255,6 +261,7 @@ fn fit_pictures(
         material.show_world = u32::from(show_world);
         material.death = effects.death;
         material.hurt = effects.hurt;
+        material.dark = effects.dark;
         material.colour_filter = atmosphere.colour_filter;
     }
 }

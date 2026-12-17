@@ -1,6 +1,7 @@
 //! The human body, a player's or a zombie's: eleven parts laid out on the character's skeleton.
 
 use super::BodyJoint;
+use crate::player::SIZE;
 use crate::props::{PropDefinition, PropShape};
 use bevy::math::Isometry3d;
 use bevy::prelude::*;
@@ -27,8 +28,9 @@ pub enum HumanPart {
     RightShin,
 }
 
-/// Where the shoulders, elbows, hips and knees are, in the space of a player. Taken from the
-/// character's skeleton (sukid_client's character.glb), standing in its T-pose.
+/// Where the shoulders, elbows, hips and knees are, in the space of the character's model. Taken
+/// from its skeleton (sukid_client's character.glb), standing in its T-pose: a body is
+/// [`SIZE`] times that.
 const NECK: Vec3 = Vec3::new(0.0, 1.637, 0.049);
 const WAIST: Vec3 = Vec3::new(0.0, 1.222, 0.014);
 const SHOULDER: Vec3 = Vec3::new(0.175, 1.547, 0.041);
@@ -105,7 +107,7 @@ impl HumanPart {
         };
         PropDefinition {
             label: "Body",
-            shape,
+            shape: shape.scaled(SIZE),
             mass,
             friction: 0.8,
             restitution: 0.0,
@@ -143,7 +145,7 @@ impl HumanPart {
                 (mirror(KNEE.with_y((KNEE.y + SOLE) / 2.0)), Quat::IDENTITY)
             }
         };
-        Isometry3d::new(center, rotation)
+        Isometry3d::new(center * SIZE, rotation)
     }
 
     /// The part it hangs from, where, and how; `None` for the pelvis, which holds everything.
@@ -175,7 +177,7 @@ impl HumanPart {
                 max,
             }
         };
-        Some(match self {
+        let (parent, anchor, joint) = match self {
             Self::Pelvis => return None,
             Self::Torso => (
                 Self::Pelvis,
@@ -201,7 +203,8 @@ impl HumanPart {
             Self::LeftThigh | Self::RightThigh => (Self::Pelvis, mirror(HIP), hip),
             Self::LeftShin => (Self::LeftThigh, mirror(KNEE), knee),
             Self::RightShin => (Self::RightThigh, mirror(KNEE), knee),
-        })
+        };
+        Some((parent, anchor * SIZE, joint))
     }
 
     /// Where the part is when a body is left, in the space of a player: standing, arms down.
@@ -213,7 +216,7 @@ impl HumanPart {
             _ => return rest,
         };
         // Around the shoulder.
-        let shoulder = SHOULDER * Vec3::new(self.side(), 1.0, 1.0);
+        let shoulder = SHOULDER * Vec3::new(self.side(), 1.0, 1.0) * SIZE;
         let turn = Quat::from_rotation_z(arm);
         Isometry3d::new(
             shoulder + turn * (Vec3::from(rest.translation) - shoulder),

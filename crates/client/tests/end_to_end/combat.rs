@@ -9,7 +9,7 @@ use sukid_shared::hits::Outcome;
 use sukid_shared::inventory::Inventory;
 use sukid_shared::items::ItemKind;
 use sukid_shared::life::{DeathCause, Life, RESPAWN_DELAY};
-use sukid_shared::player::MAX_HEALTH;
+use sukid_shared::player::{self, MAX_HEALTH};
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, PlayerInput};
 use sukid_shared::ragdoll::{Corpse, Remains, Skeleton};
@@ -52,7 +52,7 @@ fn players_are_hurt_die_and_come_back() {
 
     // A shoots B in the head: it hurts two and a half times as much.
     harness.run_for(Duration::from_millis(500));
-    let head = target.with_y(harness.arena().ground(target) + 1.7);
+    let head = target.with_y(harness.arena().ground(target) + player::HEIGHT - 0.1);
     let aim = harness.aiming_at(a, peer_a, head);
     harness.press(a, aim, Actions::USE);
     harness.run_until("everyone to see B shot in the head", |h| {

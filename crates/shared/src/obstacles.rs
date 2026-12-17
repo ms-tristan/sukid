@@ -259,8 +259,8 @@ mod tests {
     #[test]
     fn lines_and_swings_meet_bodies() {
         let feet = Vec3::new(0.0, 0.0, -5.0);
-        let eye = Vec3::new(0.0, 1.6, 0.0);
-        let chest = Vec3::Y;
+        let eye = player::eye_position(Vec3::ZERO, Stance::Standing);
+        let chest = Vec3::Y * player::HEIGHT / 2.0;
         let shot = cast_body(feet, Stance::Standing, chest, Vec3::NEG_Z, 60.0, 0.0).unwrap();
         assert!((shot - (5.0 - player::RADIUS)).abs() < 1e-3, "{shot}");
         // Over the head of a crouching player, a shot misses, and a swing too short reaches nothing.
@@ -273,7 +273,7 @@ mod tests {
             None
         );
         // A swing is wider than a shot.
-        let beside = Vec3::new(0.6, 0.0, -2.0);
+        let beside = Vec3::new(0.5, 0.0, -2.0);
         assert_eq!(
             cast_body(beside, Stance::Standing, eye, Vec3::NEG_Z, 2.6, 0.0),
             None

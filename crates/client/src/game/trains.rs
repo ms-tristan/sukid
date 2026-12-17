@@ -5,12 +5,15 @@
 //!
 //! A passenger is drawn where it stands in its car, wherever this client sees the car this frame
 //! (see `players::sync_transforms`), and the local player's view turns with the car it rides. A
-//! player who joins wakes in its own: the world comes slowly out of the dark as the car creaks,
-//! once it stands still, its train arrived.
+//! player who joins wakes in its own: once it stands still, its train arrived, the player gets up
+//! from the floor as the world comes slowly out of the black, then out of the grey, and the car
+//! creaks.
 //!
 //! A train arriving squeals and throws sparks under its wheels as it brakes; two cars coupling
 //! clank, throw sparks and shake whoever stands near, as a car's end doors open onto its gangway
 //! (their leaves are only drawn shut).
+//!
+//! An engine's lever leans the further ahead it stands, and clunks as it moves.
 
 use super::camera::{CameraShake, PlayerCamera};
 use super::coronas::Corona;
@@ -18,6 +21,7 @@ use super::doors::with_projected_uvs;
 use super::draw_distance::DrawDistance;
 use super::effects::Effects;
 use super::materials::material_look;
+use super::models::{self, LEVER_PIVOT, ModelStyle, PartAssets};
 use super::players::LocalPlayer;
 use super::render::{CarriedLamps, Lamp, Lighting, RetroMaterial, RetroWorld, hash};
 use super::rumble::Rumble;
@@ -30,12 +34,15 @@ use bevy::transform::TransformSystems;
 use std::collections::HashMap;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::car;
-use sukid_shared::protocol::FramePosition;
+use sukid_shared::props::PropKind;
+use sukid_shared::protocol::{FramePosition, Traversal};
 use sukid_shared::train::motion::{ARRIVAL_SPEED, COUPLING_SPEED, PUSH_SPEED};
-use sukid_shared::train::{Car, CarDoors, CarPlace, SHUT, Side, layout};
+use sukid_shared::train::{Car, CarDoors, CarPlace, Lever, SHUT, Side, layout};
 
-/// How long a player takes to wake in its train, in seconds: the world comes out of the dark.
+/// How long the world takes to come out of the grey as a player gets up in its train, in seconds...
 const WAKING: f32 = 3.0;
+/// ...and out of the black, sooner.
+const OPENING_EYES: f32 = 1.2;
 /// A train braking or coupling is heard this far, in meters, louder than the rest...
 const TRAIN_HEARING: f32 = 80.0;
 /// ...and two cars coupling shake whoever stands this near them, in meters.
@@ -46,6 +53,8 @@ const SPEED_SMOOTHING: f32 = 0.15;
 /// How often a braking train squeals again, and throws sparks, in seconds.
 const SQUEAL_EVERY: f32 = 3.4;
 const SPARKS_EVERY: f32 = 0.05;
+/// How far an engine's lever leans a notch, in radians: upright at stop, towards its front ahead.
+const LEVER_LEAN: f32 = 0.35;
 
 /// The parts of a model: each mesh with its material.
 type Parts = Vec<(Handle<Mesh>, Handle<RetroMaterial>)>;
@@ -84,6 +93,24 @@ struct Leaf {
     which: usize,
 }
 
+/// The pivot of an engine's lever, which leans as the lever stands.
+#[derive(Component)]
+struct LeverPivot;
+
+/// Marks the engines whose lever is drawn.
+#[derive(Component)]
+struct LeverDrawn;
+
+/// The meshes and materials of an engine's lever.
+#[derive(Resource)]
+struct LeverModel(Vec<PartAssets>);
+
+impl FromWorld for LeverModel {
+    fn from_world(world: &mut World) -> Self {
+        Self(models::prepare(models::lever(), world))
+    }
+}
+
 /// A leaf of a car's end door, at its rear (0) or its front (1): which of its two leaves.
 #[derive(Component, Clone, Copy)]
 struct EndLeaf {
@@ -108,6 +135,64 @@ pub(super) fn plugin(app: &mut App) {
             .chain(),
     );
     app.add_systems(PostUpdate, place_cars.before(TransformSystems::Propagate));
+    app.init_resource::<LeverModel>();
+    app.add_systems(Update, (draw_levers, lean_levers).chain());
+}
+
+/// Gives every engine shown its lever.
+fn draw_levers(
+    engines: Query<(Entity, &PropKind), (With<Visibility>, Without<LeverDrawn>)>,
+    model: Res<LeverModel>,
+    mut commands: Commands,
+) {
+    for (engine, kind) in &engines {
+        if *kind != PropKind::Engine {
+            continue;
+        }
+        let pivot = commands
+            .spawn((
+                ChildOf(engine),
+                LeverPivot,
+                Transform::from_translation(LEVER_PIVOT),
+                Visibility::default(),
+            ))
+            .id();
+        models::attach(&mut commands, pivot, &model.0, &ModelStyle::default());
+        commands.entity(engine).insert(LeverDrawn);
+    }
+}
+
+/// Leans every engine's lever as it stands, with a clunk when it moves.
+fn lean_levers(
+    levers: Query<(Ref<Lever>, &GlobalTransform)>,
+    mut pivots: Query<(&ChildOf, &mut Transform, Ref<LeverPivot>)>,
+    listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
+    mut commands: Commands,
+) {
+    for (parent, mut pivot, drawn) in &mut pivots {
+        let Ok((lever, engine)) = levers.get(parent.parent()) else {
+            continue;
+        };
+        if !lever.is_changed() && !drawn.is_added() {
+            continue;
+        }
+        pivot.rotation = Quat::from_rotation_z(-f32::from(lever.0) * LEVER_LEAN);
+        if drawn.is_added() {
+            continue;
+        }
+        let at = engine.translation();
+        let volume = listener
+            .as_ref()
+            .map_or(0.0, |listener| distance_volume(listener.translation(), at));
+        if volume > 0.0 {
+            commands.trigger(
+                PlaySound::new(SoundEffect::ImpactMetal)
+                    .at(at)
+                    .with_volume(volume * 0.5)
+                    .with_speed(1.4),
+            );
+        }
+    }
 }
 
 fn load_models(assets: Res<AssetServer>, mut commands: Commands) {
@@ -505,44 +590,84 @@ fn turn_with_car(
     *last = ride;
 }
 
-/// A player who joins standing in a car wakes there once it stands still (its train arriving, it
-/// sleeps on): the world comes slowly out of the dark (the death's fade, which the death screen
-/// lets go of afterwards) as the old car creaks.
+/// A player asleep in its train (see [`Traversal::Asleep`]) sees nothing; as it gets up, the world
+/// comes slowly out of the black, then out of the grey (the death's fade, which the death screen
+/// lets go of afterwards), as the old car creaks.
 fn wake_up(
     time: Res<Time>,
-    player: Query<&FramePosition, LocalPlayer>,
-    cars: Query<(&Car, &Dressed)>,
+    player: Query<&Traversal, LocalPlayer>,
     mut effects: ResMut<ScreenEffects>,
-    mut awake_for: Local<Option<f32>>,
+    mut seen: Local<(Option<f32>, Traversal)>,
     mut commands: Commands,
 ) {
-    let Ok(frame) = player.single() else {
-        *awake_for = None;
+    let Ok(&traversal) = player.single() else {
+        *seen = default();
+        if effects.dark != 0.0 {
+            effects.dark = 0.0;
+        }
         return;
     };
-    // Its car not seen yet, or on the move.
-    let asleep = frame.car.is_some_and(|car| {
-        cars.iter()
-            .find(|(other, _)| **other == car)
-            .is_none_or(|(_, dressed)| dressed.speed > 0.05)
-    });
-    let since = match *awake_for {
-        Some(since) if since > 0.0 => since + time.delta_secs(),
-        // On foot: nothing to wake in.
-        None if frame.car.is_none() => WAKING,
-        _ if asleep => 0.0,
-        _ => {
-            commands.trigger(
-                PlaySound::new(SoundEffect::ImpactMetal)
-                    .with_volume(0.7)
-                    .with_speed(0.45),
-            );
-            time.delta_secs().max(f32::EPSILON)
-        }
-    };
-    *awake_for = Some(since);
-    let dark = (1.0 - since / WAKING).max(0.0).powi(2);
-    if dark > effects.death {
-        effects.death = dark;
+    let (since, was) = *seen;
+    let (since, creaks) = waking(since, was, traversal, time.delta_secs());
+    *seen = (since, traversal);
+    if creaks {
+        commands.trigger(
+            PlaySound::new(SoundEffect::ImpactMetal)
+                .with_volume(0.7)
+                .with_speed(0.45),
+        );
+    }
+    // Joined awake: nothing to wake from.
+    let since = since.unwrap_or(WAKING);
+    let grey = (1.0 - since / WAKING).max(0.0).powi(2);
+    if grey > effects.death {
+        effects.death = grey;
+    }
+    let dark = (1.0 - since / OPENING_EYES).max(0.0).powi(2);
+    if effects.dark != dark {
+        effects.dark = dark;
+    }
+}
+
+/// How long since a player started getting up, in seconds (`None`: it never slept), after `dt`
+/// more seconds in which it went from `was` to `now`; and whether it just started. Asleep, it's
+/// held at the start. The server may wake a player before this client saw it asleep, and a respawn
+/// gets up at once: getting up starts the fade, whatever came before.
+fn waking(since: Option<f32>, was: Traversal, now: Traversal, dt: f32) -> (Option<f32>, bool) {
+    match now {
+        Traversal::Asleep => (Some(0.0), false),
+        Traversal::Waking(_) if !matches!(was, Traversal::Waking(_)) => (Some(0.0), true),
+        _ => (since.map(|since| since + dt), false),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn getting_up_fades_in_however_it_comes_and_waking_awake_does_not() {
+        let dt = 0.1;
+        // Joined awake: no fade.
+        assert_eq!(
+            waking(None, Traversal::Free, Traversal::Free, dt),
+            (None, false)
+        );
+        // Asleep, held black; getting up starts the fade, with a creak, then it counts on.
+        let asleep = waking(None, Traversal::Free, Traversal::Asleep, dt);
+        assert_eq!(asleep, (Some(0.0), false));
+        let started = waking(asleep.0, Traversal::Asleep, Traversal::Waking(1), dt);
+        assert_eq!(started, (Some(0.0), true));
+        let on = waking(started.0, Traversal::Waking(1), Traversal::Waking(7), dt);
+        assert_eq!(on, (Some(dt), false));
+        // Woken before this client saw it asleep, or back after a death: it starts all the same.
+        assert_eq!(
+            waking(None, Traversal::Free, Traversal::Waking(3), dt),
+            (Some(0.0), true)
+        );
+        assert_eq!(
+            waking(Some(50.0), Traversal::Free, Traversal::Waking(0), dt),
+            (Some(0.0), true)
+        );
     }
 }

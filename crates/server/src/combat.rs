@@ -4,6 +4,8 @@
 //!   player is judged where its shooter saw it (lag compensation): the shooter's client shows the
 //!   others in the past, by an interpolation delay it reports with its inputs.
 //! - Falls: landing too fast.
+//! - Smashes: running into something, carried on at a train's speed (a tunnel's mouth knocking a
+//!   player off a roof, see [`Momentum`]).
 //! - Props: one coming at a player too fast, as a heavy crate falling on its head.
 //! - Creatures: a zombie's blow ([`Strike`]).
 //! - Explosions: a red barrel going off ([`Blast`], see [`crate::explosions`]). A shot sets one off.
@@ -38,14 +40,14 @@ use sukid_shared::glass::BrokenPanes;
 use sukid_shared::hits::{HitConfirmed, Outcome};
 use sukid_shared::inventory::Inventory;
 use sukid_shared::items::{LastUse, UseKind, UseStyle};
-use sukid_shared::life::{Death, DeathCause, Life, fall_damage, impact_damage};
+use sukid_shared::life::{Death, DeathCause, Life, fall_damage, impact_damage, smash_damage};
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::obstacles::{self, BodyContact, Obstacle};
 use sukid_shared::player::{self, GRAVITY, STRENGTH};
 use sukid_shared::props::{Grabbed, PropCaster, PropKind, collider_radius};
 use sukid_shared::protocol::{
-    Actions, FramePosition, Heading, Health, HorizontalVelocity, JumpTiming, Orientation, PlayerId,
-    PlayerInput, Position, Stance, Traversal, VerticalVelocity,
+    Actions, FramePosition, Heading, Health, HorizontalVelocity, JumpTiming, Momentum, Orientation,
+    PlayerId, PlayerInput, Position, Stance, Traversal, VerticalVelocity,
 };
 use sukid_shared::ragdoll::{Corpse, Remains, Skeleton};
 use sukid_shared::train::{self, Car, CarDoors, CarPlace};
@@ -74,6 +76,7 @@ pub(crate) fn plugin(app: &mut App) {
             hit_by_creatures,
             hurt_by_blasts,
             hurt_by_falls,
+            hurt_by_smashes,
             hurt_by_props,
             drown,
             kill,
@@ -129,7 +132,7 @@ struct Hit {
 }
 
 /// How much of a body is its head, from the top, in meters.
-const HEAD: f32 = 0.3;
+const HEAD: f32 = 0.3 * player::SIZE;
 /// How much more a shot in the head hurts a player than one in the body: two pistol shots kill.
 const HEADSHOT_DAMAGE: f32 = 2.5;
 
@@ -481,6 +484,20 @@ fn hurt_by_falls(mut players: Query<(&VerticalVelocity, &Life, &mut Health, &mut
     }
 }
 
+/// Running into something at a train's speed hurts: the movement says how much it struck.
+fn hurt_by_smashes(mut players: Query<(&Momentum, &Life, &mut Health, &mut Vitals)>) {
+    for (momentum, life, mut health, mut vitals) in &mut players {
+        let damage = smash_damage(momentum.struck);
+        if life.is_alive() && damage > 0.0 {
+            health.damage(damage);
+            vitals.last_hit = Some(Hit {
+                cause: DeathCause::Smashed,
+                push: None,
+            });
+        }
+    }
+}
+
 /// A current takes whoever goes into it deeper than a wade, player or creature: its body is
 /// swept along.
 fn drown(arena: Res<Arena>, mut bodies: Query<(&Position, &Life, &mut Health, &mut Vitals)>) {
@@ -652,7 +669,7 @@ fn respawn(
         (&mut Position, &mut FramePosition),
         (
             &mut VerticalVelocity,
-            &mut HorizontalVelocity,
+            (&mut HorizontalVelocity, &mut Momentum),
             &mut Stance,
             &mut Traversal,
             &mut JumpTiming,
@@ -668,7 +685,13 @@ fn respawn(
         mut life,
         mut health,
         (mut position, mut frame),
-        (mut vertical_velocity, mut horizontal_velocity, mut stance, mut traversal, mut jump),
+        (
+            mut vertical_velocity,
+            (mut horizontal_velocity, mut momentum),
+            mut stance,
+            mut traversal,
+            mut jump,
+        ),
         mut motion,
         mut vitals,
         mut history,
@@ -710,8 +733,15 @@ fn respawn(
         // Standing still: neither a fall, a slide nor a climb goes on from where it died.
         vertical_velocity.0 = 0.0;
         horizontal_velocity.0 = Vec2::ZERO;
+        *momentum = Momentum::default();
         *stance = Stance::Standing;
-        *traversal = Traversal::Free;
+        // Back in its train, it gets up from its floor again, at once: its block may be on the
+        // move.
+        *traversal = if next.car.is_some() {
+            Traversal::Waking(0)
+        } else {
+            Traversal::Free
+        };
         *jump = JumpTiming::default();
         motion.reset(spawn);
         *vitals = Vitals::default();
@@ -727,13 +757,13 @@ mod tests {
     fn heads_are_the_top_of_human_bodies() {
         let feet = Vec3::new(3.0, 1.0, -2.0);
         let standing = Hitbox::Player(Stance::Standing);
-        assert!(standing.is_head(feet, feet + Vec3::Y * 1.7));
-        assert!(!standing.is_head(feet, feet + Vec3::Y * 1.2));
+        assert!(standing.is_head(feet, feet + Vec3::Y * 1.4));
+        assert!(!standing.is_head(feet, feet + Vec3::Y * 1.0));
         // Crouching, the head is lower.
         let crouching = Hitbox::Player(Stance::Crouching);
         let top = player::body_height(Stance::Crouching);
         assert!(crouching.is_head(feet, feet + Vec3::Y * (top - 0.1)));
-        assert!(Hitbox::Npc(NpcKind::Zombie).is_head(feet, feet + Vec3::Y * 1.7));
+        assert!(Hitbox::Npc(NpcKind::Zombie).is_head(feet, feet + Vec3::Y * 1.4));
         // A cat has none to aim at.
         assert!(!Hitbox::Npc(NpcKind::Cat).is_head(feet, feet + Vec3::Y * 0.5));
     }

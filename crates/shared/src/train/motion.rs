@@ -8,6 +8,9 @@
 //! Left alone, it slows down, unless it rolls into a station: then it eases onto the middle of the
 //! platform, and stops there.
 //!
+//! An engine set on a car's mount drives its train by itself, as fast as its lever says (see
+//! [`driven`]): faster than any hand, so it never eases onto a platform; its driver stops it there.
+//!
 //! A newcomer's train arrives by itself, through the tunnels, to couple to the trains of the
 //! players it joins: fast, then braking to meet them gently (see [`arriving`]).
 
@@ -34,6 +37,13 @@ pub const ARRIVAL_SPEED: f32 = 12.0;
 pub const BRAKING: f32 = 1.2;
 /// ...and how fast it meets them, in meters per second.
 pub const COUPLING_SPEED: f32 = 0.4;
+
+/// How fast an engine drives its train, its lever at slow and at full, in meters per second...
+pub const SLOW_SPEED: f32 = 3.0;
+pub const FULL_SPEED: f32 = 8.0;
+/// ...and how hard it pulls, in newtons: a car alone gets going at 0.6 m/s², four at a quarter of
+/// that. A train slows down with its brakes, at [`BRAKING`], however long.
+const ENGINE_FORCE: f32 = 0.6 * CAR_MASS;
 
 /// How fast a train arriving to couple goes `left` meters short of the trains it couples to: at
 /// full speed, then braking in time to meet them at [`COUPLING_SPEED`].
@@ -92,12 +102,33 @@ pub fn advanced(
             approach(pulled, 0.0, RESISTANCE * dt).clamp(-PUSH_SPEED, PUSH_SPEED)
         }
     };
-    match rail::rolled(rails, run.middle, cars, speed * dt) {
+    rolled(rails, cars, run.middle, speed, dt)
+}
+
+/// A train of `cars` cars `dt` seconds later, driven by `engines` engines whose levers ask for
+/// `speed` between them (the average of theirs): pulled towards it, the harder the more engines and
+/// the fewer cars, or braked down to it. It never runs off the track.
+pub fn driven(rails: &[Stretch], cars: u8, engines: u8, run: Run, speed: f32, dt: f32) -> Run {
+    let faster = run.speed * speed >= 0.0 && speed.abs() > run.speed.abs();
+    let rate = if faster {
+        ENGINE_FORCE * f32::from(engines) / (f32::from(cars) * CAR_MASS)
+    } else {
+        BRAKING
+    };
+    rolled(
+        rails,
+        cars,
+        run.middle,
+        approach(run.speed, speed, rate * dt),
+        dt,
+    )
+}
+
+/// A train of `cars` cars from `middle` at `speed` for `dt` seconds: stopped where the track ends.
+fn rolled(rails: &[Stretch], cars: u8, middle: RailPlace, speed: f32, dt: f32) -> Run {
+    match rail::rolled(rails, middle, cars, speed * dt) {
         Some(middle) => Run { middle, speed },
-        None => Run {
-            middle: run.middle,
-            speed: 0.0,
-        },
+        None => Run { middle, speed: 0.0 },
     }
 }
 

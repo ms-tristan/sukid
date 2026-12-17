@@ -44,11 +44,11 @@ const STICK_LOOK_SPEED: Vec2 = Vec2::new(3.2, 2.0);
 const PITCH_RANGE: (f32, f32) = (-1.5, 1.45);
 /// The center of the sphere the camera moves on, from the head's bone (where the head turns on the
 /// neck), in the space of the player (which faces `-Z`): up and forward, about the eyes' height.
-const SPHERE_CENTER: Vec3 = Vec3::new(0.0, 0.08, -0.03);
+const SPHERE_CENTER: Vec3 = Vec3::new(0.0, 0.08 * player::SIZE, -0.03 * player::SIZE);
 /// The radius of that sphere, in meters: the camera is in front of the face, as the head is
 /// hidden. Smaller, looking down would show the inside of the neck; larger, the view would feel
 /// like a helmet's.
-const SPHERE_RADIUS: f32 = 0.17;
+const SPHERE_RADIUS: f32 = 0.17 * player::SIZE;
 /// How far up and down the camera goes on the sphere, for each radian the player looks up or
 /// down: little, so that looking down keeps it forward, over the chest, rather than under the
 /// chin.
@@ -145,11 +145,12 @@ impl PlayerCamera {
         eye_offset(self.pitch)
     }
 
-    /// Where the camera is, and how it's turned, for a player standing at `root` whose head's bone
-    /// is at `head` in its space.
-    fn transform(&self, root: Vec3, head: Vec3) -> Transform {
-        let facing = Quat::from_rotation_y(self.yaw);
-        Transform::from_translation(root + facing * (head + self.offset()))
+    /// Where the camera is, and how it's turned, for a player standing at `root`, its body turned
+    /// by `facing`, whose head's bone is at `head` in its space. The body faces the view, unless
+    /// it climbs or lies on the floor: the eyes stay in the head as the view turns.
+    fn transform(&self, root: Vec3, facing: Quat, head: Vec3) -> Transform {
+        let view = Quat::from_rotation_y(self.yaw);
+        Transform::from_translation(root + facing * head + view * self.offset())
             .with_rotation(self.rotation())
     }
 
@@ -336,7 +337,7 @@ fn follow_local_player(
                 });
             // The body turns with the camera (see `first_person`): its space is the camera's yaw.
             let head = camera.follow_head(animated, settings.gameplay.head_bob, dt);
-            camera.transform(player.translation, head)
+            camera.transform(player.translation, player.rotation, head)
         }
         // Until our player spawns, from the arena's center.
         Err(_) => {
@@ -437,7 +438,8 @@ mod tests {
                     pitch,
                     ..default()
                 };
-                let transform = camera.transform(Vec3::new(3.0, 61.0, -2.0), Vec3::Y * 1.5);
+                let facing = Quat::from_rotation_y(yaw);
+                let transform = camera.transform(Vec3::new(3.0, 61.0, -2.0), facing, Vec3::Y);
                 let expected = Quat::from_euler(EulerRot::YXZ, yaw, pitch, 0.0) * Vec3::NEG_Z;
                 assert!(transform.forward().distance(expected) < 1e-5);
             }
@@ -452,22 +454,37 @@ mod tests {
 
     #[test]
     fn the_camera_stays_out_of_the_neck_the_shoulders_and_the_chest() {
-        // The character's rest pose, in the space of the player (from its model): the head's bone
-        // on top of the neck, the shoulders, and the chest, as capsules a little thicker than
-        // the body.
-        let head = Vec3::new(0.0, 1.69, 0.04);
-        let neck = (Vec3::new(0.0, 1.64, 0.05), head);
-        let shoulders = (Vec3::new(-0.2, 1.55, 0.06), Vec3::new(0.2, 1.55, 0.06));
-        let chest = (Vec3::new(0.0, 1.0, 0.02), Vec3::new(0.0, 1.45, 0.04));
+        // The character's rest pose, in the space of the player (from its model, at the players'
+        // size): the head's bone on top of the neck, the shoulders, and the chest, as capsules a
+        // little thicker than the body.
+        let size = player::SIZE;
+        let head = Vec3::new(0.0, 1.69, 0.04) * size;
+        let neck = (Vec3::new(0.0, 1.64, 0.05) * size, head);
+        let shoulders = (
+            Vec3::new(-0.2, 1.55, 0.06) * size,
+            Vec3::new(0.2, 1.55, 0.06) * size,
+        );
+        let chest = (
+            Vec3::new(0.0, 1.0, 0.02) * size,
+            Vec3::new(0.0, 1.45, 0.04) * size,
+        );
         for pitch in pitches() {
             let camera = PlayerCamera { pitch, ..default() };
-            let eye = camera.transform(Vec3::ZERO, head).translation;
-            assert!(to_segment(eye, neck.0, neck.1) > 0.1, "{pitch}: {eye}");
+            let eye = camera
+                .transform(Vec3::ZERO, Quat::IDENTITY, head)
+                .translation;
             assert!(
-                to_segment(eye, shoulders.0, shoulders.1) > 0.12,
+                to_segment(eye, neck.0, neck.1) > 0.1 * size,
                 "{pitch}: {eye}"
             );
-            assert!(to_segment(eye, chest.0, chest.1) > 0.2, "{pitch}: {eye}");
+            assert!(
+                to_segment(eye, shoulders.0, shoulders.1) > 0.12 * size,
+                "{pitch}: {eye}"
+            );
+            assert!(
+                to_segment(eye, chest.0, chest.1) > 0.2 * size,
+                "{pitch}: {eye}"
+            );
         }
     }
 

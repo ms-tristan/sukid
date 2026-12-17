@@ -8,7 +8,7 @@ use crate::city::tunnel::{
 };
 use crate::city::{Element, Module, ParkedTrain};
 use crate::map::Map;
-use crate::player::{PlayerState, has_room, step};
+use crate::player::{GRAVITY, JUMP_SPEED, PlayerState, has_room, step};
 use crate::protocol::{Actions, PlayerInput, Position, Stance};
 use bevy::math::Vec2;
 use core::f32::consts::FRAC_PI_2;
@@ -81,6 +81,9 @@ fn players_fit_through_its_doors_and_stand_in_it() {
             mount.center + mount.size / 2.0,
         );
         assert!(a.xz().cmpge(low.xz()).all() && b.xz().cmple(high.xz()).all());
+        // Clear of the lane between the gangways: what is mounted never stops who walks through.
+        let lane = layout.gangway.width / 2.0;
+        assert!(a.z >= lane || b.z <= -lane, "{mount:?} stands in the lane");
     }
 }
 
@@ -120,10 +123,12 @@ fn a_car_turns_the_shortest_way_between_two_places() {
     let a = CarPlace {
         position: Vec3::ZERO,
         yaw: core::f32::consts::PI - 0.1,
+        speed: 0.0,
     };
     let b = CarPlace {
         position: Vec3::X,
         yaw: -core::f32::consts::PI + 0.1,
+        speed: 0.0,
     };
     let middle = CarPlace::interpolating_curve_unbounded(a, b).sample_unchecked(0.5);
     assert!(
@@ -138,6 +143,7 @@ fn a_cars_frame_carries_its_layout() {
     let place = CarPlace {
         position: Vec3::new(10.0, 2.0, -4.0),
         yaw: FRAC_PI_2,
+        speed: 0.0,
     };
     // Turned a quarter, its front (+x) points to -z, its right side (+z) to +x.
     let front = place.to_world(Vec3::X);
@@ -480,6 +486,106 @@ fn a_train_pulled_by_hand_rolls_on_slowly_then_stops() {
 }
 
 #[test]
+fn an_engine_drives_its_train_as_its_lever_says_and_brakes_it() {
+    let rails = straight_then_bend(Vec3::ZERO, 2000.0);
+    let start = motion::Run {
+        middle: RailPlace {
+            stretch: 0,
+            along: 1000.0,
+        },
+        speed: 0.0,
+    };
+    let drive = |cars, engines, run, lever: i8, ticks| {
+        (0..ticks).fold(run, |run, _| {
+            motion::driven(&rails, cars, engines, run, Lever(lever).speed(), DT)
+        })
+    };
+    // At full, faster than any hand; a longer train takes longer to get there, two engines less.
+    let alone = drive(1, 1, start, 2, 64 * 5).speed;
+    let long = drive(4, 1, start, 2, 64 * 5).speed;
+    let helped = drive(4, 2, start, 2, 64 * 5).speed;
+    assert!(alone > long && helped > long, "{alone} {long} {helped}");
+    let full = drive(1, 1, start, 2, 64 * 30);
+    assert_eq!(full.speed, motion::FULL_SPEED);
+    assert!(full.speed > motion::PUSH_SPEED);
+    // Back to stop, it brakes as hard however long it is, and stands.
+    let braked = drive(4, 1, full, 0, 64 * 7);
+    assert_eq!(braked.speed, 0.0);
+    assert!(braked.middle.along - full.middle.along < 30.0);
+    // Its engine gone, it brakes, never stops dead.
+    let lost = motion::driven(&rails, 1, 0, full, 0.0, DT);
+    assert!((full.speed - lost.speed - motion::BRAKING * DT).abs() < 1e-4);
+    // In reverse, it backs slowly.
+    assert_eq!(drive(1, 1, start, -1, 64 * 30).speed, -motion::SLOW_SPEED);
+    // The lever stops at its ends.
+    assert_eq!(Lever(2).moved(true), Lever(2));
+    assert_eq!(Lever(-1).moved(false), Lever(-1));
+}
+
+#[test]
+fn an_engine_set_on_its_mount_sits_there_clear_of_the_lane() {
+    let place = CarPlace {
+        position: Vec3::new(5.0, 1.0, -3.0),
+        yaw: 0.7,
+        speed: 0.0,
+    };
+    let seat = engine_seat().unwrap();
+    assert!(on_engine_mount(&place, place.to_world(seat)));
+    // Its box stands on the floor, out of the lane between the gangways.
+    let half = crate::props::PropKind::Engine.definition().shape.size() / 2.0;
+    assert!((seat.y - half.y - layout().floor()).abs() < 1e-4);
+    assert!(seat.z - half.z >= layout().gangway.width / 2.0);
+    // Off the mount, in the aisle, it is just lying there.
+    assert!(!on_engine_mount(&place, place.to_world(seat.with_z(0.0))));
+}
+
+#[test]
+fn engines_and_decorations_wait_on_each_stations_platform() {
+    for station in [ModuleKind::StationSide, ModuleKind::StationAbandoned] {
+        let mut map = Map::empty(Vec2::new(100.0, 40.0));
+        map.elements.push(Element::Module(Module {
+            kind: station,
+            at: Vec2::ZERO,
+            height: 0.0,
+            yaw: 0.0,
+        }));
+        let arena = Arena::new(&map);
+        let [stop] = arena.stops() else {
+            panic!("one station, one stop");
+        };
+        // On the platform, clear of what lies on it: its top under every corner, nothing higher.
+        let waiting = crate::decorations::DecorationKind::ALL
+            .map(crate::props::PropKind::Decoration)
+            .into_iter()
+            .chain([crate::props::PropKind::Engine]);
+        for kind in waiting {
+            for along in [0.0, 4.0, 16.0] {
+                let (at, _) = on_platform(arena.rails(), *stop, along, kind).unwrap();
+                let half = kind.definition().shape.size() / 2.0;
+                assert!(at.z > PLATFORM_EDGE, "{at}");
+                for corner in [
+                    Vec3::ZERO,
+                    half,
+                    half * Vec3::new(-1.0, 1.0, 1.0),
+                    -half,
+                    half * Vec3::new(1.0, 1.0, -1.0),
+                ] {
+                    let foot = (at + corner).with_y(at.y);
+                    let below = arena
+                        .surface_below(foot)
+                        .unwrap_or_else(|| panic!("{station:?}: {kind:?} in a wall at {foot}"));
+                    assert!(
+                        (below - PLATFORM_HEIGHT).abs() < 0.05
+                            && (at.y - half.y - below).abs() < 0.05,
+                        "{station:?}: {kind:?} at {at}, {below} under {foot}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn a_train_stops_short_of_the_end_of_the_track() {
     let rails = straight_then_bend(Vec3::ZERO, 100.0);
     let start = motion::Run {
@@ -573,6 +679,7 @@ fn a_passenger_walks_alike_wherever_its_car_is() {
     let moving = walk(&|tick| CarPlace {
         position: Vec3::new(120.0, 0.2, -40.0) + Vec3::X * tick as f32 * 0.03,
         yaw: 0.7 + tick as f32 * 1e-3,
+        speed: 0.0,
     });
     assert_eq!(still, moving);
     // It walked along the car, on its floor, between its walls.
@@ -747,4 +854,129 @@ fn an_end_door_shutting_on_a_player_in_its_gangway_lets_it_back_in() {
         (state.position.y - layout().floor()).abs() < 1e-3,
         "{state:?}"
     );
+}
+
+#[test]
+fn a_cars_roof_has_room_to_stand_at_a_station_not_in_a_tunnel() {
+    let mut map = Map::empty(Vec2::new(200.0, 40.0));
+    let station = Module {
+        kind: ModuleKind::StationSide,
+        at: Vec2::ZERO,
+        height: 0.0,
+        yaw: 0.0,
+    };
+    let tunnel = Module::joined_to(ModuleKind::StraightLong, station.portals()[1]);
+    map.elements
+        .extend([Element::Module(station), Element::Module(tunnel)]);
+    let arena = Arena::new(&map);
+    let [stop] = arena.stops() else {
+        panic!("one station, one stop");
+    };
+    let roof = |along: f32| {
+        let place = rail::reached(arena.rails(), *stop, along).unwrap();
+        rail::point(arena.rails(), place) + Vec3::Y * car::HEIGHT
+    };
+    for along in [-10.0, 0.0, 10.0] {
+        assert!(
+            arena.has_room(roof(along), crate::player::HEIGHT),
+            "{along}"
+        );
+    }
+    // The tunnel mouth is 40 m on: past it, a body on the roof has its head in the ceiling.
+    for along in [45.0, 60.0, 80.0] {
+        assert!(
+            !arena.has_room(roof(along), crate::player::HEIGHT),
+            "{along}"
+        );
+    }
+}
+
+#[test]
+fn a_car_carries_who_is_in_it_or_on_it_not_who_is_beside_or_under_it() {
+    let floor = layout().floor();
+    let roof = car::HEIGHT;
+    let door = layout().doors[0].at;
+    for feet in [
+        Vec3::new(0.0, floor, 0.0),
+        Vec3::new(door.x, floor, door.z),
+        Vec3::new(-9.0, roof, 1.2),
+        // At the top of a jump off its roof.
+        Vec3::new(3.0, roof + JUMP_SPEED * JUMP_SPEED / (2.0 * GRAVITY), 0.0),
+    ] {
+        assert!(carries(feet), "{feet}");
+    }
+    for feet in [
+        // On the platform, beside its doorway.
+        Vec3::new(door.x, floor, door.z.signum() * (car::WIDTH / 2.0 + 0.3)),
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(car::LENGTH / 2.0 + 0.5, roof, 0.0),
+        Vec3::new(0.0, roof + 3.0, 0.0),
+    ] {
+        assert!(!carries(feet), "{feet}");
+    }
+}
+
+#[test]
+fn a_tunnels_mouth_smashes_to_death_who_rides_a_roof_at_full_speed_wherever_it_stands() {
+    use crate::life::LETHAL_SMASH_SPEED;
+    use crate::protocol::Momentum;
+    let mut map = Map::empty(Vec2::new(200.0, 40.0));
+    let station = Module {
+        kind: ModuleKind::StationSide,
+        at: Vec2::ZERO,
+        height: 0.0,
+        yaw: 0.0,
+    };
+    let tunnel = Module::joined_to(ModuleKind::StraightLong, station.portals()[1]);
+    map.elements
+        .extend([Element::Module(station), Element::Module(tunnel)]);
+    let arena = Arena::new(&map);
+    for across in [-1.2, 0.0, 1.2] {
+        for along in [-9.0, 0.0, 9.0] {
+            // The car stands where the rider's next step goes into the mouth: knocked off there, it
+            // carries on at the car's speed, on the roof, into the mouth.
+            let roof = |middle: f32| {
+                let place = rail::car_place(
+                    arena.rails(),
+                    RailPlace {
+                        stretch: 0,
+                        along: middle,
+                    },
+                );
+                let feet = place.to_world(Vec3::new(along, car::HEIGHT + 0.5, across));
+                (place, feet)
+            };
+            let mut middle = 40.0;
+            while arena.has_room(roof(middle + 0.15).1, crate::player::HEIGHT) {
+                middle += 0.01;
+            }
+            let (place, feet) = roof(middle);
+            let cars = [(place, CarDoors::default())];
+            // Landed on its roof first.
+            let rider = walk(
+                &arena,
+                &cars,
+                PlayerState {
+                    position: Position(feet),
+                    ..default()
+                },
+                Vec2::ZERO,
+                32,
+            );
+            assert!(rider.is_grounded(), "{rider:?}");
+            let mut rider = PlayerState {
+                momentum: Momentum {
+                    velocity: place.velocity() + Vec2::X * motion::FULL_SPEED,
+                    struck: 0.0,
+                },
+                ..rider
+            };
+            let mut struck = 0.0_f32;
+            for _ in 0..8 {
+                rider = walk(&arena, &cars, rider, Vec2::ZERO, 1);
+                struck = struck.max(rider.momentum.struck);
+            }
+            assert!(struck > LETHAL_SMASH_SPEED, "{along} {across}: {struck}");
+        }
+    }
 }

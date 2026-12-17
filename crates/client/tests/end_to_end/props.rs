@@ -7,7 +7,7 @@ use std::time::Instant;
 use sukid_client::connection::LeaveServer;
 use sukid_shared::aim::Aim;
 use sukid_shared::player::{RADIUS, eye_position};
-use sukid_shared::props::PropKind;
+use sukid_shared::props::{Grabbed, PropKind};
 use sukid_shared::protocol::{Actions, Orientation, PlayerInput, Position, Stance};
 
 use crate::harness::{Harness, HoldingButtons};
@@ -53,7 +53,7 @@ fn players_with_empty_hands_drag_props_within_their_strength() {
     let (b, peer_b) = harness.join();
     harness.run_for(Duration::from_secs(1));
 
-    // A light crate is lifted, and follows where A aims.
+    // A light crate is lifted, and follows where A aims, hanging from the point it grabbed.
     let top = Vec3::new(0.0, 2.0, -9.0);
     let (crate_entity, position) = harness.prop_near(None, PropKind::Crate, top).unwrap();
     harness.teleport(a, peer_a, Vec3::new(0.0, 0.0, -6.5));
@@ -68,9 +68,15 @@ fn players_with_empty_hands_drag_props_within_their_strength() {
     let (_, feet, _) = harness.client_player(a, peer_a).unwrap();
     let eye = eye_position(feet, Stance::Standing);
     let lifted = harness.server_prop(crate_entity);
-    let distance = lifted.distance(eye);
+    let distance = harness
+        .server
+        .world()
+        .get::<Grabbed>(crate_entity)
+        .unwrap()
+        .distance;
+    let half_diagonal = PropKind::Crate.definition().shape.size().length() / 2.0;
     assert!(
-        lifted.distance(eye + up.direction() * distance) < 0.15,
+        lifted.distance(eye + up.direction() * distance) < half_diagonal + 0.15,
         "{lifted} isn't where A aims"
     );
 
@@ -109,7 +115,8 @@ fn players_with_empty_hands_drag_props_within_their_strength() {
     let pulled = harness.server_prop(block);
     assert!(pulled.distance(position) < 0.05, "{position} -> {pulled}");
 
-    // A heavy crate is dragged, but stays on the floor.
+    // A heavy crate is dragged, but stays on the floor; pulled sideways by the face A grabbed, it
+    // turns, as everyone sees.
     harness.send(a, PlayerInput::default());
     harness.run_for(Duration::from_millis(200));
     let (heavy, position) = harness
@@ -121,14 +128,40 @@ fn players_with_empty_hands_drag_props_within_their_strength() {
     harness.run_until("A to hold the heavy crate", |h| {
         h.holder(heavy) == Some(peer_a)
     });
+    let before = harness.server.world().get::<Orientation>(heavy).unwrap().0;
     let left = Aim::from_direction(Vec3::new(-1.0, 0.3, 0.2));
     harness.send(a, input.with_aim(left).holding(Actions::USE));
     harness.run_for(Duration::from_millis(1500));
     let dragged = harness.server_prop(heavy);
     assert!(dragged.x < position.x - 0.3, "{position} -> {dragged}");
     assert!(dragged.y < position.y + 0.3, "{position} -> {dragged}");
+    let turn = |h: &mut Harness, client| {
+        let world = h.world_mut(client);
+        let mut props = world.query::<(&PropKind, &Position, &Orientation)>();
+        props
+            .iter(world)
+            .filter(|(kind, ..)| **kind == PropKind::HeavyCrate)
+            .min_by(|(_, a, _), (_, b, _)| a.0.distance(dragged).total_cmp(&b.0.distance(dragged)))
+            .map(|(.., orientation)| orientation.0)
+            .unwrap()
+    };
+    let turned = turn(&mut harness, None);
+    assert!(turned.angle_between(before) > 0.2, "{turned}");
+    harness.send(a, input.with_aim(left));
+    harness.run_until("A and B to see the heavy crate turned", |h| {
+        let now = turn(h, None);
+        [Some(a), Some(b)]
+            .into_iter()
+            .all(|client| turn(h, client).angle_between(now) < 0.02)
+    });
 
     // Leaving the game lets go too.
+    let at = harness.server_prop(heavy);
+    let input = harness.aiming_at(a, peer_a, at);
+    harness.send(a, input.holding(Actions::USE));
+    harness.run_until("A to hold the heavy crate", |h| {
+        h.holder(heavy) == Some(peer_a)
+    });
     harness.clients[a].world_mut().trigger(LeaveServer);
     harness.run_until("the crate to be let go", |h| h.holder(heavy).is_none());
 }

@@ -576,7 +576,7 @@ fn pose_arms(
             let hand = arm
                 .transforms
                 .get(bones.hand)
-                .map_or(0.0, |hand| (forearm.rotation * hand.translation).length());
+                .map_or(0.0, |hand| (forearm.scale * hand.translation).length());
             let length = upper_arm.translation.distance(forearm.translation) + hand;
             let wrist = match head {
                 Some(head) if reload.is_none() => sighted_wrist(
@@ -613,7 +613,7 @@ fn pose_arms(
             continue;
         };
         let in_hand = Transform {
-            translation: wrist.translation + wrist.rotation * PALM,
+            translation: wrist.translation + wrist.rotation * (wrist.scale * PALM),
             rotation: wrist.rotation * carry(item),
             scale: Vec3::ONE,
         };

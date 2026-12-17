@@ -27,6 +27,7 @@ use bevy::world_serialization::WorldAssetRoot;
 use core::f32::consts::PI;
 use looks::is_modelled;
 use sukid_shared::npc::Npc;
+use sukid_shared::player;
 use sukid_shared::protocol::{Heading, Position};
 use sukid_shared::ragdoll::BodyPart;
 
@@ -86,7 +87,8 @@ fn spawn_visuals(
                 },
                 WorldAssetRoot(character.scene.clone()),
                 // The model faces +Z, characters face -Z.
-                Transform::from_rotation(Quat::from_rotation_y(PI)),
+                Transform::from_rotation(Quat::from_rotation_y(PI))
+                    .with_scale(Vec3::splat(player::SIZE)),
             ));
             continue;
         }

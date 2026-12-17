@@ -8,7 +8,7 @@ use sukid_shared::inventory::Inventory;
 use sukid_shared::items::ItemKind;
 use sukid_shared::life::Life;
 use sukid_shared::npc::{Activity, NpcKind, Pats};
-use sukid_shared::player::MAX_HEALTH;
+use sukid_shared::player::{self, MAX_HEALTH};
 use sukid_shared::protocol::{Actions, Health, Position};
 use sukid_shared::ragdoll::Skeleton;
 
@@ -88,7 +88,7 @@ fn creatures_are_petted_strike_die_and_leave_bodies() {
     harness.run_for(Duration::from_millis(500));
     let zombie_at = harness.place(zombie, spot + Vec3::new(-6.0, 0.0, 3.0));
     harness.run_for(Duration::from_millis(150));
-    let aim = harness.aiming_at(a, peer_a, zombie_at + Vec3::Y * 1.7);
+    let aim = harness.aiming_at(a, peer_a, zombie_at + Vec3::Y * (player::HEIGHT - 0.1));
     harness.press(a, aim, Actions::USE);
     harness.run_until("everyone to see the zombie die of one shot", |h| {
         [None, Some(a), Some(b)].into_iter().all(|world| {
