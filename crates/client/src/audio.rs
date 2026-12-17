@@ -515,17 +515,23 @@ fn update_emitter_volumes(
         global_volume.volume.to_linear() * AudioSettings::gain(settings.audio.ambience_volume);
     for (emitter, at, mut sink) in &mut emitters {
         let distance = listener.translation().distance(at.translation());
-        let volume = gain * emitter_volume(emitter.0, distance);
-        // Only when it changes enough to be heard: the audio thread is told every time.
-        if (sink.volume().to_linear() - volume).abs() > 1e-3 {
-            sink.set_volume(Volume::Linear(volume));
-        }
-        // Out of range, a sound is paused: silent, it was still decoded and mixed.
-        if volume <= 0.0 && !sink.is_paused() {
-            sink.pause();
-        } else if volume > 0.0 && sink.is_paused() {
-            sink.play();
-        }
+        play_loop(&mut sink, gain * emitter_volume(emitter.0, distance), 1.0);
+    }
+}
+
+/// Sets a loop's volume and speed, only when they change enough to be heard (the audio thread is
+/// told every time), and pauses it while silent: a silent sound is still decoded and mixed.
+pub(crate) fn play_loop(sink: &mut AudioSink, volume: f32, speed: f32) {
+    if (sink.volume().to_linear() - volume).abs() > 1e-3 {
+        sink.set_volume(Volume::Linear(volume));
+    }
+    if (sink.speed() - speed).abs() > 1e-2 {
+        sink.set_speed(speed);
+    }
+    if volume <= 0.0 && !sink.is_paused() {
+        sink.pause();
+    } else if volume > 0.0 && sink.is_paused() {
+        sink.play();
     }
 }
 

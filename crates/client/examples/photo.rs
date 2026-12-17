@@ -21,7 +21,6 @@ use sukid_client::assets;
 use sukid_client::scene::{
     Air, CityBuilt, Depth, Looks, ScenePlugin, ShowMarks, SkyPreview, Viewer,
 };
-use sukid_shared::city::Element;
 use sukid_shared::map::{LoadMap, Map, MapPlugin};
 use sukid_shared::pack::{MapAssets, MapPack};
 
@@ -175,11 +174,7 @@ fn take_pictures(
     let (transform, projection) = &mut *camera;
     **transform = Transform::from_translation(shot.eye).looking_at(shot.at, Vec3::Y);
     // Down in a tunnel, the air is the tunnels' (as the game measures it, without the easing).
-    let below = map.elements.iter().any(|element| match element {
-        Element::Module(module) => module.contains(shot.eye),
-        _ => false,
-    });
-    depth.set_if_neq(Depth(f32::from(u8::from(below))));
+    depth.set_if_neq(Depth::at(&map, shot.eye));
     if let Projection::Perspective(perspective) = projection.as_mut() {
         perspective.fov = shot.fov.to_radians();
     }

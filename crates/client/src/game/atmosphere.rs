@@ -190,6 +190,15 @@ pub struct Depth(pub f32);
 const DEPTH_EASING: f32 = 0.6;
 
 impl Depth {
+    /// How far down `at` is in `map`, without easing: all the way in a tunnel module.
+    pub fn at(map: &Map, at: Vec3) -> Self {
+        let below = map.elements.iter().any(|element| match element {
+            Element::Module(module) => module.contains(at),
+            _ => false,
+        });
+        Self(f32::from(u8::from(below)))
+    }
+
     /// `self` after `seconds` easing towards `target`, snapping to it once close.
     fn toward(self, target: f32, seconds: f32) -> Self {
         let next = self.0 + (target - self.0) * (1.0 - (-seconds / DEPTH_EASING).exp());
@@ -211,12 +220,8 @@ fn measure_depth(
     let (Some(map), Some(camera)) = (map, camera) else {
         return;
     };
-    let at = camera.translation();
-    let below = map.elements.iter().any(|element| match element {
-        Element::Module(module) => module.contains(at),
-        _ => false,
-    });
-    depth.set_if_neq(depth.toward(f32::from(u8::from(below)), time.delta_secs()));
+    let target = Depth::at(&map, camera.translation());
+    depth.set_if_neq(depth.toward(target.0, time.delta_secs()));
 }
 
 /// The color of a lamp of this kind, at the reference moment: what a surface right under it

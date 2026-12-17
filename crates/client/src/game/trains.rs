@@ -28,7 +28,7 @@ use super::render::{CarriedLamps, Lamp, Lighting, RetroMaterial, RetroWorld, has
 use super::rumble::Rumble;
 use super::textures::TextureLibrary;
 use crate::audio::{
-    PlaySound, SPATIAL_SCALE, SoundEffect, TRAIN_MOTOR, TRAIN_ROLLING, distance_volume,
+    PlaySound, SPATIAL_SCALE, SoundEffect, TRAIN_MOTOR, TRAIN_ROLLING, distance_volume, play_loop,
 };
 use crate::screen::ScreenEffects;
 use crate::settings::{AudioSettings, Settings};
@@ -48,6 +48,10 @@ use sukid_shared::train::{Car, CarDoors, CarPlace, Lever, SHUT, Side, layout};
 const WAKING: f32 = 3.0;
 /// ...and out of the black, sooner.
 const OPENING_EYES: f32 = 1.2;
+/// How far up a player waking on its back looks, in radians: at the car's roof...
+const WAKING_PITCH: f32 = 1.4;
+/// ...until it gets up, looking ahead then.
+const AWAKE_PITCH: f32 = -0.1;
 /// A train braking or coupling is heard this far, in meters, louder than the rest...
 const TRAIN_HEARING: f32 = 80.0;
 /// ...and two cars coupling shake whoever stands this near them, in meters.
@@ -531,22 +535,6 @@ fn roll(
     }
 }
 
-/// Sets a loop's volume and speed, only when they change enough to be heard (the audio thread is
-/// told every time), and pauses it while silent.
-fn play_loop(sink: &mut AudioSink, volume: f32, speed: f32) {
-    if (sink.volume().to_linear() - volume).abs() > 1e-3 {
-        sink.set_volume(Volume::Linear(volume));
-    }
-    if (sink.speed() - speed).abs() > 1e-2 {
-        sink.set_speed(speed);
-    }
-    if volume <= 0.0 && !sink.is_paused() {
-        sink.pause();
-    } else if volume > 0.0 && sink.is_paused() {
-        sink.play();
-    }
-}
-
 /// An engine hums while its lever stands off the stop (it does only seated on a car), higher a
 /// notch further; the hum comes and goes as the lever moves.
 #[allow(clippy::type_complexity)]
@@ -743,10 +731,12 @@ fn turn_with_car(
 
 /// A player asleep in its train (see [`Traversal::Asleep`]) sees nothing; as it gets up, the world
 /// comes slowly out of the black, then out of the grey (the death's fade, which the death screen
-/// lets go of afterwards), as the old car creaks.
+/// lets go of afterwards), as the old car creaks. Its eyes open on the roof, and its view comes
+/// down as it stands.
 fn wake_up(
     time: Res<Time>,
     player: Query<&Traversal, LocalPlayer>,
+    camera: Option<Single<&mut PlayerCamera>>,
     mut effects: ResMut<ScreenEffects>,
     mut seen: Local<(Option<f32>, Traversal)>,
     mut commands: Commands,
@@ -770,6 +760,9 @@ fn wake_up(
     }
     // Joined awake: nothing to wake from.
     let since = since.unwrap_or(WAKING);
+    if let (Some(mut camera), Some(pitch)) = (camera, waking_pitch(since)) {
+        camera.pitch = pitch;
+    }
     let grey = (1.0 - since / WAKING).max(0.0).powi(2);
     if grey > effects.death {
         effects.death = grey;
@@ -778,6 +771,15 @@ fn wake_up(
     if effects.dark != dark {
         effects.dark = dark;
     }
+}
+
+/// Where a player getting up looks, `since` seconds after it started: up at the roof while its eyes
+/// open, then down to ahead as it stands; `None` once up, when the mouse has the view again.
+fn waking_pitch(since: f32) -> Option<f32> {
+    (since < WAKING).then(|| {
+        let t = ((since - OPENING_EYES) / (WAKING - OPENING_EYES)).clamp(0.0, 1.0);
+        WAKING_PITCH.lerp(AWAKE_PITCH, t * t * (3.0 - 2.0 * t))
+    })
 }
 
 /// How long since a player started getting up, in seconds (`None`: it never slept), after `dt`
@@ -795,6 +797,15 @@ fn waking(since: Option<f32>, was: Traversal, now: Traversal, dt: f32) -> (Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_player_wakes_looking_at_the_roof_then_ahead() {
+        assert_eq!(waking_pitch(0.0), Some(WAKING_PITCH));
+        assert_eq!(waking_pitch(OPENING_EYES), Some(WAKING_PITCH));
+        let rising = waking_pitch((OPENING_EYES + WAKING) / 2.0).unwrap();
+        assert!(AWAKE_PITCH < rising && rising < WAKING_PITCH);
+        assert_eq!(waking_pitch(WAKING), None);
+    }
 
     #[test]
     fn each_bogie_clacks_once_a_rail() {
