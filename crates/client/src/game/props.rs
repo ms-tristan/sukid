@@ -137,7 +137,11 @@ fn draw_grabs(
         if let Some((_, hand)) = holder
             && let Ok(hand) = hands.get(hand.0)
         {
-            gizmos.line(hand.translation(), prop.translation, GRAB_COLOR);
+            gizmos.line(
+                hand.translation(),
+                prop.translation + prop.rotation * grabbed.grip,
+                GRAB_COLOR,
+            );
         }
     }
 }

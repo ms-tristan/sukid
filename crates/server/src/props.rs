@@ -256,17 +256,23 @@ mod tests {
     fn shoved_props_come_to_rest() {
         let arena = crate::town_square();
         let mut app = simulation();
+        // Side by side, each as wide as it is, on an avenue with room to roll along it.
+        let mut x = -8.0;
         let props: Vec<_> = PropKind::all()
-            .enumerate()
-            .flat_map(|(index, kind)| {
+            .map(|kind| {
+                let radius = kind.definition().shape.bounding_radius();
+                x += 2.0 * radius + 0.5;
+                (kind, x - radius)
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .flat_map(|(kind, x)| {
                 // Upright, and fallen, which is how round props roll.
                 [Quat::IDENTITY, Quat::from_rotation_x(-FRAC_PI_2)]
                     .into_iter()
                     .enumerate()
                     .map(move |(side, orientation)| {
                         let radius = kind.definition().shape.bounding_radius();
-                        // On an avenue, with room to roll along it.
-                        let x = index as f32 * 2.0 - 8.0;
                         let z = 110.0 + side as f32 * 30.0;
                         let position = Vec3::new(x, radius, z);
                         PropSpawn {

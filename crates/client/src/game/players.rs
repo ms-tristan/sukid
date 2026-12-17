@@ -28,7 +28,7 @@ use std::collections::{HashMap, VecDeque};
 use sukid_shared::arena::Arena;
 use sukid_shared::config::TICK_DURATION;
 use sukid_shared::life::Life;
-use sukid_shared::player;
+use sukid_shared::player::{self, GET_UP_TICKS};
 use sukid_shared::protocol::{
     FramePosition, Heading, PlayerId, Position, Stance, Traversal, VerticalVelocity,
 };
@@ -53,7 +53,7 @@ const LEFT_ARM_BONES: [&str; 4] = [
 /// The bones gestures turn the upper body and the head with.
 const SPINE_BONES: [&str; 3] = ["mixamorig:Spine", "mixamorig:Neck", "mixamorig:Head"];
 /// The glTF animation names of the character's clips, in the order of [`Clip`].
-const CLIPS: [&str; 8] = [
+const CLIPS: [&str; 9] = [
     "idle",
     "walk",
     "run",
@@ -62,6 +62,7 @@ const CLIPS: [&str; 8] = [
     "crouch_walk",
     "slide",
     "climb",
+    "get_up",
 ];
 /// A player moving away from where it faces (aiming while walking backwards) plays its walk
 /// backwards: this is how far from facing its movement must be, as the cosine of the angle.
@@ -158,10 +159,11 @@ impl Outfit {
     }
 }
 
-/// How fast a player moves on the ground, measured from its displayed position.
+/// How fast a player moves on the ground, measured from its displayed position in its frame: a
+/// passenger standing in a moving car stands still.
 #[derive(Component, Default)]
 pub(super) struct Motion {
-    last: Option<Vec3>,
+    last: Option<FramePosition>,
     /// The `(frame duration, distance)` of the last frames, spanning about [`SPEED_WINDOW`].
     recent: VecDeque<(f32, f32)>,
     /// Their totals.
@@ -217,6 +219,13 @@ impl Motion {
             jump_started,
         }
     }
+}
+
+/// How far a player moved since `last` in its frame: nothing when it changed frames, the same
+/// place being somewhere else in the next one.
+fn frame_step(last: Option<FramePosition>, now: FramePosition) -> Vec3 {
+    last.filter(|last| last.car == now.car)
+        .map_or(Vec3::ZERO, |last| now.feet - last.feet)
 }
 
 /// What the animation makes of a player's relation to the ground.
@@ -283,6 +292,7 @@ pub(super) enum Clip {
     CrouchWalk,
     Slide,
     Climb,
+    GetUp,
 }
 
 impl Clip {
@@ -406,7 +416,9 @@ fn spawn_visuals(
             PlayerVisuals,
             LeavesABody,
             DrawDistance::of_size(player::HEIGHT),
-            BlobShadow { radius: 0.45 },
+            BlobShadow {
+                radius: 0.45 * player::SIZE,
+            },
             BodyHeight(player::HEIGHT),
             Motion::default(),
             Transform::from_translation(position.0).with_rotation(heading.to_quat()),
@@ -417,7 +429,8 @@ fn spawn_visuals(
                 },
                 WorldAssetRoot(character.scene.clone()),
                 // The model faces +Z, players face -Z.
-                Transform::from_rotation(Quat::from_rotation_y(PI)),
+                Transform::from_rotation(Quat::from_rotation_y(PI))
+                    .with_scale(Vec3::splat(player::SIZE)),
             )],
         ));
         // After the body: inserting `children!` replaces the existing children.
@@ -425,7 +438,7 @@ fn spawn_visuals(
             .spawn((
                 Name::new("Hand"),
                 ChildOf(entity),
-                Transform::from_translation(Hand::DEFAULT_POSITION),
+                Transform::from_translation(Hand::DEFAULT_POSITION * player::SIZE),
                 Visibility::default(),
             ))
             .id();
@@ -622,8 +635,10 @@ fn animate(
     arena: Res<Arena>,
     character: Res<CharacterAssets>,
     clips: Res<Assets<AnimationClip>>,
+    cars: Query<(&Car, &CarPlace)>,
     mut players: Query<(
         &Transform,
+        &FramePosition,
         &VerticalVelocity,
         &Stance,
         &Traversal,
@@ -636,19 +651,19 @@ fn animate(
     if dt <= 0.0 || character.nodes.is_empty() {
         return;
     }
-    for (transform, vertical_velocity, stance, traversal, mut motion, &Rig(rig)) in &mut players {
+    for (transform, frame, vertical_velocity, stance, traversal, mut motion, &Rig(rig)) in
+        &mut players
+    {
         let position = transform.translation;
-        let step = motion
-            .last
-            .map_or(Vec2::ZERO, |last| (position - last).xz());
-        let moved = step.length();
+        let step = frame_step(motion.last, *frame);
+        let moved = step.xz().length();
         if moved > 0.0 {
-            motion.heading_towards = step / moved;
+            // Facing is in the world: so is the way it walks.
+            let turn = ridden(frame, &cars).map_or(Quat::IDENTITY, |place| place.rotation());
+            motion.heading_towards = (turn * step).xz().normalize_or_zero();
         }
-        let lifted = motion
-            .last
-            .is_some_and(|last| position.y - last.y > RISE_THRESHOLD);
-        motion.last = Some(position);
+        let lifted = step.y > RISE_THRESHOLD;
+        motion.last = Some(*frame);
         let speed = motion.observe(dt, moved);
 
         // Players also stand on props, which aren't part of the ground.
@@ -660,10 +675,18 @@ fn animate(
         } = motion.footing(dt, on_ground, lifted);
         let climb = match traversal {
             Traversal::Climb(climb) => Some(*climb),
-            Traversal::Free => None,
+            Traversal::Free | Traversal::Asleep | Traversal::Waking(_) => None,
+        };
+        // On the floor: how far up it got, and whether it's getting up.
+        let waking = match traversal {
+            Traversal::Asleep => Some((0.0, false)),
+            Traversal::Waking(ticks) => Some((f32::from(*ticks) / f32::from(GET_UP_TICKS), true)),
+            Traversal::Free | Traversal::Climb(_) => None,
         };
         let clip = if climb.is_some() {
             Clip::Climb
+        } else if waking.is_some() {
+            Clip::GetUp
         } else {
             choose_clip(motion.clip, speed, grounded, *stance)
         };
@@ -692,6 +715,28 @@ fn animate(
                 active
                     .set_speed(length / seconds)
                     .seek_to(climb.progress() * length);
+            }
+        } else if let Some((progress, getting_up)) = waking {
+            // As long as getting up lasts, from where it is (others see it a little late); held
+            // on its first frame while asleep.
+            let length = character
+                .clip(Clip::GetUp)
+                .and_then(|clip| clips.get(clip))
+                .map_or(1.0, |clip| clip.duration());
+            let speed = if getting_up {
+                length / (f32::from(GET_UP_TICKS) * TICK_DURATION.as_secs_f32())
+            } else {
+                0.0
+            };
+            if !animation_player.is_playing_animation(node) {
+                transitions
+                    .play(&mut animation_player, node, Duration::ZERO)
+                    .set_speed(speed)
+                    .seek_to(progress * length);
+            } else if let Some(active) = animation_player.animation_mut(node)
+                && active.speed() != speed
+            {
+                active.set_speed(speed);
             }
         } else if !animation_player.is_playing_animation(node) {
             let active = transitions.play(&mut animation_player, node, clip.blend());
@@ -866,6 +911,21 @@ mod tests {
             );
             assert_eq!(clip, Clip::Run);
         }
+    }
+
+    #[test]
+    fn a_passenger_standing_in_a_moving_car_stands_still_and_changing_frames_is_no_step() {
+        let car = Some(Car { train: 1, index: 0 });
+        let at = |car, x| FramePosition {
+            car,
+            feet: Vec3::new(x, 1.1, 0.0),
+        };
+        // The car moved 2 m in the world; the passenger stood where it was in it.
+        assert_eq!(frame_step(Some(at(car, 3.0)), at(car, 3.0)), Vec3::ZERO);
+        assert_eq!(frame_step(Some(at(car, 3.0)), at(car, 3.5)), Vec3::X * 0.5);
+        // Getting off: its feet in the world are far from where they were in the car.
+        assert_eq!(frame_step(Some(at(car, 3.0)), at(None, 40.0)), Vec3::ZERO);
+        assert_eq!(frame_step(None, at(None, 40.0)), Vec3::ZERO);
     }
 
     #[test]

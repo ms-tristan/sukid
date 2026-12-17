@@ -27,6 +27,7 @@ pub mod chat;
 pub mod city;
 pub mod climb;
 pub mod config;
+pub mod decorations;
 pub mod discovery;
 pub mod doors;
 pub mod emotes;

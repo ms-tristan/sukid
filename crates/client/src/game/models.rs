@@ -9,7 +9,8 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::math::Isometry3d;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use core::f32::consts::FRAC_PI_2;
+use core::f32::consts::{FRAC_PI_2, PI};
+use sukid_shared::decorations::DecorationKind;
 use sukid_shared::items::ItemKind;
 use sukid_shared::pickups::PickupKind;
 use sukid_shared::props::{PropKind, PropShape};
@@ -51,6 +52,17 @@ const GUNMETAL: Look = Look::textured(Color::srgb(0.3, 0.31, 0.34), Texture::Iro
 const OLIVE: Look = Look::textured(Color::srgb(0.42, 0.48, 0.3), Texture::Iron);
 const WHITE: Look = Look::flat(Color::srgb(0.9, 0.89, 0.85));
 const CROSS: Look = Look::flat(Color::srgb(0.8, 0.1, 0.08));
+// What trains are decorated with: worn fabric, fur, clay, leaves, a lampshade lit from inside.
+const FABRIC: Look = Look::textured(Color::srgb(0.55, 0.22, 0.2), Texture::Canvas);
+const CUSHION: Look = Look::textured(Color::srgb(0.8, 0.62, 0.4), Texture::Canvas);
+const FUR: Look = Look::textured(Color::srgb(0.7, 0.48, 0.28), Texture::Fur);
+const TAN: Look = Look::flat(Color::srgb(0.88, 0.75, 0.55));
+const CLAY: Look = Look::textured(Color::srgb(0.8, 0.45, 0.3), Texture::Plaster);
+const SOIL: Look = Look::textured(Color::srgb(0.4, 0.3, 0.22), Texture::Dirt);
+const LEAVES: Look = Look::textured(Color::srgb(0.45, 0.7, 0.35), Texture::Foliage);
+const SHADE: Look = Look::flat(Color::srgb(1.0, 0.85, 0.55));
+const BLUE: Look = Look::flat(Color::srgb(0.25, 0.35, 0.75));
+const SKIN: Look = Look::flat(Color::srgb(0.95, 0.75, 0.62));
 
 /// A shape of a model, centered on `center` and turned by `rotation`, in the local space of the
 /// prop.
@@ -248,6 +260,20 @@ fn parts(kind: PropKind) -> Vec<Part> {
             band(1.11, 0.14, 0.0, YELLOW),
         ],
         PropKind::SteelBlock => vec![Part::whole(kind, STEEL)],
+        // A traction motor: its casing ribbed, its terminal box, the plate its lever stands on
+        // (the lever leans as it stands: see `super::trains`).
+        PropKind::Engine => vec![
+            Part::whole(kind, DARK_STEEL),
+            Part::cuboid(Vec3::new(0.05, 0.87, 0.67), Vec3::X * -0.35, STEEL),
+            Part::cuboid(Vec3::new(0.05, 0.87, 0.67), Vec3::X * 0.05, STEEL),
+            Part::cuboid(Vec3::new(0.25, 0.14, 0.3), Vec3::new(-0.3, 0.49, 0.0), RED),
+            Part::cuboid(
+                Vec3::new(0.4, 0.02, 0.14),
+                Vec3::new(0.25, 0.435, 0.0),
+                YELLOW,
+            ),
+        ],
+        PropKind::Decoration(decoration) => decoration_parts(decoration),
         PropKind::Item(ItemKind::Bat) => vec![
             Part::new(
                 PartShape::Frustum {
@@ -394,6 +420,121 @@ pub(super) struct PartAssets {
     center: Vec3,
     rotation: Quat,
 }
+
+/// A decoration, around its middle; each one faces `+Z`.
+fn decoration_parts(decoration: DecorationKind) -> Vec<Part> {
+    let sphere = |radius, center, look| Part::new(PartShape::Sphere { radius }, center, look);
+    match decoration {
+        DecorationKind::Armchair => vec![
+            Part::cuboid(Vec3::new(0.8, 0.35, 0.8), Vec3::Y * -0.275, FABRIC),
+            Part::cuboid(
+                Vec3::new(0.8, 0.55, 0.18),
+                Vec3::new(0.0, 0.175, -0.31),
+                FABRIC,
+            ),
+            Part::cuboid(
+                Vec3::new(0.15, 0.25, 0.62),
+                Vec3::new(-0.325, 0.025, 0.09),
+                FABRIC,
+            ),
+            Part::cuboid(
+                Vec3::new(0.15, 0.25, 0.62),
+                Vec3::new(0.325, 0.025, 0.09),
+                FABRIC,
+            ),
+            Part::cuboid(
+                Vec3::new(0.5, 0.08, 0.6),
+                Vec3::new(0.0, -0.06, 0.08),
+                CUSHION,
+            ),
+        ],
+        DecorationKind::StandingLamp => vec![
+            Part::cylinder(0.18, 0.04, Vec3::Y * -0.78, DARK_STEEL),
+            Part::cylinder(0.02, 1.25, Vec3::Y * -0.15, DARK_STEEL),
+            Part::new(
+                PartShape::Frustum {
+                    bottom: 0.22,
+                    top: 0.13,
+                    height: 0.32,
+                },
+                Vec3::Y * 0.62,
+                SHADE,
+            )
+            .finish(Finish::Glowing),
+        ],
+        DecorationKind::PottedPlant => vec![
+            Part::new(
+                PartShape::Frustum {
+                    bottom: 0.16,
+                    top: 0.22,
+                    height: 0.35,
+                },
+                Vec3::Y * -0.275,
+                CLAY,
+            ),
+            Part::cylinder(0.2, 0.02, Vec3::Y * -0.09, SOIL),
+            Part::new(
+                PartShape::Ellipsoid(Vec3::new(0.24, 0.28, 0.24)),
+                Vec3::Y * 0.15,
+                LEAVES,
+            ),
+            sphere(0.12, Vec3::new(0.08, 0.33, -0.04), LEAVES),
+        ],
+        DecorationKind::TeddyBear => vec![
+            Part::new(
+                PartShape::Ellipsoid(Vec3::new(0.15, 0.14, 0.12)),
+                Vec3::Y * -0.08,
+                FUR,
+            ),
+            sphere(0.1, Vec3::Y * 0.12, FUR),
+            sphere(0.035, Vec3::new(-0.07, 0.2, 0.0), FUR),
+            sphere(0.035, Vec3::new(0.07, 0.2, 0.0), FUR),
+            sphere(0.04, Vec3::new(0.0, 0.1, 0.09), TAN),
+            sphere(0.05, Vec3::new(-0.08, -0.18, 0.06), FUR),
+            sphere(0.05, Vec3::new(0.08, -0.18, 0.06), FUR),
+        ],
+        DecorationKind::Gnome => vec![
+            Part::new(
+                PartShape::Frustum {
+                    bottom: 0.12,
+                    top: 0.09,
+                    height: 0.2,
+                },
+                Vec3::Y * -0.125,
+                BLUE,
+            ),
+            sphere(0.07, Vec3::Y * 0.02, SKIN),
+            Part::new(
+                PartShape::Cone {
+                    radius: 0.07,
+                    height: 0.12,
+                },
+                Vec3::new(0.0, -0.03, 0.04),
+                WHITE,
+            )
+            .rotated(Quat::from_rotation_x(PI)),
+            Part::new(
+                PartShape::Cone {
+                    radius: 0.085,
+                    height: 0.16,
+                },
+                Vec3::Y * 0.145,
+                RED,
+            ),
+        ],
+    }
+}
+
+/// An engine's lever, from its pivot up: its shaft and its knob.
+pub(super) fn lever() -> Vec<Part> {
+    vec![
+        Part::cylinder(0.02, 0.4, Vec3::Y * 0.2, DARK_STEEL),
+        Part::cuboid(Vec3::splat(0.08), Vec3::Y * 0.42, RED),
+    ]
+}
+
+/// Where an engine's lever stands on it: on its plate, in the engine's frame.
+pub(super) const LEVER_PIVOT: Vec3 = Vec3::new(0.25, 0.445, 0.0);
 
 /// Makes the meshes and materials of a model's parts.
 pub(super) fn prepare(parts: Vec<Part>, world: &mut World) -> Vec<PartAssets> {

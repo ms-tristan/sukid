@@ -1,14 +1,19 @@
 //! Players with empty hands hold props at a distance, and pull them towards where they aim.
 //!
 //! A player pulls with a limited force, so a prop follows its crosshair the slower the heavier it
-//! is. The grabbed prop says who grabs it ([`Grabbed`]): that's the only state there is.
+//! is. It pulls the point it grabbed, not the middle: a prop held by a corner hangs from it, and a
+//! crate dragged by one turns as a real one would, which is how a big one is turned to go through
+//! a doorway. The grabbed prop says who grabs it and where ([`Grabbed`]): that's the only state
+//! there is.
 //!
 //! A player on foot grabs a train's car the same way, by the point it aims at (see
 //! [`crate::trains`], which pulls it along the track).
 
 use crate::players::{JustPressed, PlayerActionSystems};
-use crate::trains::Grip;
-use avian3d::prelude::{Collider, ComputedMass, Forces, ReadRigidBodyForces, WriteRigidBodyForces};
+use avian3d::prelude::{
+    Collider, ComputedAngularInertia, ComputedMass, Forces, ReadRigidBodyForces,
+    WriteRigidBodyForces,
+};
 use bevy::prelude::*;
 use lightyear::prelude::PeerId;
 use lightyear::prelude::input::native::ActionState;
@@ -32,8 +37,8 @@ const FOLLOW_RATE: f32 = 10.0;
 const MAX_FOLLOW_SPEED: f32 = 9.0;
 /// How long props take to reach that speed, if the player is strong enough, in seconds.
 const RESPONSE_TIME: f32 = 0.06;
-/// How long held props keep spinning, in seconds.
-const SPIN_TIME: f32 = 0.12;
+/// How long held props keep swinging about the point they're held by, in seconds.
+const SPIN_TIME: f32 = 0.5;
 
 pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
@@ -92,10 +97,11 @@ fn start_grabs(
                 continue;
             }
             grabbed_now.push(entity);
-            commands.entity(entity).try_insert((
-                Grabbed { by: id.0, distance },
-                Grip(place.to_local(eye + direction * distance)),
-            ));
+            commands.entity(entity).try_insert(Grabbed {
+                by: id.0,
+                distance,
+                grip: place.to_local(eye + direction * distance),
+            });
             continue;
         }
         let Some(hit) = prop else {
@@ -121,9 +127,11 @@ fn start_grabs(
         }
         grabbed_now.push(hit.entity);
         let (min, max) = HOLD_DISTANCE_RANGE;
+        let point = eye + direction * hit.distance;
         commands.entity(hit.entity).try_insert(Grabbed {
             by: id.0,
-            distance: eye.distance(position.0).clamp(min, max),
+            distance: hit.distance.clamp(min, max),
+            grip: orientation.0.inverse() * (point - position.0),
         });
     }
 }
@@ -143,22 +151,39 @@ pub(crate) type Holders<'w, 's> = Query<
     ),
 >;
 
+#[allow(clippy::type_complexity)]
 fn pull_grabbed_props(
-    mut props: Query<(Entity, &Grabbed, Forces, &ComputedMass), Without<Car>>,
+    mut props: Query<
+        (
+            Entity,
+            &Grabbed,
+            Forces,
+            &ComputedMass,
+            &ComputedAngularInertia,
+        ),
+        Without<Car>,
+    >,
     players: Holders,
     mut commands: Commands,
 ) {
-    for (entity, grabbed, mut forces, mass) in &mut props {
+    for (entity, grabbed, mut forces, mass, inertia) in &mut props {
+        let turn = forces.rotation();
+        let arm = turn * grabbed.grip;
+        let point = forces.position() + arm;
         let holder = held_by(grabbed.by, &players);
-        let Some((eye, direction)) =
-            holder.filter(|(eye, _)| eye.distance(forces.position()) <= SLIP_DISTANCE)
+        let Some((eye, direction)) = holder.filter(|(eye, _)| eye.distance(point) <= SLIP_DISTANCE)
         else {
             commands.entity(entity).try_remove::<Grabbed>();
             continue;
         };
-        let offset = eye + direction * grabbed.distance - forces.position();
-        let force = pull_force(mass.value(), offset, forces.linear_velocity());
-        forces.apply_force(force);
+        let offset = eye + direction * grabbed.distance - point;
+        let moved = point_mass(
+            mass.inverse(),
+            inertia.rotated(turn).inverse().to_mat3(),
+            arm,
+        );
+        let force = pull_force(mass.value(), moved, offset, forces.velocity_at_point(point));
+        forces.apply_force_at_point(force, point);
         let slowdown = -forces.angular_velocity() / SPIN_TIME;
         forces.apply_angular_acceleration(slowdown);
     }
@@ -180,19 +205,33 @@ pub(crate) fn held_by(holder: PeerId, players: &Holders) -> Option<(Vec3, Vec3)>
     })
 }
 
-/// The force that moves a prop by `offset`, within the strength of a player.
-fn pull_force(mass: f32, offset: Vec3, velocity: Vec3) -> Vec3 {
+/// How a point of a body `arm` away from its middle resists a force there: the mass a hand feels.
+/// It is the body's mass in line with the middle, less off to its side, where the body turns
+/// instead; pulling as hard there as on the middle would make it overshoot and shake.
+fn point_mass(inverse_mass: f32, inverse_inertia: Mat3, arm: Vec3) -> Mat3 {
+    // `cross * v` is `arm × v`.
+    let cross = Mat3::from_cols(
+        Vec3::new(0.0, arm.z, -arm.y),
+        Vec3::new(-arm.z, 0.0, arm.x),
+        Vec3::new(arm.y, -arm.x, 0.0),
+    );
+    (Mat3::IDENTITY * inverse_mass - cross * inverse_inertia * cross).inverse()
+}
+
+/// The force that moves the held point of a prop of `mass` by `offset`, within the strength of a
+/// player, the point resisting as `moved` says (see [`point_mass`]).
+fn pull_force(mass: f32, moved: Mat3, offset: Vec3, velocity: Vec3) -> Vec3 {
     let weight = mass * GRAVITY;
-    let mut acceleration =
+    let acceleration =
         ((offset * FOLLOW_RATE).clamp_length_max(MAX_FOLLOW_SPEED) - velocity) / RESPONSE_TIME;
-    let lift = if weight < STRENGTH {
-        Vec3::Y * weight
+    let mut force = moved * acceleration;
+    if weight < STRENGTH {
+        force.y += weight;
     } else {
         // Too heavy to be lifted: put all the strength in dragging it.
-        acceleration.y = 0.0;
-        Vec3::ZERO
-    };
-    (acceleration * mass + lift).clamp_length_max(STRENGTH)
+        force.y = 0.0;
+    }
+    force.clamp_length_max(STRENGTH)
 }
 
 #[cfg(test)]
@@ -205,7 +244,12 @@ mod tests {
     fn lifted_height(mass: f32, seconds: f32) -> f32 {
         let (mut height, mut speed) = (0.0_f32, 0.0_f32);
         for _ in 0..(seconds / DT) as usize {
-            let force = pull_force(mass, Vec3::Y * (2.0 - height), Vec3::Y * speed);
+            let force = pull_force(
+                mass,
+                Mat3::IDENTITY * mass,
+                Vec3::Y * (2.0 - height),
+                Vec3::Y * speed,
+            );
             speed += (force.y / mass - GRAVITY) * DT;
             // The floor.
             if height <= 0.0 {
@@ -219,7 +263,12 @@ mod tests {
     #[test]
     fn strength_is_limited() {
         for mass in [1.0, 20.0, 49.0, 90.0, 400.0] {
-            let force = pull_force(mass, Vec3::new(50.0, -20.0, 3.0), Vec3::X * -30.0);
+            let force = pull_force(
+                mass,
+                Mat3::IDENTITY * mass,
+                Vec3::new(50.0, -20.0, 3.0),
+                Vec3::X * -30.0,
+            );
             assert!(force.length() <= STRENGTH * 1.001, "{mass} kg: {force}");
         }
     }
@@ -240,14 +289,30 @@ mod tests {
     #[test]
     fn too_heavy_props_are_dragged_not_lifted() {
         assert!(lifted_height(90.0, 1.0) <= 0.0);
-        let force = pull_force(90.0, Vec3::new(1.0, 2.0, 0.0), Vec3::ZERO);
+        let force = pull_force(
+            90.0,
+            Mat3::IDENTITY * 90.0,
+            Vec3::new(1.0, 2.0, 0.0),
+            Vec3::ZERO,
+        );
         assert_eq!(force.y, 0.0);
         assert!((force.x - STRENGTH).abs() < 1.0);
     }
 
     #[test]
+    fn a_body_held_off_its_middle_gives_way_sideways_not_in_line() {
+        // A 1 m cube of 6 kg: its angular inertia is 1 kg m² on every axis.
+        let moved = |arm| point_mass(1.0 / 6.0, Mat3::IDENTITY, arm);
+        assert!((moved(Vec3::ZERO) - Mat3::IDENTITY * 6.0).abs_diff_eq(Mat3::ZERO, 1e-4));
+        let corner = Vec3::splat(0.5);
+        assert!((moved(corner) * corner.normalize()).distance(corner.normalize() * 6.0) < 1e-3);
+        let side = Vec3::new(1.0, -1.0, 0.0).normalize();
+        assert!((moved(corner) * side).length() < 3.0);
+    }
+
+    #[test]
     fn held_props_at_rest_only_have_their_weight_compensated() {
-        let force = pull_force(10.0, Vec3::ZERO, Vec3::ZERO);
+        let force = pull_force(10.0, Mat3::IDENTITY * 10.0, Vec3::ZERO, Vec3::ZERO);
         assert!(force.distance(Vec3::Y * 10.0 * GRAVITY) < 1e-3);
     }
 }

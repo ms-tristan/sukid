@@ -26,7 +26,7 @@ use sukid_shared::pack::MapPack;
 use sukid_shared::player::eye_position;
 use sukid_shared::props::{Grabbed, PropKind};
 use sukid_shared::protocol::{
-    Actions, FramePosition, Health, PlayerId, PlayerInput, Position, Stance,
+    Actions, FramePosition, Health, PlayerId, PlayerInput, Position, Stance, Traversal,
 };
 use sukid_shared::ragdoll::{Corpse, Remains};
 use sukid_shared::sky::Sky;
@@ -271,12 +271,34 @@ impl Harness {
     }
 
     pub(crate) fn join_as(&mut self, name: &str) -> (usize, PeerId) {
-        self.join_through(name, None)
+        let joined = self.join_through(name, None);
+        self.woken(joined)
     }
 
     /// Connects a client whose network is as bad as `conditions` say (on what it receives).
     pub(crate) fn join_over(&mut self, conditions: LinkConditionerConfig) -> (usize, PeerId) {
-        self.join_through("Tester", Some(conditions))
+        let joined = self.join_through("Tester", Some(conditions));
+        self.woken(joined)
+    }
+
+    /// Connects a client whose player wakes as players do: asleep in its own train if the map has
+    /// track, until it stands, then getting up.
+    pub(crate) fn join_asleep(&mut self) -> (usize, PeerId) {
+        self.join_through("Tester", None)
+    }
+
+    /// Wakes a player who joined asleep at once, on its feet: the tests that don't look at waking
+    /// don't wait for its train.
+    fn woken(&mut self, (client, peer): (usize, PeerId)) -> (usize, PeerId) {
+        let (entity, _) = self.server_player(peer).unwrap();
+        self.server
+            .world_mut()
+            .entity_mut(entity)
+            .insert(Traversal::Free);
+        self.run_until("the client to see its player awake", |h| {
+            h.player::<Traversal>(Some(client), peer) == Some(Traversal::Free)
+        });
+        (client, peer)
     }
 
     fn join_through(

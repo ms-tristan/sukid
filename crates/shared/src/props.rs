@@ -8,6 +8,7 @@
 
 use crate::aim::Aim;
 use crate::arena::Arena;
+use crate::decorations::DecorationKind;
 use crate::items::ItemKind;
 use crate::pickups::PickupKind;
 use crate::player;
@@ -53,9 +54,11 @@ pub fn collider_radius(collider: &Collider) -> f32 {
 
 impl PropShape {
     /// The same shape, `scale` times bigger.
-    pub fn scaled(self, scale: f32) -> Self {
+    pub const fn scaled(self, scale: f32) -> Self {
         match self {
-            Self::Cuboid { size } => Self::Cuboid { size: size * scale },
+            Self::Cuboid { size } => Self::Cuboid {
+                size: Vec3::new(size.x * scale, size.y * scale, size.z * scale),
+            },
             Self::Sphere { radius } => Self::Sphere {
                 radius: radius * scale,
             },
@@ -111,6 +114,8 @@ pub enum PropKind {
     Plank,
     HeavyCrate,
     SteelBlock,
+    /// What drives a train's car once set on its mount (see [`crate::train::Lever`]).
+    Engine,
     /// An item lying in the world.
     Item(ItemKind),
     /// Supplies lying in the world.
@@ -119,6 +124,8 @@ pub enum PropKind {
     Body(BodyPart),
     /// A car or a lorry (see [`crate::vehicles`]).
     Vehicle(VehicleKind),
+    /// What a train is decorated with (see [`crate::decorations`]).
+    Decoration(DecorationKind),
 }
 
 /// The physical properties of a prop.
@@ -168,13 +175,14 @@ pub enum PlayerContact {
 
 impl PropKind {
     /// Every kind of prop, besides the items and the bodies.
-    pub const BASIC: [Self; 6] = [
+    pub const BASIC: [Self; 7] = [
         Self::Crate,
         Self::Barrel,
         Self::Ball,
         Self::Plank,
         Self::HeavyCrate,
         Self::SteelBlock,
+        Self::Engine,
     ];
 
     /// Every kind of prop the level places: all of them but the bodies, which only dead players
@@ -185,6 +193,7 @@ impl PropKind {
             .chain(ItemKind::ALL.into_iter().map(Self::Item))
             .chain(PickupKind::ALL.into_iter().map(Self::Pickup))
             .chain(VehicleKind::ALL.into_iter().map(Self::Vehicle))
+            .chain(DecorationKind::ALL.into_iter().map(Self::Decoration))
     }
 
     /// The vehicle it is, if it's one.
@@ -271,10 +280,22 @@ impl PropKind {
                 friction: 0.6,
                 restitution: 0.0,
             },
+            // Dragged by one player on a car's floor or a platform, and through a doorway however
+            // it turns: its diagonal is under a doorway's width.
+            Self::Engine => PropDefinition {
+                label: "Engine",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(1.1, 0.85, 0.65),
+                },
+                mass: 100.0,
+                friction: 0.2,
+                restitution: 0.0,
+            },
             Self::Item(item) => item.definition().prop,
             Self::Pickup(pickup) => pickup.definition(),
             Self::Body(part) => part.definition(),
             Self::Vehicle(vehicle) => vehicle.definition(),
+            Self::Decoration(decoration) => decoration.definition(),
         }
     }
 
@@ -334,14 +355,17 @@ impl PropShape {
     }
 }
 
-/// Marks a prop that a player holds at a distance, pulling it towards where it aims.
+/// Marks a prop (or a train's car) that a player holds at a distance, pulling the point it grabbed
+/// towards where it aims.
 #[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Reflect)]
 #[component(immutable)]
 pub struct Grabbed {
     /// The player. Unlike an entity, its id is the same on every side.
     pub by: PeerId,
-    /// How far from the player's eyes the prop is held, in meters.
+    /// How far from the player's eyes the point is held, in meters.
     pub distance: f32,
+    /// The point held, in the prop's frame (a car's: its [`CarPlace`](crate::train::CarPlace)).
+    pub grip: Vec3,
 }
 
 /// A prop found along a line.

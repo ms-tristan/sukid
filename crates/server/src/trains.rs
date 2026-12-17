@@ -11,10 +11,13 @@
 //! couples to the players' (see [`arrival`]); a train whose player leaves goes, and the trains on
 //! either side of it part where they stand.
 //!
+//! An engine set on a car's mount drives its block as its lever says (see [`motion::driven`]):
+//! the server holds it there ([`seat_engines`]), a prop riding the car, until a player drags it off.
+//!
 //! A car is a kinematic body of the physics simulation, moved by its velocity, so props bump into
 //! it, lie on its floor and ride it; players and creatures meet it through the movement rules. Its
-//! doors only open while it stands still, and it only moves with every door shut: who is in a car
-//! stays in it while it moves.
+//! doors open and shut whether it stands or moves, and it moves with them open: who is on it rides
+//! it, inside or on its roof, and who steps off keeps its speed (see `sukid_shared::player`).
 
 use crate::grabs::{Holders, SLIP_DISTANCE, held_by};
 use crate::players::Motion;
@@ -30,11 +33,13 @@ use sukid_shared::life::Life;
 use sukid_shared::obstacles;
 use sukid_shared::player::PlayerMovementSystems;
 use sukid_shared::player::STRENGTH;
-use sukid_shared::props::Grabbed;
-use sukid_shared::protocol::{FramePosition, HorizontalVelocity, PlayerId, Position, Stance};
+use sukid_shared::props::{Grabbed, PropKind};
+use sukid_shared::protocol::{
+    FramePosition, HorizontalVelocity, Momentum, PlayerId, Position, Stance, Traversal,
+};
 use sukid_shared::train::motion::{self, Run};
 use sukid_shared::train::rail::{self, RailPlace};
-use sukid_shared::train::{self, Car, CarDoors, CarPlace, SHUT, Side, layout};
+use sukid_shared::train::{self, Car, CarDoors, CarPlace, Lever, SHUT, Side, layout};
 
 /// Where the server slides a car's doors to, on each side: 0 shut, 1 open.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
@@ -44,10 +49,6 @@ pub(crate) struct DoorTargets([f32; 2]);
 const SETTLE_RATE: f32 = 2.0;
 /// How long a player takes to put its strength into a train's speed, in seconds.
 const GRIP_RESPONSE: f32 = 0.06;
-
-/// Where a player grabbed a car, in the car's frame: the point it pulls.
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Grip(pub(crate) Vec3);
 
 /// A train of the map or of a player: which one (see [`Car::train`]), how many cars it has, and
 /// the player whose own it is, if any.
@@ -100,6 +101,11 @@ const APPROACH: f32 = 120.0;
 /// How far past where it should have met them an arriving train gives up, in meters: the trains it
 /// was heading for left, or were pulled away.
 const OVERRUN: f32 = 2.0;
+/// How near its seat an engine on the mount of a car standing still must be to stay where it is,
+/// in meters: it rests on the floor, a little into it.
+const SEATED: f32 = 0.01;
+/// Below this speed, in meters per second, a car stands still: who sleeps in it wakes.
+const STILL: f32 = 0.05;
 /// How many trains a block holds at most: one per player.
 const MAX_TRAINS: usize = 4;
 
@@ -117,7 +123,7 @@ pub(crate) fn plugin(app: &mut App) {
         (
             (
                 drop_riders,
-                (run_trains, open_gangways)
+                (run_trains, open_gangways, seat_engines, get_up)
                     .chain()
                     .run_if(resource_exists::<Arena>),
             )
@@ -314,6 +320,8 @@ fn wake_in_trains(
         &mut Position,
         &mut FramePosition,
         &mut Motion,
+        &mut Momentum,
+        &mut Traversal,
     )>,
     blocks: Query<&Block>,
     mut woken: Local<u16>,
@@ -333,7 +341,9 @@ fn wake_in_trains(
     }));
     // One arrives at a time: the next would meet it on the way.
     let mut arrived = false;
-    for (player, id, mut position, mut frame, mut motion) in &mut players {
+    for (player, id, mut position, mut frame, mut motion, mut momentum, mut traversal) in
+        &mut players
+    {
         // Those who just joined; everyone when the map changed, which took their trains away.
         if !id.is_added() && !arena.is_changed() {
             continue;
@@ -369,12 +379,32 @@ fn wake_in_trains(
         };
         commands.entity(player).insert(OwnTrain(car));
         let feet = berth();
+        *momentum = Momentum::default();
+        // Asleep on its floor until the train stands (see `get_up`).
+        *traversal = Traversal::Asleep;
         position.0 = rail::car_place(arena.rails(), run.middle).to_world(feet);
         *frame = FramePosition {
             car: Some(car),
             feet,
         };
         motion.reset(position.0);
+    }
+}
+
+/// Who sleeps in its train gets up once its car stands still (its train arrived): only the
+/// server knows when, the trains' motion being its own.
+fn get_up(mut players: Query<(&FramePosition, &mut Traversal)>, cars: Query<(&Car, &CarPlace)>) {
+    for (frame, mut traversal) in &mut players {
+        let still = || {
+            frame.car.is_none_or(|car| {
+                cars.iter()
+                    .find(|(other, _)| **other == car)
+                    .is_none_or(|(_, place)| place.speed.abs() < STILL)
+            })
+        };
+        if *traversal == Traversal::Asleep && still() {
+            *traversal = Traversal::Waking(0);
+        }
     }
 }
 
@@ -478,25 +508,20 @@ fn drop_riders(cars: Query<&Car>, mut riders: Query<(&Position, &mut FramePositi
 }
 
 /// What a player using a car's doors on `side` does to them: opens them if they're shut, shuts
-/// them otherwise. A car on the move keeps them shut (and one with doors open doesn't move).
-pub(crate) fn use_car_doors(doors: CarDoors, targets: &mut DoorTargets, side: Side, moving: bool) {
+/// them otherwise, standing or on the move.
+pub(crate) fn use_car_doors(doors: CarDoors, targets: &mut DoorTargets, side: Side) {
     let target = &mut targets.0[side as usize];
-    *target = if doors.side(side) < SHUT && *target == 0.0 && !moving {
+    *target = if doors.side(side) < SHUT && *target == 0.0 {
         1.0
     } else {
         0.0
     };
 }
 
-/// Whether a car moved since the last tick: its place changed after it was put there.
-pub(crate) fn is_moving(place: &Ref<CarPlace>) -> bool {
-    place.is_changed() && !place.is_added()
-}
-
-/// Moves every block with every door shut along the track, as the players who grabbed its cars
-/// pull it (see [`motion`]), or as it arrives, and its cars' bodies with it: by their velocities,
-/// so that what lies in them rides along. A grip lets go as a prop's does. An arriving train
-/// couples to the trains it runs into, and opens its doors.
+/// Moves every block along the track, its doors open or shut, as the players who grabbed its cars
+/// pull it (see [`motion`]), as its engines drive it, or as it arrives, and its cars' bodies with
+/// it: by their velocities, so that what lies in them rides along. A grip lets go as a prop's does.
+/// An arriving train couples to the trains it runs into, and opens its doors.
 #[allow(clippy::type_complexity)]
 fn run_trains(
     time: Res<Time<Fixed>>,
@@ -507,7 +532,7 @@ fn run_trains(
         &mut CarPlace,
         &CarDoors,
         &mut DoorTargets,
-        (Option<&Grabbed>, Option<&Grip>),
+        Option<&Grabbed>,
         &mut BodyPosition,
         &mut BodyRotation,
         &mut LinearVelocity,
@@ -515,6 +540,7 @@ fn run_trains(
     )>,
     holders: Holders,
     riders: Query<(&PlayerId, &FramePosition, &HorizontalVelocity)>,
+    engines: Query<(&PropKind, &Position, Option<&Lever>), Without<Grabbed>>,
     mut commands: Commands,
 ) {
     let dt = time.delta_secs();
@@ -530,17 +556,21 @@ fn run_trains(
     for (entity, mut block) in &mut blocks {
         let total = block.cars();
         let mass = f32::from(total) * motion::CAR_MASS;
-        let mut shut = true;
         let mut force = 0.0;
-        for ((entity, car), place, doors, targets, grip, ..) in &cars {
+        // What the levers of the engines on its cars' mounts ask for.
+        let mut levers = Vec::new();
+        for ((entity, car), place, _, _, grabbed, ..) in &cars {
             if block.index_of(*car).is_none() {
                 continue;
             }
-            shut &= doors.sides == [0.0; 2] && targets.0 == [0.0; 2];
-            let (Some(grabbed), Some(grip)) = grip else {
+            let engine = engines.iter().find(|(kind, position, _)| {
+                **kind == PropKind::Engine && train::on_engine_mount(place, position.0)
+            });
+            levers.extend(engine.map(|(.., lever)| lever.copied().unwrap_or_default().speed()));
+            let Some(grabbed) = grabbed else {
                 continue;
             };
-            let point = place.to_world(grip.0);
+            let point = place.to_world(grabbed.grip);
             // Nobody pulls a train it rides, nor one arriving.
             let walker = riders
                 .iter()
@@ -550,7 +580,7 @@ fn run_trains(
                 .filter(|(eye, _)| eye.distance(point) <= SLIP_DISTANCE)
                 .zip(walker)
             else {
-                commands.entity(entity).try_remove::<(Grabbed, Grip)>();
+                commands.entity(entity).try_remove::<Grabbed>();
                 continue;
             };
             let along = place.rotation() * Vec3::X;
@@ -562,14 +592,25 @@ fn run_trains(
             speed: 0.0,
             ..block.run
         };
+        // Its engines drive it, and hold it at stop, unless players push it with every lever at stop.
+        // Faster than a hand, it brakes down to a hand's pace, with its engines or without.
+        let engines = u8::try_from(levers.len()).unwrap_or(u8::MAX);
+        let driven = block.run.speed.abs() > motion::PUSH_SPEED
+            || (engines > 0 && (force == 0.0 || levers.iter().any(|&speed| speed != 0.0)));
         let run = match block.arriving {
             Some(left) => {
                 let speed = motion::arriving(left).copysign(block.run.speed);
                 rail::rolled(rails, block.run.middle, total, speed * dt)
                     .map_or(still, |middle| Run { middle, speed })
             }
-            None if shut => motion::advanced(rails, arena.stops(), total, block.run, force, dt),
-            None => still,
+            None if driven => {
+                let speed = match engines {
+                    0 => 0.0,
+                    _ => levers.iter().sum::<f32>() / f32::from(engines),
+                };
+                motion::driven(rails, total, engines, block.run, speed, dt)
+            }
+            None => motion::advanced(rails, arena.stops(), total, block.run, force, dt),
         };
         // Running into another train, it stops short; arriving, it couples to it.
         let ahead = rail::train_places(rails, run.middle, total);
@@ -606,7 +647,10 @@ fn run_trains(
                 .rem_euclid(core::f32::consts::TAU)
                 - core::f32::consts::PI;
             angular.0 = Vec3::Y * turn / dt;
-            place.set_if_neq(next);
+            place.set_if_neq(CarPlace {
+                speed: run.speed,
+                ..next
+            });
         }
     }
     for (entity, met, behind) in couplings {
@@ -633,6 +677,69 @@ fn run_trains(
         if arrived.contains(&car.train) {
             targets.0 = [1.0; 2];
         }
+    }
+}
+
+/// Holds every engine on a car's mount there, turned as the car and riding it: one a car, the first
+/// there. Any other engine's lever goes back to stop, so that none drives off as it's set on.
+#[allow(clippy::type_complexity)]
+fn seat_engines(
+    cars: Query<
+        (
+            Entity,
+            &CarPlace,
+            &BodyPosition,
+            &BodyRotation,
+            &LinearVelocity,
+            &AngularVelocity,
+        ),
+        With<Car>,
+    >,
+    mut engines: Query<
+        (
+            Entity,
+            (&PropKind, &Position),
+            (Option<&Grabbed>, Option<&Lever>),
+            &mut BodyPosition,
+            &mut BodyRotation,
+            &mut LinearVelocity,
+            &mut AngularVelocity,
+        ),
+        Without<Car>,
+    >,
+    mut commands: Commands,
+) {
+    let Some(seat) = train::engine_seat() else {
+        return;
+    };
+    let mut taken = Vec::new();
+    for (entity, (kind, position), (grabbed, lever), mut body, mut turn, mut linear, mut angular) in
+        &mut engines
+    {
+        if *kind != PropKind::Engine {
+            continue;
+        }
+        let car = cars.iter().find(|(car, place, ..)| {
+            grabbed.is_none() && !taken.contains(car) && train::on_engine_mount(place, position.0)
+        });
+        let Some((car, _, car_body, car_turn, car_linear, car_angular)) = car else {
+            if lever.is_some_and(|lever| lever.0 != 0) {
+                commands.entity(entity).insert(Lever::default());
+            }
+            continue;
+        };
+        taken.push(car);
+        // Where the physics has the car over this tick, moving as it does. A car standing still
+        // leaves it asleep where it sits, so that it isn't sent again.
+        let arm = car_turn.0 * seat;
+        let still = car_linear.0 == Vec3::ZERO && car_angular.0 == Vec3::ZERO;
+        if still && body.0.distance(car_body.0 + arm) < SEATED {
+            continue;
+        }
+        body.0 = car_body.0 + arm;
+        turn.0 = car_turn.0;
+        linear.0 = car_linear.0 + car_angular.0.cross(arm);
+        angular.0 = car_angular.0;
     }
 }
 
@@ -811,6 +918,7 @@ mod tests {
         let at = |x: f32, z: f32| CarPlace {
             position: Vec3::new(x, 0.0, z),
             yaw: 0.0,
+            speed: 0.0,
         };
         let met = |speed, other: CarPlace| bumps(&[at(0.0, 0.0)], speed, [(7, &other)].into_iter());
         let length = layout().max.x - layout().min.x;
@@ -969,18 +1077,10 @@ mod tests {
     #[test]
     fn using_a_cars_doors_opens_them_then_shuts_them() {
         let mut targets = DoorTargets::default();
-        use_car_doors(CarDoors::default(), &mut targets, Side::Right, false);
+        use_car_doors(CarDoors::default(), &mut targets, Side::Right);
         assert_eq!(targets.0, [0.0, 1.0]);
         // Opening, or open, a use shuts them.
-        use_car_doors(
-            CarDoors::sides([0.0, 0.4]),
-            &mut targets,
-            Side::Right,
-            false,
-        );
-        assert_eq!(targets.0, [0.0, 0.0]);
-        // A car on the move keeps them shut.
-        use_car_doors(CarDoors::default(), &mut targets, Side::Left, true);
+        use_car_doors(CarDoors::sides([0.0, 0.4]), &mut targets, Side::Right);
         assert_eq!(targets.0, [0.0, 0.0]);
     }
 }

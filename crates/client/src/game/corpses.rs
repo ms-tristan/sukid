@@ -95,7 +95,8 @@ fn spawn_models(
             WorldAssetRoot(character.scene.clone()),
             // At the origin, facing as players do (the model faces +Z): its T-pose is then in the
             // space the ragdoll's parts are laid out in.
-            Transform::from_rotation(Quat::from_rotation_y(PI)),
+            Transform::from_rotation(Quat::from_rotation_y(PI))
+                .with_scale(Vec3::splat(player::SIZE)),
             Visibility::default(),
             DespawnOnExit(AppState::InGame),
         ));

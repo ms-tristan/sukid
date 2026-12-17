@@ -263,8 +263,8 @@ def car():
             for z in (-0.95, 0.95):
                 c.tube("metal_grey", (x + dx, FLOOR, z), (x + dx, CEILING, z), 0.02)
 
-    # Where parts go later, marked on the floor: an engine at the rear, its batteries and what the
-    # crew brings back at the front.
+    # Where parts go later, marked on the floor against the sides, clear of the lane between the
+    # gangways: an engine at the rear, its batteries and what the crew brings back at the front.
     def marked(kind, x, z, w, d):
         c.mount(kind, (x, FLOOR, z), (w, 1.2, d))
         for dz in (-d / 2, d / 2):
@@ -275,9 +275,9 @@ def car():
             for dz in (-d / 2 + 0.12, d / 2 - 0.12):
                 c.box("metal_grey", (x + dx, FLOOR + 0.02, z + dz), (0.06, 0.04, 0.06), hide=("bottom",))
 
-    marked("Engine", -8.2, 0.0, 1.8, 1.4)
-    marked("Battery", 8.4, 0.85, 1.0, 0.8)
-    marked("Cargo", 8.4, -0.75, 1.0, 1.0)
+    marked("Engine", -8.4, 1.03, 1.4, 0.74)
+    marked("Battery", 8.4, 1.03, 1.0, 0.74)
+    marked("Cargo", 8.4, -1.03, 1.0, 0.74)
 
     # Its number, outside on both sides near the front.
     for s in (-1, 1):

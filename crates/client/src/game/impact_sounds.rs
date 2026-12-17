@@ -7,6 +7,7 @@
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect, distance_volume};
 use bevy::prelude::*;
+use sukid_shared::decorations::DecorationKind;
 use sukid_shared::items::ItemKind;
 use sukid_shared::pickups::PickupKind;
 use sukid_shared::props::PropKind;
@@ -126,6 +127,14 @@ fn sound_of(kind: PropKind) -> (SoundEffect, f32) {
         PropKind::Pickup(PickupKind::Ammo) => (SoundEffect::ImpactMetal, 0.9),
         PropKind::Pickup(PickupKind::FirstAid) => (SoundEffect::ImpactSoft, 1.2),
         PropKind::SteelBlock => (SoundEffect::ImpactMetal, 0.75),
+        PropKind::Engine => (SoundEffect::ImpactMetal, 0.85),
+        PropKind::Decoration(DecorationKind::Armchair | DecorationKind::TeddyBear) => {
+            (SoundEffect::ImpactSoft, 1.0)
+        }
+        PropKind::Decoration(DecorationKind::StandingLamp) => (SoundEffect::ImpactMetal, 1.2),
+        PropKind::Decoration(DecorationKind::PottedPlant | DecorationKind::Gnome) => {
+            (SoundEffect::ImpactWood, 1.2)
+        }
         PropKind::Ball => (SoundEffect::ImpactSoft, 1.0),
         // A body: a dull thud.
         PropKind::Body(_) => (SoundEffect::ImpactSoft, 0.7),

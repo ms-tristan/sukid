@@ -58,8 +58,8 @@
         (10.0, 0.8, 0.0),
     ],
     mounts: [
-        (kind: Engine, center: (-8.2, 1.1, 0.0), size: (1.8, 1.2, 1.4)),
-        (kind: Battery, center: (8.4, 1.1, 0.85), size: (1.0, 1.2, 0.8)),
-        (kind: Cargo, center: (8.4, 1.1, -0.75), size: (1.0, 1.2, 1.0)),
+        (kind: Engine, center: (-8.4, 1.1, 1.03), size: (1.4, 1.2, 0.74)),
+        (kind: Battery, center: (8.4, 1.1, 1.03), size: (1.0, 1.2, 0.74)),
+        (kind: Cargo, center: (8.4, 1.1, -1.03), size: (1.0, 1.2, 0.74)),
     ],
 )

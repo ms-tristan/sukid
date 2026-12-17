@@ -22,6 +22,13 @@ pub const SAFE_FALL_SPEED: f32 = 15.0;
 /// Landing this fast kills, in meters per second: a fall of about 10 m.
 pub const LETHAL_FALL_SPEED: f32 = 22.0;
 
+/// Running into something slower than this, carried on off a train (see
+/// [`crate::protocol::Momentum`]), doesn't hurt, in meters per second: a train pushed by hand.
+pub const SAFE_SMASH_SPEED: f32 = 2.0;
+/// Running into something this fast kills, in meters per second: a train at full speed
+/// ([`crate::train::motion::FULL_SPEED`]), the ground having worn it down a little.
+pub const LETHAL_SMASH_SPEED: f32 = 7.0;
+
 /// A prop with less kinetic energy than this (towards the player) doesn't hurt, in joules: a ball
 /// kicked hard, a thrown item, a heavy crate dragged along.
 pub const SAFE_IMPACT_ENERGY: f32 = 400.0;
@@ -62,6 +69,8 @@ pub enum DeathCause {
     Exploded,
     /// It went into flowing water, which took it (see [`crate::city::Water`]).
     Drowned,
+    /// It ran into something at a train's speed: a tunnel's mouth, riding on a roof.
+    Smashed,
 }
 
 impl Life {
@@ -94,6 +103,11 @@ impl Death {
 /// How much landing at `speed` meters per second hurts.
 pub fn fall_damage(speed: f32) -> f32 {
     damage_between(speed, SAFE_FALL_SPEED, LETHAL_FALL_SPEED)
+}
+
+/// How much running into something at `speed` meters per second, carried on, hurts.
+pub fn smash_damage(speed: f32) -> f32 {
+    damage_between(speed, SAFE_SMASH_SPEED, LETHAL_SMASH_SPEED)
 }
 
 /// How much a prop of `mass` kilograms coming at `speed` meters per second hurts.

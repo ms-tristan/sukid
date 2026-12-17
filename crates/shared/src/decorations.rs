@@ -1,0 +1,84 @@
+//! What players decorate their trains with: things for comfort or for a laugh, dragged into a car
+//! as any prop and left there, where everyone sees them. They give nothing in missions: a veteran's
+//! train has more style, not a stronger crew.
+//!
+//! Adding one is adding a [`DecorationKind`] and its definition here, and its model on the client.
+
+use crate::props::{PropDefinition, PropShape};
+use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Reflect)]
+pub enum DecorationKind {
+    Armchair,
+    StandingLamp,
+    PottedPlant,
+    TeddyBear,
+    /// A garden gnome, a long way from any garden.
+    Gnome,
+}
+
+impl DecorationKind {
+    pub const ALL: [Self; 5] = [
+        Self::Armchair,
+        Self::StandingLamp,
+        Self::PottedPlant,
+        Self::TeddyBear,
+        Self::Gnome,
+    ];
+
+    /// Each one goes through a car's doorway, however it turns.
+    pub const fn definition(self) -> PropDefinition {
+        match self {
+            // Heavy enough to sit in: players walk around it, not through it.
+            Self::Armchair => PropDefinition {
+                label: "Armchair",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(0.8, 0.9, 0.8),
+                },
+                mass: 35.0,
+                friction: 0.5,
+                restitution: 0.0,
+            },
+            Self::StandingLamp => PropDefinition {
+                label: "Standing lamp",
+                shape: PropShape::Cylinder {
+                    radius: 0.22,
+                    height: 1.6,
+                },
+                mass: 6.0,
+                friction: 0.6,
+                restitution: 0.1,
+            },
+            Self::PottedPlant => PropDefinition {
+                label: "Potted plant",
+                shape: PropShape::Cylinder {
+                    radius: 0.25,
+                    height: 0.9,
+                },
+                mass: 12.0,
+                friction: 0.6,
+                restitution: 0.05,
+            },
+            Self::TeddyBear => PropDefinition {
+                label: "Teddy bear",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(0.35, 0.45, 0.3),
+                },
+                mass: 1.0,
+                friction: 0.8,
+                restitution: 0.2,
+            },
+            // Square-built: a small cylinder would roll about for ever once knocked over.
+            Self::Gnome => PropDefinition {
+                label: "Garden gnome",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(0.26, 0.45, 0.26),
+                },
+                mass: 4.0,
+                friction: 0.6,
+                restitution: 0.1,
+            },
+        }
+    }
+}

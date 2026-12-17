@@ -91,6 +91,11 @@ impl Plugin for ProtocolPlugin {
             .replicate()
             .predict()
             .with_rollback_condition(HorizontalVelocity::should_rollback);
+        // Like the horizontal velocity: what carries a player off a train.
+        app.component::<Momentum>()
+            .replicate()
+            .predict()
+            .with_rollback_condition(Momentum::should_rollback);
         app.component::<Stance>()
             .replicate()
             .predict()
@@ -160,6 +165,8 @@ impl Plugin for ProtocolPlugin {
         app.component::<crate::train::CarDoors>()
             .replicate()
             .add_linear_interpolation();
+        // Where an engine's lever stands, shown as it comes.
+        app.component::<crate::train::Lever>().replicate();
         // Which panes of glass are broken: one component for all of them, shown as it comes.
         app.component::<crate::glass::BrokenPanes>().replicate();
         // A vehicle that went off stays a wreck.
@@ -564,6 +571,25 @@ impl HorizontalVelocity {
     }
 }
 
+/// What a player carries on with besides its own steps, in its frame (see [`FramePosition`]),
+/// meters per second on the ground plane: the speed of a train it stepped off, kept in the air,
+/// worn down on the ground, stopped by what it runs into.
+#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Reflect)]
+pub struct Momentum {
+    pub velocity: Vec2,
+    /// How much of it went into something this tick: what hurts it (see `server::combat`).
+    pub struck: f32,
+}
+
+impl Momentum {
+    fn should_rollback(confirmed: &Self, predicted: &Self) -> bool {
+        HorizontalVelocity::should_rollback(
+            &HorizontalVelocity(confirmed.velocity),
+            &HorizontalVelocity(predicted.velocity),
+        )
+    }
+}
+
 /// The posture of a player's body: its hitbox, where its eyes are, and its clips.
 #[derive(
     Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Reflect,
@@ -606,6 +632,12 @@ pub enum Traversal {
     Free,
     /// Climbing onto a ledge (see [`crate::climb`]).
     Climb(Climb),
+    /// Lying asleep on the floor, as a player wakes in its own train: until it stands still, which
+    /// the server says, the player stays where it is.
+    Asleep,
+    /// Getting up from the floor: the ticks spent so far, until
+    /// [`GET_UP_TICKS`](crate::player::GET_UP_TICKS).
+    Waking(u8),
 }
 
 /// A climb onto a ledge: from where, to where, and how far along it the player is.
@@ -623,7 +655,8 @@ impl Traversal {
     /// Paths computed from positions that agree within their tolerance agree as well.
     fn should_rollback(confirmed: &Self, predicted: &Self) -> bool {
         match (confirmed, predicted) {
-            (Self::Free, Self::Free) => false,
+            (Self::Free, Self::Free) | (Self::Asleep, Self::Asleep) => false,
+            (Self::Waking(a), Self::Waking(b)) => a != b,
             (Self::Climb(a), Self::Climb(b)) => {
                 a.ticks != b.ticks
                     || a.from.distance_squared(b.from) > Position::TOLERANCE * Position::TOLERANCE

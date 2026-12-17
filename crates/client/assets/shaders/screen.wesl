@@ -1,6 +1,6 @@
 // The pictures put on screen like a PS2 on a TV (see screen.rs): the world through the colour filter, the
 // interface over it, stretched smoothly, optionally through a composite video signal. In game, the world loses its
-// colors when the player dies, and flushes red when it's hurt.
+// colors when the player dies, flushes red when it's hurt, and is black while its eyes are shut.
 
 import bevy_ui_render::ui_vertex_output::UiVertexOutput;
 
@@ -11,6 +11,7 @@ struct Screen {
     show_world: u32,
     death: f32,
     hurt: f32,
+    dark: f32,
 }
 
 @group(1) @binding(0) var<uniform> screen: Screen;
@@ -42,6 +43,8 @@ fn frame(uv: vec2<f32>, dx: f32) -> vec3<f32> {
         // Hurt: red at the edges first, as if the eyes went red.
         let edge = clamp(length(uv - vec2<f32>(0.5)) * 1.6, 0.0, 1.0);
         filtered = mix(filtered, vec3<f32>(0.75, 0.05, 0.03), screen.hurt * (0.25 + 0.5 * edge));
+        // Eyes shut: black.
+        filtered *= 1.0 - screen.dark;
         world = decode(filtered);
     }
     // The interface was drawn over a transparent picture: its colors are premultiplied.

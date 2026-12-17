@@ -8,9 +8,9 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
 - `crates/shared` (`sukid_shared`): everything both sides must agree on: protocol, movement
   rules (`player::step`, with `jump`, `slide` and `climb`), props, items (guns, rounds, reloads),
   inventory, supplies (`pickups`), explosions, creatures (`npc`), ragdoll skeletons, doors, glass,
-  vehicles, trains (`train`, the car's layout in `trains/`), the map (`map`, files in `maps/`) and
-  its `arena`, the fixtures' layouts and parts (`fixtures/`), the metro's tunnel modules
-  (`city/tunnel`, files in `tunnels/`), auth wire format, constants.
+  vehicles, trains (`train`, the car's layout in `trains/`, their `decorations`), the map (`map`,
+  files in `maps/`) and its `arena`, the fixtures' layouts and parts (`fixtures/`), the metro's
+  tunnel modules (`city/tunnel`, files in `tunnels/`), auth wire format, constants.
 - `crates/server` (`sukid_server`): headless authoritative server. Library + small `main.rs`.
 - `crates/client` (`sukid_client`): game client (menus, rendering, audio, HUD). Library + small
   `main.rs`. `ClientNetworkPlugin` runs headless, which the end-to-end test uses.
@@ -138,24 +138,31 @@ README).
   `tunnel::car`'s room, and the file is part of `PROTOCOL_ID`). Nothing of a car is baked into the
   city: it is an obstacle of movement (`blocking_cars`) for players and creatures, a kinematic body
   for props, and stops shots in `combat.rs`; anything that collides with the world must meet it
-  too. Its doors (`CarDoors`) are the server's, used with the pick-up press, and only open on a
-  train standing still, which only moves with every door shut. A map stands trains with
+  too. Its doors (`CarDoors`) are the server's, used with the pick-up press, open or shut while it
+  stands or moves, and it moves with them open. A map stands trains with
   `Element::Train`, snapped to the nearest rail. A train's motion is the server's
   (`train/motion.rs`): players pull it by hand, grabbing a car as they grab a prop (`grabs.rs`
   starts the grab, `trains.rs` pulls); stations' platform middles are `Arena::stops`. Every player
 wakes in a one-car train of its own (`trains::wake_in_trains`), placed clear of other trains and
-of spawn points, comes back in after a death (`OwnTrain`), taken away when it leaves; its id counts
+of spawn points, asleep on its floor (`Traversal::Asleep`, then `Waking` once the server sees it
+stand: `trains::get_up`), comes back in after a death (`OwnTrain`), getting up, taken away when
+it leaves; its id counts
 down from `u16::MAX`, the map's up from 0. A newcomer's train arrives to couple to the players'
 block (`trains::arrival`); coupled trains run as one `Block`, their cars keeping their names
 (passengers know them by them). A car's end doors (`CarDoors::ends`) are open only onto a car
-coupled there, so nobody steps out of a moving train; a player crossing a gangway rides the next
-car at once (`player::move_players`).
+coupled there, so nobody walks out of a train's ends; a player crossing a gangway rides the next
+car at once (`player::move_players`). An engine is a prop (`PropKind::Engine`, one on every
+station's platform): set on a car's mount, the server holds it there (`trains::seat_engines`) and
+it drives the block as its `Lever` says (`motion::driven`); grabbed, it comes off.
 - **Players move in their frame.** `FramePosition` (the car ridden and the feet in it, or the world)
   is what the owner predicts and rollbacks compare, and what players are drawn from; `Position`
   stays in the world for every other rule and never triggers a rollback. Anything on the server
   that moves a player into another frame (a respawn) writes `FramePosition` too; writing
   `Position` alone is enough on foot. A passenger's input direction is in its car's frame, its aim
-  in the world.
+  in the world. A car carries whoever is in it or on it, its roof included (`train::carries`);
+  getting off, a player keeps the car's speed as its `Momentum` (predicted: kept in the air, worn
+  down on the ground, stopped by walls, what it `struck` hurting it in `combat.rs`), and one on a
+  roof or in a doorway where the world has no room for it (a tunnel's mouth) is knocked off.
 - **Doors** are server entities (`server/doors.rs`) indexed by the arena's doorways; they're
   obstacles of every body's movement (players and creatures) and stop shots. Using one is the
   pick-up press (`doors::used`; nearest of an item and a door wins). Locked doors never swing; a
@@ -168,6 +175,9 @@ car at once (`player::move_players`).
 - **Underground needs a raised ground.** Nothing is below y = 0: Kedrovy stands on a 3.5 m datum
   and digs its shelter and pits below it, every dug slope hidden under a floor or in solid earth
   (see the garages' and the tunnel's docstrings for what the terrain under them must be).
+- **Players are smaller than their model** (`player::SIZE`): what is measured on the character
+  (the ragdoll's parts, the camera's sphere, the hand) is scaled by it, and the model is drawn at
+  that scale (players, zombies, bodies); speeds, jumps and climbs are not.
 - **Bodies stop at ceilings** (`Arena::ceiling`), and a crouching or sliding player stays down
   where a standing body has no room (`player::has_room`). Clips stop bodies only.
 - New replicated state: component in `shared/src/protocol.rs`, registered with `replicate` (and
@@ -299,4 +309,6 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   low-poly script).
 - `tools/blender/traversal_clips.py`: adds the slide and climb clips to the character (run it after
   the crouch script).
+- `tools/blender/wake_clips.py`: adds the get-up clip to the character (run it after the traversal
+  script, whose helpers it imports).
 - `crates/server/Dockerfile`: packages a prebuilt `server` binary (CI passes it as the context).

@@ -16,6 +16,9 @@
 //! between their pivots, turned from the rear one to the front one. The server moves trains along
 //! the track (see [`motion`]).
 //!
+//! An engine set on a car's mount drives its train ([`Lever`]): it stays a prop, which the server
+//! holds there, so players drag it in and out as they drag any other.
+//!
 //! A player in a car moves in its frame (see [`crate::protocol::FramePosition`]): where it stands there
 //! is what its client predicts, which a moving car never changes. Its doors only open at a stop,
 //! so players only step in or out of a car standing still.
@@ -34,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
 use crate::arena::Arena;
-use crate::city::tunnel::car;
+use crate::city::tunnel::{PLATFORM_EDGE, PLATFORM_HEIGHT, Stretch, car, right_of};
 use crate::obstacles::Obstacle;
 use crate::player;
 
@@ -59,11 +62,13 @@ pub struct Car {
 
 /// Where a car is: the frame its layout is placed by. Its origin is on the rail tops under its
 /// middle; its front is along its yaw (as [`crate::city::tunnel::heading`] turns), its right side
-/// to its right.
+/// to its right. And how fast it goes, which who steps on or off it takes off or keeps.
 #[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Reflect)]
 pub struct CarPlace {
     pub position: Vec3,
     pub yaw: f32,
+    /// Its speed along its front, in meters per second: negative going backwards.
+    pub speed: f32,
 }
 
 impl Ease for CarPlace {
@@ -74,6 +79,7 @@ impl Ease for CarPlace {
         FunctionCurve::new(Interval::EVERYWHERE, move |t| Self {
             position: start.position.lerp(end.position, t),
             yaw: start.yaw + turn * t,
+            speed: start.speed.lerp(end.speed, t),
         })
     }
 }
@@ -81,6 +87,12 @@ impl Ease for CarPlace {
 impl CarPlace {
     pub fn rotation(&self) -> Quat {
         Quat::from_rotation_y(self.yaw)
+    }
+
+    /// Its velocity on the ground plane: what a body on it moves at in the world, besides its own
+    /// steps.
+    pub fn velocity(&self) -> Vec2 {
+        (self.rotation() * Vec3::X * self.speed).xz()
     }
 
     /// A point of the car's frame, in the world.
@@ -124,9 +136,23 @@ pub fn inside(local: Vec3) -> bool {
         })
 }
 
-/// The world as a player in a car sees it, in the car's frame: nothing but the car's own
-/// obstacles, the ground far below its floor. Only the car stops who is in it: what is around it
-/// is out of reach, as its doors only open at a stop.
+/// How far over a car's roof a body's feet still ride it, in meters: past the top of a jump.
+const OVER_ROOF: f32 = 2.0;
+
+/// Whether a body with its feet at `feet`, a point of a car's frame, rides the car: in it (its
+/// middle, see [`inside`]), or over it from its floor up, past a jump over its roof: on its roof,
+/// in a doorway.
+pub fn carries(feet: Vec3) -> bool {
+    let half = Vec2::new(car::LENGTH, car::WIDTH) / 2.0;
+    inside(feet + Vec3::Y * 0.5)
+        || (feet.xz().abs().cmple(half).all()
+            && (car::FLOOR - 0.01..=car::HEIGHT + OVER_ROOF).contains(&feet.y))
+}
+
+/// The world as a player on a car sees it, in the car's frame: nothing but the car's own
+/// obstacles, the ground far below its floor. Only the car stops who is in it; who is outside it
+/// (on its roof, in a doorway) is knocked off by what has no room for it (see
+/// `player::move_players`).
 pub fn interior() -> &'static Arena {
     static INTERIOR: LazyLock<Arena> =
         LazyLock::new(|| Arena::new(&crate::map::Map::empty(Vec2::splat(car::LENGTH))));
@@ -325,6 +351,73 @@ pub fn used_side(
         .filter(|&(_, distance)| solids.is_none_or(|solid| distance <= solid + USE_MARGIN))
         .filter(|&(_, distance)| prop.is_none_or(|prop| distance < prop))
         .min_by(|(_, a), (_, b)| a.total_cmp(b))
+}
+
+/// The lever of the engine on a car's mount: reverse (-1), stop (0), slow (1) or full ahead (2), a
+/// notch at a time. An engine without one stands at stop.
+#[derive(
+    Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect,
+)]
+pub struct Lever(pub i8);
+
+impl Lever {
+    /// The lever a notch towards the car's front if `ahead`, else towards its rear.
+    pub fn moved(self, ahead: bool) -> Self {
+        Self((self.0 + if ahead { 1 } else { -1 }).clamp(-1, 2))
+    }
+
+    /// How fast it drives the car, in meters per second, towards its front if positive.
+    pub fn speed(self) -> f32 {
+        match self.0 {
+            2.. => motion::FULL_SPEED,
+            1 => motion::SLOW_SPEED,
+            0 => 0.0,
+            _ => -motion::SLOW_SPEED,
+        }
+    }
+}
+
+/// Where an engine sits on a car's mount, in the car's frame: its middle, on the floor.
+pub fn engine_seat() -> Option<Vec3> {
+    let mount = layout()
+        .mounts
+        .iter()
+        .find(|m| m.kind == MountKind::Engine)?;
+    let height = crate::props::PropKind::Engine.definition().shape.size().y;
+    Some(mount.center + Vec3::Y * height / 2.0)
+}
+
+/// Whether an engine whose middle is at `point` is on the mount of the car at `place`: within the
+/// room the mount gives, where the car takes it.
+pub fn on_engine_mount(place: &CarPlace, point: Vec3) -> bool {
+    let local = place.to_local(point);
+    layout()
+        .mounts
+        .iter()
+        .filter(|mount| mount.kind == MountKind::Engine)
+        .any(|mount| {
+            let low = mount.center - mount.size * Vec3::new(0.5, 0.0, 0.5);
+            local.cmpge(low).all() && local.cmple(low + mount.size).all()
+        })
+}
+
+/// Where a prop of `kind` waits on the platform of the station whose middle is `stop`, `along`
+/// meters from it along the track: on the platform, beside the track (on its right, where a
+/// station has its platform), in its middle, clear of who steps into a train and of what stands by
+/// its back wall, turned along it. With its turn.
+pub fn on_platform(
+    rails: &[Stretch],
+    stop: rail::RailPlace,
+    along: f32,
+    kind: crate::props::PropKind,
+) -> Option<(Vec3, Quat)> {
+    let place = rail::reached(rails, stop, along)?;
+    let yaw = rails.get(place.stretch)?.yaw_at(place.along);
+    let height = kind.definition().shape.size().y;
+    let at = rail::point(rails, place)
+        + right_of(yaw) * (PLATFORM_EDGE + 2.4)
+        + Vec3::Y * (PLATFORM_HEIGHT + height / 2.0);
+    Some((at, Quat::from_rotation_y(yaw)))
 }
 
 /// The collider of a whole car, its leaves as open as `doors` says, in its own frame: what the

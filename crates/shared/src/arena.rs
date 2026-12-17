@@ -24,8 +24,13 @@ use bevy::math::{Quat, Vec2, Vec3, Vec3Swizzles};
 const OBSTACLE_HEIGHT: f32 = 6.0;
 
 /// How far below an obstacle's top a player still gets onto it, in meters: enough to walk up a
-/// curb or land after more than a tick of falling at full speed, too little to climb anything.
+/// curb or land after more than a tick of falling at full speed, too little to climb anything. And
+/// onto the steepest stairs' slope (`arch.stairs`: Kedrovy's emergency stair starts 0.257 m up).
 const STEP_UP: f32 = 0.25;
+/// How far a running player goes in a tick, in meters: onto a slope, it also gets as high as the
+/// slope rises over that, which the slope's foot stood in for a stair's first steps (the steepest
+/// flights' start a step up, see `arch.stairs`).
+const STRIDE: f32 = player::RUN_SPEED / crate::config::TICK_RATE_HZ as f32;
 
 /// How high the obstacles standing on the ground stop props, in meters: higher than anyone throws
 /// one, as it would be lost on top.
@@ -186,7 +191,7 @@ impl Obstacle {
 
     /// Whether feet at `y` over `p` are high enough to stand on it rather than bump into it.
     fn is_below(&self, p: Vec2, y: f32) -> bool {
-        y > self.top_at(p) - STEP_UP
+        y > self.top_at(p) - STEP_UP - self.gradient.length() * STRIDE
     }
 
     /// Whether a body `height` tall with its feet at `y` over `p` bumps into it.

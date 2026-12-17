@@ -7,8 +7,10 @@ use crate::arena::town_square;
 mod ceilings;
 mod climbs;
 mod jumps;
+mod momentum;
 mod obstacles;
 mod slides;
+mod waking;
 mod walking;
 
 const DT: f32 = 1.0 / 64.0;
