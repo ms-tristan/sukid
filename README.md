@@ -89,8 +89,10 @@ cats and zombies live in the city.
   see: looking down shows its chest, arms, legs and feet, playing the same clips. It moves on a
   small sphere around the head (forward over the chest when looking down), so it never enters the
   body, and the head is hidden in its own view only. *Settings → Gameplay → Head bob* steadies it.
-- **Animated character.** Idle, walk, run, jump, crouch, slide, climb and get-up clips, with
-  footsteps where the feet land, shown 1.44 m tall (`player::SIZE`, 0.8 of the model, so that the
+- **Animated robots.** Players are robots of rigid parts (their plates in each player's color) on
+  the human character's skeleton, which zombies keep. Idle, walk, run, jump, crouch, slide, climb
+  and get-up clips, with footsteps where the feet land, sounding of what they land on (a car's
+  steel, snow, loose ground, concrete), shown 1.44 m tall (`player::SIZE`, 0.8 of the model, so that the
   trains and the city feel roomy; zombies too); items sit in the hand, and the arm aims, raises, swings and reaches over the
   clips. Guns are held in both hands, and reloaded by the other one; aimed, they come up to the eyes,
   just under the crosshair. Players' heads look up and down where they look.
@@ -490,7 +492,9 @@ random places, `trains::free_place`). The newcomer sleeps on its car's floor, se
 going nowhere whatever it presses (`Traversal::Asleep`), until the car stands still, which the
 server alone knows (`trains::get_up`); then it gets up, 2.5 s in which it doesn't move either
 (`Traversal::Waking`), playing the get-up clip everyone sees, as the world comes out of the black,
-then out of the grey, and the car creaks. A braking arrival squeals and
+then out of the grey, and the car creaks. A car rolls louder and higher the faster it goes, its
+wheels clacking over each joint of the rails, an engine whose lever is set hums, and side doors
+hiss open and slide shut. A braking arrival squeals and
 throws sparks under its wheels (a client sees it by how fast the car goes, faster than hands push
 one), and two cars coupling clank, throw sparks and shake the camera of whoever stands near (a
 client sees it by a car's front end door opening). A player who dies comes back in it, if it still stands, getting up from its floor;
@@ -602,14 +606,20 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   surfaces facing up in the open (what's under a roof is marked in the baked alpha), slowly settling and melting (`SkyClock::cover`), or staying for good on a map
   that keeps its snow, like Kedrovy's winter night.
 - **Textures** are small, tiling and limited to 256 colors, filtered bilinearly with the nearest mip
-  level. The city's are projected on its surfaces by position, so its models need no UVs.
-- **Models** are low-poly: about 2,500 triangles for the character, which zombies wear in rags.
+  level. The city's are projected on its surfaces by position, so its models need no UVs. The
+  main surfaces (concrete, tiles, bricks, plaster, stone, asphalt, planks, cobbles, roofs, iron,
+  rust, earth) are public-domain photographs (`tools/textures/sources/`), shrunk and graded to the
+  colour of the drawn texture each replaces, so that the materials tinting them keep their look.
+- **Models** are low-poly: about 2,500 triangles for the character, which zombies wear in rags,
+  and a few hundred for the players' robot (`tools/blender/robot.py`).
   Cats and pigeons are a few hundred triangles of simple shapes, cut along their skeleton: code
   poses the parts (walk, trot, sit, nap, peck, flap), and their ragdoll is made of the same parts.
 - **Petting** is the "pet the cat" meme: at each pat, a cartoon hand (a sprite) comes down on the
   cat's head, which squashes and widens under it over the GIF's ten 20 ms frames.
 - **Sound** is 22 kHz, passed through the console's 4-bit ADPCM compression, with a touch of street
-  reverb on the world's sounds; footsteps play where the feet land in the walk and run clips; other players' sounds are panned from where they are, and the
+  reverb on the world's sounds. The world's main sounds (shots, blasts, impacts, glass, doors,
+  zombies, steps, the trains) are public-domain recordings (`tools/sounds/sources/`), given that
+  grain by the same script that synthesizes the rest; footsteps play where the feet land in the walk and run clips; other players' sounds are panned from where they are, and the
   map's ambience loops in the background (the town's, or the taiga's wind, a dog and a far
   locomotive on a map that keeps its snow), with the rain's and the snow's wind as loud as it rains
   or snows. Down a tunnel these fade for the tunnels' own (the bore's deep tone, cables humming,
@@ -623,8 +633,7 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
 - **Gunfire and explosions.** Effects of the time, in `game/effects.rs`: sprites turned to the
   camera that fade in steps (muzzle flashes, smoke out of the barrel, fire, sparks), a pale trail
   racing from the muzzle to what was hit, a puff of dust there, debris and a scorch mark. Guns are
-  synthesized like the rest: the crack, the blast and the slapback of the street; a blast shakes
-  the camera.
+  recorded shots with the slapback of the street; a blast shakes the camera.
 - **Interface in game.** The ammunition counter bounces when a shot or a reload changes it, blinks
   red when the gun is empty, and counts picked-up rounds into the total; the list of players is a
   framed panel like the menus'.
@@ -635,7 +644,9 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   played from the speaker's mouth with the street's reverb, like the world's sounds, and the
   speaker's head bobs with it: players see who talks, without an icon.
 
-Every asset is generated by a script, so it can be regenerated or replaced:
+Every asset is generated by a script, so it can be regenerated or replaced (the sounds and
+textures from the public-domain recordings and photographs under `tools/`, credited in their
+`SOURCES.md`):
 
 ```sh
 python3 tools/generate_textures.py   # assets/textures/*.png
@@ -652,6 +663,8 @@ blender -b --factory-startup --python tools/blender/traversal_clips.py -- \
 # Then its get-up clip, the same way:
 blender -b --factory-startup --python tools/blender/wake_clips.py -- \
     crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
+# Then the players' robot, on its skeleton:
+blender -b --factory-startup --python tools/blender/robot.py
 # The fixtures (buildings, street furniture, trees) and the doors' leaves, all or some of them:
 blender -b --factory-startup --python tools/blender/fixtures/build.py -- panel_block garages
 # A map as players see it, from places listed in a file, without playing it:
@@ -1037,13 +1050,16 @@ crates/
     │                 (microphone, playback)
     └── assets/
         ├── textures/   world textures, fur and feathers, the petting hand, blood, smoke, flashes,
-        │               scorch marks, generated by tools/generate_textures.py
-        ├── sounds/     WAV sounds and ambience, generated by tools/generate_sounds.py
-        │               (`tunnel/`: the world's sounds as heard down a tunnel)
+        │               scorch marks, generated by tools/generate_textures.py (from the photos
+        │               of tools/textures/sources/ for the main surfaces)
+        ├── sounds/     WAV sounds and ambience, generated by tools/generate_sounds.py (from the
+        │               recordings of tools/sounds/sources/ for most of the world's), `tunnel/`
+        │               the world's sounds as heard down a tunnel
         ├── models/     glTF models (the character is lightened by tools/blender/lowpoly_character.py,
         │               its crouching clips made by tools/blender/crouch_clips.py, its slide and
         │               climb clips by tools/blender/traversal_clips.py, its get-up clip by
-        │               tools/blender/wake_clips.py)
+        │               tools/blender/wake_clips.py; the players' robot, on its skeleton, by
+        │               tools/blender/robot.py)
         ├── shaders/    the world's material (retro.wesl) and the screen pass (screen.wesl)
         └── fonts/      the interface's fonts (SIL Open Font License, see the OFL files), and the
                         gamepad symbols, made by tools/generate_button_font.py

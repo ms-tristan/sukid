@@ -2,8 +2,10 @@
 """Generates the world's textures into crates/client/assets/textures/.
 
 They imitate the textures of PS2-era games: small (128 or 256 px), seamlessly tiling, with at most
-256 colors each (the console stored most textures as 8-bit palettes). They're drawn from scratch
-(noise, cells, courses of blocks), so they're original and free of any licence. The output is
+256 colors each (the console stored most textures as 8-bit palettes). Most are drawn from scratch
+(noise, cells, courses of blocks); the world's main surfaces are photographs instead
+(`tools/textures/sources/`, public domain: see its SOURCES.md), graded to the colour their drawn
+version had, so that the materials tinting them keep their look. The output is
 deterministic: running this again produces the same files. Only the Python standard library is
 needed:
 
@@ -20,6 +22,7 @@ import zlib
 from pathlib import Path
 
 OUTPUT = Path(__file__).resolve().parent.parent / "crates" / "client" / "assets" / "textures"
+SOURCES = Path(__file__).resolve().parent / "textures" / "sources"
 PALETTE_SIZE = 256
 
 
@@ -637,20 +640,83 @@ def curtain(u, v):
     return (tone, tone * 0.96, tone * 0.9)
 
 
+# --- Photographs ---------------------------------------------------------------------------------
+
+
+def read_png(path):
+    """The pixels of an 8-bit RGB PNG, not interlaced (how the sources are saved), from 0 to 1."""
+    data = path.read_bytes()
+    at, idat = 8, b""
+    while at < len(data):
+        length, kind = struct.unpack(">I4s", data[at:at + 8])
+        body = data[at + 8:at + 8 + length]
+        if kind == b"IHDR":
+            width, height, depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", body)
+            assert (depth, color_type, interlace) == (8, 2, 0), path
+        elif kind == b"IDAT":
+            idat += body
+        at += 12 + length
+    raw, stride, rows, previous = zlib.decompress(idat), width * 3, [], bytearray(width * 3)
+    for y in range(height):
+        kind, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for x in range(stride):
+            a = line[x - 3] if x >= 3 else 0
+            b = previous[x]
+            c = previous[x - 3] if x >= 3 else 0
+            if kind == 1:
+                line[x] = (line[x] + a) & 255
+            elif kind == 2:
+                line[x] = (line[x] + b) & 255
+            elif kind == 3:
+                line[x] = (line[x] + (a + b) // 2) & 255
+            elif kind == 4:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                line[x] = (line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        rows.append(line)
+        previous = line
+    return width, height, [[tuple(row[x * 3 + k] / 255 for k in range(3)) for x in range(width)] for row in rows]
+
+
+def photo(name, drawn, saturation=0.5, contrast=1.0):
+    """A photograph of `sources/` with the mean colour of the `drawn` texture it replaces: its light
+    and shade (`contrast` times as strong) on that colour, and `saturation` of its own hues, so
+    that a texture tinted by a material is still as light and as neutral as the material expects."""
+    width, height, pixels = read_png(SOURCES / f"{name}.png")
+    luma = lambda c: 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+    flat = [c for row in pixels for c in row]
+    mean_luma = sum(map(luma, flat)) / len(flat)
+    hue = [tuple(k / max(luma(c), 1e-3) for k in c) for c in flat]
+    mean_hue = [sum(h[k] for h in hue) / len(hue) for k in range(3)]
+    target = [0.0, 0.0, 0.0]
+    for y in range(height):
+        for x in range(width):
+            color = drawn((x + 0.5) / width, (y + 0.5) / height)
+            for k in range(3):
+                target[k] += color[k] / (width * height)
+
+    def shade(u, v):
+        i = min(int(v * height), height - 1) * width + min(int(u * width), width - 1)
+        light = (max(luma(flat[i]), 1e-3) / mean_luma) ** contrast
+        return tuple(target[k] * light * (hue[i][k] / mean_hue[k]) ** saturation for k in range(3))
+
+    return shade
+
+
 TEXTURES = [
-    ("stone", stone, 128, 128),
-    ("plaster", plaster, 128, 128),
+    ("stone", photo("stone", stone, saturation=0.4), 128, 128),
+    ("plaster", photo("plaster", plaster, saturation=0.3, contrast=1.8), 128, 128),
     ("wood", wood, 128, 128),
-    ("planks", planks, 128, 128),
-    ("slate", slate, 128, 128),
-    ("tile", tile, 128, 128),
-    ("cobbles", cobbles, 128, 128),
-    ("flagstones", flagstones, 128, 128),
+    ("planks", photo("planks", planks, saturation=0.5), 128, 128),
+    ("slate", photo("slate", slate, saturation=0.4), 128, 128),
+    ("tile", photo("tile", tile, saturation=0.8), 128, 128),
+    ("cobbles", photo("cobbles", cobbles, saturation=0.4), 128, 128),
+    ("flagstones", photo("flagstones", flagstones, saturation=0.3), 128, 128),
     ("foliage", foliage, 128, 128),
-    ("dirt", dirt, 128, 128),
-    ("sand", sand, 128, 128),
+    ("dirt", photo("dirt", dirt, saturation=0.7), 128, 128),
+    ("sand", photo("sand", sand, saturation=0.6), 128, 128),
     ("bark", bark, 64, 64),
-    ("iron", iron, 64, 64),
+    ("iron", photo("iron", iron, saturation=0.4), 64, 64),
     ("canvas", canvas, 64, 64),
     ("window", window, 64, 64),
     ("water", water, 128, 128),
@@ -665,19 +731,19 @@ TEXTURES = [
     ("smoke", smoke, 64, 64),
     ("flash", flash, 64, 64),
     ("scorch", scorch, 64, 64),
-    ("concrete", concrete, 128, 128),
-    ("bricks", bricks, 128, 128),
+    ("concrete", photo("concrete", concrete, saturation=0.3, contrast=0.55), 128, 128),
+    ("bricks", photo("bricks", bricks, saturation=0.25), 128, 128),
     ("snow", snow, 128, 128),
-    ("asphalt", asphalt, 128, 128),
+    ("asphalt", photo("asphalt", asphalt, saturation=0.3, contrast=1.8), 128, 128),
     ("paint", paint, 128, 128),
-    ("rust", rust, 64, 64),
+    ("rust", photo("rust", rust, saturation=0.8), 64, 64),
     ("corrugated", corrugated, 64, 64),
     ("linoleum", linoleum, 128, 128),
     ("parquet", parquet, 128, 128),
     ("wallpaper", wallpaper, 128, 128),
     ("wallpaper_alt", wallpaper_alt, 128, 128),
     ("carpet", carpet, 128, 128),
-    ("small_tiles", small_tiles, 128, 128),
+    ("small_tiles", photo("small_tiles", small_tiles, saturation=0.15, contrast=0.45), 128, 128),
     ("fabric", fabric, 64, 64),
     ("coal", coal, 64, 64),
     ("needles", needles, 64, 64),

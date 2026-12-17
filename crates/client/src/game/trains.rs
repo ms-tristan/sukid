@@ -147,7 +147,10 @@ pub(super) fn plugin(app: &mut App) {
             prepare_models,
             dress,
             // Effects need the map; the editor's scene shakes no camera.
-            (hear_doors, brake, start_rolling, roll, hum_engines).run_if(resource_exists::<Arena>),
+            (hear_doors, brake).run_if(resource_exists::<Arena>),
+            // Only the game plays loops: an editor's scene has no sound settings.
+            (start_rolling, roll, hum_engines)
+                .run_if(resource_exists::<Arena>.and_then(resource_exists::<Settings>)),
             carry_lamps,
             carry_coronas,
             turn_with_car,
