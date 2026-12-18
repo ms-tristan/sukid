@@ -23,6 +23,7 @@ use bevy::audio::{SpatialScale, Volume};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use core::time::Duration;
+use sukid_shared::arena::Arena;
 use sukid_shared::city::AmbientSound;
 use sukid_shared::map::Map;
 use sukid_shared::sky::MapSky;
@@ -47,6 +48,8 @@ const RAIN: &str = "sounds/rain.wav";
 /// A car's wheels rolling, and an engine's hum: loops the trains play as they go.
 pub(crate) const TRAIN_ROLLING: &str = "sounds/train_rolling.wav";
 pub(crate) const TRAIN_MOTOR: &str = "sounds/train_motor.wav";
+/// A prop dragged over the ground: a loop whose volume and pitch follow how fast it slides.
+pub(crate) const PROP_SCRAPE: &str = "sounds/prop_scrape.wav";
 const WIND: &str = "sounds/wind.wav";
 
 /// What loops in the background of a map: the town's, or a winter night in the taiga where the
@@ -564,17 +567,28 @@ fn update_ambience_volume(
     }
 }
 
+/// How much of a sound carries through the ground, from the street to the tunnels or back.
+const THROUGH_THE_GROUND: f32 = 0.06;
+
 fn play_sound(
     request: On<PlaySound>,
     library: Res<SoundLibrary>,
     settings: Res<Settings>,
     depth: Res<Depth>,
+    arena: Option<Res<Arena>>,
     global_volume: Res<GlobalVolume>,
     playing: Query<(), With<SoundEffectPlayback>>,
     time: Res<Time<Real>>,
     mut commands: Commands,
 ) {
-    let volume = request.volume * request.effect.category().volume(&settings.audio);
+    // Through the ground, between the street and the tunnels, hardly anything carries.
+    let below = depth.0 > 0.5;
+    let across = request
+        .position
+        .zip(arena)
+        .is_some_and(|(at, arena)| arena.is_underground(at) != below);
+    let through = if across { THROUGH_THE_GROUND } else { 1.0 };
+    let volume = request.volume * request.effect.category().volume(&settings.audio) * through;
     let audible = volume > 0.0 && global_volume.volume.to_linear() > 0.0;
     if !audible || playing.count() >= MAX_CONCURRENT_SOUNDS {
         return;
@@ -671,7 +685,14 @@ mod tests {
         for path in paths.iter().chain(&tunnel).map(String::as_str).chain(
             AMBIENCES
                 .into_iter()
-                .chain([UNDERGROUND, RAIN, WIND, TRAIN_ROLLING, TRAIN_MOTOR])
+                .chain([
+                    UNDERGROUND,
+                    RAIN,
+                    WIND,
+                    TRAIN_ROLLING,
+                    TRAIN_MOTOR,
+                    PROP_SCRAPE,
+                ])
                 .chain(places),
         ) {
             let path = assets.join(path);

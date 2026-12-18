@@ -669,10 +669,14 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   surfaces facing up in the open (what's under a roof is marked in the baked alpha), slowly settling and melting (`SkyClock::cover`), or staying for good on a map
   that keeps its snow, like Kedrovy's winter night.
 - **Textures** are small, tiling and limited to 256 colors, filtered bilinearly with the nearest mip
-  level. The city's are projected on its surfaces by position, so its models need no UVs. The
-  main surfaces (concrete, tiles, bricks, plaster, stone, asphalt, planks, cobbles, roofs, iron,
-  rust, earth) are public-domain photographs (`tools/textures/sources/`), shrunk and graded to the
-  colour of the drawn texture each replaces, so that the materials tinting them keep their look.
+  level. The city's are projected on its surfaces by position, so its models need no UVs. Every
+  surface a material covers (concrete, tiles, bricks, plaster, stone, asphalt, planks, wood,
+  painted and corrugated metal, the train's paint and linoleum, fabrics, wallpapers, carpet,
+  snow, bark, leaves, earth, Kedrovy's ground) is a public-domain photograph
+  (`tools/textures/sources/`), shrunk and graded to the colour of the drawn texture each replaces,
+  so that the materials tinting them keep their look. Only what has no such photograph is drawn:
+  water and rapids, clouds, fur, feathers, the lit windows, and the effects' sprites (glow,
+  shadow, smoke, flash, blood, scorch, the hand).
 - **Models** are low-poly: about 2,500 triangles for the character, which zombies wear in rags,
   and a few hundred for the players' robot (`tools/blender/robot.py`).
   Cats and pigeons are a few hundred triangles of simple shapes, cut along their skeleton: code
@@ -689,8 +693,10 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   drips, steel groaning, a train far off), and the world's sounds play from their variant in
   `sounds/tunnel/`, through a tunnel's longer, darker reverb (voices echo more too); places that make a sound of their own (a
   transformer, a boiler house, a radio, dripping water, a tunnel's draught, a fire) loop it where
-  they are, louder the closer one stands. Doors creak open, shut, and rattle when locked. Props knock, clank or thud when they hit something:
-  the client hears it from how they move (`game/impact_sounds.rs`), the server sends nothing more.
+  they are, louder the closer one stands. Between the street and the tunnels, through the ground,
+  hardly anything carries (`THROUGH_THE_GROUND`). Doors creak open, shut, and rattle when locked. Props knock, clank or thud when they hit something:
+  the client hears it from how they move (`game/impact_sounds.rs`), the server sends nothing more;
+  one grabbed and dragged over the ground scrapes on it, louder and higher the faster it slides.
   Creatures are heard the same way, from what they do: pigeons coo and clatter off, cats meow,
   hiss and purr under pats, zombies groan, drag their feet and snarl as they strike.
 - **Gunfire and explosions.** Effects of the time, in `game/effects.rs`: sprites turned to the

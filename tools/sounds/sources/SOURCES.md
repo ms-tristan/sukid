@@ -37,3 +37,4 @@ Add a recording only if its page says Creative Commons 0, and list it here.
 | `wood_thud.wav` | [Wooden Thud (Mono)](https://freesound.org/people/Breviceps/sounds/449955/) | Breviceps | 0 s, 0.5 s |
 | `punch.wav` | [Face Punch, Body Impact, 4x](https://freesound.org/people/Kinoton/sounds/503277/) | Kinoton | 5.09 s, 0.6 s |
 | `door_creak.wav` | [Wooden door creaking](https://freesound.org/people/TheBuilder15/sounds/367052/) | TheBuilder15 | 0 s, 3.38 s |
+| `stone_drag.wav` | [stone_sliding.wav](https://freesound.org/people/Rooms_Boxes/sounds/424169/) | Rooms_Boxes | 42.0 s, 2.5 s |

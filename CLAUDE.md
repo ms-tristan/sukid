@@ -233,8 +233,9 @@ and sound" in the README.
 - **Colors and light come from `game/atmosphere.rs`.** Tune the sky, haze, sun, ambient, lamps
   and colour filter there, not in individual materials.
 - **Textures:** small (64 to 256 px), tiling, at most 256 colors, made by
-  `tools/generate_textures.py` (deterministic, standard library only; the main surfaces from
-  photographs, graded to their drawn version's colour) and loaded through `TextureLibrary`. The city's are projected by position: its models need no UVs.
+  `tools/generate_textures.py` (deterministic, standard library only; every material's surface
+  from a photograph, graded to its drawn version's colour; drawn only what has none: water,
+  clouds, fur, feathers, lit windows, effects' sprites) and loaded through `TextureLibrary`. The city's are projected by position: its models need no UVs.
 - **Models are low-poly:** about 2,500 triangles for a character, a few thousand for a building.
   Lighten heavy models with a script in `tools/blender/`, not by hand.
 - **The picture is 448 lines** (`screen.rs`), world and interface alike, stretched smoothly with

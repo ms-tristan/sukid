@@ -17,17 +17,38 @@ Add a photograph only if it is public domain, and list it here.
 | Source | Photograph | Author |
 |---|---|---|
 | `asphalt.png` | [Asphalt 01](https://polyhaven.com/a/asphalt_01) | Dario Barresi, Charlotte Baglioni |
+| `bark.png` | [Bark Brown 02](https://polyhaven.com/a/bark_brown_02) | Rob Tuytel |
+| `birch.png` | [Bark Platanus](https://polyhaven.com/a/bark_platanus) | Dimitrios Savva |
 | `bricks.png` | [Red Brick 03](https://polyhaven.com/a/red_brick_03) | Rob Tuytel |
+| `canvas.png` | [Denim Fabric](https://polyhaven.com/a/denim_fabric) | Rob Tuytel |
+| `carpet.png` | [Dirty Carpet](https://polyhaven.com/a/dirty_carpet) | Rohit Seervi |
+| `coal.png` | [Large Pebbles](https://polyhaven.com/a/large_pebbles) | Charlotte Baglioni |
 | `cobbles.png` | [Cobblestone Floor 08](https://polyhaven.com/a/cobblestone_floor_08) | Rob Tuytel |
 | `concrete.png` | [Concrete Floor 02](https://polyhaven.com/a/concrete_floor_02) | Rob Tuytel |
+| `corrugated.png` | [Corrugated Iron](https://polyhaven.com/a/corrugated_iron) | Jenelle van Heerden, Dimitrios Savva |
+| `curtain.png` | [Denim Fabric 03](https://polyhaven.com/a/denim_fabric_03) | colormass, Rico Cilliers |
 | `dirt.png` | [Rocks Ground 02](https://polyhaven.com/a/rocks_ground_02) | Rob Tuytel |
+| `fabric.png` | [Fabric Pattern 05](https://polyhaven.com/a/fabric_pattern_05) | Rob Tuytel |
 | `flagstones.png` | [Large Square Pattern 01](https://polyhaven.com/a/large_square_pattern_01) | Rob Tuytel |
+| `foliage.png` | [Forest Leaves 02](https://polyhaven.com/a/forest_leaves_02) | Rob Tuytel |
+| `forest_snow.png` | [Asphalt Snow](https://polyhaven.com/a/asphalt_snow) | eye-candy.xyz |
+| `ice.png` | [Snow Field Aerial](https://polyhaven.com/a/snow_field_aerial) | Rob Tuytel |
 | `iron.png` | [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) | Rob Tuytel |
+| `linoleum.png` | [Old Linoleum Flooring 01](https://polyhaven.com/a/old_linoleum_flooring_01) | Charlotte Baglioni |
+| `needles.png` | [Forest Floor](https://polyhaven.com/a/forest_floor) | eye-candy.xyz |
+| `packed_snow.png` | [Snow 04](https://polyhaven.com/a/snow_04) | Rob Tuytel |
+| `paint.png` | [Rusty Painted Metal](https://polyhaven.com/a/rusty_painted_metal) | Amal Kumar |
+| `parquet.png` | [Herringbone Parquet](https://polyhaven.com/a/herringbone_parquet) | Jenelle van Heerden, Sergej Majboroda |
 | `planks.png` | [Weathered Brown Planks](https://polyhaven.com/a/weathered_brown_planks) | Dimitrios Savva, Rico Cilliers |
 | `plaster.png` | [Plastered Wall](https://polyhaven.com/a/plastered_wall) | Amal Kumar |
 | `rust.png` | [Rusty Metal 04](https://polyhaven.com/a/rusty_metal_04) | Amal Kumar |
 | `sand.png` | [Coast Sand 01](https://polyhaven.com/a/coast_sand_01) | Rob Tuytel |
 | `slate.png` | [Roof Slates 03](https://polyhaven.com/a/roof_slates_03) | Rob Tuytel |
 | `small_tiles.png` | [Worn Tile Floor](https://polyhaven.com/a/worn_tile_floor) | Dimitrios Savva |
+| `snow.png` | [Snow 02](https://polyhaven.com/a/snow_02) | Rob Tuytel |
+| `snow_ground.png` | [Snow 03](https://polyhaven.com/a/snow_03) | Rob Tuytel |
 | `stone.png` | [Medieval Blocks 03](https://polyhaven.com/a/medieval_blocks_03) | Rob Tuytel |
 | `tile.png` | [Clay Roof Tiles 02](https://polyhaven.com/a/clay_roof_tiles_02) | Amal Kumar |
+| `wallpaper.png` | [Decrepit Wallpaper](https://polyhaven.com/a/decrepit_wallpaper) | Rob Tuytel |
+| `wallpaper_alt.png` | [Peeling Painted Wall](https://polyhaven.com/a/peeling_painted_wall) | Dimitrios Savva |
+| `wood.png` | [Fine Grained Wood](https://polyhaven.com/a/fine_grained_wood) | Rob Tuytel |

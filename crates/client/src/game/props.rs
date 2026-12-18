@@ -8,16 +8,15 @@ use super::blob_shadows::BlobShadow;
 use super::draw_distance::DrawDistance;
 use super::models::{ModelStyle, Models};
 use super::npcs::CreatureModels;
-use super::players::{Hand, PlayerVisuals};
 use super::vehicles::VehicleLook;
-use crate::AppState;
+use crate::audio::{PROP_SCRAPE, SPATIAL_SCALE, distance_volume, play_loop};
+use crate::settings::{AudioSettings, Settings};
+use bevy::audio::{SpatialScale, Volume};
 use bevy::prelude::*;
+use sukid_shared::arena::Arena;
 use sukid_shared::props::{Grabbed, PropKind, PropScale, PropShape};
-use sukid_shared::protocol::{Orientation, PlayerId, Position};
+use sukid_shared::protocol::{Orientation, Position};
 use sukid_shared::ragdoll::{BodyPart, Corpse, HumanPart, Remains};
-
-/// The line between a player and the prop it holds.
-const GRAB_COLOR: Color = Color::srgba(0.55, 0.85, 1.0, 0.45);
 
 /// Marks the props whose visuals were spawned.
 #[derive(Component)]
@@ -27,10 +26,15 @@ pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Models>();
     app.add_systems(Update, spawn_visuals);
     app.add_systems(
+        Update,
+        (start_scraping, scrape)
+            .chain()
+            .run_if(resource_exists::<Arena>.and_then(resource_exists::<Settings>)),
+    );
+    app.add_systems(
         PostUpdate,
         sync_transforms.in_set(PresentationSystems::SyncTransforms),
     );
-    app.add_systems(Update, draw_grabs.run_if(in_state(AppState::InGame)));
 }
 
 /// Gives props a model once their state is known (interpolated entities get their first state a
@@ -125,23 +129,88 @@ fn sync_transforms(
     }
 }
 
-/// Shows who holds what.
-fn draw_grabs(
-    props: Query<(&Grabbed, &Transform), With<PropVisuals>>,
-    players: Query<(&PlayerId, &Hand), With<PlayerVisuals>>,
-    hands: Query<&GlobalTransform>,
-    mut gizmos: Gizmos,
+/// The loop of a grabbed prop rubbing on the ground, a child of the prop: where the prop was last
+/// frame, and how fast it slides.
+#[derive(Component, Default)]
+struct Scraping {
+    last: Option<Vec3>,
+    speed: f32,
+}
+
+/// How fast a dragged prop slides at full volume, in meters per second.
+const SCRAPING_SPEED: f32 = 1.5;
+/// How far over the ground a prop's underside rubs on it still, in meters.
+const RUBBING: f32 = 0.12;
+/// How long the measured speed takes to follow the prop, in seconds.
+const SCRAPE_SMOOTHING: f32 = 0.12;
+
+/// A prop just grabbed gets its scraping loop, silent until it slides on the ground.
+fn start_scraping(
+    assets: Res<AssetServer>,
+    grabbed: Query<Entity, (Added<Grabbed>, With<PropKind>)>,
+    mut commands: Commands,
 ) {
-    for (grabbed, prop) in &props {
-        let holder = players.iter().find(|(id, _)| id.0 == grabbed.by);
-        if let Some((_, hand)) = holder
-            && let Ok(hand) = hands.get(hand.0)
-        {
-            gizmos.line(
-                hand.translation(),
-                prop.translation + prop.rotation * grabbed.grip,
-                GRAB_COLOR,
-            );
+    for prop in &grabbed {
+        commands.entity(prop).with_child((
+            Name::new("Scraping"),
+            Scraping::default(),
+            Transform::default(),
+            AudioPlayer::<AudioSource>(assets.load(PROP_SCRAPE)),
+            PlaybackSettings::LOOP
+                .with_volume(Volume::Linear(0.0))
+                .with_spatial(true)
+                .with_spatial_scale(SpatialScale::new(SPATIAL_SCALE)),
+        ));
+    }
+}
+
+/// A grabbed prop dragged over the ground scrapes on it, louder and higher the faster it goes;
+/// let go, it falls silent.
+#[allow(clippy::type_complexity)]
+fn scrape(
+    time: Res<Time>,
+    arena: Res<Arena>,
+    settings: Res<Settings>,
+    global: Res<GlobalVolume>,
+    listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
+    props: Query<(
+        &PropKind,
+        &Position,
+        &Orientation,
+        Option<&PropScale>,
+        Has<Grabbed>,
+    )>,
+    mut loops: Query<(Entity, &ChildOf, &mut Scraping, Option<&mut AudioSink>)>,
+    mut commands: Commands,
+) {
+    let dt = time.delta_secs();
+    for (entity, parent, mut scraping, sink) in &mut loops {
+        let Ok((kind, position, orientation, scale, held)) = props.get(parent.parent()) else {
+            continue;
+        };
+        if !held {
+            commands.entity(entity).despawn();
+            continue;
         }
+        let at = position.0;
+        if let Some(last) = scraping.last
+            && dt > 0.0
+        {
+            let slid = (at - last).xz().length() / dt;
+            scraping.speed += (slid - scraping.speed) * (1.0 - (-dt / SCRAPE_SMOOTHING).exp());
+        }
+        scraping.last = Some(at);
+        let (Some(listener), Some(mut sink)) = (listener.as_ref(), sink) else {
+            continue;
+        };
+        // Its underside, as it lies, on the ground under it.
+        let size = kind.definition().shape.size() * scale.map_or(1.0, |scale| scale.0);
+        let half = (Mat3::from_quat(orientation.0).abs() * size).y / 2.0;
+        let rubbing = at.y - half - arena.ground(at) < RUBBING;
+        let sliding = (scraping.speed / SCRAPING_SPEED).min(1.0);
+        let gain = global.volume.to_linear() * AudioSettings::gain(settings.audio.effects_volume);
+        let volume = gain * distance_volume(listener.translation(), at) * sliding;
+        let volume = if rubbing { volume } else { 0.0 };
+        play_loop(&mut sink, volume, 0.85 + 0.3 * sliding);
     }
 }

@@ -499,13 +499,16 @@ def main():
     write("train_coupling.wav", reverb(resampled(recorded("metal_slam"), 0.75), 0.25), peak=0.9)
     # A car's wheels over a joint of the rails; its side doors hissing open, then sliding shut on
     # their rubber; its wheels rolling and an engine's hum, as loops whose speed the game follows.
-    write("rail_clack.wav", reverb(faded(highpass(recorded("rail_clack"), 0.98), 0.0, 0.15), 0.1), peak=0.6)
+    write("rail_clack.wav", reverb(faded(highpass(recorded("rail_clack"), 0.98), 0.0, 0.15), 0.1), peak=0.85)
     write("train_door_open.wav", reverb(faded(recorded("train_doors")[: int(1.8 * SAMPLE_RATE)], 0.02, 0.5), 0.1), peak=0.45)
     write("train_door_close.wav", reverb(faded(recorded("train_doors"), 0.02, 0.2), 0.1), peak=0.5)
     rolling = recorded("train_rolling")
-    write_one("train_rolling.wav", seamless(rolling, len(rolling)), peak=0.5)
+    write_one("train_rolling.wav", seamless(rolling, len(rolling)), peak=0.8)
     motor = recorded("train_motor")
-    write_one("train_motor.wav", seamless(motor, len(motor), fade_seconds=0.4), peak=0.45)
+    write_one("train_motor.wav", seamless(motor, len(motor), fade_seconds=0.4), peak=0.7)
+    # A prop dragged over the ground, as a loop whose volume follows how fast it slides.
+    scrape = highpass(recorded("stone_drag"), 0.95)
+    write_one("prop_scrape.wav", seamless(scrape, len(scrape), fade_seconds=0.4), peak=0.6)
     write("rain.wav", rain(12.0), peak=0.5)
     write("wind.wav", wind(12.0), peak=0.4)
 
