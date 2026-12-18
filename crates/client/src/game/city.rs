@@ -1193,8 +1193,16 @@ impl Canvas for CityCanvas {
     fn terrain(&mut self, terrain: &Terrain, holes: &[terrain::Hole]) {
         let (vertices, triangles) = terrain.mesh(holes);
         let columns = terrain.columns();
+        let nodes = columns * terrain.rows();
+        // Where holes cut the ground, the vertices are its own, past the grid's.
         let normals: Vec<Vec3> = (0..vertices.len())
-            .map(|i| terrain.smooth_normal(i % columns, i / columns))
+            .map(|i| {
+                if i < nodes {
+                    terrain.smooth_normal(i % columns, i / columns)
+                } else {
+                    terrain.normal_at(vertices[i].xz())
+                }
+            })
             .collect();
         // One mesh per zone, as the rest of the scenery, so that the GPU can skip what is off
         // screen.

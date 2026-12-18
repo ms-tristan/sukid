@@ -1,12 +1,13 @@
 //! Every station with stairs up to the surface, under every map that has one, as players and
 //! creatures meet it: nothing of it pokes through the ground but its entrance, the ground is whole
 //! around the opening its stairs come up through, and a body that walks straight at whoever it
-//! follows (a creature) goes down to the platform and back up. A new station is checked by
-//! placing it under a map listed here (see "Stations" in the README).
+//! follows (a creature) goes down to the platform and back up; and so are those of a network grown
+//! from a seed. A new station is checked by placing it under a map listed here (see "Stations" in the README).
 
 use bevy::math::{Vec2, Vec3, Vec3Swizzles};
 use std::path::Path;
 use sukid_shared::arena::Arena;
+use sukid_shared::city::tunnel::network::{NetworkParams, generate};
 use sukid_shared::city::tunnel::{self, ModuleKind};
 use sukid_shared::city::{self, Element, Module};
 use sukid_shared::map::Map;
@@ -19,6 +20,8 @@ use sukid_shared::train::rail;
 const DT: f32 = 1.0 / 64.0;
 /// The maps with stations under them.
 const MAPS: &[&str] = &["maps/kedrovy.sukmap", "maps/outpost.ron"];
+/// A network grown from this seed, under the snowfield networks have.
+const NETWORK: u64 = 42;
 
 fn load(name: &str) -> Map {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
@@ -32,9 +35,11 @@ fn load(name: &str) -> Map {
 /// Every station with stairs of every map, with its map's arena and the opening of the ground its
 /// stairs come up through.
 fn stations() -> Vec<(String, Arena, Module, Hole)> {
+    let network = generate(NETWORK, &NetworkParams::default()).map();
     MAPS.iter()
-        .flat_map(|&name| {
-            let map = load(name);
+        .map(|&name| (name.to_string(), load(name)))
+        .chain([(format!("network {NETWORK}"), network)])
+        .flat_map(|(name, map)| {
             let holes = city::openings(&map);
             let modules: Vec<Module> = map
                 .elements

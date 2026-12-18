@@ -25,6 +25,7 @@ use crate::city::rng::Rng;
 use crate::city::{Element, Module, ParkedTrain};
 use crate::map::Map;
 use crate::pose::Pose;
+use crate::terrain::{DEFAULT_CELL, Terrain};
 
 /// How a network is grown: what to tweak to make it bigger, more branched, or its stations
 /// further apart.
@@ -60,8 +61,7 @@ impl Default for NetworkParams {
 pub struct Station {
     /// Its module, in [`Network::modules`].
     pub module: usize,
-    /// Whether stairs lead from it to the surface (ticket 4 makes that module: until then it is
-    /// the plain station, and this says which ones will have them).
+    /// Whether stairs lead from it to the surface (its module is one with an opening).
     pub surface: bool,
     /// How far it is from the first station along the track, in meters: a measure of how far into
     /// the network it is.
@@ -83,12 +83,26 @@ pub struct Network {
 }
 
 impl Network {
-    /// The network as a map: its modules at height 0, players appearing in the first station, a
-    /// train of [`FIRST_TRAIN`] cars waiting at its platform.
+    /// The network as a map: its modules at height 0 under a snowfield [`SURFACE`] meters up,
+    /// which the stations' stairs come up onto, players appearing in front of the first one's
+    /// entrance, a train of [`FIRST_TRAIN`] cars waiting at its platform.
     pub fn map(&self) -> Map {
-        let mut map = Map::empty(self.reach + Vec2::splat(MARGIN));
+        let half_extent = self.reach + Vec2::splat(MARGIN);
+        let mut map = Map::empty(half_extent);
         map.seed = self.seed;
-        map.elements = self.modules.iter().copied().map(Element::Module).collect();
+        map.terrain = Terrain::covering(half_extent, DEFAULT_CELL)
+            .ok()
+            .map(|mut terrain| {
+                for column in 0..terrain.columns() {
+                    for row in 0..terrain.rows() {
+                        terrain.set_node(column, row, SURFACE);
+                    }
+                }
+                terrain
+            });
+        map.elements = vec![Element::Ground];
+        map.elements
+            .extend(self.modules.iter().copied().map(Element::Module));
         // At the middle of the platform, between the station's portals: where trains stop.
         let portals = self
             .modules
@@ -103,13 +117,24 @@ impl Network {
                 cars: FIRST_TRAIN,
             }));
         }
-        // Beside the track, near the first station's entry.
-        map.spawns =
-            vec![Pose::at(Vec3::new(3.0, 0.0, -2.0)).facing(-core::f32::consts::FRAC_PI_2)];
+        // On the snow, in front of the first station's entrance, facing it.
+        let entrance = crate::city::openings(&map)
+            .first()
+            .map_or(Vec3::ZERO, |hole| {
+                hole.along(hole.half.x + 10.0).with_y(SURFACE)
+            });
+        let facing = crate::city::openings(&map)
+            .first()
+            .map_or(0.0, |hole| hole.yaw + core::f32::consts::PI);
+        map.spawns = vec![Pose::at(entrance).facing(facing)];
         map.sky.frozen = true;
+        map.sky.permanent_snow = true;
         map
     }
 }
+
+/// How high the surface is over the tunnels' floors: as high as the stations' stairs rise.
+pub const SURFACE: f32 = 8.0;
 
 /// How many cars the train waiting in the first station has.
 const FIRST_TRAIN: u8 = 2;
@@ -332,13 +357,12 @@ fn apart(a: Vec2, b: Vec2) -> bool {
     a.distance_squared(b) >= (2.0 * RADIUS) * (2.0 * RADIUS) - 1e-3
 }
 
-/// The modules of a course, in a fixed order: but for stations with stairs to the surface, which
-/// a network has none of yet.
+/// The modules of a course, in a fixed order.
 fn variants(course: Course) -> impl Iterator<Item = ModuleKind> {
     ModuleKind::ALL
         .iter()
         .copied()
-        .filter(move |kind| kind.course() == course && !kind.reaches_the_surface())
+        .filter(move |kind| kind.course() == course)
 }
 
 /// The courses a line goes on with, and how often, but for stations and junctions.
@@ -382,7 +406,7 @@ impl<'a> Growth<'a> {
     }
 
     fn grow(mut self) -> Network {
-        let first = self.pick(Course::Station);
+        let first = self.pick(Course::Station, true);
         let start = Open {
             at: Vec2::ZERO,
             octant: 0,
@@ -393,7 +417,7 @@ impl<'a> Growth<'a> {
             next_station: 0.0,
         };
         // The first station, and a dead end reserved behind it: its entry is open too.
-        if let Some(id) = self.place(first, &start, true) {
+        if let Some(id) = self.place(first, &start) {
             let behind = (Vec2::ZERO, 4, 0.0);
             if let Some(cap) = self.reserve(&[behind], id) {
                 let opens = self.opens(&[behind], cap, id, &start, true);
@@ -417,8 +441,8 @@ impl<'a> Growth<'a> {
         let cap_circles = self.circles(cap, open.at, open.octant);
         self.ground.remove(&cap_circles, cap_id);
         for course in self.wishes(&open) {
-            let kind = self.pick(course);
-            if self.place(kind, &open, false).is_some() {
+            let kind = self.pick(course, false);
+            if self.place(kind, &open).is_some() {
                 return;
             }
         }
@@ -456,8 +480,14 @@ impl<'a> Growth<'a> {
         wishes
     }
 
-    fn pick(&mut self, course: Course) -> ModuleKind {
-        let kinds: Vec<_> = variants(course).collect();
+    /// A module of `course`; a station with stairs to the surface if it is the `first`, and as
+    /// often as the parameters say otherwise.
+    fn pick(&mut self, course: Course, first: bool) -> ModuleKind {
+        let surface =
+            course == Course::Station && (first || self.rng.chance(self.params.surface_share));
+        let kinds: Vec<_> = variants(course)
+            .filter(|kind| kind.reaches_the_surface() == surface)
+            .collect();
         kinds[self.rng.pick(kinds.len())]
     }
 
@@ -478,7 +508,7 @@ impl<'a> Growth<'a> {
 
     /// Places `kind` at `open` if it fits with a dead end reserved at each exit, opens them, and
     /// says what owns it. The first station has no module behind it.
-    fn place(&mut self, kind: ModuleKind, open: &Open, first: bool) -> Option<u32> {
+    fn place(&mut self, kind: ModuleKind, open: &Open) -> Option<u32> {
         let circles = self.circles(kind, open.at, open.octant);
         if !self.inside(&circles) || !self.ground.clear(&circles, open.owner) {
             return None;
@@ -501,7 +531,7 @@ impl<'a> Growth<'a> {
             return None;
         };
         let opens = self.opens(&exits, caps, id, open, kind.course() == Course::Station);
-        self.commit(kind, open, &circles, first);
+        self.commit(kind, open, &circles);
         self.open.extend(opens);
         Some(id)
     }
@@ -511,7 +541,7 @@ impl<'a> Growth<'a> {
         let mut caps = Vec::new();
         let mut reserved: Vec<(Vec<Vec2>, u32)> = Vec::new();
         for &(at, octant, _) in exits {
-            let kind = self.pick(Course::DeadEnd);
+            let kind = self.pick(Course::DeadEnd, false);
             let circles = self.circles(kind, at, octant);
             if !self.inside(&circles) || !self.ground.clear(&circles, owner) {
                 for (circles, id) in &reserved {
@@ -563,7 +593,7 @@ impl<'a> Growth<'a> {
     }
 
     /// Records a module placed at `open`.
-    fn commit(&mut self, kind: ModuleKind, open: &Open, circles: &[Vec2], first: bool) {
+    fn commit(&mut self, kind: ModuleKind, open: &Open, circles: &[Vec2]) {
         let reach = circles.iter().fold(Vec2::ZERO, |reach, p| {
             reach.max(p.abs() + Vec2::splat(RADIUS))
         });
@@ -572,10 +602,9 @@ impl<'a> Growth<'a> {
         network.track += shape(kind).track;
         match kind.course() {
             Course::Station => {
-                let surface = first || self.rng.chance(self.params.surface_share);
                 network.stations.push(Station {
                     module: network.modules.len(),
-                    surface,
+                    surface: kind.reaches_the_surface(),
                     distance: open.distance,
                 });
             }
@@ -594,7 +623,7 @@ impl<'a> Growth<'a> {
     fn close(&mut self, open: &Open) {
         let (kind, _) = open.cap;
         let circles = self.circles(kind, open.at, open.octant);
-        self.commit(kind, open, &circles, false);
+        self.commit(kind, open, &circles);
     }
 }
 

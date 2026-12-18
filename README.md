@@ -427,9 +427,10 @@ three seeds, which CI regrows.
 stations along a line (350 m, a quarter more or less), the share of stations with stairs to the
 surface (half), and the limits it stays in (500 m around the origin). The first station always
 leads to the surface; each `Station` says how far along the track it is from it, a measure of
-how deep into the network a mission sends players. Stations to the surface are only marked for
-now: a network has no surface over it to open onto, so it never picks a module whose stairs
-lead up (`ModuleKind::reaches_the_surface`). There are no loops: the modules' lengths don't close a circuit
+how deep into the network a mission sends players. A network's map lies under a snowfield
+8 m up (`network::SURFACE`, as high as the stairs rise): its stations to the surface are those
+whose stairs come up onto it (`ModuleKind::reaches_the_surface`), picked before they are placed
+so that their stairs take room too, and players appear in front of the first one's entrance. There are no loops: the modules' lengths don't close a circuit
 on eighths of a turn without a module of adjustable length. Tests grow hundreds of networks and
 check that no two tunnels overlap, every portal meets another, one track reaches every rail and
 station, and every network has stations to the surface; the end-to-end test sends one to a
@@ -452,10 +453,9 @@ module's box, under the terrain, it isn't (`Arena::is_underground`): what is dow
 on the module's own floors, and the terrain is the ground over its roof, drawn and collided as
 everywhere else. So a module goes as deep as it must, below 0 if the ground is low, and nothing
 is dug. Its stairs come up through an **opening** (`PartShape::Opening`): a box where there is
-no ground, whose triangles of the terrain are neither drawn nor collided (`Terrain::mesh`). The
-hole is cut on whole triangles, so it reaches up to a cell of the terrain past the opening:
-paving a little over the ground covers that ragged edge. Everything goes through those two
-rules, players, creatures, props and the camera's air alike.
+no ground: the terrain's triangles are cut along its sides (`Terrain::mesh`), drawn and
+collided so, on any grid. Everything goes through those two rules, players, creatures, props,
+sounds (hardly any carries through the ground) and the camera's air alike.
 
 **Creatures** walk straight at what they follow; when one of them is underground and the other
 isn't, they head for the nearest opening instead (`Arena::way`): in front of its top end, down
@@ -476,8 +476,8 @@ the platform's east end and a canopy over its entrance):
    until the opening, and a body walks a `Slope` part as stairs, under drawn steps.
 2. Keep an *Opening in the ground* part over where the stairs come out, as long as the open part
    of the stairs and as wide as the passage, its length pointing up the stairs, its box from
-   under them to well over the ground. Pave 6 m around it, a little over the ground, so the
-   terrain's ragged hole is covered on any grid up to 4 m.
+   under them to well over the ground. Pave around it, a little over the ground, its top the
+   stairs' top.
 3. Add a line for it to the `modules!` list of `city/tunnel/catalog.rs` (course `Station`), and
    to the `CHAIN` of `examples/tunnel_modules.rs`; rewrite `maps/tunnels.ron` (`-- map`).
 4. Place it under a map with a terrain (the editor's *Tunnels* tab): its height is the ground's
@@ -1342,7 +1342,7 @@ Before going to production:
   `examples/tunnel_modules.rs` and rewrite `maps/tunnels.ron` (`-- map`) so the walk-through
   covers it. Its files travel in the binaries: a changed module changes the wire format. A
   station with stairs to the surface follows [the steps of its own](#stations). A network picks
-  it by its `Course` (never one with stairs to the surface); a changed module changes the networks too, so check a few
+  it by its `Course` (one with stairs where it wants a way up); a changed module changes the networks too, so check a few
   with the `tunnel_network` example and update the pinned fingerprints of `network/tests.rs`.
 - **Maps:** a map is a RON file listing elements, spawn points, limits, props, creatures and an
   optional terrain (`map.rs`); an editor changes the `Map` resource and the arena, the server's

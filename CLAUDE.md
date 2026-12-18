@@ -128,9 +128,10 @@ README).
   rewrite `maps/tunnels.ron` (`--example tunnel_modules -- map`) after changing a module, which
   `tests/tunnels.rs` walks end to end. The modules' files are part of `PROTOCOL_ID`. A station
   whose stairs reach the surface has an `Opening` part over where they come out
-  (`ModuleKind::reaches_the_surface`): networks never pick it, it lies under a map listed in
-  `tests/stations.rs` (which walks it and checks the ground over it), and adding one follows
-  "Stations" in the README.
+  (`ModuleKind::reaches_the_surface`): a network picks it for its stations to the surface, under
+  its snowfield (`network::SURFACE` up, as high as the stairs rise); it lies under a map listed in
+  `tests/stations.rs` (which walks it and checks the ground over it, a grown network's too), and
+  adding one follows "Stations" in the README.
 - **Networks grow from a seed** (`city/tunnel/network`), deterministically on every machine: no
   `rand`, no `HashMap` iteration, no `std` trigonometry in a decision (headings are eighths of a
   turn through an exact table, arcs `libm`, positions snapped to millimetres). A module joins only

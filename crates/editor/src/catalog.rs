@@ -445,8 +445,7 @@ impl Entry {
             }
             Self::Part(PartCard::Opening) => {
                 "Where a station's stairs come up through the ground: no terrain is drawn or \
-                 collided over it, and creatures go through it, up its stairs along its direction. \
-                 Pave over the ragged edge the hole leaves around it (a cell of the terrain)."
+                 collided over it, and creatures go through it, up its stairs along its direction."
             }
             Self::Model(_) => {
                 "A model of the map: a static object, solid from its bounds. Q and E turn it."
