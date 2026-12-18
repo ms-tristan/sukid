@@ -18,7 +18,9 @@ use bevy::window::WindowResolution;
 use serde::Deserialize;
 use std::path::PathBuf;
 use sukid_client::assets;
-use sukid_client::scene::{Air, CityBuilt, Looks, ScenePlugin, ShowMarks, SkyPreview, Viewer};
+use sukid_client::scene::{
+    Air, CityBuilt, Depth, Looks, ScenePlugin, ShowMarks, SkyPreview, Viewer,
+};
 use sukid_shared::map::{LoadMap, Map, MapPlugin};
 use sukid_shared::pack::{MapAssets, MapPack};
 
@@ -156,6 +158,8 @@ fn take_pictures(
     film: Res<Film>,
     mut tour: ResMut<Tour>,
     mut camera: Single<(&mut Transform, &mut Projection), With<Viewer>>,
+    map: Res<Map>,
+    mut depth: ResMut<Depth>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -169,6 +173,8 @@ fn take_pictures(
     };
     let (transform, projection) = &mut *camera;
     **transform = Transform::from_translation(shot.eye).looking_at(shot.at, Vec3::Y);
+    // Down in a tunnel, the air is the tunnels' (as the game measures it, without the easing).
+    depth.set_if_neq(Depth::at(&map, shot.eye));
     if let Projection::Perspective(perspective) = projection.as_mut() {
         perspective.fov = shot.fov.to_radians();
     }

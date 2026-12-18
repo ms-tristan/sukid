@@ -14,6 +14,7 @@
 mod stream;
 
 use super::GameState;
+use super::atmosphere::Depth;
 use super::camera::PlayerCamera;
 use super::hotbar;
 use super::players::{LocalPlayer, PlayerVisuals};
@@ -332,6 +333,7 @@ struct VoicePlayback {
 fn receive_voices(
     time: Res<Time>,
     settings: Res<Settings>,
+    depth: Res<Depth>,
     mut receivers: Query<&mut MessageReceiver<VoiceFrame>, With<Client>>,
     mut players: Query<(Entity, &PlayerId, Option<&mut VoicePlayback>), With<PlayerVisuals>>,
     mut streams: ResMut<Assets<VoiceStream>>,
@@ -364,6 +366,7 @@ fn receive_voices(
                         .buffer
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner);
+                    buffer.depth = depth.0;
                     if lost <= MAX_FILLED_GAP {
                         let silence = usize::from(lost) * PACKET_SAMPLES;
                         buffer.push(core::iter::repeat_n(0.0, silence));

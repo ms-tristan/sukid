@@ -479,6 +479,15 @@ impl Arena {
         self.support(position).map_or(floor, |(top, _)| top)
     }
 
+    /// What the bare ground under a player is painted with, if it stands on it (not on something
+    /// built) and the map has a terrain: what its steps sound on.
+    pub fn surface_under(&self, position: Vec3) -> Option<crate::terrain::Surface> {
+        let terrain = self.terrain.as_ref()?;
+        self.support(position)
+            .is_none()
+            .then(|| terrain.surface_at(position.xz()))
+    }
+
     /// Which way the ground under a player faces: up, unless it stands on a ramp or a slope.
     pub fn ground_normal(&self, position: Vec3) -> Vec3 {
         self.support(position).map_or_else(

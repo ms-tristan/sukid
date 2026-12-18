@@ -36,6 +36,8 @@ use sukid_shared::ragdoll::{Corpse, Remains};
 use sukid_shared::train::{Car, CarPlace};
 
 const CHARACTER_MODEL: &str = "models/characters/character.glb";
+/// The players' robot, on the character's skeleton (`tools/blender/robot.py`).
+const ROBOT_MODEL: &str = "models/characters/robot.glb";
 /// The bones of the character's right arm, from the shoulder to the hand that holds items.
 const ARM_BONES: [&str; 4] = [
     "mixamorig:RightShoulder",
@@ -374,7 +376,10 @@ pub(super) fn plugin(app: &mut App) {
 /// The character's model and clips, and the graph that plays them (once the model is loaded).
 #[derive(Resource)]
 pub(super) struct CharacterAssets {
-    pub scene: Handle<WorldAsset>,
+    /// The human: the zombies, and the clips every model plays.
+    scene: Handle<WorldAsset>,
+    /// The players' robot.
+    robot: Handle<WorldAsset>,
     gltf: Handle<Gltf>,
     graph: Handle<AnimationGraph>,
     nodes: Vec<AnimationNodeIndex>,
@@ -383,6 +388,14 @@ pub(super) struct CharacterAssets {
 }
 
 impl CharacterAssets {
+    /// The model of whoever wears `outfit`: players are robots, zombies were people.
+    pub fn scene(&self, outfit: Outfit) -> Handle<WorldAsset> {
+        match outfit {
+            Outfit::Player(_) => self.robot.clone(),
+            Outfit::Zombie(_) => self.scene.clone(),
+        }
+    }
+
     /// The node of a clip in the graph, once the model is loaded.
     pub fn node(&self, clip: Clip) -> Option<AnimationNodeIndex> {
         self.nodes.get(clip as usize).copied()
@@ -397,6 +410,7 @@ impl CharacterAssets {
 fn load_character(mut commands: Commands, assets: Res<AssetServer>) {
     commands.insert_resource(CharacterAssets {
         scene: assets.load(GltfAssetLabel::Scene(0).from_asset(CHARACTER_MODEL)),
+        robot: assets.load(GltfAssetLabel::Scene(0).from_asset(ROBOT_MODEL)),
         gltf: assets.load(CHARACTER_MODEL),
         graph: default(),
         nodes: Vec::new(),
@@ -412,6 +426,7 @@ fn spawn_visuals(
     mut commands: Commands,
 ) {
     for (entity, id, position, heading) in &players {
+        let outfit = Outfit::Player(player_color(id.0));
         commands.entity(entity).insert((
             PlayerVisuals,
             LeavesABody,
@@ -424,10 +439,8 @@ fn spawn_visuals(
             Transform::from_translation(position.0).with_rotation(heading.to_quat()),
             Visibility::default(),
             children![(
-                Body {
-                    outfit: Outfit::Player(player_color(id.0)),
-                },
-                WorldAssetRoot(character.scene.clone()),
+                Body { outfit },
+                WorldAssetRoot(character.scene(outfit)),
                 // The model faces +Z, players face -Z.
                 Transform::from_rotation(Quat::from_rotation_y(PI))
                     .with_scale(Vec3::splat(player::SIZE)),
@@ -597,9 +610,13 @@ impl Wardrobe<'_, '_> {
     }
 }
 
-/// The character's colors per zone.
+/// The colors per zone of a player's robot (its plates, `cape`, are the player's color), and of
+/// the human it was modelled on.
 fn zone_color(zone: &str) -> Color {
     match zone {
+        "metal" => Color::srgb(0.46, 0.47, 0.5),
+        "joint" => Color::srgb(0.13, 0.13, 0.14),
+        "visor" => Color::srgb(1.0, 0.82, 0.35),
         "skin" => Color::srgb(0.65, 0.51, 0.44),
         "hair" => Color::srgb(0.12, 0.11, 0.10),
         "cape" => Color::srgb(0.19, 0.25, 0.25),

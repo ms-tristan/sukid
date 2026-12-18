@@ -50,6 +50,19 @@ impl Module {
             .collect()
     }
 
+    /// Whether `p` (in the world) is within a meter of the box around everything the module is
+    /// made of: down in it, for whoever asks how it sounds and looks there.
+    ///
+    /// shortcut: a bend's box holds more than its bore; test the shells if the surface above a
+    /// tunnel ever falls inside one.
+    pub fn contains(&self, p: Vec3) -> bool {
+        let offset = p - self.pivot();
+        let flat = crate::city::turn_by(Vec2::new(offset.x, offset.z), -self.yaw);
+        let local = Vec3::new(flat.x, offset.y, flat.y);
+        let (min, max) = self.kind.extent();
+        local.cmpge(min - Vec3::ONE).all() && local.cmple(max + Vec3::ONE).all()
+    }
+
     /// The module placed so that its entry meets `portal` (another's exit): the two face each
     /// other, on the same spot.
     pub fn joined_to(kind: ModuleKind, portal: Portal) -> Self {
@@ -76,5 +89,25 @@ impl Build for Module {
         {
             b.stop((entry.at + exit.at) / 2.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::city::tunnel::heading;
+
+    #[test]
+    fn a_module_contains_its_track_not_the_ground_above() {
+        let module = Module {
+            kind: ModuleKind::StraightShort,
+            at: Vec2::new(30.0, -12.0),
+            height: 5.0,
+            yaw: 1.1,
+        };
+        let middle = module.pivot() + heading(module.yaw) * 10.0 + Vec3::Y * 1.7;
+        assert!(module.contains(middle));
+        assert!(!module.contains(middle + Vec3::Y * 20.0));
+        assert!(!module.contains(module.pivot() - heading(module.yaw) * 5.0));
     }
 }

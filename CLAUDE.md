@@ -208,7 +208,9 @@ and sound" in the README.
   (`render::below_ground`: what a tunnel module builds, which the time of day doesn't change and
   the sky hardly lights), so keep all three when changing `bake_light`. Failing lamps (`flicker`)
   aren't baked: the shader adds them, flickering as their coronas do (`render::flicker`).
-  The weather is the server's (`Sky` message). Snow on the ground is `Atmosphere::snow_cover`,
+  Down a tunnel module the camera sees the tunnels' air (`atmosphere::Depth`,
+  `Atmosphere::seen_from`): fog, sun, ambient and colour filter change, the prelit scales keep the
+  sky's. The weather is the server's (`Sky` message). Snow on the ground is `Atmosphere::snow_cover`,
   which the shader reads (in the fog's entry of `world`) to whiten the prelit surfaces facing up in
   the open; a map's `permanent_snow` keeps it for good. Rain and snow don't fall under a roof
   (`Arena::is_open_sky`).
@@ -221,8 +223,8 @@ and sound" in the README.
 - **Colors and light come from `game/atmosphere.rs`.** Tune the sky, haze, sun, ambient, lamps
   and colour filter there, not in individual materials.
 - **Textures:** small (64 to 256 px), tiling, at most 256 colors, made by
-  `tools/generate_textures.py` (deterministic, standard library only) and loaded through
-  `TextureLibrary`. The city's are projected by position: its models need no UVs.
+  `tools/generate_textures.py` (deterministic, standard library only; the main surfaces from
+  photographs, graded to their drawn version's colour) and loaded through `TextureLibrary`. The city's are projected by position: its models need no UVs.
 - **Models are low-poly:** about 2,500 triangles for a character, a few thousand for a building.
   Lighten heavy models with a script in `tools/blender/`, not by hand.
 - **The picture is 448 lines** (`screen.rs`), world and interface alike, stretched smoothly with
@@ -234,8 +236,12 @@ and sound" in the README.
   (body 14 to 17 px, captions 11 to 12).
 - **Sound:** 22 kHz, through the PS-ADPCM round trip and, for world sounds, the short reverb of
   `tools/generate_sounds.py` (voice: 8 kHz, PS-ADPCM on the wire, the same reverb at playback). World sounds are positioned (`PlaySound::at`) and fade with
-  `distance_volume`. Keep the scripts deterministic and the assets free of third-party licences
-  (fonts excepted, under the OFL with their licence files).
+  `distance_volume`. Underground, the ambience is the tunnels' and the world's sounds play from
+  their `sounds/tunnel/` variant (the script writes one for each, the interface's excepted: a new
+  world sound needs it). Keep the scripts deterministic and the assets free of third-party licences
+  (fonts excepted, under the OFL with their licence files): a recording or photograph is used only
+  if public domain (CC0), cut once into `tools/sounds/sources/` or `tools/textures/sources/` and
+  listed in its `SOURCES.md`.
 - **Check it by eye:** run a server and a client and look at the result (and listen) before
   reporting a visual or audio change as done.
 
@@ -311,4 +317,6 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   the crouch script).
 - `tools/blender/wake_clips.py`: adds the get-up clip to the character (run it after the traversal
   script, whose helpers it imports).
+- `tools/blender/robot.py`: builds the players' robot (`robot.glb`) on the character's skeleton
+  (run it after the character's scripts); zombies keep the human.
 - `crates/server/Dockerfile`: packages a prebuilt `server` binary (CI passes it as the context).

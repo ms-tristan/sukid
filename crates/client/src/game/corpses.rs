@@ -92,7 +92,7 @@ fn spawn_models(
             CorpseModel(*corpse),
             // The model stays at the origin while its bones follow the parts.
             DrawDistance::of_size(player::HEIGHT).measured_from_bounds(),
-            WorldAssetRoot(character.scene.clone()),
+            WorldAssetRoot(character.scene(Outfit::of(corpse.of))),
             // At the origin, facing as players do (the model faces +Z): its T-pose is then in the
             // space the ragdoll's parts are laid out in.
             Transform::from_rotation(Quat::from_rotation_y(PI))

@@ -9,9 +9,10 @@
 //! from the floor as the world comes slowly out of the black, then out of the grey, and the car
 //! creaks.
 //!
-//! A train arriving squeals and throws sparks under its wheels as it brakes; two cars coupling
-//! clank, throw sparks and shake whoever stands near, as a car's end doors open onto its gangway
-//! (their leaves are only drawn shut).
+//! A car rolls louder and higher the faster it goes, its wheels clacking over each joint of the
+//! rails; an engine driving one hums as its lever stands. A train arriving squeals and throws
+//! sparks under its wheels as it brakes; two cars coupling clank, throw sparks and shake whoever
+//! stands near, as a car's end doors open onto its gangway (their leaves are only drawn shut).
 //!
 //! An engine's lever leans the further ahead it stands, and clunks as it moves.
 
@@ -26,8 +27,12 @@ use super::players::LocalPlayer;
 use super::render::{CarriedLamps, Lamp, Lighting, RetroMaterial, RetroWorld, hash};
 use super::rumble::Rumble;
 use super::textures::TextureLibrary;
-use crate::audio::{PlaySound, SoundEffect, distance_volume};
+use crate::audio::{
+    PlaySound, SPATIAL_SCALE, SoundEffect, TRAIN_MOTOR, TRAIN_ROLLING, distance_volume, play_loop,
+};
 use crate::screen::ScreenEffects;
+use crate::settings::{AudioSettings, Settings};
+use bevy::audio::{SpatialScale, Volume};
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
@@ -36,13 +41,17 @@ use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::car;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{FramePosition, Traversal};
-use sukid_shared::train::motion::{ARRIVAL_SPEED, COUPLING_SPEED, PUSH_SPEED};
+use sukid_shared::train::motion::{ARRIVAL_SPEED, COUPLING_SPEED, FULL_SPEED, PUSH_SPEED};
 use sukid_shared::train::{Car, CarDoors, CarPlace, Lever, SHUT, Side, layout};
 
 /// How long the world takes to come out of the grey as a player gets up in its train, in seconds...
 const WAKING: f32 = 3.0;
 /// ...and out of the black, sooner.
 const OPENING_EYES: f32 = 1.2;
+/// How far up a player waking on its back looks, in radians: at the car's roof...
+const WAKING_PITCH: f32 = 1.4;
+/// ...until it gets up, looking ahead then.
+const AWAKE_PITCH: f32 = -0.1;
 /// A train braking or coupling is heard this far, in meters, louder than the rest...
 const TRAIN_HEARING: f32 = 80.0;
 /// ...and two cars coupling shake whoever stands this near them, in meters.
@@ -55,6 +64,12 @@ const SQUEAL_EVERY: f32 = 3.4;
 const SPARKS_EVERY: f32 = 0.05;
 /// How far an engine's lever leans a notch, in radians: upright at stop, towards its front ahead.
 const LEVER_LEAN: f32 = 0.35;
+/// How long a rail is, in meters: a car's wheels clack over a joint each time it goes this far.
+const RAIL_LENGTH: f32 = 12.5;
+/// Below this speed, in meters per second, a car's wheels roll too slowly to clack.
+const CLACKING_SPEED: f32 = 1.0;
+/// How long an engine's hum takes to come and go as its lever moves, in seconds.
+const MOTOR_EASING: f32 = 0.8;
 
 /// The parts of a model: each mesh with its material.
 type Parts = Vec<(Handle<Mesh>, Handle<RetroMaterial>)>;
@@ -75,9 +90,19 @@ struct Dressed {
     heard: CarDoors,
     was: CarPlace,
     speed: f32,
+    /// How far it went since it was dressed, in meters: where its wheels are on the rails' joints.
+    travelled: f32,
     fast: bool,
     braking: Option<f32>,
 }
+
+/// The loop of a car's wheels rolling, on an entity of its own under the car.
+#[derive(Component)]
+struct Rolling;
+
+/// An engine's hum, and how loud it is now, out of 1.
+#[derive(Component, Default)]
+struct Motor(f32);
 
 /// The glow of a car's lamp, which follows it: the car, and the lamp of its layout.
 #[derive(Component, Clone, Copy)]
@@ -127,10 +152,14 @@ pub(super) fn plugin(app: &mut App) {
             dress,
             // Effects need the map; the editor's scene shakes no camera.
             (hear_doors, brake).run_if(resource_exists::<Arena>),
+            // Only the game plays loops: an editor's scene has no sound settings.
+            (start_rolling, roll, hum_engines)
+                .run_if(resource_exists::<Arena>.and_then(resource_exists::<Settings>)),
             carry_lamps,
             carry_coronas,
             turn_with_car,
-            wake_up,
+            // Only the game wakes: an editor's scene has no screen to fade.
+            wake_up.run_if(resource_exists::<ScreenEffects>),
         )
             .chain(),
     );
@@ -333,6 +362,7 @@ fn dress(
                     heard: *doors,
                     was: *place,
                     speed: 0.0,
+                    travelled: 0.0,
                     fast: false,
                     braking: None,
                 },
@@ -436,23 +466,112 @@ fn hear_doors(
         for side in Side::BOTH {
             let (was, is) = (heard.side(side), doors.side(side));
             let effect = if was < SHUT && is > was {
-                SoundEffect::DoorHeavy
+                SoundEffect::TrainDoorOpen
             } else if is < was && was >= 1.0 {
-                SoundEffect::DoorClose
+                SoundEffect::TrainDoorClose
             } else {
                 continue;
             };
             let at = place.to_world(Vec3::new(0.0, 2.0, side.sign() * car::WIDTH / 2.0));
             let volume = distance_volume(listener.translation(), at);
             if volume > 0.0 {
-                commands.trigger(
-                    PlaySound::new(effect)
-                        .at(at)
-                        .with_volume(volume)
-                        .with_speed(0.8),
-                );
+                commands.trigger(PlaySound::new(effect).at(at).with_volume(volume));
             }
         }
+    }
+}
+
+/// Whether a car's `bogie` (0 or 1, a bogie length apart) went over a joint of the rails as the car
+/// went from `before` to `after` meters.
+fn over_a_joint(before: f32, after: f32, bogie: usize) -> bool {
+    let behind = bogie as f32 * car::BOGIES;
+    ((after - behind) / RAIL_LENGTH).floor() != ((before - behind) / RAIL_LENGTH).floor()
+}
+
+/// How loud the effects are, all settings considered.
+fn effects_gain(settings: &Settings, global: &GlobalVolume) -> f32 {
+    global.volume.to_linear() * AudioSettings::gain(settings.audio.effects_volume)
+}
+
+/// Gives each car the loop of its wheels, silent until it moves.
+fn start_rolling(
+    assets: Res<AssetServer>,
+    cars: Query<Entity, (With<Dressed>, Without<Rolling>)>,
+    mut commands: Commands,
+) {
+    for car in &cars {
+        commands.entity(car).insert(Rolling).with_child((
+            Name::new("Rolling"),
+            Rolling,
+            Transform::default(),
+            AudioPlayer::<AudioSource>(assets.load(TRAIN_ROLLING)),
+            PlaybackSettings::LOOP
+                .with_volume(Volume::Linear(0.0))
+                .with_spatial(true)
+                .with_spatial_scale(SpatialScale::new(SPATIAL_SCALE)),
+        ));
+    }
+}
+
+/// A car's wheels roll louder and higher the faster it goes, paused when it stands.
+fn roll(
+    settings: Res<Settings>,
+    global: Res<GlobalVolume>,
+    listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
+    cars: Query<(&Dressed, &CarPlace)>,
+    mut sinks: Query<(&ChildOf, &mut AudioSink), With<Rolling>>,
+) {
+    let Some(listener) = listener else {
+        return;
+    };
+    let gain = effects_gain(&settings, &global);
+    for (parent, mut sink) in &mut sinks {
+        let Ok((dressed, place)) = cars.get(parent.parent()) else {
+            continue;
+        };
+        let ratio = (dressed.speed / FULL_SPEED).min(1.5);
+        let volume = gain * train_volume(listener.translation(), place.position) * ratio.sqrt();
+        play_loop(&mut sink, volume, 0.75 + 0.35 * ratio);
+    }
+}
+
+/// An engine hums while its lever stands off the stop (it does only seated on a car), higher a
+/// notch further; the hum comes and goes as the lever moves.
+#[allow(clippy::type_complexity)]
+fn hum_engines(
+    time: Res<Time>,
+    assets: Res<AssetServer>,
+    settings: Res<Settings>,
+    global: Res<GlobalVolume>,
+    listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
+    new: Query<Entity, (With<Lever>, Without<Motor>)>,
+    mut engines: Query<(&Lever, &GlobalTransform, &mut Motor, &mut AudioSink)>,
+    mut commands: Commands,
+) {
+    for engine in &new {
+        commands.entity(engine).insert((
+            Motor::default(),
+            AudioPlayer::<AudioSource>(assets.load(TRAIN_MOTOR)),
+            PlaybackSettings::LOOP
+                .with_volume(Volume::Linear(0.0))
+                .with_spatial(true)
+                .with_spatial_scale(SpatialScale::new(SPATIAL_SCALE)),
+        ));
+    }
+    let Some(listener) = listener else {
+        return;
+    };
+    let gain = effects_gain(&settings, &global);
+    let ease = 1.0 - (-time.delta_secs() / MOTOR_EASING).exp();
+    for (lever, at, mut motor, mut sink) in &mut engines {
+        let on = f32::from(u8::from(lever.0 != 0));
+        motor.0 += (on - motor.0) * ease;
+        if (on - motor.0).abs() < 0.01 {
+            motor.0 = on;
+        }
+        let volume = gain * motor.0 * train_volume(listener.translation(), at.translation()) * 0.7;
+        let notch = f32::from(lever.0.unsigned_abs());
+        play_loop(&mut sink, volume, 0.8 + 0.15 * notch + 0.1 * motor.0);
     }
 }
 
@@ -476,10 +595,30 @@ fn brake(
         *sparks_in = SPARKS_EVERY;
     }
     for (place, mut dressed) in &mut cars {
-        let measured = dressed.was.position.distance(place.position) / dt;
+        let moved = dressed.was.position.distance(place.position);
         dressed.was = *place;
-        dressed.speed += (measured - dressed.speed) * (1.0 - (-dt / SPEED_SMOOTHING).exp());
+        dressed.speed += (moved / dt - dressed.speed) * (1.0 - (-dt / SPEED_SMOOTHING).exp());
         let speed = dressed.speed;
+        let before = dressed.travelled;
+        dressed.travelled += moved;
+        if let Some(listener) = listener.as_ref().filter(|_| speed > CLACKING_SPEED) {
+            let ratio = (speed / FULL_SPEED).min(1.5);
+            for (bogie, x) in [-car::BOGIES / 2.0, car::BOGIES / 2.0]
+                .into_iter()
+                .enumerate()
+            {
+                if !over_a_joint(before, dressed.travelled, bogie) {
+                    continue;
+                }
+                let at = place.to_world(Vec3::new(x, 0.1, 0.0));
+                commands.trigger(
+                    PlaySound::new(SoundEffect::RailClack)
+                        .at(at)
+                        .with_volume(train_volume(listener.translation(), at) * (0.4 + 0.4 * ratio))
+                        .with_speed(0.9 + 0.15 * ratio),
+                );
+            }
+        }
         // Running at an arrival's speed, then slowing down: it brakes.
         if speed > ARRIVAL_SPEED * 0.95 {
             dressed.fast = true;
@@ -592,10 +731,12 @@ fn turn_with_car(
 
 /// A player asleep in its train (see [`Traversal::Asleep`]) sees nothing; as it gets up, the world
 /// comes slowly out of the black, then out of the grey (the death's fade, which the death screen
-/// lets go of afterwards), as the old car creaks.
+/// lets go of afterwards), as the old car creaks. Its eyes open on the roof, and its view comes
+/// down as it stands.
 fn wake_up(
     time: Res<Time>,
     player: Query<&Traversal, LocalPlayer>,
+    camera: Option<Single<&mut PlayerCamera>>,
     mut effects: ResMut<ScreenEffects>,
     mut seen: Local<(Option<f32>, Traversal)>,
     mut commands: Commands,
@@ -619,6 +760,9 @@ fn wake_up(
     }
     // Joined awake: nothing to wake from.
     let since = since.unwrap_or(WAKING);
+    if let (Some(mut camera), Some(pitch)) = (camera, waking_pitch(since)) {
+        camera.pitch = pitch;
+    }
     let grey = (1.0 - since / WAKING).max(0.0).powi(2);
     if grey > effects.death {
         effects.death = grey;
@@ -627,6 +771,15 @@ fn wake_up(
     if effects.dark != dark {
         effects.dark = dark;
     }
+}
+
+/// Where a player getting up looks, `since` seconds after it started: up at the roof while its eyes
+/// open, then down to ahead as it stands; `None` once up, when the mouse has the view again.
+fn waking_pitch(since: f32) -> Option<f32> {
+    (since < WAKING).then(|| {
+        let t = ((since - OPENING_EYES) / (WAKING - OPENING_EYES)).clamp(0.0, 1.0);
+        WAKING_PITCH.lerp(AWAKE_PITCH, t * t * (3.0 - 2.0 * t))
+    })
 }
 
 /// How long since a player started getting up, in seconds (`None`: it never slept), after `dt`
@@ -644,6 +797,28 @@ fn waking(since: Option<f32>, was: Traversal, now: Traversal, dt: f32) -> (Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_player_wakes_looking_at_the_roof_then_ahead() {
+        assert_eq!(waking_pitch(0.0), Some(WAKING_PITCH));
+        assert_eq!(waking_pitch(OPENING_EYES), Some(WAKING_PITCH));
+        let rising = waking_pitch((OPENING_EYES + WAKING) / 2.0).unwrap();
+        assert!(AWAKE_PITCH < rising && rising < WAKING_PITCH);
+        assert_eq!(waking_pitch(WAKING), None);
+    }
+
+    #[test]
+    fn each_bogie_clacks_once_a_rail() {
+        let clacks = |bogie| {
+            (0..1000)
+                .filter(|&step| over_a_joint(step as f32 * 0.1, (step + 1) as f32 * 0.1, bogie))
+                .count()
+        };
+        // 100 m: eight joints, for each bogie.
+        assert_eq!(clacks(0), 8);
+        assert_eq!(clacks(1), 8);
+        assert!(!over_a_joint(1.0, 1.0, 0));
+    }
 
     #[test]
     fn getting_up_fades_in_however_it_comes_and_waking_awake_does_not() {

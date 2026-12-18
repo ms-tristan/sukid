@@ -85,7 +85,7 @@ fn spawn_visuals(
                 Body {
                     outfit: Outfit::Zombie(npc.variant),
                 },
-                WorldAssetRoot(character.scene.clone()),
+                WorldAssetRoot(character.scene(Outfit::Zombie(npc.variant))),
                 // The model faces +Z, characters face -Z.
                 Transform::from_rotation(Quat::from_rotation_y(PI))
                     .with_scale(Vec3::splat(player::SIZE)),

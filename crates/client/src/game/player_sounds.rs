@@ -1,15 +1,19 @@
 //! Sounds of the local player's movement: footsteps, jumps, landings, slides and climbs.
 //!
 //! Footsteps follow the clip the legs play: one plays each time a foot lands in it, so the steps
-//! keep the clip's pace, walking, running or crouching, forwards or backwards. The rest follows
+//! keep the clip's pace, walking, running or crouching, forwards or backwards. They sound of what
+//! the feet land on: a car's steel, lying snow, loose ground, or concrete. The rest follows
 //! the predicted state, so it plays as soon as the player acts instead of a round trip later. When
 //! a rollback corrects that state, a sound may rarely be added or skipped.
 
+use super::atmosphere::Atmosphere;
 use super::players::{CharacterAssets, Clip, LocalPlayer, Motion, Rig};
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect};
 use bevy::prelude::*;
-use sukid_shared::protocol::{Stance, Traversal, VerticalVelocity};
+use sukid_shared::arena::Arena;
+use sukid_shared::protocol::{FramePosition, Position, Stance, Traversal, VerticalVelocity};
+use sukid_shared::terrain::Surface;
 
 /// Crouching players step quietly.
 const CROUCHED_STEP_VOLUME: f32 = 0.45;
@@ -49,6 +53,17 @@ fn footfalls(clip: Clip) -> &'static [f32] {
     }
 }
 
+/// What a step sounds of: a car's steel when riding one (in it or on its roof), the snow where it
+/// lies in the open, loose ground where the bare terrain is earth, or anything else built or hard.
+fn step_sound(riding: bool, snow: bool, surface: Option<Surface>) -> SoundEffect {
+    match (riding, snow, surface) {
+        (true, ..) => SoundEffect::FootstepMetal,
+        (_, true, _) => SoundEffect::FootstepSnow,
+        (_, _, Some(Surface::Grass | Surface::Dirt | Surface::Sand)) => SoundEffect::FootstepGravel,
+        _ => SoundEffect::Footstep,
+    }
+}
+
 /// Whether a cycle going from `from` to `to` (shares of it, `forwards` or not) went past `mark`,
 /// across its end too.
 fn passes(from: f32, to: f32, forwards: bool, mark: f32) -> bool {
@@ -78,16 +93,21 @@ fn play_movement_sounds(
             &Traversal,
             &Motion,
             Option<&Rig>,
+            (&Position, &FramePosition),
             &mut MovementSounds,
         ),
         LocalPlayer,
     >,
+    arena: Option<Res<Arena>>,
+    atmosphere: Res<Atmosphere>,
     animation_players: Query<&AnimationPlayer>,
     character: Res<CharacterAssets>,
     clips: Res<Assets<AnimationClip>>,
     mut commands: Commands,
 ) {
-    for (vertical_velocity, stance, traversal, motion, rig, mut sounds) in &mut players {
+    for (vertical_velocity, stance, traversal, motion, rig, (position, frame), mut sounds) in
+        &mut players
+    {
         // Players also walk on top of props: they're only in the air while rising or falling.
         let airborne = vertical_velocity.0 != 0.0;
         let climbing = matches!(traversal, Traversal::Climb(_));
@@ -143,9 +163,13 @@ fn play_movement_sounds(
                 1.0
             };
             let speed = FOOTSTEP_SPEEDS[sounds.steps % FOOTSTEP_SPEEDS.len()];
+            let feet = position.0;
+            let snow = atmosphere.snow_cover > 0.5
+                && arena.as_ref().is_none_or(|arena| arena.is_open_sky(feet));
+            let surface = arena.as_ref().and_then(|arena| arena.surface_under(feet));
             sounds.steps += 1;
             commands.trigger(
-                PlaySound::new(SoundEffect::Footstep)
+                PlaySound::new(step_sound(frame.car.is_some(), snow, surface))
                     .with_volume(volume)
                     .with_speed(speed),
             );
@@ -156,6 +180,24 @@ fn play_movement_sounds(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steps_sound_of_what_they_land_on() {
+        assert_eq!(
+            step_sound(true, true, Some(Surface::Dirt)),
+            SoundEffect::FootstepMetal
+        );
+        assert_eq!(step_sound(false, true, None), SoundEffect::FootstepSnow);
+        assert_eq!(
+            step_sound(false, false, Some(Surface::Sand)),
+            SoundEffect::FootstepGravel
+        );
+        assert_eq!(
+            step_sound(false, false, Some(Surface::Cobbles)),
+            SoundEffect::Footstep
+        );
+        assert_eq!(step_sound(false, false, None), SoundEffect::Footstep);
+    }
 
     #[test]
     fn steps_are_heard_where_the_feet_land_in_the_cycle() {
