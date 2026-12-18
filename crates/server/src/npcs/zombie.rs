@@ -1,5 +1,5 @@
-//! Zombies: they shamble towards the closest living player, wherever it is, and hit it once they
-//! reach it.
+//! Zombies: they shamble towards the closest living player, wherever it is (down to a station
+//! and back up), and hit it once they reach it.
 
 use super::locomotion::{Locomotion, ground_near};
 use super::senses::{Creature, Crowd, What};
@@ -99,7 +99,9 @@ impl Behavior for Zombie {
             }
             return Intent::new(Activity::Idle, Goal::Face(prey.feet));
         }
-        Intent::new(Activity::Walk, self.chase(me, prey.feet, rng))
+        // Down a station's stairs, or up them, if the prey is underground and it isn't.
+        let way = me.arena.way(me.feet, prey.feet);
+        Intent::new(Activity::Walk, self.chase(me, way, rng))
     }
 }
 

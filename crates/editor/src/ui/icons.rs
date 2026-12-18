@@ -352,6 +352,14 @@ fn part(pen: &Pen<'_>, card: PartCard) {
             pen.line([(0.5, 0.55), (0.5, 0.9)], ROOF, 2.0);
             pen.triangle([(0.42, 0.62), (0.5, 0.5), (0.58, 0.62)], ROOF);
         }
+        PartCard::Opening => {
+            pen.rect(0.1, 0.3, 0.9, 0.9, STONE);
+            pen.rect(0.3, 0.3, 0.7, 0.9, DARK);
+            for i in 0..4 {
+                let y = 0.42 + 0.12 * i as f32;
+                pen.line([(0.32, y), (0.68, y)], STONE.gamma_multiply(0.6), 2.0);
+            }
+        }
     }
 }
 

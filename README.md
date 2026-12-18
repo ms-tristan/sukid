@@ -341,6 +341,9 @@ mountain through a tunnel, closed by a rockfall. In between:
   dumpster in the yard, and from its front, the heating pipes over the road.
 - The bus stop and its mosaic, the newspaper kiosk, the telephone, the war memorial and its flame,
   the humming substation.
+- **The metro station** under the town: its entrance by the bus stop, a flight of 40 steps down to
+  the platform, 7 m under the street, and a short line closed by a buffer stop to the east and a
+  bricked-up tunnel to the west. Players wake in their trains there (see [Stations](#stations)).
 - **The river** to the south, open and fast, fed by a waterfall down the mountain: its current
   takes whoever wades in, so nobody crosses it (no invisible wall on that side).
 - A Zhiguli out of garage 3, another in the courtyard and one on the road, the lorry stopped by the
@@ -371,9 +374,10 @@ cargo run -p sukid_editor -- crates/shared/tunnels/bend_left.ron    # edit a mod
 The metro's tunnels are made of **modules** (`crates/shared/tunnels/*.ron`, listed in
 `city/tunnel/catalog.rs`): straights (20 and 40 m), gentle bends (45° on a 60 m radius) and
 tight ones (90° on 30 m), left and right, junctions whose branch leaves to one side and goes on
-beside the main line, 9 m aside, dead ends (a buffer stop, a cave-in, a bricked-up line) and a
-station with no way up (a platform, stairs down to the track at its ends). Each comes in variants:
-plain, worn and wet, old brick, tiled or abandoned.
+beside the main line, 9 m aside, dead ends (a buffer stop, a cave-in, a bricked-up line),
+stations with no way up (a platform, stairs down to the track at its ends) and stations whose
+stairs lead up to the surface (see [Stations](#stations)). Each comes in variants: plain, worn and
+wet, old brick, tiled or abandoned.
 
 A module is a map made of parts, so the map editor opens and edits it like any other. Three parts
 make it a module:
@@ -390,8 +394,8 @@ make it a module:
 Every portal opens on the same profile, so any exit meets any entry. Chambers wider than a
 tunnel (a junction's, a station's hall) are built of blocks between short shells at their
 portals. A map places a module whole (`Element::Module`: its entry where it says, at its own
-height whatever the ground); what a module builds is underground: the sun and the sky hardly
-light it, and its lamps burn day and night.
+height whatever the ground, below 0 if it must); what a module builds under the ground is
+underground: the sun and the sky hardly light it, and its lamps burn day and night.
 
 The room a train needs is fixed ahead of it (`tunnel::car`): a car 20 m long, 3.1 m wide and
 4 m high above the rails, on bogies 14 m apart; a platform is level with its floor (1.3 m) and a
@@ -424,12 +428,70 @@ stations along a line (350 m, a quarter more or less), the share of stations wit
 surface (half), and the limits it stays in (500 m around the origin). The first station always
 leads to the surface; each `Station` says how far along the track it is from it, a measure of
 how deep into the network a mission sends players. Stations to the surface are only marked for
-now: their module is ticket 4's. There are no loops: the modules' lengths don't close a circuit
+now: a network has no surface over it to open onto, so it never picks a module whose stairs
+lead up (`ModuleKind::reaches_the_surface`). There are no loops: the modules' lengths don't close a circuit
 on eighths of a turn without a module of adjustable length. Tests grow hundreds of networks and
 check that no two tunnels overlap, every portal meets another, one track reaches every rail and
 station, and every network has stations to the surface; the end-to-end test sends one to a
 client. `--seed` makes the server grow one at startup instead of loading a map; clients receive
 it as any map.
+
+### Stations
+
+A station with stairs to the surface is a module like the others, under a map with a terrain,
+and the surface over it is that map: platform, stairs and street are one world, walked with no
+loading in between. Kedrovy has one under the town; `maps/outpost.ron`, a bare snowfield, has
+the other, to show a station is added without touching the system:
+
+```sh
+cargo run -p sukid_server -- --map crates/shared/maps/outpost.ron
+```
+
+**The ground over the underground.** The terrain is the floor of the surface. Inside a tunnel
+module's box, under the terrain, it isn't (`Arena::is_underground`): what is down there stands
+on the module's own floors, and the terrain is the ground over its roof, drawn and collided as
+everywhere else. So a module goes as deep as it must, below 0 if the ground is low, and nothing
+is dug. Its stairs come up through an **opening** (`PartShape::Opening`): a box where there is
+no ground, whose triangles of the terrain are neither drawn nor collided (`Terrain::mesh`). The
+hole is cut on whole triangles, so it reaches up to a cell of the terrain past the opening:
+paving a little over the ground covers that ragged edge. Everything goes through those two
+rules, players, creatures, props and the camera's air alike.
+
+**Creatures** walk straight at what they follow; when one of them is underground and the other
+isn't, they head for the nearest opening instead (`Arena::way`): in front of its top end, down
+its stairs and on, or up them from their foot. A horde chasing players back to their train
+follows them down.
+
+**Trains.** A player waking on a map with stations wakes at a platform, if one is free
+(`trains::stops`); on a line too short for a newcomer's train to arrive from 120 m away, it
+arrives from 60 or 30.
+
+**A new station**, step by step (`station_exit_end` is `station_exit` with its stairs moved to
+the platform's east end and a canopy over its entrance):
+
+1. In the editor, open a station with stairs (`crates/shared/tunnels/station_exit.ron`) and save
+   it under a new name in the same folder. Keep its portals, track and platform; move or change
+   its passage, stairs and entrance. Its stairs rise to the surface over its floor (8 m for both
+   stations): its roof must stay under that, its passage more than a meter under the ground
+   until the opening, and a body walks a `Slope` part as stairs, under drawn steps.
+2. Keep an *Opening in the ground* part over where the stairs come out, as long as the open part
+   of the stairs and as wide as the passage, its length pointing up the stairs, its box from
+   under them to well over the ground. Pave 6 m around it, a little over the ground, so the
+   terrain's ragged hole is covered on any grid up to 4 m.
+3. Add a line for it to the `modules!` list of `city/tunnel/catalog.rs` (course `Station`), and
+   to the `CHAIN` of `examples/tunnel_modules.rs`; rewrite `maps/tunnels.ron` (`-- map`).
+4. Place it under a map with a terrain (the editor's *Tunnels* tab): its height is the ground's
+   minus how far its stairs rise, the ground flat over its entrance; join tunnels and dead ends
+   at its portals, inside the map's limits, and keep it clear of anything else underground. The
+   surface it opens onto is that map.
+5. List that map in `MAPS` of `crates/shared/tests/stations.rs` and run it: it checks that
+   nothing underground pokes through the ground but at the opening, that the ground is whole
+   around the opening and open over it, and that a creature goes down to the platform and back
+   up. Then look at it in the game.
+
+The end-to-end test wakes two players at the outpost: the first's train at the platform, the
+second's arriving to couple to it; one then walks up to the street and back, its client agreeing
+with the server.
 
 ## Trains
 
@@ -487,8 +549,9 @@ stands on, runs at 12 m/s and brakes at 1.2 m/s² to meet it at 0.4 m/s (`motion
 couples and opens its doors; a block holds four trains at most, and one arrives at a time. An
 arrival that stops short (the end of the track, a train in the way that is full) or overruns
 (what it headed for left) arrives where it is. Otherwise the server stands it where it fits whole
-on the track, clear of the other trains and of the spawn points (the farthest from them of a few
-random places, `trains::free_place`). The newcomer sleeps on its car's floor, seeing nothing and
+on the track, clear of the other trains and of the spawn points: at a station's platform if one
+is free, else the farthest from them of a few random places (`trains::free_place`). On a line too
+short to arrive from 120 m, it arrives from 60 or 30. The newcomer sleeps on its car's floor, seeing nothing and
 going nowhere whatever it presses (`Traversal::Asleep`), until the car stands still, which the
 server alone knows (`trains::get_up`); then it gets up, 2.5 s in which it doesn't move either
 (`Traversal::Waking`), playing the get-up clip everyone sees, as the world comes out of the black,
@@ -595,10 +658,10 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   differ from it, so a facade doesn't change sides with the sun. Lamps are of a kind: lanterns,
   sodium street lamps, bulbs, fluorescent tubes, flames, each its colour. A failing lamp isn't
   baked: the shader adds its light, which stutters now and then (`render::flicker`, its corona
-  with it). Underground (what a tunnel module builds), the sun and the sky hardly get in, and
-  neither the time of day nor its lamps' hours change the baked light (marked in the alpha). Down
-  in a tunnel module, the camera sees the tunnels' own air (`atmosphere::Depth`, easing through a
-  portal): a close, dark, cold haze, no sun on what moves and a faint ambient, while the city
+  with it). Underground (what a tunnel module builds under the ground; a station's entrance is
+  the surface's), the sun and the sky hardly get in, and neither the time of day nor its lamps'
+  hours change the baked light (marked in the alpha). Underground (`Arena::is_underground`), the
+  camera sees the tunnels' own air (`atmosphere::Depth`, easing down a station's stairs): a close, dark, cold haze, no sun on what moves and a faint ambient, while the city
   outside keeps the sky's light. Rain is streaks and snow is flakes in a box around the
   camera (`game/rain.rs`, one mesh each, rewritten every frame), each falling where it is in the
   world (walking doesn't carry them along), each with a loop whose volume follows it; none falls under a roof. The snow on the ground is a
@@ -966,7 +1029,8 @@ crates/
 │   ├── auth.rs       connect-token handshake (wire format)
 │   ├── maps/         map files: town_square.ron, the default, built into both binaries;
 │   │                 kedrovy.sukmap and the textures of its ground (kedrovy_assets/);
-│   │                 tunnels.ron, every tunnel module end to end
+│   │                 tunnels.ron, every tunnel module end to end; outpost.ron, a
+│   │                 snowfield over a station
 │   ├── tunnels/      the tunnel modules, maps of parts built into both binaries
 │   ├── trains/       car.ron, the layout of a train's car, written by tools/blender/fixtures
 │   └── examples/     kedrovy.rs, which laid Kedrovy out; break_apart.rs, which breaks a map's
@@ -1271,7 +1335,8 @@ Before going to production:
   its portals, its track, its openings, every joint and a train's room; add it to the `CHAIN` of
   `examples/tunnel_modules.rs` and rewrite `maps/tunnels.ron` (`-- map`) so the walk-through
   covers it. Its files travel in the binaries: a changed module changes the wire format. A
-  network picks it by its `Course`; a changed module changes the networks too, so check a few
+  station with stairs to the surface follows [the steps of its own](#stations). A network picks
+  it by its `Course` (never one with stairs to the surface); a changed module changes the networks too, so check a few
   with the `tunnel_network` example and update the pinned fingerprints of `network/tests.rs`.
 - **Maps:** a map is a RON file listing elements, spawn points, limits, props, creatures and an
   optional terrain (`map.rs`); an editor changes the `Map` resource and the arena, the server's

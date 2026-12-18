@@ -119,6 +119,11 @@ pub enum PartShape {
     /// Where a tunnel module meets the next: the middle of the opening on the floor, the part's
     /// yaw facing out of the module.
     Portal,
+    /// Where a station opens onto the surface: a box (`size` along its yaw, the way out up its
+    /// stairs) where there is no ground. The terrain over it is neither drawn nor collided, and
+    /// bodies in it stand on what the city builds. Creatures go through it to follow their prey
+    /// underground (see [`crate::arena::Arena::way`]).
+    Opening { size: Vec3 },
 }
 
 fn is_zero(value: &u16) -> bool {
@@ -265,6 +270,7 @@ impl PartShape {
             Self::Bore { .. } => "Tunnel shell",
             Self::Rail { .. } => "Rail",
             Self::Portal => "Tunnel portal",
+            Self::Opening { .. } => "Opening in the ground",
         }
     }
 
@@ -288,7 +294,8 @@ impl PartShape {
             Self::Box { size, .. }
             | Self::Collider { size, .. }
             | Self::Slope { size, .. }
-            | Self::Water { size, .. } => Some(size),
+            | Self::Water { size, .. }
+            | Self::Opening { size } => Some(size),
             Self::Model { size, scale, .. } => Some(size * scale),
             _ => None,
         }
@@ -298,7 +305,9 @@ impl PartShape {
     pub fn set_size(&mut self, new: Vec3) {
         let new = new.clamp(Vec3::splat(0.001), Vec3::splat(MAX_PART_SIZE));
         match self {
-            Self::Box { size, .. } | Self::Collider { size, .. } => *size = new,
+            Self::Box { size, .. } | Self::Collider { size, .. } | Self::Opening { size } => {
+                *size = new
+            }
             Self::Water { size, drop, .. } => {
                 // It keeps its steepness.
                 *drop *= new.x / size.x;
@@ -341,7 +350,7 @@ impl Part {
                 let middle = self.at + turned * Vec3::new(size.x / 2.0, size.y / 2.0, 0.0);
                 (middle, size / 2.0, self.yaw)
             }
-            PartShape::Collider { .. } | PartShape::Model { .. } => {
+            PartShape::Collider { .. } | PartShape::Model { .. } | PartShape::Opening { .. } => {
                 let half = self.shape.size().unwrap_or(Vec3::ONE) / 2.0;
                 (self.at, half, self.yaw)
             }
@@ -370,7 +379,7 @@ impl Part {
         };
         let shape = match self.shape {
             PartShape::Box { size, tilt, .. } => size_ok(size) && tilt.is_finite(),
-            PartShape::Collider { size, .. } => size_ok(size),
+            PartShape::Collider { size, .. } | PartShape::Opening { size } => size_ok(size),
             PartShape::Slope { size, rise } => {
                 size_ok(size) && rise.is_finite() && rise.abs() <= MAX_PART_SIZE
             }
@@ -612,6 +621,8 @@ impl Build for Part {
                 at: self.at,
                 yaw: self.yaw,
             }),
+            // The arena and the terrain read it from the map (see `city::openings`).
+            PartShape::Opening { .. } => {}
         }
     }
 }

@@ -268,7 +268,8 @@ fn turn(heading: Heading, towards: Vec2, dt: f32) -> Heading {
 
 /// Feet on free ground at `point` (on the ground plane): out of every obstacle, in the city.
 pub(crate) fn free_ground(arena: &Arena, point: Vec2) -> Option<Vec3> {
-    let feet = Vec3::new(point.x, 0.0, point.y);
+    // From the terrain: from under it, the ground of a station under it would be found.
+    let feet = Vec3::new(point.x, arena.floor(point), point.y);
     let feet = feet.with_y(arena.ground(feet));
     let clamped = arena.clamp(feet);
     (clamped.xz().distance(feet.xz()) < 1e-3).then_some(clamped)

@@ -78,8 +78,9 @@ pub fn check(document: &Document) -> Vec<Problem> {
     }
     let arena = Arena::new(map);
     for (i, (id, spawn)) in document.spawns().enumerate() {
-        let at = spawn.position;
-        if arena.clamp(at) != arena.spawn_points().nth(i).unwrap_or(at) {
+        // Where the arena puts it, on the ground: from under it, a station's floors would hold it.
+        let at = arena.spawn_points().nth(i).unwrap_or(spawn.position);
+        if arena.clamp(at) != at {
             problems.push(Problem::warning(
                 format!("Spawn {} is inside something, or outside the limits", i + 1),
                 id,

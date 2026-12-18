@@ -332,12 +332,13 @@ fn apart(a: Vec2, b: Vec2) -> bool {
     a.distance_squared(b) >= (2.0 * RADIUS) * (2.0 * RADIUS) - 1e-3
 }
 
-/// The modules of a course, in a fixed order.
+/// The modules of a course, in a fixed order: but for stations with stairs to the surface, which
+/// a network has none of yet.
 fn variants(course: Course) -> impl Iterator<Item = ModuleKind> {
     ModuleKind::ALL
         .iter()
         .copied()
-        .filter(move |kind| kind.course() == course)
+        .filter(move |kind| kind.course() == course && !kind.reaches_the_surface())
 }
 
 /// The courses a line goes on with, and how often, but for stations and junctions.

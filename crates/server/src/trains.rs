@@ -263,11 +263,23 @@ fn free_place(
         .map(|(place, _)| place)
 }
 
+/// The stations' platforms, as shares of the track (see [`free_place`]).
+fn stops(arena: &Arena) -> Vec<f32> {
+    let rails = arena.rails();
+    let total: f32 = rails.iter().map(|stretch| stretch.length).sum();
+    let before = |stretch: usize| rails[..stretch].iter().map(|s| s.length).sum::<f32>();
+    arena
+        .stops()
+        .iter()
+        .map(|stop| (before(stop.stretch) + stop.along) / total)
+        .collect()
+}
+
 /// How a newcomer's train of `cars` cars arrives to couple to the block of the players already
-/// there: from [`APPROACH`] along the track behind it (or ahead of it, without room behind),
-/// heading for it, on track no other train stands on. None if there is no such block, it is
-/// full, or there is no room.
-fn arrival(rails: &[Stretch], blocks: &[&Block], cars: u8) -> Option<Run> {
+/// there, and how far it runs: from [`APPROACH`] along the track behind it (or ahead of it,
+/// without room behind, or nearer on a short line), heading for it, on track no other train
+/// stands on. None if there is no such block, it is full, or there is no room.
+fn arrival(rails: &[Stretch], blocks: &[&Block], cars: u8) -> Option<(Run, f32)> {
     let arriving = blocks
         .iter()
         .filter(|block| block.arriving.is_some())
@@ -284,21 +296,27 @@ fn arrival(rails: &[Stretch], blocks: &[&Block], cars: u8) -> Option<Run> {
         .flat_map(|block| rail::train_places(rails, block.run.middle, block.cars()))
         .collect();
     let reach = half_length(joined.cars()) + half_length(cars);
-    // Behind the block (-1), it comes forwards; ahead of it, backwards.
-    [-1.0_f32, 1.0].into_iter().find_map(|end| {
+    // Behind the block (-1), it comes forwards; ahead of it, backwards. From nearer on a short
+    // line.
+    let ways = [1.0, 0.5, 0.25].map(|share| APPROACH * share);
+    let ways = ways
+        .into_iter()
+        .flat_map(|approach| [(-1.0_f32, approach), (1.0, approach)]);
+    ways.into_iter().find_map(|(end, approach)| {
         let coupled = rail::reached(rails, joined.run.middle, end * reach)?;
-        let start = rail::reached(rails, coupled, end * APPROACH)?;
+        let start = rail::reached(rails, coupled, end * approach)?;
         // What it runs over, from where it starts to where it couples, its own length included.
-        let steps = ((APPROACH + 2.0 * half_length(cars)) / 2.0) as usize;
+        let steps = ((approach + 2.0 * half_length(cars)) / 2.0) as usize;
         let clear = (0..=steps).all(|step| {
             let along = end * (step as f32 * 2.0 - half_length(cars));
             let at = rail::point(rails, rail::moved(rails, coupled, along)) + Vec3::Y * car::FLOOR;
             !others.iter().any(|other| in_car(other, at))
         });
-        (clear && rail::fits(rails, start, cars)).then_some(Run {
+        let run = Run {
             middle: start,
-            speed: -end * motion::ARRIVAL_SPEED,
-        })
+            speed: -end * motion::arriving(approach),
+        };
+        (clear && rail::fits(rails, start, cars)).then_some((run, approach))
     })
 }
 
@@ -352,10 +370,13 @@ fn wake_in_trains(
             .then(|| arrival(arena.rails(), &blocks, 1))
             .flatten();
         let run = match arrival {
-            Some(run) => run,
+            Some((run, _)) => run,
             None => {
+                // At a platform if one is free.
                 let picks = core::iter::repeat_with(rand::random::<f32>).take(CANDIDATES);
-                let Some(middle) = free_place(arena.rails(), &clear, 1, picks) else {
+                let Some(middle) = free_place(arena.rails(), &clear, 1, stops(&arena))
+                    .or_else(|| free_place(arena.rails(), &clear, 1, picks))
+                else {
                     continue;
                 };
                 Run { middle, speed: 0.0 }
@@ -371,7 +392,13 @@ fn wake_in_trains(
             cars: 1,
             owner: Some(player),
         };
-        spawn_train(&mut commands, &arena, train, run, arrival.map(|_| APPROACH));
+        spawn_train(
+            &mut commands,
+            &arena,
+            train,
+            run,
+            arrival.map(|(_, left)| left),
+        );
         clear.push((rail::point(arena.rails(), run.middle), half_length(1)));
         let car = Car {
             train: id,
@@ -981,17 +1008,23 @@ mod tests {
         let rails = straight(400.0);
         // Behind them, coming forwards, starting a whole approach short of their rear.
         let joined = standing(vec![train(u16::MAX, 1, player)], 200.0);
-        let run = arrival(&rails, &[&joined], 1).unwrap();
-        assert!(run.speed > 0.0);
+        let (run, left) = arrival(&rails, &[&joined], 1).unwrap();
+        assert!(run.speed > 0.0 && left == APPROACH);
         assert!((run.middle.along - (200.0 - car::LENGTH - APPROACH)).abs() < 1e-3);
         // Without room behind, ahead of them, backwards.
         let near_start = standing(vec![train(u16::MAX, 1, player)], 60.0);
-        let run = arrival(&rails, &[&near_start], 1).unwrap();
+        let (run, _) = arrival(&rails, &[&near_start], 1).unwrap();
         assert!(run.speed < 0.0 && run.middle.along > 60.0 + APPROACH);
         // A train in the way behind: ahead.
         let in_the_way = standing(vec![train(0, 1, None)], 120.0);
-        let run = arrival(&rails, &[&joined, &in_the_way], 1).unwrap();
+        let (run, _) = arrival(&rails, &[&joined, &in_the_way], 1).unwrap();
         assert!(run.speed < 0.0);
+        // On a line too short for a whole approach, from nearer.
+        let short = straight(150.0);
+        let middle = standing(vec![train(u16::MAX, 1, player)], 75.0);
+        let (run, left) = arrival(&short, &[&middle], 1).unwrap();
+        assert!(left < APPROACH && run.speed > 0.0, "{left}");
+        assert!((run.middle.along - (75.0 - car::LENGTH - left)).abs() < 1e-3);
         // No player's trains to join, or they are full: none.
         assert_eq!(arrival(&rails, &[&in_the_way], 1), None);
         let full = standing((0..4).map(|id| train(id, 1, player)).collect(), 200.0);

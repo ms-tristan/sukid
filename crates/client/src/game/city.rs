@@ -1190,8 +1190,8 @@ impl Canvas for CityCanvas {
         self.marks.push((mark, transform, size));
     }
 
-    fn terrain(&mut self, terrain: &Terrain) {
-        let (vertices, triangles) = terrain.mesh();
+    fn terrain(&mut self, terrain: &Terrain, holes: &[terrain::Hole]) {
+        let (vertices, triangles) = terrain.mesh(holes);
         let columns = terrain.columns();
         let normals: Vec<Vec3> = (0..vertices.len())
             .map(|i| terrain.smooth_normal(i % columns, i / columns))
@@ -1199,13 +1199,14 @@ impl Canvas for CityCanvas {
         // One mesh per zone, as the rest of the scenery, so that the GPU can skip what is off
         // screen.
         let mut zones: HashMap<((i32, i32), terrain::Surface), Vec<[u32; 3]>> = HashMap::new();
-        for (index, triangle) in triangles.into_iter().enumerate() {
+        for triangle in triangles {
             let middle = triangle.iter().map(|&i| vertices[i as usize]).sum::<Vec3>() / 3.0;
             let zone = (
                 (middle.x / ZONE).floor() as i32,
                 (middle.z / ZONE).floor() as i32,
             );
-            let surface = terrain.triangle_surface(index);
+            // The middle of a triangle is in its cell.
+            let surface = terrain.surface_at(middle.xz());
             zones.entry((zone, surface)).or_default().push(triangle);
         }
         for ((zone, painted), triangles) in zones {

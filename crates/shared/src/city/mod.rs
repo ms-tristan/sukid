@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::doors::Doorway;
 use crate::map::Map;
-use crate::terrain::Terrain;
+use crate::terrain::{Hole, Terrain};
 use builder::CityBuilder;
 pub use builder::{Solid, turn_by};
 pub use elements::{
@@ -272,8 +272,9 @@ pub trait Canvas {
     fn pane(&mut self, _index: usize, _faces: &[(Material, [Vec3; 4])]) {}
     /// A swing (see [`Swing`]), drawn moving.
     fn swing(&mut self, _swing: &Swing) {}
-    /// The relief of the ground, drawn where the flat ground is (see [`Element::Ground`]).
-    fn terrain(&mut self, _terrain: &Terrain) {}
+    /// The relief of the ground, drawn where the flat ground is (see [`Element::Ground`]), but
+    /// over its holes.
+    fn terrain(&mut self, _terrain: &Terrain, _holes: &[Hole]) {}
 }
 
 /// Draws nothing: for the colliders alone.
@@ -304,9 +305,35 @@ pub struct Frame {
     pub stops: Vec<Vec3>,
 }
 
+/// Where the ground of `map` is open (see [`PartShape::Opening`]), in the world: over its tunnel
+/// modules' stairs, and its own openings.
+pub fn openings(map: &Map) -> Vec<Hole> {
+    map.elements
+        .iter()
+        .flat_map(|element| match element {
+            Element::Module(module) => module
+                .kind
+                .parts()
+                .map(|part| part.placed(module.pivot(), module.yaw))
+                .collect(),
+            Element::Part(part) => vec![*part],
+            _ => Vec::new(),
+        })
+        .filter_map(|part| match part.shape {
+            PartShape::Opening { size } => Some(Hole {
+                center: part.at,
+                half: size / 2.0,
+                yaw: part.yaw,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Builds the city of `map` onto `canvas`, and returns what it is made of.
 pub fn build(map: &Map, canvas: &mut dyn Canvas) -> Frame {
     let mut builder = CityBuilder::new(canvas, map.seed, map.terrain.as_ref());
+    builder.holes = openings(map);
     for element in &map.elements {
         element.build(&mut builder);
     }

@@ -11,7 +11,7 @@ use super::{
 };
 use crate::doors::Doorway;
 use crate::glass::Pane;
-use crate::terrain::Terrain;
+use crate::terrain::{Hole, Terrain};
 
 /// An obstacle. Those standing on the ground ([`Solid::Box`], [`Solid::Cylinder`]) are too high
 /// to jump over. They stand on `base`, the height of the ground where they were built (0 on flat
@@ -188,6 +188,8 @@ pub struct CityBuilder<'a> {
     pub trains: Vec<(Vec3, u8)>,
     /// The middles of the stations' platforms, where trains stop, in world space.
     pub stops: Vec<Vec3>,
+    /// Where the ground is open, which the terrain is drawn without (see [`super::openings`]).
+    pub(super) holes: Vec<Hole>,
 }
 
 impl<'a> CityBuilder<'a> {
@@ -213,6 +215,7 @@ impl<'a> CityBuilder<'a> {
             portals: Vec::new(),
             trains: Vec::new(),
             stops: Vec::new(),
+            holes: Vec::new(),
         }
     }
 
@@ -224,6 +227,16 @@ impl<'a> CityBuilder<'a> {
     /// before choosing where it stands).
     pub fn elevate(&mut self, height: f32) {
         self.elevation = height;
+    }
+
+    /// Half the size of the terrain's grid, around the origin, if the map has one.
+    pub fn terrain_half_size(&self) -> Option<Vec2> {
+        self.terrain.map(Terrain::half_size)
+    }
+
+    /// The height of the terrain at `at`, if the map has one.
+    pub fn ground_at(&self, at: Vec2) -> Option<f32> {
+        self.terrain.map(|terrain| terrain.height_at(at))
     }
 
     /// What is built from now on stands on the ground at `at` (on flat ground, nothing changes).
@@ -275,7 +288,7 @@ impl<'a> CityBuilder<'a> {
     /// Draws the relief of the ground, if the map has one.
     pub fn terrain(&mut self) {
         if let Some(terrain) = self.terrain {
-            self.canvas.terrain(terrain);
+            self.canvas.terrain(terrain, &self.holes);
         }
     }
 

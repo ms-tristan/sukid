@@ -135,6 +135,8 @@ modules! {
     DeadEndBricked: "dead_end_bricked", DeadEnd, "Dead end, bricked up";
     StationSide: "station_side", Station, "Station, side platform";
     StationAbandoned: "station_abandoned", Station, "Station, abandoned";
+    StationExit: "station_exit", Station, "Station, stairs to the surface";
+    StationExitEnd: "station_exit_end", Station, "Station, stairs at its east end, a canopy";
 }
 
 impl ModuleKind {
@@ -204,6 +206,13 @@ impl ModuleKind {
                 .collect()
         });
         EXTENTS[self as usize]
+    }
+
+    /// Whether stairs lead from it up to the surface, through an opening of the ground (see
+    /// [`PartShape::Opening`]): it must lie under a terrain, as deep as they rise.
+    pub fn reaches_the_surface(self) -> bool {
+        self.parts()
+            .any(|part| matches!(part.shape, PartShape::Opening { .. }))
     }
 
     /// The paths of its track, in its own coordinates.
