@@ -30,6 +30,7 @@ fn fields(ui: &mut egui::Ui, part: &mut Part) {
     if let Some(mut size) = shape.size() {
         let names = match shape {
             PartShape::Slope { .. } => ["long", "thick", "wide"],
+            PartShape::Opening { .. } => ["long", "deep", "wide"],
             _ => ["x", "y", "z"],
         };
         let changed = widgets::row(ui, "Size", |ui| size_fields(ui, &mut size, names));
@@ -230,7 +231,10 @@ fn fields(ui: &mut egui::Ui, part: &mut Part) {
             });
             widgets::row(ui, "Seat", |ui| size_fields(ui, seat, ["x", "y", "z"]));
         }
-        PartShape::Model { .. } | PartShape::Perch | PartShape::Portal => {}
+        PartShape::Model { .. }
+        | PartShape::Perch
+        | PartShape::Portal
+        | PartShape::Opening { .. } => {}
     }
 }
 

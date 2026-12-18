@@ -142,10 +142,12 @@ pub enum PartCard {
     Rail,
     /// Where a tunnel module meets the next.
     Portal,
+    /// Where a station's stairs come up through the ground.
+    Opening,
 }
 
 impl PartCard {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Block,
         Self::Collider,
         Self::Stairs,
@@ -156,6 +158,7 @@ impl PartCard {
         Self::Shell,
         Self::Rail,
         Self::Portal,
+        Self::Opening,
     ];
 
     /// The part, standing on flat ground at `at`, facing `yaw`.
@@ -227,6 +230,12 @@ impl PartCard {
                 0.0,
             ),
             Self::Portal => (PartShape::Portal, 0.0),
+            Self::Opening => (
+                PartShape::Opening {
+                    size: Vec3::new(6.0, 6.0, 4.0),
+                },
+                0.0,
+            ),
         };
         Part {
             group: 0,
@@ -345,6 +354,7 @@ impl Entry {
             Self::Part(PartCard::Shell) => "Tunnel shell".into(),
             Self::Part(PartCard::Rail) => "Rail".into(),
             Self::Part(PartCard::Portal) => "Tunnel portal".into(),
+            Self::Part(PartCard::Opening) => "Opening in the ground".into(),
             Self::Model(n) => format!("Model {}", n + 1),
             Self::Texture(n) => format!("Texture {}", n + 1),
         }
@@ -432,6 +442,10 @@ impl Entry {
             Self::Part(PartCard::Portal) => {
                 "Where a tunnel module meets the next: on the floor in the middle of the opening, \
                  facing out. A module's entry is at its origin, facing -x."
+            }
+            Self::Part(PartCard::Opening) => {
+                "Where a station's stairs come up through the ground: no terrain is drawn or \
+                 collided over it, and creatures go through it, up its stairs along its direction."
             }
             Self::Model(_) => {
                 "A model of the map: a static object, solid from its bounds. Q and E turn it."

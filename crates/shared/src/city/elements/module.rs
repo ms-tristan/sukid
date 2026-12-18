@@ -1,6 +1,6 @@
 //! A tunnel module placed in a map (see [`crate::city::tunnel`]).
 
-use bevy::math::{Vec2, Vec3};
+use bevy::math::{Vec2, Vec3, Vec3Swizzles};
 use serde::{Deserialize, Serialize};
 
 use super::Build;
@@ -63,6 +63,12 @@ impl Module {
         local.cmpge(min - Vec3::ONE).all() && local.cmple(max + Vec3::ONE).all()
     }
 
+    /// The height of the bottom of the box of [`Self::contains`]: the lowest a body down in it
+    /// can fall.
+    pub fn bottom(&self) -> f32 {
+        self.height + self.kind.extent().0.y - 1.0
+    }
+
     /// The module placed so that its entry meets `portal` (another's exit): the two face each
     /// other, on the same spot.
     pub fn joined_to(kind: ModuleKind, portal: Portal) -> Self {
@@ -78,9 +84,13 @@ impl Module {
 impl Build for Module {
     fn build(&self, b: &mut CityBuilder) {
         let pivot = self.pivot();
-        b.underground(true);
         for part in self.kind.parts() {
-            part.placed(pivot, self.yaw).build(b);
+            let part = part.placed(pivot, self.yaw);
+            // What comes up over the ground (a station's entrance) is lit as the surface is.
+            let (center, half, _) = part.bounds();
+            let top = center.y + half.y;
+            b.underground(b.ground_at(center.xz()).is_none_or(|ground| top < ground));
+            part.build(b);
         }
         b.underground(false);
         // A station's platform runs its whole length, between its portals.

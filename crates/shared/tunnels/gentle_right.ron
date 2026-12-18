@@ -22,7 +22,7 @@
         Part(group: 4, at: (14.7911, 3.1999998, -1.6093574), yaw: 2.9059732, shape: Model(fixture: TunnelLamp, index: 3, size: (0.15, 0.1427, 0.085))),
         Part(group: 4, at: (14.82028, 3.1999998, -1.7309036), yaw: 2.9059732, shape: Model(fixture: TunnelLamp, index: 4, size: (0.26, 0.26, 0.03))),
         Part(group: 4, at: (14.799271, 3.1999998, -1.6433903), yaw: 2.9059732, shape: Model(fixture: TunnelLamp, index: 5, size: (0.176, 0.1674, 0.02))),
-        Part(group: 3, at: (14.730404, 3.1999998, -1.3565412), yaw: 2.9059732, shape: Lamp(kind: Bulb, intensity: 120000.0, range: 8.0)),
+        Part(group: 3, at: (14.730404, 3.1999998, -1.3565412), yaw: 2.9059732, shape: Lamp(kind: Bulb, intensity: 120000.0, range: 8.0, flicker: true)),
         Part(group: 6, at: (24.24185, 3.1999998, 1.4750051), yaw: 2.7488935, shape: Model(fixture: TunnelLamp, index: 0, size: (0.18, 0.18, 0.106))),
         Part(group: 6, at: (24.275526, 3.1999998, 1.3937037), yaw: 2.7488935, shape: Model(fixture: TunnelLamp, index: 1, size: (0.19, 0.1807, 0.07))),
         Part(group: 6, at: (24.283178, 3.5199997, 1.3752261), yaw: 2.7488935, shape: Model(fixture: TunnelLamp, index: 2, size: (0.03, 0.4, 0.026))),

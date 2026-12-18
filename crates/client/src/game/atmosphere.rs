@@ -12,8 +12,8 @@ use bevy::prelude::*;
 use core::f32::consts::PI;
 use lightyear::prelude::MessageReceiver;
 use lightyear::prelude::client::Client;
-use sukid_shared::city::{Element, LampKind};
-use sukid_shared::map::Map;
+use sukid_shared::arena::Arena;
+use sukid_shared::city::LampKind;
 use sukid_shared::sky::{Sky, Weather};
 
 /// How often the atmosphere is recomputed, in seconds: the day is slow enough for it not to show,
@@ -190,13 +190,9 @@ pub struct Depth(pub f32);
 const DEPTH_EASING: f32 = 0.6;
 
 impl Depth {
-    /// How far down `at` is in `map`, without easing: all the way in a tunnel module.
-    pub fn at(map: &Map, at: Vec3) -> Self {
-        let below = map.elements.iter().any(|element| match element {
-            Element::Module(module) => module.contains(at),
-            _ => false,
-        });
-        Self(f32::from(u8::from(below)))
+    /// How far down `at` is in `arena`, without easing: all the way underground.
+    pub fn at(arena: &Arena, at: Vec3) -> Self {
+        Self(f32::from(u8::from(arena.is_underground(at))))
     }
 
     /// `self` after `seconds` easing towards `target`, snapping to it once close.
@@ -213,14 +209,14 @@ impl Depth {
 /// Whether the camera is down in one of the map's tunnel modules, and the depth easing there.
 fn measure_depth(
     time: Res<Time>,
-    map: Option<Res<Map>>,
+    arena: Option<Res<Arena>>,
     camera: Option<Single<&GlobalTransform, With<SpatialListener>>>,
     mut depth: ResMut<Depth>,
 ) {
-    let (Some(map), Some(camera)) = (map, camera) else {
+    let (Some(arena), Some(camera)) = (arena, camera) else {
         return;
     };
-    let target = Depth::at(&map, camera.translation());
+    let target = Depth::at(&arena, camera.translation());
     depth.set_if_neq(depth.toward(target.0, time.delta_secs()));
 }
 

@@ -2,7 +2,7 @@
 #![enable(unwrap_variant_newtypes)]
 (
     seed: 1935,
-    half_extent: (877.7056, 259.29437),
+    half_extent: (1037.7056, 259.29437),
     spawns: [
         (position: (2.0, 0.0, -2.0), yaw: -1.5707964),
     ],
@@ -27,9 +27,11 @@
         Module(kind: JunctionLeftWorn, at: (613.7056, -190.29437), height: 0.0, yaw: 0.0),
         Module(kind: DeadEndBuffer, at: (675.7056, -199.29437), height: 0.0, yaw: 0.0),
         Module(kind: StationAbandoned, at: (675.7056, -190.29437), height: 0.0, yaw: 0.0),
-        Module(kind: JunctionRightWorn, at: (755.7056, -190.29437), height: 0.0, yaw: 0.0),
-        Module(kind: DeadEndRubble, at: (817.7056, -181.29437), height: 0.0, yaw: 0.0),
-        Module(kind: DeadEndBricked, at: (817.7056, -190.29437), height: 0.0, yaw: 0.0),
+        Module(kind: StationExit, at: (755.7056, -190.29437), height: 0.0, yaw: 0.0),
+        Module(kind: StationExitEnd, at: (835.7056, -190.29437), height: 0.0, yaw: 0.0),
+        Module(kind: JunctionRightWorn, at: (915.7056, -190.29437), height: 0.0, yaw: 0.0),
+        Module(kind: DeadEndRubble, at: (977.7056, -181.29437), height: 0.0, yaw: 0.0),
+        Module(kind: DeadEndBricked, at: (977.7056, -190.29437), height: 0.0, yaw: 0.0),
         Train(at: (184.85281, -35.147186), height: 0.0, cars: 2),
     ],
     props: [],

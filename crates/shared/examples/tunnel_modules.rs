@@ -37,7 +37,12 @@ fn main() {
     let only_map = std::env::args().nth(1).is_some_and(|arg| arg == "map");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     if !only_map {
-        for &kind in ModuleKind::ALL {
+        // The stations with stairs to the surface were made in the editor, from the side
+        // platform's.
+        for &kind in ModuleKind::ALL
+            .iter()
+            .filter(|kind| !kind.reaches_the_surface())
+        {
             let path = root.join("tunnels").join(format!("{}.ron", kind.name()));
             let map = module(kind).into_map();
             map.check().expect("a sound module");
@@ -91,6 +96,7 @@ fn module(kind: ModuleKind) -> Kit {
         DeadEndBricked => dead_end(End::Bricked),
         StationSide => station(Style::TILED),
         StationAbandoned => station(Style::ABANDONED),
+        StationExit | StationExitEnd => unreachable!("made in the editor: `main` skips it"),
     };
     assert_eq!(kit.course, kind.course(), "{kind:?}");
     kit
@@ -957,6 +963,8 @@ const CHAIN: &[ModuleKind] = {
         BendRightBrick,
         JunctionLeftWorn,
         StationAbandoned,
+        StationExit,
+        StationExitEnd,
         JunctionRightWorn,
         DeadEndBricked,
     ]

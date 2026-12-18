@@ -53,7 +53,7 @@ const WAKING_PITCH: f32 = 1.4;
 /// ...until it gets up, looking ahead then.
 const AWAKE_PITCH: f32 = -0.1;
 /// A train braking or coupling is heard this far, in meters, louder than the rest...
-const TRAIN_HEARING: f32 = 80.0;
+const TRAIN_HEARING: f32 = 120.0;
 /// ...and two cars coupling shake whoever stands this near them, in meters.
 const COUPLING_FELT: f32 = 25.0;
 /// How long a car's measured speed takes to follow its moves, in seconds: what this client sees of
@@ -67,9 +67,11 @@ const LEVER_LEAN: f32 = 0.35;
 /// How long a rail is, in meters: a car's wheels clack over a joint each time it goes this far.
 const RAIL_LENGTH: f32 = 12.5;
 /// Below this speed, in meters per second, a car's wheels roll too slowly to clack.
-const CLACKING_SPEED: f32 = 1.0;
+const CLACKING_SPEED: f32 = 0.5;
 /// How long an engine's hum takes to come and go as its lever moves, in seconds.
 const MOTOR_EASING: f32 = 0.8;
+/// How loud a car's wheels roll at full speed, over the rest of the world's sounds.
+const ROLLING: f32 = 1.2;
 
 /// The parts of a model: each mesh with its material.
 type Parts = Vec<(Handle<Mesh>, Handle<RetroMaterial>)>;
@@ -530,7 +532,10 @@ fn roll(
             continue;
         };
         let ratio = (dressed.speed / FULL_SPEED).min(1.5);
-        let volume = gain * train_volume(listener.translation(), place.position) * ratio.sqrt();
+        // Loud as soon as it rolls, even pulled by hand at a walk.
+        let moving = (dressed.speed / CLACKING_SPEED).min(1.0);
+        let loudness = ROLLING * moving * (0.45 + 0.55 * ratio.sqrt());
+        let volume = gain * train_volume(listener.translation(), place.position) * loudness;
         play_loop(&mut sink, volume, 0.75 + 0.35 * ratio);
     }
 }
@@ -569,7 +574,7 @@ fn hum_engines(
         if (on - motor.0).abs() < 0.01 {
             motor.0 = on;
         }
-        let volume = gain * motor.0 * train_volume(listener.translation(), at.translation()) * 0.7;
+        let volume = gain * motor.0 * train_volume(listener.translation(), at.translation()) * 1.3;
         let notch = f32::from(lever.0.unsigned_abs());
         play_loop(&mut sink, volume, 0.8 + 0.15 * notch + 0.1 * motor.0);
     }
@@ -614,7 +619,7 @@ fn brake(
                 commands.trigger(
                     PlaySound::new(SoundEffect::RailClack)
                         .at(at)
-                        .with_volume(train_volume(listener.translation(), at) * (0.4 + 0.4 * ratio))
+                        .with_volume(train_volume(listener.translation(), at) * (0.8 + 0.5 * ratio))
                         .with_speed(0.9 + 0.15 * ratio),
                 );
             }
@@ -641,7 +646,7 @@ fn brake(
                 commands.trigger(
                     PlaySound::new(SoundEffect::Brakes)
                         .at(at)
-                        .with_volume(train_volume(listener.translation(), at)),
+                        .with_volume(1.3 * train_volume(listener.translation(), at)),
                 );
             }
         }

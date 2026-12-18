@@ -30,6 +30,7 @@ cargo run --release -p sukid_client           # judge FPS only on a release buil
 cargo run --release -p sukid_client -- --diagnostics  # frame times and a census of what the world holds
 cargo run -p sukid_editor                     # map editor; `-- <map>` opens a .sukmap or .ron map
 cargo run -p sukid_server -- --map crates/shared/maps/kedrovy.sukmap   # the winter map
+cargo run -p sukid_server -- --map crates/shared/maps/outpost.ron      # a station under a snowfield
 cargo run -p sukid_client --example photo -- <map> <shots.ron> <dir>  # look at a map, no input
 cargo run -p sukid_shared --example break_apart -- <map> [kinds]      # fixtures into parts
 cargo run -p sukid_shared --example tunnel_modules [-- map]  # lays out the tunnel modules, maps/tunnels.ron
@@ -125,7 +126,12 @@ README).
   than a tunnel gets short shells at its portals. `city/tunnel/tests.rs` joins every module to
   every other and drives a car of `tunnel::car`'s size through each: keep them passing, and
   rewrite `maps/tunnels.ron` (`--example tunnel_modules -- map`) after changing a module, which
-  `tests/tunnels.rs` walks end to end. The modules' files are part of `PROTOCOL_ID`.
+  `tests/tunnels.rs` walks end to end. The modules' files are part of `PROTOCOL_ID`. A station
+  whose stairs reach the surface has an `Opening` part over where they come out
+  (`ModuleKind::reaches_the_surface`): a network picks it for its stations to the surface, under
+  its snowfield (`network::SURFACE` up, as high as the stairs rise); it lies under a map listed in
+  `tests/stations.rs` (which walks it and checks the ground over it, a grown network's too), and
+  adding one follows "Stations" in the README.
 - **Networks grow from a seed** (`city/tunnel/network`), deterministically on every machine: no
   `rand`, no `HashMap` iteration, no `std` trigonometry in a decision (headings are eighths of a
   turn through an exact table, arcs `libm`, positions snapped to millimetres). A module joins only
@@ -172,9 +178,14 @@ it drives the block as its `Lever` says (`motion::driven`); grabbed, it comes of
   depends on it. Drowning is a death of `combat.rs`. A vehicle's wear is the server's (`Wear`);
   it goes off through `explosions::detonate`, as barrels do, and stays `Wrecked`. Swings are the
   clients' alone (no rule depends on them).
-- **Underground needs a raised ground.** Nothing is below y = 0: Kedrovy stands on a 3.5 m datum
-  and digs its shelter and pits below it, every dug slope hidden under a floor or in solid earth
-  (see the garages' and the tunnel's docstrings for what the terrain under them must be).
+- **The terrain is the surface's floor, not the underground's.** Inside a tunnel module's box and
+  under the terrain (`Arena::is_underground`), bodies stand on the module's floors, and modules
+  may go below y = 0; an `Opening` is where there is no ground (its terrain triangles are neither
+  drawn nor collided: `Terrain::mesh(holes)`, holes from `city::openings`). Creatures cross
+  between the two through openings (`Arena::way`), and the tunnels' air follows the same rule.
+  Elsewhere the terrain is never below 0 and is a floor everywhere: Kedrovy's shelter and pits
+  are dug into it, every dug slope hidden under a floor or in solid earth (see the garages'
+  docstrings).
 - **Players are smaller than their model** (`player::SIZE`): what is measured on the character
   (the ragdoll's parts, the camera's sphere, the hand) is scaled by it, and the model is drawn at
   that scale (players, zombies, bodies); speeds, jumps and climbs are not.
@@ -205,10 +216,10 @@ and sound" in the README.
 - **Time of day:** the static city is baked once for `ATMOSPHERE` (the late afternoon, `START_TIME`).
   Other moments scale that light in the shader (`prelit_scale`): the vertex alpha holds the lamps'
   share of it, plus 2 under a roof (`render::shelter`), plus 4 more underground
-  (`render::below_ground`: what a tunnel module builds, which the time of day doesn't change and
+  (`render::below_ground`: what a tunnel module builds under the ground, which the time of day doesn't change and
   the sky hardly lights), so keep all three when changing `bake_light`. Failing lamps (`flicker`)
   aren't baked: the shader adds them, flickering as their coronas do (`render::flicker`).
-  Down a tunnel module the camera sees the tunnels' air (`atmosphere::Depth`,
+  Underground the camera sees the tunnels' air (`atmosphere::Depth`,
   `Atmosphere::seen_from`): fog, sun, ambient and colour filter change, the prelit scales keep the
   sky's. The weather is the server's (`Sky` message). Snow on the ground is `Atmosphere::snow_cover`,
   which the shader reads (in the fog's entry of `world`) to whiten the prelit surfaces facing up in
@@ -223,8 +234,9 @@ and sound" in the README.
 - **Colors and light come from `game/atmosphere.rs`.** Tune the sky, haze, sun, ambient, lamps
   and colour filter there, not in individual materials.
 - **Textures:** small (64 to 256 px), tiling, at most 256 colors, made by
-  `tools/generate_textures.py` (deterministic, standard library only; the main surfaces from
-  photographs, graded to their drawn version's colour) and loaded through `TextureLibrary`. The city's are projected by position: its models need no UVs.
+  `tools/generate_textures.py` (deterministic, standard library only; every material's surface
+  from a photograph, graded to its drawn version's colour; drawn only what has none: water,
+  clouds, fur, feathers, lit windows, effects' sprites) and loaded through `TextureLibrary`. The city's are projected by position: its models need no UVs.
 - **Models are low-poly:** about 2,500 triangles for a character, a few thousand for a building.
   Lighten heavy models with a script in `tools/blender/`, not by hand.
 - **The picture is 448 lines** (`screen.rs`), world and interface alike, stretched smoothly with
@@ -308,7 +320,8 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   river, swings and vehicles were added; the editor is its source since.
   `crates/shared/tests/kedrovy.rs` checks it as players meet it (spawns, props, doors' swings,
   the stairwell, the way into the shelter, every door used from both sides, the river taking who
-  wades in before the map's edge): run it after editing the map.
+  wades in before the map's edge, the metro station's stairs up to the street and back), and
+  `tests/stations.rs` its station with the outpost's: run them after editing the map.
 - `tools/generate_textures.py` also writes Kedrovy's ground textures (`maps/kedrovy_assets/`).
 - `tools/blender/lowpoly_character.py`: lightens the character (`blender -b --python ...`).
 - `tools/blender/crouch_clips.py`: adds the crouching clips to the character (run it after the

@@ -14,7 +14,7 @@ use crate::map::Map;
 use crate::obstacles::CONTACT_MARGIN;
 use crate::player;
 use crate::pose::Pose;
-use crate::terrain::Terrain;
+use crate::terrain::{Hole, Terrain};
 use crate::train::rail::{self, RailPlace};
 use avian3d::prelude::Collider;
 use bevy::ecs::resource::Resource;
@@ -38,6 +38,10 @@ const BARRIER_HEIGHT: f32 = 40.0;
 
 /// How thick the ground and the limits of the city are, in meters: enough to let nothing through.
 const BARRIER_THICKNESS: f32 = 10.0;
+/// How far below the terrain a point must be to be down in a tunnel module under it, rather than
+/// on the ground over it: more than a body sinks into a slope in a tick, less than a station's
+/// passage is under the ground until its opening.
+const UNDER: f32 = 1.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Footprint {
@@ -298,6 +302,11 @@ pub struct Arena {
     trains: Vec<(RailPlace, u8)>,
     /// The middles of the stations' platforms on the track, where trains stop.
     stops: Vec<RailPlace>,
+    /// The tunnel modules: under the terrain, the ground of the surface, what is down in one
+    /// stands on its floors (see [`Arena::is_underground`]).
+    modules: Vec<city::Module>,
+    /// Where the ground is open, over the modules' stairs (see [`city::openings`]).
+    holes: Vec<Hole>,
 }
 
 // A thousand obstacles say nothing: what tells arenas apart.
@@ -349,12 +358,27 @@ impl Arena {
             .iter()
             .filter_map(|&at| rail::snap(&rails, at, rail::REACH))
             .collect();
+        let modules: Vec<city::Module> = map
+            .elements
+            .iter()
+            .filter_map(|element| match element {
+                city::Element::Module(module) => Some(*module),
+                _ => None,
+            })
+            .collect();
+        let holes = city::openings(map);
+        // The flat ground props fall on at worst is under all of it.
+        let lowest = modules
+            .iter()
+            .map(city::Module::bottom)
+            .chain(holes.iter().map(Hole::bottom))
+            .fold(0.0, f32::min);
         Self {
             grid: Grid::new(&obstacles, map.half_extent),
             first_clip: solids.len() as u32,
             obstacles,
-            collider: collider(&solids, map.half_extent),
-            relief: terrain.as_ref().map(relief),
+            collider: collider(&solids, map.half_extent, lowest),
+            relief: terrain.as_ref().map(|terrain| relief(terrain, &holes)),
             perches,
             spawns,
             half_extent: map.half_extent,
@@ -366,6 +390,8 @@ impl Arena {
             portals,
             trains,
             stops,
+            modules,
+            holes,
         }
     }
 
@@ -473,9 +499,57 @@ impl Arena {
         &self.perches
     }
 
+    /// Whether `p` is down in a tunnel module, under the terrain: there the terrain is the ground
+    /// of the surface above, not a floor, and the module's floors are. A station's stairs come
+    /// up through a hole of the ground (see [`Hole`]).
+    pub fn is_underground(&self, p: Vec3) -> bool {
+        // Without a terrain, tunnels stand in the void: all of them is underground.
+        let under = self.terrain.is_none() || p.y < self.floor(p.xz()) - UNDER;
+        under && self.modules.iter().any(|module| module.contains(p))
+    }
+
+    /// The floor under `position`: the terrain, but in a hole of the ground or down in a tunnel
+    /// module, where only the city holds bodies up, the bottom of that.
+    fn floor_at(&self, position: Vec3) -> f32 {
+        self.beneath(position)
+            .unwrap_or_else(|| self.floor(position.xz()))
+    }
+
+    /// The bottom of the hole of the ground or of the tunnel module `position` is in, if it is in
+    /// one under the terrain.
+    fn beneath(&self, position: Vec3) -> Option<f32> {
+        if let Some(hole) = self.holes.iter().find(|hole| hole.contains(position)) {
+            return Some(hole.bottom());
+        }
+        if position.y >= self.floor(position.xz()) - UNDER {
+            return None;
+        }
+        self.modules
+            .iter()
+            .find(|module| module.contains(position))
+            .map(city::Module::bottom)
+    }
+
+    /// Where a body at `from` heads for to reach `to`: straight there, unless one of them is
+    /// underground and the other isn't, then through the hole of the ground nearest the one
+    /// underground, up or down its stairs. Creatures, which walk straight to what they follow,
+    /// find their way down to a station and back up so.
+    pub fn way(&self, from: Vec3, to: Vec3) -> Vec3 {
+        let down = self.is_underground(from);
+        if down == self.is_underground(to) {
+            return to;
+        }
+        let below = if down { from } else { to };
+        let nearest = self.holes.iter().min_by(|a, b| {
+            let distance = |hole: &&Hole| hole.center.distance_squared(below);
+            distance(a).total_cmp(&distance(b))
+        });
+        nearest.map_or(to, |hole| hole.way(from, down))
+    }
+
     /// The height of the ground under a player: the top of what it stands on, or the floor.
     pub fn ground(&self, position: Vec3) -> f32 {
-        let floor = self.floor(position.xz());
+        let floor = self.floor_at(position);
         self.support(position).map_or(floor, |(top, _)| top)
     }
 
@@ -483,18 +557,16 @@ impl Arena {
     /// built) and the map has a terrain: what its steps sound on.
     pub fn surface_under(&self, position: Vec3) -> Option<crate::terrain::Surface> {
         let terrain = self.terrain.as_ref()?;
-        self.support(position)
-            .is_none()
+        (self.support(position).is_none() && self.beneath(position).is_none())
             .then(|| terrain.surface_at(position.xz()))
     }
 
     /// Which way the ground under a player faces: up, unless it stands on a ramp or a slope.
     pub fn ground_normal(&self, position: Vec3) -> Vec3 {
         self.support(position).map_or_else(
-            || {
-                self.terrain
-                    .as_ref()
-                    .map_or(Vec3::Y, |t| t.normal_at(position.xz()))
+            || match (&self.terrain, self.beneath(position)) {
+                (Some(terrain), None) => terrain.normal_at(position.xz()),
+                _ => Vec3::Y,
             },
             |(_, obstacle)| obstacle.normal(),
         )
@@ -503,7 +575,7 @@ impl Arena {
     /// What a player stands on, and how high its top is under it: `None` on the floor.
     fn support(&self, position: Vec3) -> Option<(f32, &Obstacle)> {
         let p = Vec2::new(position.x, position.z);
-        let floor = self.floor(p);
+        let floor = self.floor_at(position);
         self.near(p)
             .filter(|o| o.contains(p) && o.is_below(p, position.y))
             .map(|o| (o.top_at(p), o))
@@ -520,7 +592,7 @@ impl Arena {
     /// inside an obstacle.
     pub fn surface_below(&self, point: Vec3) -> Option<f32> {
         let p = Vec2::new(point.x, point.z);
-        let mut surface = self.floor(p);
+        let mut surface = self.floor_at(point);
         for obstacle in self.near(p).filter(|o| o.contains(p)) {
             let top = obstacle.top_at(p);
             if top <= point.y {
@@ -569,12 +641,14 @@ impl Arena {
             .reduce(f32::min)
     }
 
-    /// Whether nothing of the city is over `feet`: out in the open, not under a roof.
+    /// Whether nothing of the city is over `feet`: out in the open, not under a roof nor
+    /// underground.
     pub fn is_open_sky(&self, feet: Vec3) -> bool {
         let p = Vec2::new(feet.x, feet.z);
-        !self
-            .near(p)
-            .any(|o| o.contains(p) && o.bottom_at(p) > feet.y)
+        !self.is_underground(feet)
+            && !self
+                .near(p)
+                .any(|o| o.contains(p) && o.bottom_at(p) > feet.y)
     }
 
     /// Whether a body `height` tall fits with its feet at `feet`: nothing of the city is in it.
@@ -680,16 +754,17 @@ pub(crate) fn town_square() -> &'static Arena {
 const SPAWN_ROOM: f32 = 9.0;
 
 /// The collision shape of the relief of the ground: the very triangles the rules walk on.
-fn relief(terrain: &Terrain) -> Collider {
-    let (vertices, triangles) = terrain.mesh();
+fn relief(terrain: &Terrain, holes: &[Hole]) -> Collider {
+    let (vertices, triangles) = terrain.mesh(holes);
     Collider::trimesh(vertices, triangles)
 }
 
-/// The collision shape of `solids`, with the flat ground and the limits at `half_extent`.
-fn collider(solids: &[Solid], half_extent: Vec2) -> Collider {
+/// The collision shape of `solids`, with the flat ground at `lowest` and the limits at
+/// `half_extent`.
+fn collider(solids: &[Solid], half_extent: Vec2, lowest: f32) -> Collider {
     let extent = 2.0 * (half_extent + Vec2::splat(BARRIER_THICKNESS));
     let ground = (
-        Vec3::NEG_Y * BARRIER_THICKNESS / 2.0,
+        Vec3::Y * (lowest - BARRIER_THICKNESS / 2.0),
         Vec3::new(extent.x, BARRIER_THICKNESS, extent.y),
     );
     let limits = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].map(|outwards| {
@@ -1027,6 +1102,111 @@ mod tests {
             let ground = arena.floor(Vec2::new(x, z));
             assert!((origin.y - hit - ground).abs() < 1e-2, "{x} {z}: {hit}");
         }
+    }
+
+    /// Flat ground 4 m up, a straight tunnel 4 m under it along `+x` from the origin, and an
+    /// opening of the ground over its middle, as over a station's stairs.
+    fn over_a_tunnel() -> Arena {
+        let mut map = Map::empty(Vec2::splat(60.0));
+        let mut terrain = Terrain::covering(Vec2::splat(60.0), 4.0).unwrap();
+        for column in 0..terrain.columns() {
+            for row in 0..terrain.rows() {
+                terrain.set_node(column, row, 4.0);
+            }
+        }
+        map.terrain = Some(terrain);
+        map.elements = vec![
+            Element::Module(city::Module {
+                kind: city::tunnel::ModuleKind::StraightShort,
+                at: Vec2::ZERO,
+                height: -4.0,
+                yaw: 0.0,
+            }),
+            Element::Part(city::Part {
+                group: 0,
+                at: Vec3::new(10.0, 2.0, 0.0),
+                yaw: 0.0,
+                shape: city::PartShape::Opening {
+                    size: Vec3::new(4.0, 8.0, 3.0),
+                },
+            }),
+        ];
+        Arena::new(&map)
+    }
+
+    #[test]
+    fn under_the_terrain_a_tunnel_has_floors_of_its_own() {
+        let arena = over_a_tunnel();
+        // Down in it, its floor holds a player up; over it, the ground does.
+        let down = Vec3::new(4.0, -4.0, 0.0);
+        assert!(arena.is_underground(down));
+        assert!((arena.ground(down + Vec3::Y * 0.1) + 4.0).abs() < 0.05);
+        assert_eq!(arena.clamp(down), down);
+        let up = Vec3::new(4.0, 4.0, 0.0);
+        assert!(!arena.is_underground(up));
+        assert_eq!(arena.ground(up + Vec3::Y), 4.0);
+        assert_eq!(arena.ground_normal(down), Vec3::Y);
+        // Under the ground but out of any tunnel is in the earth: back up on the ground.
+        assert!(!arena.is_underground(Vec3::new(4.0, -3.0, 30.0)));
+        assert_eq!(arena.clamp(Vec3::new(4.0, -3.0, 30.0)).y, 4.0);
+    }
+
+    #[test]
+    fn a_body_falling_onto_the_ground_over_a_tunnel_lands_on_it() {
+        let arena = over_a_tunnel();
+        let mut state = crate::player::PlayerState {
+            position: crate::protocol::Position(Vec3::new(4.0, 20.0, 0.0)),
+            ..Default::default()
+        };
+        for _ in 0..128 {
+            let input = crate::protocol::PlayerInput::default();
+            state = player::step(input, state, &arena, core::iter::empty(), 1.0 / 64.0);
+        }
+        assert!((state.position.y - 4.0).abs() < 1e-3, "{state:?}");
+    }
+
+    #[test]
+    fn the_ground_is_open_over_an_opening() {
+        let arena = over_a_tunnel();
+        // A line down through it meets the tunnel's ceiling, not the ground.
+        let hit = arena
+            .raycast(Vec3::new(10.0, 8.0, 0.0), Vec3::NEG_Y, 20.0)
+            .unwrap();
+        assert!(hit > 5.0, "{hit}");
+        let beside = arena
+            .raycast(Vec3::new(10.0, 8.0, 8.0), Vec3::NEG_Y, 20.0)
+            .unwrap();
+        assert!((beside - 4.0).abs() < 1e-2, "{beside}");
+        // Nothing holds a body up in it but the city.
+        assert!(arena.ground(Vec3::new(10.0, 3.0, 0.0)) < 3.0);
+        assert_eq!(arena.surface_under(Vec3::new(10.0, 3.0, 0.0)), None);
+    }
+
+    #[test]
+    fn the_way_down_and_up_goes_through_the_opening() {
+        let arena = over_a_tunnel();
+        let (surface, tunnel) = (Vec3::new(40.0, 4.0, 20.0), Vec3::new(4.0, -4.0, 0.0));
+        // On the same side, straight there.
+        assert_eq!(
+            arena.way(surface, Vec3::new(0.0, 4.0, 0.0)),
+            Vec3::new(0.0, 4.0, 0.0)
+        );
+        assert_eq!(arena.way(tunnel, Vec3::new(18.0, -4.0, 0.0)).x, 18.0);
+        // Down: in front of its top end, then into it, then past its bottom end.
+        let front = arena.way(surface, tunnel);
+        assert!(
+            (front.xz() - Vec2::new(14.0, 0.0)).length() < 1e-3,
+            "{front}"
+        );
+        let top = arena.way(Vec3::new(13.0, 4.0, 0.0), tunnel);
+        assert!(top.x < 12.0 && top.x > 10.0, "{top}");
+        let past = arena.way(Vec3::new(11.0, 4.0, 0.0), tunnel);
+        assert!(past.x < 8.0, "{past}");
+        // Up: to its bottom end, then out past its top end.
+        let bottom = arena.way(tunnel, surface);
+        assert!(bottom.x > 8.0 && bottom.x < 10.0, "{bottom}");
+        let out = arena.way(Vec3::new(9.0, 1.0, 0.0), surface);
+        assert!(out.x > 12.0, "{out}");
     }
 
     #[test]

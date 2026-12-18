@@ -9,7 +9,7 @@
 //! along the diagonal from the corner closest to the origin: the collision shape, the picture and
 //! [`Terrain::height_at`] all use these very triangles, so they can't disagree.
 
-use bevy::math::{Vec2, Vec3};
+use bevy::math::{Vec2, Vec3, Vec3Swizzles};
 use core::fmt::Write;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -120,6 +120,144 @@ impl Surface {
             _ => None,
         }
     }
+}
+
+/// Where there is no ground (see [`crate::city::PartShape::Opening`]): a box, turned by `yaw`
+/// around the vertical, `half` its size around `center`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hole {
+    pub center: Vec3,
+    pub half: Vec3,
+    pub yaw: f32,
+}
+
+impl Hole {
+    /// Where `p` is in its own frame, from its center.
+    fn local(&self, p: Vec3) -> Vec3 {
+        let flat = crate::city::turn_by((p - self.center).xz(), -self.yaw);
+        Vec3::new(flat.x, p.y - self.center.y, flat.y)
+    }
+
+    /// Whether `p` is in it.
+    pub fn contains(&self, p: Vec3) -> bool {
+        self.local(p).abs().cmple(self.half).all()
+    }
+
+    /// The height of its bottom: what stands under it is the city's.
+    pub fn bottom(&self) -> f32 {
+        self.center.y - self.half.y
+    }
+
+    /// The point `along` its length from its middle (towards its yaw), on its floor.
+    pub fn along(&self, along: f32) -> Vec3 {
+        let flat = crate::city::turn_by(Vec2::new(along, 0.0), self.yaw);
+        Vec3::new(
+            self.center.x + flat.x,
+            self.bottom(),
+            self.center.z + flat.y,
+        )
+    }
+
+    /// Where a body at `from` heads for to go through it: up its stairs and out if `down`
+    /// (underground), down them otherwise. Into it from its bottom end, or from in front of its
+    /// top end (it is walled on its sides), then on past its other end.
+    pub fn way(&self, from: Vec3, down: bool) -> Vec3 {
+        let (length, local) = (self.half.x, self.local(from));
+        let ahead = local.x > length - 0.1 && local.z.abs() < self.half.z;
+        match (down, self.contains(from)) {
+            (true, true) => self.along(length + 2.0),
+            (false, true) => self.along(-length - 2.0),
+            (true, false) => self.along(-length + 0.5),
+            (false, false) if ahead => self.along(length - 0.5),
+            (false, false) => self.along(length + 2.0),
+        }
+    }
+
+    /// Its corners on the ground plane.
+    fn corners(&self) -> [Vec2; 4] {
+        [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, z)| {
+            self.center.xz() + crate::city::turn_by(Vec2::new(x, z) * self.half.xz(), self.yaw)
+        })
+    }
+
+    /// What is left of the convex `polygon` (on the ground plane, its heights carried along) out
+    /// of it: convex pieces, cut along its sides.
+    fn cut(&self, polygon: Vec<Vec3>) -> Vec<Vec<Vec3>> {
+        let corners = self.corners();
+        let mut pieces = Vec::new();
+        let mut rest = polygon;
+        for i in 0..4 {
+            let (a, b) = (corners[i], corners[(i + 1) % 4]);
+            // Outwards, whichever way the corners turn.
+            let mut out = (b - a).perp();
+            if out.dot(self.center.xz() - a) > 0.0 {
+                out = -out;
+            }
+            let outside = clip(&rest, -out, -out.dot(a));
+            if outside.len() >= 3 && area(&outside) > 1e-6 {
+                pieces.push(outside);
+            }
+            rest = clip(&rest, out, out.dot(a));
+            if rest.len() < 3 {
+                break;
+            }
+        }
+        pieces
+    }
+
+    /// Whether it overlaps `polygon` (convex) on the ground plane: no axis of either separates
+    /// them.
+    fn overlaps(&self, polygon: &[Vec2]) -> bool {
+        let corners = self.corners();
+        let edges = |points: &[Vec2]| -> Vec<Vec2> {
+            (0..points.len())
+                .map(|i| (points[(i + 1) % points.len()] - points[i]).perp())
+                .collect()
+        };
+        let span = |points: &[Vec2], axis: Vec2| {
+            points
+                .iter()
+                .map(|p| p.dot(axis))
+                .fold((f32::MAX, f32::MIN), |(lo, hi), d| (lo.min(d), hi.max(d)))
+        };
+        edges(&corners)
+            .into_iter()
+            .chain(edges(polygon))
+            .all(|axis| {
+                let (a, b) = (span(&corners, axis), span(polygon, axis));
+                // Touching along an edge isn't overlapping.
+                let margin = 1e-4 * axis.length();
+                a.1 > b.0 + margin && b.1 > a.0 + margin
+            })
+    }
+}
+
+/// The part of the convex `polygon` where `normal · p <= offset` on the ground plane
+/// (Sutherland-Hodgman): its points in the same order, new ones on its edges.
+fn clip(polygon: &[Vec3], normal: Vec2, offset: f32) -> Vec<Vec3> {
+    let side = |p: Vec3| normal.dot(p.xz()) - offset;
+    let mut kept = Vec::with_capacity(polygon.len() + 1);
+    for (i, &a) in polygon.iter().enumerate() {
+        let b = polygon[(i + 1) % polygon.len()];
+        let (da, db) = (side(a), side(b));
+        if da <= 0.0 {
+            kept.push(a);
+        }
+        if (da < 0.0 && db > 0.0) || (da > 0.0 && db < 0.0) {
+            kept.push(a.lerp(b, da / (da - db)));
+        }
+    }
+    kept
+}
+
+/// The area of a polygon on the ground plane.
+fn area(polygon: &[Vec3]) -> f32 {
+    let n = polygon.len();
+    (0..n)
+        .map(|i| polygon[i].xz().perp_dot(polygon[(i + 1) % n].xz()))
+        .sum::<f32>()
+        .abs()
+        / 2.0
 }
 
 /// A grid of heights.
@@ -243,13 +381,6 @@ impl Terrain {
         self.surface(column, row)
     }
 
-    /// What the `index`th triangle of [`Self::mesh`] is made of: the mesh goes cell by cell, two
-    /// triangles each.
-    pub fn triangle_surface(&self, index: usize) -> Surface {
-        let cell = index / 2;
-        self.surface(cell % (self.columns - 1), cell / (self.columns - 1))
-    }
-
     /// Distance between two samples, in meters.
     pub fn cell(&self) -> f32 {
         self.cell
@@ -357,10 +488,11 @@ impl Terrain {
         Vec3::new(-along_x / self.cell, 1.0, -along_z / self.cell).normalize()
     }
 
-    /// The vertices of the ground, row after row, and its triangles (counter-clockwise seen from
-    /// above) as indices into them.
-    pub fn mesh(&self) -> (Vec<Vec3>, Vec<[u32; 3]>) {
-        let vertices = (0..self.rows)
+    /// The vertices of the ground, row after row (then those where holes cut it), and its
+    /// triangles (counter-clockwise seen from above) as indices into them, cut around its holes:
+    /// the very triangles bodies meet.
+    pub fn mesh(&self, holes: &[Hole]) -> (Vec<Vec3>, Vec<[u32; 3]>) {
+        let mut vertices: Vec<Vec3> = (0..self.rows)
             .flat_map(|row| (0..self.columns).map(move |column| (column, row)))
             .map(|(column, row)| {
                 let at = self.node_position(column, row);
@@ -373,8 +505,36 @@ impl Terrain {
             for column in 0..self.columns - 1 {
                 let (nw, ne) = (at(column, row), at(column + 1, row));
                 let (sw, se) = (at(column, row + 1), at(column + 1, row + 1));
-                triangles.push([nw, se, ne]);
-                triangles.push([nw, sw, se]);
+                for triangle in [[nw, se, ne], [nw, sw, se]] {
+                    let flat = triangle.map(|i| vertices[i as usize].xz());
+                    let cutting: Vec<&Hole> =
+                        holes.iter().filter(|hole| hole.overlaps(&flat)).collect();
+                    if cutting.is_empty() {
+                        triangles.push(triangle);
+                        continue;
+                    }
+                    // Cut along the holes' sides: the pieces left, on the triangle's plane.
+                    let mut pieces = vec![triangle.map(|i| vertices[i as usize]).to_vec()];
+                    for hole in cutting {
+                        pieces = pieces
+                            .into_iter()
+                            .flat_map(|piece| {
+                                let flat: Vec<Vec2> = piece.iter().map(|p| p.xz()).collect();
+                                if hole.overlaps(&flat) {
+                                    hole.cut(piece)
+                                } else {
+                                    vec![piece]
+                                }
+                            })
+                            .collect();
+                    }
+                    for piece in pieces {
+                        let first = vertices.len() as u32;
+                        let count = piece.len() as u32;
+                        vertices.extend(piece);
+                        triangles.extend((1..count - 1).map(|k| [first, first + k, first + k + 1]));
+                    }
+                }
             }
         }
         (vertices, triangles)
@@ -519,7 +679,6 @@ impl<'de> Deserialize<'de> for Terrain {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::math::Vec3Swizzles;
 
     fn hill() -> Terrain {
         let mut terrain = Terrain::flat(4.0, 5, 5).unwrap();
@@ -535,11 +694,6 @@ mod tests {
         let at = terrain.cell_position(3, 1);
         assert_eq!(terrain.surface_at(at), Surface::Sand);
         assert_eq!(terrain.surface_at(Vec2::new(500.0, -500.0)), Surface::Grass);
-        // The triangles of the mesh go cell by cell.
-        let cell = 4 + 3;
-        assert_eq!(terrain.triangle_surface(cell * 2), Surface::Sand);
-        assert_eq!(terrain.triangle_surface(cell * 2 + 1), Surface::Sand);
-        assert_eq!(terrain.triangle_surface(cell * 2 + 2), Surface::Grass);
         // Text and binary files keep it, and an unpainted ground writes nothing for it.
         let text = ron::to_string(&terrain).unwrap();
         assert_eq!(ron::from_str::<Terrain>(&text).unwrap(), terrain);
@@ -586,7 +740,7 @@ mod tests {
     #[test]
     fn the_mesh_is_the_surface_height_at_samples() {
         let terrain = hill();
-        let (vertices, triangles) = terrain.mesh();
+        let (vertices, triangles) = terrain.mesh(&[]);
         assert_eq!(vertices.len(), 25);
         assert_eq!(triangles.len(), 32);
         for (index, vertex) in vertices.iter().enumerate() {
@@ -601,6 +755,61 @@ mod tests {
             let middle = (a + b + c) / 3.0;
             assert!((terrain.height_at(middle.xz()) - middle.y).abs() < 1e-4);
         }
+    }
+
+    #[test]
+    fn a_hole_is_cut_out_of_the_ground_exactly() {
+        // On a hill's slope, turned: it cuts into four cells' triangles.
+        let terrain = hill();
+        let hole = Hole {
+            center: Vec3::new(-2.0, 0.0, 0.0),
+            half: Vec3::new(1.5, 1.0, 0.5),
+            yaw: 0.3,
+        };
+        let (vertices, triangles) = terrain.mesh(&[hole]);
+        // What is left is the ground but the hole, every piece facing up, on the ground.
+        let left: f32 = triangles
+            .iter()
+            .map(|t| {
+                let [a, b, c] = t.map(|i| vertices[i as usize]);
+                let normal = (b - a).cross(c - a);
+                assert!(normal.y > -1e-6, "{t:?} faces down");
+                let middle = (a + b + c) / 3.0;
+                assert!((terrain.height_at(middle.xz()) - middle.y).abs() < 1e-4);
+                normal.y / 2.0
+            })
+            .sum();
+        assert!((left - (256.0 - 3.0)).abs() < 1e-2, "{left}");
+        // No ground over it, ground everywhere else, sampled finely.
+        let inner = Hole {
+            half: hole.half - Vec3::splat(0.01),
+            ..hole
+        };
+        let outer = Hole {
+            half: hole.half + Vec3::splat(0.01),
+            ..hole
+        };
+        for x in -30..30 {
+            for z in -30..30 {
+                let p = Vec3::new(x as f32 * 0.1 - 2.0, 0.0, z as f32 * 0.1);
+                let covered = triangles.iter().any(|t| {
+                    let [a, b, c] = t.map(|i| vertices[i as usize].xz());
+                    let side = |u: Vec2, v: Vec2| (v - u).perp_dot(p.xz() - u);
+                    let s = [side(a, b), side(b, c), side(c, a)];
+                    s.iter().all(|&d| d > -1e-4) || s.iter().all(|&d| d < 1e-4)
+                });
+                assert!(!(inner.contains(p) && covered), "ground over {p}");
+                assert!(outer.contains(p) || covered, "no ground at {p}");
+            }
+        }
+        // Far from it, the ground is whole.
+        let east = Hole {
+            center: Vec3::new(100.0, 0.0, 0.0),
+            ..hole
+        };
+        assert_eq!(terrain.mesh(&[east]).1.len(), 32);
+        assert!(hole.contains(hole.along(1.4) + Vec3::Y * 0.5));
+        assert!(!hole.contains(hole.along(1.6) + Vec3::Y * 0.5));
     }
 
     #[test]

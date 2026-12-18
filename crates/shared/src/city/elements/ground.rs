@@ -13,15 +13,39 @@ use crate::city::{AVENUE, AVENUE_END, SQUARE};
 
 pub struct Ground;
 
+/// Half the size of the road, around the origin.
+const ROAD: f32 = 800.0;
+
 impl Build for Ground {
     fn build(&self, b: &mut CityBuilder) {
-        let road = Shape::Cuboid(Vec3::new(1600.0, 1.0, 1600.0));
-        b.flat_shape(
-            Group::WORLD,
-            Paint::Road,
-            road,
-            Transform::from_xyz(0.0, -0.5, 0.0),
-        );
+        // Only around a terrain: under it, it would cut through what is underground.
+        let hole = b
+            .terrain_half_size()
+            .unwrap_or(Vec2::ZERO)
+            .min(Vec2::splat(ROAD));
+        let strips = [
+            (Vec2::new(0.0, -1.0), Vec2::new(ROAD, (ROAD - hole.y) / 2.0)),
+            (Vec2::new(0.0, 1.0), Vec2::new(ROAD, (ROAD - hole.y) / 2.0)),
+            (
+                Vec2::new(-1.0, 0.0),
+                Vec2::new((ROAD - hole.x) / 2.0, hole.y),
+            ),
+            (
+                Vec2::new(1.0, 0.0),
+                Vec2::new((ROAD - hole.x) / 2.0, hole.y),
+            ),
+        ];
+        let whole = [(Vec2::ZERO, Vec2::splat(ROAD))];
+        let pieces: &[(Vec2, Vec2)] = if hole == Vec2::ZERO { &whole } else { &strips };
+        for &(side, half) in pieces.iter().filter(|(_, half)| half.min_element() > 0.0) {
+            let center = side * (hole + half);
+            b.flat_shape(
+                Group::WORLD,
+                Paint::Road,
+                Shape::Cuboid(Vec3::new(2.0 * half.x, 1.0, 2.0 * half.y)),
+                Transform::from_xyz(center.x, -0.5, center.y),
+            );
+        }
         b.terrain();
     }
 }

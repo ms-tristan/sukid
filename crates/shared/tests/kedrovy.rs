@@ -5,7 +5,8 @@
 use bevy::math::{Mat3, Vec2, Vec3, Vec3Swizzles};
 use std::path::Path;
 use sukid_shared::arena::Arena;
-use sukid_shared::city::FIXTURE_SCALE;
+use sukid_shared::city::tunnel::{self, ModuleKind};
+use sukid_shared::city::{Element, FIXTURE_SCALE, turn_by};
 use sukid_shared::doors::{self, DoorStyle, Doorway};
 use sukid_shared::map::Map;
 use sukid_shared::pack::MapPack;
@@ -392,4 +393,48 @@ fn the_river_takes_whoever_wades_in_before_the_edge_of_the_map() {
         let at = drowned.unwrap_or_else(|| panic!("from x = {x}, walked to {state:?}"));
         assert!(at.z < edge - 2.0, "from x = {x}: only drowned at {at}");
     }
+}
+
+/// The station under the town, and where a point of it (in its own frame) is in the map.
+fn station(map: &Map) -> impl Fn(Vec3) -> Vec3 {
+    let station = map
+        .elements
+        .iter()
+        .find_map(|element| match element {
+            Element::Module(module) if module.kind == ModuleKind::StationExit => Some(*module),
+            _ => None,
+        })
+        .expect("a station under the town");
+    move |local: Vec3| {
+        let flat = turn_by(local.xz(), station.yaw);
+        Vec3::new(flat.x, local.y, flat.y) + station.pivot()
+    }
+}
+
+#[test]
+fn from_the_platform_up_the_stairs_to_the_street_and_back() {
+    let map = kedrovy();
+    let arena = Arena::new(&map);
+    let at = station(&map);
+    // On the platform, in front of the stairs: underground, held up by its floor.
+    let platform = at(Vec3::new(40.0, tunnel::PLATFORM_HEIGHT, 5.0));
+    assert!(arena.is_underground(platform));
+    assert_eq!(arena.clamp(platform), platform);
+    // Under the passage's ceiling, no snow falls.
+    let passage = at(Vec3::new(40.0, 4.0, 14.0));
+    assert!(arena.is_underground(passage) && !arena.is_open_sky(passage));
+    let out = (at(Vec3::new(40.0, 0.0, 30.0)) - platform).xz().normalize();
+    // Up the passage and the flight, out of the cut, onto the street.
+    let street = walk(&arena, platform, out, 9.0, false);
+    let ground = arena.floor(street.position.xz());
+    assert!(
+        street.position.y > ground - 0.01 && street.position.y < ground + 0.2,
+        "{street:?}"
+    );
+    assert!(!arena.is_underground(street.position.0));
+    assert!(arena.is_open_sky(street.position.0));
+    // And back down to the platform.
+    let back = walk(&arena, street.position.0, -out, 9.0, false);
+    assert!(near(&back, platform.y), "{back:?}");
+    assert!(arena.is_underground(back.position.0));
 }

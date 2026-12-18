@@ -71,9 +71,9 @@ fn the_network_is_the_same_on_every_machine() {
     assert_eq!(
         prints,
         [
-            11536340557737587475,
-            17284645965709506691,
-            10081795932118369729
+            4451393790563896287,
+            14257510272111231090,
+            18108164514496695622
         ]
     );
 }
@@ -235,6 +235,23 @@ fn its_map_is_a_map_of_its_modules() {
     let rails: usize = network.modules.iter().map(|m| m.rails().len()).sum();
     assert_eq!(arena.rails().len(), rails);
     assert!(network.reach.cmplt(map.half_extent).all());
+    // Under a snowfield, which only the stations' stairs come up through.
+    let terrain = map.terrain.as_ref().expect("a surface");
+    assert!(terrain.half_size().cmpge(map.half_extent).all());
+    assert_eq!(terrain.height_at(Vec2::ZERO), SURFACE);
+    for kind in ModuleKind::ALL
+        .iter()
+        .filter(|kind| !kind.reaches_the_surface())
+    {
+        let top = kind.extent().1.y;
+        assert!(top < SURFACE - 0.5, "{kind:?} rises {top} m");
+    }
+    for spawn in arena.spawn_points() {
+        assert!(
+            !arena.is_underground(spawn) && arena.clamp(spawn) == spawn,
+            "{spawn}"
+        );
+    }
 }
 
 /// What a module is made of is inside its footprint: every corner of its solid blocks is within a
