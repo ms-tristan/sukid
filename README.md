@@ -367,7 +367,7 @@ The design is in `.10x/specs/2026-12-01-kedrovy-map.md`.
 ```sh
 cargo run -p sukid_server -- --map crates/shared/maps/tunnels.ron   # every module, end to end
 cargo run -p sukid_server -- --seed 42                               # a network grown from a seed
-cargo run -p sukid_shared --example tunnel_network -- 42 out/        # its picture from above, its map
+cargo run -p sukid_shared --example tunnel_network -- 42 out/        # its picture from above, its map, with its towns
 cargo run -p sukid_editor -- crates/shared/tunnels/bend_left.ron    # edit a module
 ```
 
@@ -387,7 +387,8 @@ make it a module:
   what is drawn and the boxes that collide, a few per 5° of a bend, so they can't disagree;
 - a **rail**: the path a train follows, a straight line or an arc from where the part stands,
   drawn as a track (sleepers and rails, which nothing collides with). A junction's rails part at
-  its switch; a dead end's track ends where a train's front stops at the buffer;
+  its switch; a dead end's track ends at the face of what closes it (a buffer stop, a barrier,
+  the rubble), which a train's front coupler meets;
 - a **portal**: where the module meets the next, on the floor in the middle of the opening,
   facing out. The entry is at the module's origin, facing `-x`: its track leaves along `+x`.
 
@@ -436,6 +437,22 @@ check that no two tunnels overlap, every portal meets another, one track reaches
 station, and every network has stations to the surface; the end-to-end test sends one to a
 client. `--seed` makes the server grow one at startup instead of loading a map; clients receive
 it as any map.
+
+**Towns over stations.** The network is the world; towns are maps laid over some of its stations
+(`Network::map_with`, `network/towns.rs`). A town is made around one station with stairs to the
+surface (Kedrovy around its `StationExit`): turned and moved so that this station is one of the
+network's of the same kind, which takes its place, its tunnels and flat ground left out, what
+stands beyond its terrain (its horizon) too. Its terrain keeps its own fine grid, laid over the
+snowfield as a **patch** (`relief.rs`, `Map::patches`): a coarse grid can span the kilometre of a
+network, a fine one only a town, and inside a patch's bounds the ground is the patch's, cut out of
+the snowfield as at an opening, its edge hanging a metre down over the seam. The snowfield climbs
+or falls to meet its edges over 40 m, and what of the town's ground lies outside where it is played
+rises from its edge at 45° at most (the back of its horizon faces the snowfield now). A town fits over a station where nothing of the tunnels
+comes up through its ground where it is played (the river's bed is lower than a tunnel's roof),
+outside of which the ground is raised into an embankment over any tunnel passing under, and where
+it overlaps no other town; among those, the seed chooses. A town that fits over no station of a
+network is left out (about one network in three has room for Kedrovy). `--seed` lays Kedrovy,
+built into the server, over its network.
 
 ### Stations
 
@@ -553,7 +570,7 @@ on the track, clear of the other trains and of the spawn points: at a station's 
 is free, else the farthest from them of a few random places (`trains::free_place`). On a line too
 short to arrive from 120 m, it arrives from 60 or 30. The newcomer sleeps on its car's floor, seeing nothing and
 going nowhere whatever it presses (`Traversal::Asleep`), until the car stands still, which the
-server alone knows (`trains::get_up`); then it gets up, 2.5 s in which it doesn't move either
+server alone knows (`trains::get_up`); then it gets up, 3.75 s in which it doesn't move either
 (`Traversal::Waking`), playing the get-up clip everyone sees, as the world comes out of the black,
 then out of the grey, and the car creaks. A car rolls louder and higher the faster it goes, its
 wheels clacking over each joint of the rails, an engine whose lever is set hums, and side doors
@@ -684,13 +701,12 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
 - **Petting** is the "pet the cat" meme: at each pat, a cartoon hand (a sprite) comes down on the
   cat's head, which squashes and widens under it over the GIF's ten 20 ms frames.
 - **Sound** is 22 kHz, passed through the console's 4-bit ADPCM compression, with a touch of street
-  reverb on the world's sounds. The world's main sounds (shots, blasts, impacts, glass, doors,
-  zombies, steps, the trains) are public-domain recordings (`tools/sounds/sources/`), given that
-  grain by the same script that synthesizes the rest; footsteps play where the feet land in the walk and run clips; other players' sounds are panned from where they are, and the
-  map's ambience loops in the background (the town's, or the taiga's wind, a dog and a far
-  locomotive on a map that keeps its snow), with the rain's and the snow's wind as loud as it rains
-  or snows. Down a tunnel these fade for the tunnels' own (the bore's deep tone, cables humming,
-  drips, steel groaning, a train far off), and the world's sounds play from their variant in
+  reverb on the world's sounds. Every sound, the interface's included, is made of public-domain
+  recordings (`tools/sounds/sources/`), given that grain by `tools/generate_sounds.py`; footsteps play where the feet land in the walk and run clips; other players' sounds are panned from where they are, and the
+  map's ambience loops in the background (a town at night, or a winter night on a map that keeps
+  its snow), with the rain's and the snow's wind as loud as it rains
+  or snows. Down a tunnel these fade for the tunnels' own (a great hall's room tone, steel
+  groaning, a train far off), and the world's sounds play from their variant in
   `sounds/tunnel/`, through a tunnel's longer, darker reverb (voices echo more too); places that make a sound of their own (a
   transformer, a boiler house, a radio, dripping water, a tunnel's draught, a fire) loop it where
   they are, louder the closer one stands. Between the street and the tunnels, through the ground,
@@ -873,7 +889,7 @@ Things worth knowing:
 | `--day-minutes` | `SUKID_DAY_MINUTES` | `20` | How long a day lasts, from one noon to the next (0.1 to 1440); a map that keeps its sky ignores it |
 | `--npcs` | `SUKID_NPCS` | 18 pigeons, 6 cats, 4 zombies | Creatures of the city, changing the default: `kind=count` pairs, such as `zombie=0,cat=10` |
 | `--map` | `SUKID_MAP` | the town square | A map file (`.sukmap` pack, or RON: see `crates/shared/maps/`, such as `kedrovy.sukmap`): clients receive it when they join |
-| `--seed` | `SUKID_SEED` | none | Grow a network of metro tunnels from this seed at startup instead of loading a map (see [Tunnels](#tunnels)) |
+| `--seed` | `SUKID_SEED` | none | Grow a network of metro tunnels from this seed at startup, Kedrovy over one of its stations, instead of loading a map (see [Tunnels](#tunnels)) |
 | — | `SUKID_PRIVATE_KEY` | random per process | 64 hex characters, shared with a token backend |
 
 The server needs **UDP and TCP on the same port**: TCP is only used to hand out connect tokens.
@@ -1010,6 +1026,7 @@ crates/
 │   │                 how they collide and stop shots; `rail.rs` where a car stands on the track,
 │   │                 `motion.rs` how a train moves along it, pulled by hand
 │   ├── terrain.rs    the relief: a grid of heights (centimeters) and what each cell is painted with
+│   ├── relief.rs     the whole ground: the terrain and the towns' finer terrains laid over it
 │   ├── pose.rs       how a thing of the map stands (position, yaw, pitch, roll, scale) and
 │   │                 which of that it is free to change
 │   ├── pack.rs       the map file: the RON map and its assets, deflated (`.sukmap`)
@@ -1122,8 +1139,8 @@ crates/
         ├── textures/   world textures, fur and feathers, the petting hand, blood, smoke, flashes,
         │               scorch marks, generated by tools/generate_textures.py (from the photos
         │               of tools/textures/sources/ for the main surfaces)
-        ├── sounds/     WAV sounds and ambience, generated by tools/generate_sounds.py (from the
-        │               recordings of tools/sounds/sources/ for most of the world's), `tunnel/`
+        ├── sounds/     WAV sounds and ambience, generated by tools/generate_sounds.py from the
+        │               recordings of tools/sounds/sources/, `tunnel/`
         │               the world's sounds as heard down a tunnel
         ├── models/     glTF models (the character is lightened by tools/blender/lowpoly_character.py,
         │               its crouching clips made by tools/blender/crouch_clips.py, its slide and

@@ -174,7 +174,7 @@ impl Hole {
     }
 
     /// Its corners on the ground plane.
-    fn corners(&self) -> [Vec2; 4] {
+    pub(crate) fn corners(&self) -> [Vec2; 4] {
         [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, z)| {
             self.center.xz() + crate::city::turn_by(Vec2::new(x, z) * self.half.xz(), self.yaw)
         })
@@ -207,7 +207,7 @@ impl Hole {
 
     /// Whether it overlaps `polygon` (convex) on the ground plane: no axis of either separates
     /// them.
-    fn overlaps(&self, polygon: &[Vec2]) -> bool {
+    pub(crate) fn overlaps(&self, polygon: &[Vec2]) -> bool {
         let corners = self.corners();
         let edges = |points: &[Vec2]| -> Vec<Vec2> {
             (0..points.len())

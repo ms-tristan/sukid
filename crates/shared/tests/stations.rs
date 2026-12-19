@@ -2,7 +2,8 @@
 //! creatures meet it: nothing of it pokes through the ground but its entrance, the ground is whole
 //! around the opening its stairs come up through, and a body that walks straight at whoever it
 //! follows (a creature) goes down to the platform and back up; and so are those of a network grown
-//! from a seed. A new station is checked by placing it under a map listed here (see "Stations" in the README).
+//! from a seed, Kedrovy laid over one of them. A new station is checked by placing it under a map
+//! listed here (see "Stations" in the README).
 
 use bevy::math::{Vec2, Vec3, Vec3Swizzles};
 use std::path::Path;
@@ -20,8 +21,11 @@ use sukid_shared::train::rail;
 const DT: f32 = 1.0 / 64.0;
 /// The maps with stations under them.
 const MAPS: &[&str] = &["maps/kedrovy.sukmap", "maps/outpost.ron"];
-/// A network grown from this seed, under the snowfield networks have.
-const NETWORK: u64 = 42;
+/// A network grown from this seed, under the snowfield networks have, Kedrovy over a station...
+const NETWORK: u64 = 3;
+/// ...and one Kedrovy fits over none of the stations of, left out.
+const NO_ROOM: u64 = 42;
+const TOWN: &str = "maps/kedrovy.sukmap";
 
 fn load(name: &str) -> Map {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
@@ -35,7 +39,7 @@ fn load(name: &str) -> Map {
 /// Every station with stairs of every map, with its map's arena and the opening of the ground its
 /// stairs come up through.
 fn stations() -> Vec<(String, Arena, Module, Hole)> {
-    let network = generate(NETWORK, &NetworkParams::default()).map();
+    let network = with_town(NETWORK);
     MAPS.iter()
         .map(|&name| (name.to_string(), load(name)))
         .chain([(format!("network {NETWORK}"), network)])
@@ -174,5 +178,101 @@ fn creatures_follow_their_prey_down_to_the_platform_and_back_up() {
         );
         let up = follow(&arena, platform, street, 25.0);
         assert!(up.distance(street) < 1.5, "{name}: up stopped at {up}");
+    }
+}
+
+/// The network grown from `seed`, with Kedrovy over one of its stations.
+fn with_town(seed: u64) -> Map {
+    let town =
+        MapPack::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join(TOWN)).expect("the map opens");
+    generate(seed, &NetworkParams::default())
+        .map_with(&[town])
+        .map
+}
+
+#[test]
+fn a_town_that_fits_nowhere_is_left_out() {
+    let map = with_town(NO_ROOM);
+    assert!(map.patches.is_empty());
+    assert_eq!(map, generate(NO_ROOM, &NetworkParams::default()).map());
+}
+
+#[test]
+fn the_town_lies_over_a_station_and_the_snowfield_meets_its_edges() {
+    let map = with_town(NETWORK);
+    let [patch] = &map.patches[..] else {
+        panic!("{} towns", map.patches.len());
+    };
+    let arena = Arena::new(&map);
+    let half = patch.terrain.half_size();
+    // Round its edge, just inside and just outside: the ground has no step a body would notice.
+    // The two grids, of other cells, meet along it within centimetres where it is flat, a little
+    // more over an embankment (the town's edge hangs down to hide the crack).
+    for i in 0..=200 {
+        let t = i as f32 / 200.0 * 4.0;
+        let (side, along) = (t.floor() as usize % 4, t.fract() * 2.0 - 1.0);
+        let edge = match side {
+            0 => Vec2::new(along * half.x, -half.y),
+            1 => Vec2::new(half.x, along * half.y),
+            2 => Vec2::new(-along * half.x, half.y),
+            _ => Vec2::new(-half.x, -along * half.y),
+        };
+        let out = edge + edge.signum() * Vec2::splat(0.05);
+        let inside = arena.floor(patch.world(edge * 0.9999));
+        let outside = arena.floor(patch.world(out));
+        assert!(
+            (inside - outside).abs() < 0.25,
+            "{inside} inside, {outside} outside at {edge}"
+        );
+    }
+}
+
+#[test]
+fn nothing_of_the_network_comes_through_the_town_or_the_snowfield() {
+    for seed in [NETWORK, 5, NO_ROOM] {
+        nothing_comes_through(&with_town(seed));
+    }
+}
+
+fn nothing_comes_through(map: &Map) {
+    let arena = Arena::new(map);
+    let holes = city::openings(map);
+    for element in &map.elements {
+        let Element::Module(module) = element else {
+            continue;
+        };
+        for part in module.kind.parts() {
+            let part = part.placed(module.pivot(), module.yaw);
+            let (center, half, yaw) = part.bounds();
+            let top = center.y + half.y;
+            // What is built in the cut of an opening, and its paving, lie on the ground.
+            let by_an_opening = holes.iter().any(|hole| {
+                let local = city::turn_by(center.xz() - hole.center.xz(), -hole.yaw);
+                local.abs().cmple(hole.half.xz() + Vec2::splat(1.0)).all()
+            });
+            if by_an_opening || center.y > arena.floor(center.xz()) - 0.5 {
+                continue;
+            }
+            // Its footprint, a metre apart.
+            let steps = (half.xz() * 2.0)
+                .ceil()
+                .as_uvec2()
+                .max(bevy::math::UVec2::ONE);
+            for i in 0..=steps.x {
+                for j in 0..=steps.y {
+                    let t = Vec2::new(i as f32 / steps.x as f32, j as f32 / steps.y as f32);
+                    let local = (t * 2.0 - Vec2::ONE) * half.xz();
+                    let p = center.xz() + city::turn_by(local, yaw);
+                    let ground = arena.floor(p);
+                    assert!(
+                        top < ground - 0.05,
+                        "seed {}, {:?}: {part:?} comes {} m out at {p}",
+                        map.seed,
+                        module.kind,
+                        top - ground
+                    );
+                }
+            }
+        }
     }
 }

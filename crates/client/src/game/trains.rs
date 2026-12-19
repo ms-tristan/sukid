@@ -45,9 +45,9 @@ use sukid_shared::train::motion::{ARRIVAL_SPEED, COUPLING_SPEED, FULL_SPEED, PUS
 use sukid_shared::train::{Car, CarDoors, CarPlace, Lever, SHUT, Side, layout};
 
 /// How long the world takes to come out of the grey as a player gets up in its train, in seconds...
-const WAKING: f32 = 3.0;
+const WAKING: f32 = 3.75;
 /// ...and out of the black, sooner.
-const OPENING_EYES: f32 = 1.2;
+const OPENING_EYES: f32 = 2.4;
 /// How far up a player waking on its back looks, in radians: at the car's roof...
 const WAKING_PITCH: f32 = 1.4;
 /// ...until it gets up, looking ahead then.

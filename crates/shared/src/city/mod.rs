@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::doors::Doorway;
 use crate::map::Map;
-use crate::terrain::{Hole, Terrain};
+use crate::terrain::Hole;
 use builder::CityBuilder;
 pub use builder::{Solid, turn_by};
 pub use elements::{
@@ -272,9 +272,9 @@ pub trait Canvas {
     fn pane(&mut self, _index: usize, _faces: &[(Material, [Vec3; 4])]) {}
     /// A swing (see [`Swing`]), drawn moving.
     fn swing(&mut self, _swing: &Swing) {}
-    /// The relief of the ground, drawn where the flat ground is (see [`Element::Ground`]), but
-    /// over its holes.
-    fn terrain(&mut self, _terrain: &Terrain, _holes: &[Hole]) {}
+    /// A grid of the relief of the ground, drawn where the flat ground is (see
+    /// [`Element::Ground`]), but over its holes.
+    fn terrain(&mut self, _grid: &crate::relief::Grid) {}
 }
 
 /// Draws nothing: for the colliders alone.
@@ -332,7 +332,7 @@ pub fn openings(map: &Map) -> Vec<Hole> {
 
 /// Builds the city of `map` onto `canvas`, and returns what it is made of.
 pub fn build(map: &Map, canvas: &mut dyn Canvas) -> Frame {
-    let mut builder = CityBuilder::new(canvas, map.seed, map.terrain.as_ref());
+    let mut builder = CityBuilder::new(canvas, map.seed, map.relief());
     builder.holes = openings(map);
     for element in &map.elements {
         element.build(&mut builder);

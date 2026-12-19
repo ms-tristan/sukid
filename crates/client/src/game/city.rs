@@ -31,7 +31,8 @@ use sukid_shared::city::{
 };
 use sukid_shared::map::Map;
 use sukid_shared::pack::{AssetKind, MapAssets};
-use sukid_shared::terrain::{self, Terrain};
+use sukid_shared::relief::Grid;
+use sukid_shared::terrain;
 
 const ZONE: f32 = 80.0;
 /// A zone is drawn in detail up to this distance from its middle, in meters, and coarsely beyond,
@@ -1190,20 +1191,34 @@ impl Canvas for CityCanvas {
         self.marks.push((mark, transform, size));
     }
 
-    fn terrain(&mut self, terrain: &Terrain, holes: &[terrain::Hole]) {
-        let (vertices, triangles) = terrain.mesh(holes);
+    fn terrain(&mut self, grid: &Grid) {
+        let terrain = grid.terrain;
+        let (mut vertices, mut triangles) = terrain.mesh(&grid.holes);
         let columns = terrain.columns();
         let nodes = columns * terrain.rows();
-        // Where holes cut the ground, the vertices are its own, past the grid's.
+        let cut = vertices.len();
+        // A patch's edge hangs down, from both sides, lit as the ground it hangs from.
+        for quad in grid.skirt() {
+            let first = vertices.len() as u32;
+            vertices.extend(quad);
+            let [a, b, c, d] = [0, 1, 2, 3].map(|k| first + k);
+            triangles.extend([[a, b, c], [a, c, d], [a, c, b], [a, d, c]]);
+        }
+        // Where holes cut the ground, the vertices are its own, past the grid's; the skirt's last.
         let normals: Vec<Vec3> = (0..vertices.len())
             .map(|i| {
-                if i < nodes {
+                grid.turned(if i < nodes {
                     terrain.smooth_normal(i % columns, i / columns)
-                } else {
+                } else if i < cut {
                     terrain.normal_at(vertices[i].xz())
-                }
+                } else {
+                    Vec3::Y
+                })
             })
             .collect();
+        // What it is painted with is read on the grid; where it lies, on the map.
+        let painted: Vec<Vec3> = vertices.clone();
+        let vertices: Vec<Vec3> = vertices.into_iter().map(|v| grid.world(v)).collect();
         // One mesh per zone, as the rest of the scenery, so that the GPU can skip what is off
         // screen.
         let mut zones: HashMap<((i32, i32), terrain::Surface), Vec<[u32; 3]>> = HashMap::new();
@@ -1214,7 +1229,8 @@ impl Canvas for CityCanvas {
                 (middle.z / ZONE).floor() as i32,
             );
             // The middle of a triangle is in its cell.
-            let surface = terrain.surface_at(middle.xz());
+            let on_grid = triangle.iter().map(|&i| painted[i as usize]).sum::<Vec3>() / 3.0;
+            let surface = terrain.surface_at(on_grid.xz());
             zones.entry((zone, surface)).or_default().push(triangle);
         }
         for ((zone, painted), triangles) in zones {
@@ -1401,7 +1417,7 @@ impl Bringer<'_> {
             let parts = self.model(usize::from(model.asset), covering);
             canvas.imported.insert(key, parts);
         }
-        if let Some(painted) = map.terrain.as_ref().and_then(|t| t.highest_custom_slot()) {
+        if let Some(painted) = map.relief().highest_custom_slot() {
             for slot in 0..=painted {
                 if let Some(surface) = self.texture(slot, 4.0) {
                     canvas.custom_ground.insert(slot, surface);

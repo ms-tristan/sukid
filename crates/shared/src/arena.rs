@@ -14,6 +14,7 @@ use crate::map::Map;
 use crate::obstacles::CONTACT_MARGIN;
 use crate::player;
 use crate::pose::Pose;
+use crate::relief::{Patch, Relief};
 use crate::terrain::{Hole, Terrain};
 use crate::train::rail::{self, RailPlace};
 use avian3d::prelude::Collider;
@@ -290,6 +291,8 @@ pub struct Arena {
     half_extent: Vec2,
     /// The relief of the ground, if the map has one: flat at height 0 otherwise.
     terrain: Option<Terrain>,
+    /// The towns' terrains laid over it.
+    patches: Vec<Patch>,
     doors: Vec<Doorway>,
     /// The waters that drown (see [`city::Water`]).
     waters: Vec<city::Water>,
@@ -333,15 +336,15 @@ impl Arena {
             trains,
             stops,
         } = city::frame(map);
-        let terrain = map.terrain.clone();
         // Nobody appears under the ground.
         let spawns = map
             .spawns
             .iter()
             .map(|&spawn| {
-                let floor = terrain
-                    .as_ref()
-                    .map_or(0.0, |t| t.height_at(spawn.ground_position()));
+                let floor = map
+                    .relief()
+                    .height_at(spawn.ground_position())
+                    .unwrap_or(0.0);
                 Pose {
                     position: spawn.position.with_y(spawn.position.y.max(floor)),
                     ..spawn
@@ -378,11 +381,15 @@ impl Arena {
             first_clip: solids.len() as u32,
             obstacles,
             collider: collider(&solids, map.half_extent, lowest),
-            relief: terrain.as_ref().map(|terrain| relief(terrain, &holes)),
+            relief: (!map.relief().is_flat()).then(|| {
+                let (vertices, triangles) = map.relief().mesh(&holes);
+                Collider::trimesh(vertices, triangles)
+            }),
             perches,
             spawns,
             half_extent: map.half_extent,
-            terrain,
+            terrain: map.terrain.clone(),
+            patches: map.patches.clone(),
             doors,
             waters,
             panes,
@@ -476,7 +483,15 @@ impl Arena {
     /// The height of the bare ground at `p` on the ground plane, under the buildings: the terrain,
     /// or 0 when the map has none.
     pub fn floor(&self, p: Vec2) -> f32 {
-        self.terrain.as_ref().map_or(0.0, |t| t.height_at(p))
+        self.land().height_at(p).unwrap_or(0.0)
+    }
+
+    /// The ground's relief: the terrain and the patches over it.
+    fn land(&self) -> Relief<'_> {
+        Relief {
+            terrain: self.terrain.as_ref(),
+            patches: &self.patches,
+        }
     }
 
     /// Half the size of the playable area on the ground plane, in meters.
@@ -504,7 +519,7 @@ impl Arena {
     /// up through a hole of the ground (see [`Hole`]).
     pub fn is_underground(&self, p: Vec3) -> bool {
         // Without a terrain, tunnels stand in the void: all of them is underground.
-        let under = self.terrain.is_none() || p.y < self.floor(p.xz()) - UNDER;
+        let under = self.land().is_flat() || p.y < self.floor(p.xz()) - UNDER;
         under && self.modules.iter().any(|module| module.contains(p))
     }
 
@@ -556,16 +571,16 @@ impl Arena {
     /// What the bare ground under a player is painted with, if it stands on it (not on something
     /// built) and the map has a terrain: what its steps sound on.
     pub fn surface_under(&self, position: Vec3) -> Option<crate::terrain::Surface> {
-        let terrain = self.terrain.as_ref()?;
         (self.support(position).is_none() && self.beneath(position).is_none())
-            .then(|| terrain.surface_at(position.xz()))
+            .then(|| self.land().surface_at(position.xz()))
+            .flatten()
     }
 
     /// Which way the ground under a player faces: up, unless it stands on a ramp or a slope.
     pub fn ground_normal(&self, position: Vec3) -> Vec3 {
         self.support(position).map_or_else(
-            || match (&self.terrain, self.beneath(position)) {
-                (Some(terrain), None) => terrain.normal_at(position.xz()),
+            || match (self.land().normal_at(position.xz()), self.beneath(position)) {
+                (Some(normal), None) => normal,
                 _ => Vec3::Y,
             },
             |(_, obstacle)| obstacle.normal(),
@@ -752,12 +767,6 @@ pub(crate) fn town_square() -> &'static Arena {
 /// Free ground around every spawn point, in meters: nobody spawns against a wall.
 #[cfg(test)]
 const SPAWN_ROOM: f32 = 9.0;
-
-/// The collision shape of the relief of the ground: the very triangles the rules walk on.
-fn relief(terrain: &Terrain, holes: &[Hole]) -> Collider {
-    let (vertices, triangles) = terrain.mesh(holes);
-    Collider::trimesh(vertices, triangles)
-}
 
 /// The collision shape of `solids`, with the flat ground at `lowest` and the limits at
 /// `half_extent`.

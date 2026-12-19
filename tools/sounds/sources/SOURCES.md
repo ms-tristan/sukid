@@ -3,7 +3,7 @@
 Recordings from [Freesound](https://freesound.org), each released under
 [Creative Commons 0](https://creativecommons.org/publicdomain/zero/1.0/) (public domain: no
 attribution required, credited here all the same). `tools/generate_sounds.py` reads these clips and
-gives them the game's grain (22 kHz, reverb, PS-ADPCM), as it does the sounds it synthesizes.
+gives them the game's grain (22 kHz, reverb, PS-ADPCM): every sound of the game is made of them.
 
 Each clip was cut once from the sound's HQ preview, at the start and for the length given, to
 22,050 Hz mono 16-bit:
@@ -38,3 +38,37 @@ Add a recording only if its page says Creative Commons 0, and list it here.
 | `punch.wav` | [Face Punch, Body Impact, 4x](https://freesound.org/people/Kinoton/sounds/503277/) | Kinoton | 5.09 s, 0.6 s |
 | `door_creak.wav` | [Wooden door creaking](https://freesound.org/people/TheBuilder15/sounds/367052/) | TheBuilder15 | 0 s, 3.38 s |
 | `stone_drag.wav` | [stone_sliding.wav](https://freesound.org/people/Rooms_Boxes/sounds/424169/) | Rooms_Boxes | 42.0 s, 2.5 s |
+| `ui_click.wav` | [Soft UI Button Click](https://freesound.org/people/Jummit/sounds/528561/) | Jummit | 0 s, 0.15 s |
+| `ui_wood.wav` | [User Interface Elegant Wooden Confirmation Sound](https://freesound.org/people/qubodup/sounds/822568/) | qubodup | 0 s, 0.25 s |
+| `ui_switch.wav` | [Flicking a Switch](https://freesound.org/people/njjjjjjjjjjjjjjjjjjjjjjjj/sounds/566176/) | njjjjjjjjjjjjjjjjjjjjjjjj | 0 s, 0.09 s |
+| `typewriter_bell.wav` | [Typewriter Bell.wav](https://freesound.org/people/ramsamba/sounds/318687/) | ramsamba | 0 s, 0.7 s |
+| `ledge_climb.wav` | [Recording of a Ledge Climb (climbing to a concrete roof from a wall jump)](https://freesound.org/people/modusmogulus/sounds/812599/) | modusmogulus | 0.25 s, 0.9 s |
+| `jump_down_gravel.wav` | [Human jumping down to gravel w/ impact](https://freesound.org/people/DeqstersLab/sounds/819656/) | DeqstersLab | 0.3 s, 0.6 s |
+| `gravel_slide.wav` | [Boots Gravel Feet Slide  1_5](https://freesound.org/people/Joao_Janz/sounds/504383/) | Joao_Janz | 0 s, 1 s |
+| `keys.wav` | [Picking Up Keys](https://freesound.org/people/WeeJee_vdH/sounds/267711/) | WeeJee_vdH | 1 s, 0.5 s |
+| `throw.wav` | [Throwing / Whip Effect](https://freesound.org/people/denao270/sounds/346373/) | denao270 | 0.05 s, 0.25 s |
+| `unholster.wav` | [Pistol Draw Unholster](https://freesound.org/people/nioczkus/sounds/377145/) | nioczkus | 0.15 s, 0.5 s |
+| `stick_swing.wav` | [Woosh (stick swung in the air)](https://freesound.org/people/Dalesome/sounds/352719/) | Dalesome | 0 s, 0.4 s |
+| `pistol_reload.wav` | [1911 Reload](https://freesound.org/people/nioczkus/sounds/396331/) | nioczkus | 0 s, 1 s |
+| `dry_fire.wav` | [9mm Handgun Being Dry Fired](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/674568/) | serøutōnin--deprivəd | 0 s, 0.25 s |
+| `shells.wav` | [bullet shells - handfull - consolidated.wav](https://freesound.org/people/Anthousai/sounds/337236/) | Anthousai | 16 s, 0.5 s |
+| `bandage.wav` | [Tape Bandages Rip](https://freesound.org/people/SecureSubset/sounds/800275/) | SecureSubset | 0 s, 0.81 s |
+| `box_fall.wav` | [Box Falling Down](https://freesound.org/people/danlucaz/sounds/500283/) | danlucaz | 0 s, 0.5 s |
+| `dove_coo.wav` | [Domestic Dove Coo](https://freesound.org/people/haulaway/sounds/735366/) | haulaway | 1.55 s, 0.95 s |
+| `wing_flaps.wav` | [short pigeon wing flap](https://freesound.org/people/zouzmusic/sounds/414671/) | zouzmusic | 0 s, 1.35 s |
+| `cat_meow.wav` | [cat meow short](https://freesound.org/people/skymary/sounds/412017/) | skymary | 0.25 s, 1.4 s |
+| `cat_hiss.wav` | [catHisses1.wav](https://freesound.org/people/Zabuhailo/sounds/146963/) | Zabuhailo | 0.15 s, 1.3 s |
+| `cat_purr.wav` | [Cat purring](https://freesound.org/people/cubilon/sounds/130968/) | cubilon | 10 s, 1.6 s |
+| `pat.wav` | [Pat on the shoulder.wav](https://freesound.org/people/theshuggie/sounds/371035/) | theshuggie | 0.28 s, 0.3 s |
+| `doorknob_rattle.wav` | [Locked doorknob rattle 3.wav](https://freesound.org/people/CastIronCarousel/sounds/216875/) | CastIronCarousel | 0.38 s, 0.5 s |
+| `city_night.wav` | [Downtown LA, Little Tokyo, late night semi distant traffic.wav](https://freesound.org/people/janbezouska/sounds/330427/) | janbezouska | 30 s, 20.5 s |
+| `winter_night.wav` | [Winter night - frozen trees](https://freesound.org/people/traus/sounds/370266/) | traus | 100 s, 24.5 s |
+| `transformer.wav` | [Power Transformer Waterloo Station London-2.aiff](https://freesound.org/people/kiefspoon/sounds/144559/) | kiefspoon | 20 s, 4.5 s |
+| `boiler_room.wav` | [boiler room](https://freesound.org/people/rucisko/sounds/164746/) | rucisko | 4 s, 8.5 s |
+| `cave_drips.wav` | [Water Dripping in Cave.wav](https://freesound.org/people/Sclolex/sounds/177958/) | Sclolex | 0.5 s, 12.5 s |
+| `underground_wind.wav` | [AMBUndr_Subterranean Howling Wind Loop_KOLBYR_FREE SOUNDS](https://freesound.org/people/KolbyRFX/sounds/852822/) | KolbyRFX | 20 s, 12.5 s |
+| `radio_noise.wav` | [Radio Noise.wav](https://freesound.org/people/RutgerMuller/sounds/50750/) | RutgerMuller | 2 s, 10.5 s |
+| `fire.wav` | [Fire Crackle and Flames 002](https://freesound.org/people/TheWoodlandNomad/sounds/363092/) | TheWoodlandNomad | 2 s, 6.5 s |
+| `river.wav` | [Rushing River Loop](https://freesound.org/people/ThanksForTheInspiration/sounds/523022/) | ThanksForTheInspiration | 0.5 s, 10.5 s |
+| `rain.wav` | [1 Minute Rain (Medium)](https://freesound.org/people/yzhamua/sounds/188655/) | yzhamua | 10 s, 12.5 s |
+| `winter_wind.wav` | [winter wind 01c.aiff](https://freesound.org/people/klangfabrik/sounds/117513/) | klangfabrik | 140 s, 12.5 s |

@@ -47,8 +47,9 @@ struct Cli {
     #[arg(long, env = "SUKID_MAP")]
     map: Option<PathBuf>,
 
-    /// Grow a network of metro tunnels from this seed and run it, instead of a map file: the same
-    /// seed always gives the same network.
+    /// Grow a network of metro tunnels from this seed and run it, the towns over some of its
+    /// stations (those that fit nowhere left out), instead of a map file: the same seed always
+    /// gives the same network.
     #[arg(long, env = "SUKID_SEED", conflicts_with = "map")]
     seed: Option<u64>,
 
@@ -56,6 +57,10 @@ struct Cli {
     #[arg(long, env = "SUKID_DAY_MINUTES", default_value_t = 20.0, value_parser = day_minutes)]
     day_minutes: f32,
 }
+
+/// The towns laid over a network's stations (see `--seed`), built in: the server's image ships
+/// its binary alone.
+const TOWNS: [&[u8]; 1] = [include_bytes!("../../shared/maps/kedrovy.sukmap")];
 
 fn day_minutes(text: &str) -> Result<f32, String> {
     let minutes: f32 = text.parse().map_err(|_| "not a number".to_string())?;
@@ -76,7 +81,8 @@ fn main() -> AppExit {
     };
     let pack = match (&cli.map, cli.seed) {
         (Some(path), _) => MapPack::load(path),
-        (None, Some(seed)) => Ok(MapPack::of(generate(seed, &NetworkParams::default()).map())),
+        (None, Some(seed)) => MapPack::from_bytes(TOWNS[0])
+            .map(|kedrovy| generate(seed, &NetworkParams::default()).map_with(&[kedrovy])),
         (None, None) => MapPack::from_bytes(map::TOWN_SQUARE.as_bytes()),
     };
     let MapPack { map, assets } = match pack {
