@@ -25,6 +25,7 @@ use crate::items::ItemKind;
 use crate::npc::NpcKind;
 use crate::pose::Pose;
 use crate::props::PropKind;
+use crate::relief::{Patch, Relief};
 use crate::sky::MapSky;
 use crate::terrain::Terrain;
 
@@ -57,6 +58,9 @@ pub struct Map {
     /// The relief of the ground. Without one, the ground is flat at height 0.
     #[serde(default)]
     pub terrain: Option<Terrain>,
+    /// The finer terrains of the towns laid over it (see [`crate::relief`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub patches: Vec<Patch>,
     /// The time of day and the weather the server starts with, and whether they change.
     #[serde(default)]
     pub sky: MapSky,
@@ -254,6 +258,7 @@ impl Map {
             props: Vec::new(),
             creatures: Vec::new(),
             terrain: None,
+            patches: Vec::new(),
             sky: MapSky::default(),
         }
     }
@@ -284,6 +289,14 @@ impl Map {
         Ok(ron::ser::to_string_pretty(self, config)?)
     }
 
+    /// The ground: the terrain and the patches over it.
+    pub fn relief(&self) -> Relief<'_> {
+        Relief {
+            terrain: self.terrain.as_ref(),
+            patches: &self.patches,
+        }
+    }
+
     /// Refuses what the rules can't simulate. Anything else is a valid map, even an empty one.
     pub fn check(&self) -> Result<(), MapError> {
         if self.spawns.is_empty() {
@@ -295,7 +308,11 @@ impl Map {
         let finite = self.half_extent.is_finite()
             && self.spawns.iter().all(Pose::is_sound)
             && self.props.iter().all(|p| p.pose.is_sound())
-            && self.creatures.iter().all(|c| c.pose.is_sound());
+            && self.creatures.iter().all(|c| c.pose.is_sound())
+            && self
+                .patches
+                .iter()
+                .all(|patch| patch.at.is_finite() && patch.yaw.is_finite());
         if !finite {
             return Err(MapError::NotFinite);
         }
@@ -495,6 +512,7 @@ mod tests {
             props: vec![],
             creatures: vec![],
             terrain: None,
+            patches: Vec::new(),
             sky: MapSky::default(),
         };
         assert!(matches!(empty.check(), Err(MapError::NoSpawn)));
@@ -579,6 +597,7 @@ mod tests {
             props: vec![],
             creatures: vec![],
             terrain: None,
+            patches: Vec::new(),
             sky: MapSky::default(),
         };
         LoadMap(empty).apply(app.world_mut());

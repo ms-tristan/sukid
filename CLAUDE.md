@@ -35,7 +35,7 @@ cargo run -p sukid_client --example photo -- <map> <shots.ron> <dir>  # look at 
 cargo run -p sukid_shared --example break_apart -- <map> [kinds]      # fixtures into parts
 cargo run -p sukid_shared --example tunnel_modules [-- map]  # lays out the tunnel modules, maps/tunnels.ron
 cargo run -p sukid_shared --example tunnel_network -- <seed> <dir>  # a network from a seed: SVG + map
-cargo run -p sukid_server -- --seed 42                       # grows a network at startup instead of a map
+cargo run -p sukid_server -- --seed 42                       # grows a network, Kedrovy over a station
 blender -b --factory-startup --python tools/blender/fixtures/build.py [-- names]  # fixtures, train_car
 cargo test --workspace                        # unit + end-to-end (real sockets on localhost)
 cargo test -p sukid_client --test end_to_end  # end-to-end only
@@ -137,7 +137,10 @@ README).
   turn through an exact table, arcs `libm`, positions snapped to millimetres). A module joins only
   where it overlaps nothing and leaves room for a dead end at each exit. `network/tests.rs` pins
   three seeds' fingerprints: a changed module or rule changes them; look at the networks
-  (`--example tunnel_network`) before writing the new ones.
+  (`--example tunnel_network`) before writing the new ones. Towns (maps made around one station
+  with stairs, Kedrovy) are laid over its stations after it grows (`network/towns.rs`), never in
+  its growth: their terrains are `Map::patches` (`relief.rs`), which everything reading the ground
+  goes through (`Map::relief`, `Arena`), not `Map::terrain` alone.
 - **Trains are cars, each a reference frame** (`shared/src/train/`): a car's colliders, doors,
   lamps, couplers and mounts are laid out in its own frame (`CarPlace`) in `trains/car.ron`, which
   `tools/blender/fixtures/models/train.py` writes with its model (rebuild both; a test keeps it in
@@ -246,8 +249,8 @@ and sound" in the README.
   square corners, `palette` colors, `DISPLAY_FONT` for titles and big figures, a hard text shadow.
   No rounded "web" widgets, flat fills or blurred shadows. Text stays readable at 448 lines
   (body 14 to 17 px, captions 11 to 12).
-- **Sound:** 22 kHz, through the PS-ADPCM round trip and, for world sounds, the short reverb of
-  `tools/generate_sounds.py` (voice: 8 kHz, PS-ADPCM on the wire, the same reverb at playback). World sounds are positioned (`PlaySound::at`) and fade with
+- **Sound:** recordings only (no synthesized sound), 22 kHz, through the PS-ADPCM round trip and,
+  for world sounds, the short reverb of `tools/generate_sounds.py` (voice: 8 kHz, PS-ADPCM on the wire, the same reverb at playback). World sounds are positioned (`PlaySound::at`) and fade with
   `distance_volume`. Underground, the ambience is the tunnels' and the world's sounds play from
   their `sounds/tunnel/` variant (the script writes one for each, the interface's excepted: a new
   world sound needs it). Keep the scripts deterministic and the assets free of third-party licences

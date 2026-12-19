@@ -34,7 +34,7 @@
         Part(at: (13.75, 2.35, 3.35), yaw: 0.0, shape: Box(size: (0.05, 0.7, 0.3), material: rust)),
         Part(at: (16.25, 2.35, 3.35), yaw: 0.0, shape: Box(size: (0.05, 0.7, 0.3), material: rust)),
         Part(at: (18.75, 2.35, 3.35), yaw: 0.0, shape: Box(size: (0.05, 0.7, 0.3), material: rust)),
-        Part(at: (0.0, 0.0, 0.0), yaw: 0.0, shape: Rail(length: 12.7, bend: 0.0)),
+        Part(at: (0.0, 0.0, 0.0), yaw: 0.0, shape: Rail(length: 16.15, bend: 0.0)),
         Part(at: (13.099999, 0.04, 0.0), yaw: 0.0, shape: Box(size: (0.24, 0.08, 2.4), material: wood_dark)),
         Part(at: (13.9, 0.04, 0.0), yaw: 0.0, shape: Box(size: (0.24, 0.08, 2.4), material: wood_dark)),
         Part(at: (14.7, 0.04, 0.0), yaw: 0.0, shape: Box(size: (0.24, 0.08, 2.4), material: wood_dark)),

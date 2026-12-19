@@ -369,9 +369,16 @@ fn a_train_clears_every_module() {
             .collect();
         for way in paths(&kind.rails(), (Vec3::ZERO, 0.0)) {
             let length: f32 = way.iter().map(|rail| rail.length).sum();
-            // From the car's rear bogie at the entry to its front at the end of the track.
+            // From the car's rear bogie at the entry to its front at the end of the track: past
+            // an exit, into the next module; at a dead end, until its coupler meets the stop, as
+            // a train does (see `rail::rolled`).
+            let end = if kind.course() == Course::DeadEnd {
+                length - (car::LENGTH - car::BOGIES) / 2.0
+            } else {
+                length
+            };
             let mut s = car::BOGIES;
-            while s <= length {
+            while s <= end {
                 let car = car_at(&way, s);
                 let body = (car.center, car.size / 2.0, car.yaw);
                 for solid in &solids {

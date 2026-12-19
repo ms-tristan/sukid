@@ -11,6 +11,7 @@ use super::{
 };
 use crate::doors::Doorway;
 use crate::glass::Pane;
+use crate::relief::Relief;
 use crate::terrain::{Hole, Terrain};
 
 /// An obstacle. Those standing on the ground ([`Solid::Box`], [`Solid::Cylinder`]) are too high
@@ -156,7 +157,7 @@ impl Group {
 pub struct CityBuilder<'a> {
     pub rng: Rng,
     canvas: &'a mut dyn Canvas,
-    terrain: Option<&'a Terrain>,
+    relief: Relief<'a>,
     /// How high what is being built stands, in meters: the ground under the element (or the house)
     /// being built, so that it sits on the relief instead of being buried in it or floating.
     lift: f32,
@@ -193,11 +194,11 @@ pub struct CityBuilder<'a> {
 }
 
 impl<'a> CityBuilder<'a> {
-    pub fn new(canvas: &'a mut dyn Canvas, seed: u64, terrain: Option<&'a Terrain>) -> Self {
+    pub fn new(canvas: &'a mut dyn Canvas, seed: u64, relief: Relief<'a>) -> Self {
         Self {
             rng: Rng::new(seed),
             canvas,
-            terrain,
+            relief,
             lift: 0.0,
             shift: Vec2::ZERO,
             yaw: 0.0,
@@ -231,17 +232,17 @@ impl<'a> CityBuilder<'a> {
 
     /// Half the size of the terrain's grid, around the origin, if the map has one.
     pub fn terrain_half_size(&self) -> Option<Vec2> {
-        self.terrain.map(Terrain::half_size)
+        self.relief.terrain.map(Terrain::half_size)
     }
 
-    /// The height of the terrain at `at`, if the map has one.
+    /// The height of the ground at `at`, if the map has relief.
     pub fn ground_at(&self, at: Vec2) -> Option<f32> {
-        self.terrain.map(|terrain| terrain.height_at(at))
+        self.relief.height_at(at)
     }
 
     /// What is built from now on stands on the ground at `at` (on flat ground, nothing changes).
     pub fn stand_on_ground_at(&mut self, at: Vec2) {
-        let ground = self.terrain.map_or(0.0, |terrain| terrain.height_at(at));
+        let ground = self.relief.height_at(at).unwrap_or(0.0);
         self.lift = ground + self.elevation;
         self.shift = Vec2::ZERO;
         self.yaw = 0.0;
@@ -285,10 +286,10 @@ impl<'a> CityBuilder<'a> {
         Vec3::new(flat.x, p.y * self.scale, flat.y)
     }
 
-    /// Draws the relief of the ground, if the map has one.
+    /// Draws the relief of the ground, if the map has one: each of its grids.
     pub fn terrain(&mut self) {
-        if let Some(terrain) = self.terrain {
-            self.canvas.terrain(terrain, &self.holes);
+        for grid in self.relief.grids(&self.holes) {
+            self.canvas.terrain(&grid);
         }
     }
 

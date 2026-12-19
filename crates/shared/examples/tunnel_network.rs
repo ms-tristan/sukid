@@ -1,5 +1,6 @@
 //! Grows a tunnel network from a seed and writes a picture of it from above (SVG) and its map
-//! (RON, for the server's `--map`, the editor or the `photo` example).
+//! (RON, for the server's `--map`, the editor or the `photo` example), and the map the server's
+//! `--seed` runs, Kedrovy over one of its stations (a `.sukmap`, which brings Kedrovy's textures).
 //!
 //! ```sh
 //! cargo run -p sukid_shared --example tunnel_network -- <seed> <dir>
@@ -14,6 +15,7 @@ use std::time::Instant;
 use sukid_shared::city::PartShape;
 use sukid_shared::city::tunnel::network::{NetworkParams, generate};
 use sukid_shared::city::tunnel::{Course, HALF_WIDTH, LINING, Stretch};
+use sukid_shared::pack::MapPack;
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -153,5 +155,18 @@ fn main() {
     let map_path = dir.join(format!("network-{seed}.ron"));
     std::fs::write(&svg_path, svg).expect("the picture is written");
     std::fs::write(&map_path, map.to_ron().expect("written")).expect("the map is written");
-    println!("{}\n{}", svg_path.display(), map_path.display());
+    let kedrovy =
+        MapPack::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("maps/kedrovy.sukmap"))
+            .expect("Kedrovy opens");
+    let towns_path = dir.join(format!("network-{seed}-towns.sukmap"));
+    network
+        .map_with(&[kedrovy])
+        .save(&towns_path)
+        .expect("the map with its towns is written");
+    println!(
+        "{}\n{}\n{}",
+        svg_path.display(),
+        map_path.display(),
+        towns_path.display()
+    );
 }

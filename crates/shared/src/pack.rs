@@ -184,11 +184,7 @@ impl MapPack {
                 }
             }
         }
-        let painted = self
-            .map
-            .terrain
-            .as_ref()
-            .and_then(|t| t.highest_custom_slot());
+        let painted = self.map.relief().highest_custom_slot();
         if painted.is_some_and(|slot| usize::from(slot) >= textures) {
             return Err(PackError::Missing { what: "a texture" });
         }

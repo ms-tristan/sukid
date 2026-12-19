@@ -14,6 +14,8 @@
 //! No loops: the modules' lengths don't close a circuit on a grid of eighths of a turn without a
 //! module of adjustable length. The network is branches only, its ends dead ends.
 
+mod towns;
+
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
