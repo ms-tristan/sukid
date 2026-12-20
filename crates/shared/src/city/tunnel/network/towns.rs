@@ -9,7 +9,7 @@
 
 use bevy::math::{Vec2, Vec3, Vec3Swizzles};
 
-use super::{Network, SURFACE};
+use super::{Network, SURFACE, waiting_at};
 use crate::city::rng::Rng;
 use crate::city::{Element, Module};
 use crate::pack::{AssetKind, MapPack};
@@ -133,6 +133,7 @@ impl Network {
                             at: placing.flat(Vec2::ZERO),
                             yaw: placing.turn,
                             terrain: terrain.clone(),
+                            sky: Some(town.map.sky),
                         };
                         raise(&mut patch, placing.rise());
                         soften(&mut patch, playable);
@@ -154,6 +155,20 @@ impl Network {
             let (host, patch, placing) = hosts[rng.pick(hosts.len())].clone();
             taken.push(host);
             lay(&mut pack, town, patch, placing, number + 1);
+        }
+        // The train waiting at the first station waits at one no town is over: the town's platform
+        // is where players wake, its stairs leading into it.
+        let free = self
+            .stations
+            .iter()
+            .map(|s| s.module)
+            .find(|m| !taken.contains(m));
+        if taken.contains(&0)
+            && let Some(train) = free.and_then(|free| waiting_at(&self.modules[free]))
+            && let Some(waiting) =
+                (pack.map.elements.iter_mut()).find(|element| matches!(element, Element::Train(_)))
+        {
+            *waiting = train;
         }
         meet_the_towns(&mut pack.map, &parts);
         pack

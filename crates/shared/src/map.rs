@@ -316,7 +316,9 @@ impl Map {
         if !finite {
             return Err(MapError::NotFinite);
         }
-        if !self.sky.is_sound() {
+        let mut skies =
+            core::iter::once(&self.sky).chain(self.patches.iter().filter_map(|p| p.sky.as_ref()));
+        if !skies.all(MapSky::is_sound) {
             return Err(MapError::BadSky);
         }
         for element in &self.elements {

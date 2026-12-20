@@ -14,7 +14,8 @@ use lightyear::prelude::MessageReceiver;
 use lightyear::prelude::client::Client;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::LampKind;
-use sukid_shared::sky::{Sky, Weather};
+use sukid_shared::map::Map;
+use sukid_shared::sky::{MapSky, Sky, Weather};
 
 /// How often the atmosphere is recomputed, in seconds: the day is slow enough for it not to show,
 /// and everything that reads the atmosphere is sent to the GPU again each time.
@@ -493,6 +494,8 @@ pub(crate) fn snow_cover(weather: Weather, permanent: bool) -> f32 {
 /// How long the snow takes to cover the ground, and to melt away, in seconds.
 const SETTLE_SECONDS: f32 = 45.0;
 const MELT_SECONDS: f32 = 120.0;
+/// How long a town's sky takes to replace the map's, or to give way to it, in seconds.
+const TOWN_BLEND_SECONDS: f32 = 4.0;
 
 /// The sky as this client sees it: the server's, running on its own between two messages, and the
 /// weather easing in and out.
@@ -509,6 +512,13 @@ pub(crate) struct SkyClock {
     pub snow: f32,
     /// How white the snow has made the ground, from 0 to 1: slow to settle, slower to melt.
     pub cover: f32,
+    /// The sky of the town the camera is in, or was last in (see
+    /// [`sukid_shared::relief::Patch::sky`]): its hour and weather instead of the server's there.
+    town: Option<MapSky>,
+    /// Whether the camera is in that town.
+    in_town: bool,
+    /// How much of the town's sky is seen, from 0 to 1, easing in and out.
+    inside: f32,
     /// Whether the server has spoken: the first word settles the weather at once, instead of
     /// easing in from clear skies.
     known: bool,
@@ -517,11 +527,21 @@ pub(crate) struct SkyClock {
 impl SkyClock {
     /// Where the weather is headed, and how white the ground is going to be.
     fn target(&self) -> (Levels, f32) {
-        let weather = self.sky.weather;
-        (
-            levels(weather),
-            snow_cover(weather, self.sky.permanent_snow),
-        )
+        let (weather, permanent) = match self.town.filter(|_| self.in_town) {
+            Some(town) => (town.weather, town.permanent_snow),
+            None => (self.sky.weather, self.sky.permanent_snow),
+        };
+        (levels(weather), snow_cover(weather, permanent))
+    }
+
+    /// How much of the background is a snowy map's (see `audio`): the server's sky's, or the
+    /// town's as much as it is seen.
+    pub fn winter(&self) -> f32 {
+        let winter = |sky_permanent: bool| f32::from(u8::from(sky_permanent));
+        let map = winter(self.sky.permanent_snow);
+        self.town.map_or(map, |town| {
+            map + (winter(town.permanent_snow) - map) * self.inside
+        })
     }
 
     fn levels(&self) -> Levels {
@@ -539,6 +559,7 @@ impl SkyClock {
         (self.overcast, self.rain, self.fog, self.snow) =
             (levels.overcast, levels.rain, levels.fog, levels.snow);
         self.cover = cover;
+        self.inside = f32::from(u8::from(self.in_town));
     }
 
     fn advance(&mut self, seconds: f32) {
@@ -558,10 +579,17 @@ impl SkyClock {
             MELT_SECONDS
         };
         toward(&mut self.cover, cover, seconds / slow);
+        let inside = f32::from(u8::from(self.in_town));
+        toward(&mut self.inside, inside, seconds / TOWN_BLEND_SECONDS);
     }
 
     fn atmosphere(&self) -> Atmosphere {
-        Atmosphere::at(self.sky.time).weathered(self.levels(), self.cover)
+        let map = Atmosphere::at(self.sky.time);
+        // shortcut: a town's hour stands still, as Kedrovy's does; run it if one's ever shouldn't.
+        let hour = self
+            .town
+            .map_or(map, |town| map.mix(&Atmosphere::at(town.time), self.inside));
+        hour.weathered(self.levels(), self.cover)
     }
 }
 
@@ -581,7 +609,7 @@ pub(super) fn plugin(app: &mut App) {
     );
     app.add_systems(
         Update,
-        (receive_sky, run_sky_clock, measure_depth)
+        (receive_sky, enter_towns, run_sky_clock, measure_depth)
             .chain()
             .run_if(in_state(AppState::InGame)),
     );
@@ -600,6 +628,29 @@ fn receive_sky(
                 clock.settle();
             }
         }
+    }
+}
+
+/// Whether the camera is in a town with its own sky, and which.
+fn enter_towns(
+    map: Option<Res<Map>>,
+    camera: Option<Single<&GlobalTransform, With<SpatialListener>>>,
+    mut clock: ResMut<SkyClock>,
+) {
+    let (Some(map), Some(camera)) = (map, camera) else {
+        return;
+    };
+    let at = camera.translation().xz();
+    let town = map
+        .patches
+        .iter()
+        .find(|patch| patch.covers(at))
+        .and_then(|patch| patch.sky);
+    clock.in_town = town.is_some();
+    // shortcut: entering a town while the last one's sky still fades out swaps it at once; fade
+    // from one to the other if two towns ever lie that close.
+    if town.is_some() {
+        clock.town = town;
     }
 }
 
@@ -740,6 +791,34 @@ mod tests {
         assert!(clock.cover > 0.8, "{}", clock.cover);
         clock.advance(MELT_SECONDS);
         assert_eq!(clock.cover, 0.0);
+    }
+
+    #[test]
+    fn a_towns_sky_eases_in_and_out() {
+        let mut clock = SkyClock {
+            town: Some(MapSky {
+                time: 0.95,
+                weather: Weather::Snow,
+                frozen: true,
+                permanent_snow: true,
+            }),
+            in_town: true,
+            ..default()
+        };
+        clock.advance(TOWN_BLEND_SECONDS / 2.0);
+        assert!((clock.inside - 0.5).abs() < 1e-4, "{}", clock.inside);
+        assert_eq!(clock.winter(), 0.5);
+        clock.advance(WEATHER_BLEND_SECONDS);
+        assert_eq!(
+            clock.atmosphere().sun,
+            Atmosphere::at(0.95)
+                .weathered(clock.levels(), clock.cover)
+                .sun
+        );
+        assert_eq!(clock.snow, 1.0, "it snows there");
+        clock.in_town = false;
+        clock.advance(WEATHER_BLEND_SECONDS);
+        assert_eq!((clock.inside, clock.snow, clock.winter()), (0.0, 0.0, 0.0));
     }
 
     #[test]
