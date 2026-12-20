@@ -263,14 +263,25 @@ fn free_place(
         .map(|(place, _)| place)
 }
 
-/// The stations' platforms, as shares of the track (see [`free_place`]).
-fn stops(arena: &Arena) -> Vec<f32> {
+/// Where a waking player's train stands, clear of `clear` (see [`free_place`]): at a platform
+/// under a town if one is free, whose stairs lead into it; else at another; else anywhere.
+fn wake_place(arena: &Arena, clear: &[(Vec3, f32)]) -> Option<RailPlace> {
+    let picks = core::iter::repeat_with(rand::random::<f32>).take(CANDIDATES);
+    let rails = arena.rails();
+    free_place(rails, clear, 1, stops(arena, true))
+        .or_else(|| free_place(rails, clear, 1, stops(arena, false)))
+        .or_else(|| free_place(rails, clear, 1, picks))
+}
+
+/// The stations' platforms in a town or out of one, as shares of the track (see [`free_place`]).
+fn stops(arena: &Arena, in_a_town: bool) -> Vec<f32> {
     let rails = arena.rails();
     let total: f32 = rails.iter().map(|stretch| stretch.length).sum();
     let before = |stretch: usize| rails[..stretch].iter().map(|s| s.length).sum::<f32>();
     arena
         .stops()
         .iter()
+        .filter(|&&stop| arena.is_in_a_town(rail::point(rails, stop)) == in_a_town)
         .map(|stop| (before(stop.stretch) + stop.along) / total)
         .collect()
 }
@@ -372,11 +383,7 @@ fn wake_in_trains(
         let run = match arrival {
             Some((run, _)) => run,
             None => {
-                // At a platform if one is free.
-                let picks = core::iter::repeat_with(rand::random::<f32>).take(CANDIDATES);
-                let Some(middle) = free_place(arena.rails(), &clear, 1, stops(&arena))
-                    .or_else(|| free_place(arena.rails(), &clear, 1, picks))
-                else {
+                let Some(middle) = wake_place(&arena, &clear) else {
                     continue;
                 };
                 Run { middle, speed: 0.0 }
@@ -938,6 +945,18 @@ mod tests {
         // Without track, there is no room.
         let arena = Arena::new(&generate(1, &NetworkParams::default()).map());
         assert_eq!(free_place(&arena.rails()[..0], &[], 1, [0.5]), None);
+    }
+
+    #[test]
+    fn a_player_wakes_under_the_town() {
+        use sukid_shared::city::tunnel::network::{NetworkParams, generate};
+        use sukid_shared::pack::MapPack;
+        let kedrovy = MapPack::from_bytes(include_bytes!("../../shared/maps/kedrovy.sukmap"));
+        let network = generate(3, &NetworkParams::default());
+        let arena = Arena::new(&network.map_with(&[kedrovy.unwrap()]).map);
+        let clear = obstacles_to_trains(&arena, arena.trains());
+        let middle = wake_place(&arena, &clear).unwrap();
+        assert!(arena.is_in_a_town(rail::point(arena.rails(), middle)));
     }
 
     #[test]

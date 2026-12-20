@@ -25,8 +25,6 @@ use bevy::window::PrimaryWindow;
 use core::time::Duration;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::AmbientSound;
-use sukid_shared::map::Map;
-use sukid_shared::sky::MapSky;
 
 /// At most this many sounds play at once: extra requests are dropped, so that a burst of events
 /// can't pile up hundreds of audio entities. Down a tunnel, their echoes keep them longer.
@@ -40,7 +38,9 @@ const MAX_SOUND_DURATION: Duration = Duration::from_secs(8);
 /// (scaled) meter, which callers already do their own way. Up to 50 m, only the panning applies.
 pub(crate) const SPATIAL_SCALE: f32 = 0.02;
 
-/// The background of a town, and of a map made for the snow (see [`ambience`]).
+/// The background of a town, and of a winter night in the taiga where the snow stays for good
+/// (see [`sukid_shared::sky::MapSky::permanent_snow`]): each as loud as the sky seen is the map's or the town's
+/// (`SkyClock::winter`). The weather plays on top of it.
 const AMBIENCES: [&str; 2] = ["sounds/ambience_city.wav", "sounds/ambience_winter.wav"];
 /// What loops in the background down in the tunnels.
 const UNDERGROUND: &str = "sounds/ambience_tunnel.wav";
@@ -51,12 +51,6 @@ pub(crate) const TRAIN_MOTOR: &str = "sounds/train_motor.wav";
 /// A prop dragged over the ground: a loop whose volume and pitch follow how fast it slides.
 pub(crate) const PROP_SCRAPE: &str = "sounds/prop_scrape.wav";
 const WIND: &str = "sounds/wind.wav";
-
-/// What loops in the background of a map: the town's, or a winter night in the taiga where the
-/// snow stays for good (see [`MapSky::permanent_snow`]). The weather plays on top of it.
-fn ambience(sky: &MapSky) -> &'static str {
-    AMBIENCES[usize::from(sky.permanent_snow)]
-}
 
 /// The file of a sound a place makes, how far it is heard (meters), and how loud it is close by.
 fn ambient_sound(sound: AmbientSound) -> (&'static str, f32, f32) {
@@ -432,7 +426,8 @@ pub(crate) fn plugin(app: &mut App) {
 /// The map's background sound, looping while in game: out in the open, or down in the tunnels.
 #[derive(Component, Clone, Copy)]
 enum Ambience {
-    Open,
+    /// The open air's: a snowy map's (`true`) or a town's.
+    Open(bool),
     Underground,
 }
 
@@ -443,8 +438,7 @@ enum WeatherSound {
     Snow,
 }
 
-fn start_ambience(assets: Res<AssetServer>, map: Option<Res<Map>>, mut commands: Commands) {
-    let sky = map.map_or(MapSky::default(), |map| map.sky);
+fn start_ambience(assets: Res<AssetServer>, mut commands: Commands) {
     commands.spawn((
         Name::new("Rain"),
         WeatherSound::Rain,
@@ -460,7 +454,8 @@ fn start_ambience(assets: Res<AssetServer>, map: Option<Res<Map>>, mut commands:
         PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0)),
     ));
     for (ambience, name, file) in [
-        (Ambience::Open, "Ambience", ambience(&sky)),
+        (Ambience::Open(false), "Ambience", AMBIENCES[0]),
+        (Ambience::Open(true), "Winter ambience", AMBIENCES[1]),
         (Ambience::Underground, "Underground ambience", UNDERGROUND),
     ] {
         commands.spawn((
@@ -559,6 +554,13 @@ fn update_ambience_volume(
             (Some(WeatherSound::Rain), _) => open * clock.rain,
             (Some(WeatherSound::Snow), _) => open * clock.snow,
             (_, Some(Ambience::Underground)) => volume * depth.0,
+            (_, Some(Ambience::Open(winter))) => {
+                open * if *winter {
+                    clock.winter()
+                } else {
+                    1.0 - clock.winter()
+                }
+            }
             _ => open,
         };
         if sink.volume().to_linear() != volume {

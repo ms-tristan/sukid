@@ -105,20 +105,8 @@ impl Network {
         map.elements = vec![Element::Ground];
         map.elements
             .extend(self.modules.iter().copied().map(Element::Module));
-        // At the middle of the platform, between the station's portals: where trains stop.
-        let portals = self
-            .modules
-            .first()
-            .map(Module::portals)
-            .unwrap_or_default();
-        if let [entry, exit] = portals[..] {
-            let middle = (entry.at + exit.at) / 2.0;
-            map.elements.push(Element::Train(ParkedTrain {
-                at: Vec2::new(middle.x, middle.z),
-                height: middle.y,
-                cars: FIRST_TRAIN,
-            }));
-        }
+        map.elements
+            .extend(self.modules.first().and_then(waiting_at));
         // On the snow, in front of the first station's entrance, facing it.
         let entrance = crate::city::openings(&map)
             .first()
@@ -140,6 +128,20 @@ pub const SURFACE: f32 = 8.0;
 
 /// How many cars the train waiting in the first station has.
 const FIRST_TRAIN: u8 = 2;
+
+/// A train of [`FIRST_TRAIN`] cars waiting at the middle of `station`'s platform, between its
+/// portals: where trains stop.
+fn waiting_at(station: &Module) -> Option<Element> {
+    let [entry, exit] = station.portals()[..] else {
+        return None;
+    };
+    let middle = (entry.at + exit.at) / 2.0;
+    Some(Element::Train(ParkedTrain {
+        at: Vec2::new(middle.x, middle.z),
+        height: middle.y,
+        cars: FIRST_TRAIN,
+    }))
+}
 /// The open ground left around the tunnels, to the map's limits.
 const MARGIN: f32 = 40.0;
 /// The radius of a shell around its track: the circles a module's footprint is made of.

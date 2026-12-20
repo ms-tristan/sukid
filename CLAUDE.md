@@ -35,7 +35,7 @@ cargo run -p sukid_client --example photo -- <map> <shots.ron> <dir>  # look at 
 cargo run -p sukid_shared --example break_apart -- <map> [kinds]      # fixtures into parts
 cargo run -p sukid_shared --example tunnel_modules [-- map]  # lays out the tunnel modules, maps/tunnels.ron
 cargo run -p sukid_shared --example tunnel_network -- <seed> <dir>  # a network from a seed: SVG + map
-cargo run -p sukid_server -- --seed 42                       # grows a network, Kedrovy over a station
+cargo run -p sukid_server -- --seed 3                        # grows a network, Kedrovy over a station
 blender -b --factory-startup --python tools/blender/fixtures/build.py [-- names]  # fixtures, train_car
 cargo test --workspace                        # unit + end-to-end (real sockets on localhost)
 cargo test -p sukid_client --test end_to_end  # end-to-end only
@@ -140,7 +140,8 @@ README).
   (`--example tunnel_network`) before writing the new ones. Towns (maps made around one station
   with stairs, Kedrovy) are laid over its stations after it grows (`network/towns.rs`), never in
   its growth: their terrains are `Map::patches` (`relief.rs`), which everything reading the ground
-  goes through (`Map::relief`, `Arena`), not `Map::terrain` alone.
+  goes through (`Map::relief`, `Arena`), not `Map::terrain` alone. A patch keeps its town's sky,
+which clients see and hear while their camera is in it (`SkyClock`): the server's stays the map's.
 - **Trains are cars, each a reference frame** (`shared/src/train/`): a car's colliders, doors,
   lamps, couplers and mounts are laid out in its own frame (`CarPlace`) in `trains/car.ron`, which
   `tools/blender/fixtures/models/train.py` writes with its model (rebuild both; a test keeps it in

@@ -514,6 +514,11 @@ impl Arena {
         &self.perches
     }
 
+    /// Whether `p` is in a town laid over the map (see [`Patch`]), over it or under it.
+    pub fn is_in_a_town(&self, p: Vec3) -> bool {
+        self.patches.iter().any(|patch| patch.covers(p.xz()))
+    }
+
     /// Whether `p` is down in a tunnel module, under the terrain: there the terrain is the ground
     /// of the surface above, not a floor, and the module's floors are. A station's stairs come
     /// up through a hole of the ground (see [`Hole`]).

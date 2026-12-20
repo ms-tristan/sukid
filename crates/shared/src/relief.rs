@@ -10,14 +10,18 @@ use bevy::math::{Vec2, Vec3, Vec3Swizzles};
 use serde::{Deserialize, Serialize};
 
 use crate::city::turn_by;
+use crate::sky::MapSky;
 use crate::terrain::{Hole, MAX_HEIGHT, Surface, Terrain};
 
-/// A town's terrain laid over the map's: its grid centered on `at`, turned by `yaw`.
+/// A town's terrain laid over the map's: its grid centered on `at`, turned by `yaw`, and the sky
+/// over it, the town's own (a winter night over Kedrovy), which clients see while they are in it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Patch {
     pub at: Vec2,
     pub yaw: f32,
     pub terrain: Terrain,
+    #[serde(default)]
+    pub sky: Option<MapSky>,
 }
 
 impl Patch {
@@ -231,6 +235,7 @@ mod tests {
             at: Vec2::new(10.0, 0.0),
             yaw: FRAC_PI_2,
             terrain: fine,
+            sky: None,
         };
         (base, vec![patch])
     }

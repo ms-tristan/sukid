@@ -366,8 +366,8 @@ The design is in `.10x/specs/2026-12-01-kedrovy-map.md`.
 
 ```sh
 cargo run -p sukid_server -- --map crates/shared/maps/tunnels.ron   # every module, end to end
-cargo run -p sukid_server -- --seed 42                               # a network grown from a seed
-cargo run -p sukid_shared --example tunnel_network -- 42 out/        # its picture from above, its map, with its towns
+cargo run -p sukid_server -- --seed 3                                # a network grown from a seed
+cargo run -p sukid_shared --example tunnel_network -- 3 out/         # its picture from above, its map, with its towns
 cargo run -p sukid_editor -- crates/shared/tunnels/bend_left.ron    # edit a module
 ```
 
@@ -451,8 +451,12 @@ rises from its edge at 45° at most (the back of its horizon faces the snowfield
 comes up through its ground where it is played (the river's bed is lower than a tunnel's roof),
 outside of which the ground is raised into an embankment over any tunnel passing under, and where
 it overlaps no other town; among those, the seed chooses. A town that fits over no station of a
-network is left out (about one network in three has room for Kedrovy). `--seed` lays Kedrovy,
-built into the server, over its network.
+network is left out (about one network in three has room for Kedrovy: seed 3 has, 42 hasn't).
+`--seed` lays Kedrovy, built into the server, over its network. A patch keeps its town's sky
+(`Patch::sky`): a client whose camera is over or under the town sees its hour and weather instead
+of the server's, easing in and out over 4 s (`SkyClock`), and hears its ambience. Players wake at
+the town's platform, its stairs leading into it, and the train waiting at the network's first
+station waits at another when a town is over that one.
 
 ### Stations
 
@@ -567,7 +571,8 @@ couples and opens its doors; a block holds four trains at most, and one arrives 
 arrival that stops short (the end of the track, a train in the way that is full) or overruns
 (what it headed for left) arrives where it is. Otherwise the server stands it where it fits whole
 on the track, clear of the other trains and of the spawn points: at a station's platform if one
-is free, else the farthest from them of a few random places (`trains::free_place`). On a line too
+is free (under a town first: `trains::wake_place`), else the farthest from them of a few random
+places (`trains::free_place`). On a line too
 short to arrive from 120 m, it arrives from 60 or 30. The newcomer sleeps on its car's floor, seeing nothing and
 going nowhere whatever it presses (`Traversal::Asleep`), until the car stands still, which the
 server alone knows (`trains::get_up`); then it gets up, 3.75 s in which it doesn't move either
@@ -704,7 +709,7 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   reverb on the world's sounds. Every sound, the interface's included, is made of public-domain
   recordings (`tools/sounds/sources/`), given that grain by `tools/generate_sounds.py`; footsteps play where the feet land in the walk and run clips; other players' sounds are panned from where they are, and the
   map's ambience loops in the background (a town at night, or a winter night on a map that keeps
-  its snow), with the rain's and the snow's wind as loud as it rains
+  its snow; a town laid over a network brings its own, heard there), with the rain's and the snow's wind as loud as it rains
   or snows. Down a tunnel these fade for the tunnels' own (a great hall's room tone, steel
   groaning, a train far off), and the world's sounds play from their variant in
   `sounds/tunnel/`, through a tunnel's longer, darker reverb (voices echo more too); places that make a sound of their own (a
