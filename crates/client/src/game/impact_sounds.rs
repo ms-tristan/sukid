@@ -124,6 +124,7 @@ fn sound_of(kind: PropKind) -> (SoundEffect, f32) {
         PropKind::Item(ItemKind::Hammer | ItemKind::Pistol | ItemKind::Rifle) => {
             (SoundEffect::ImpactMetal, 1.1)
         }
+        PropKind::Item(ItemKind::Spray(_)) => (SoundEffect::ImpactMetal, 1.4),
         PropKind::Pickup(PickupKind::Ammo) => (SoundEffect::ImpactMetal, 0.9),
         PropKind::Pickup(PickupKind::FirstAid) => (SoundEffect::ImpactSoft, 1.2),
         PropKind::SteelBlock => (SoundEffect::ImpactMetal, 0.75),

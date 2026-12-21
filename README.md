@@ -43,6 +43,13 @@ cats and zombies live in the city.
   and climb heavy ones. Strength is limited: the steel block can't be moved by hand.
 - **Items and inventory.** A five-slot hotbar, items to pick up, throw and use, with predicted
   cooldowns and animations.
+- **Spray paint.** A can of one colour waits on each station's platform (each station its own
+  colour), and one of each on the town square. Held down, it sprays a mist and paints whatever it reaches within 2.5 m, half a meter
+  at a time, onto the very surfaces drawn there, round their corners: the city, the ground, a
+  train's car (the paint rides it), props, players and zombies (on the limb it hit, which it
+  follows). A can holds a minute of spraying, and isn't refilled. Everyone sees the paint,
+  newcomers too; a player sprayed in the face, looking at the can, has paint over its screen for a
+  few seconds, and comes back from the dead clean.
 - **Guns and supplies.** A pistol and an automatic rifle, fed from magazines and reloaded from the
   rounds carried (both predicted), with a muzzle flash, a bullet's trail and smoke out of the
   barrel. Boxes of rounds and first aid kits lie around, and come back after being taken.
@@ -707,7 +714,8 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   cat's head, which squashes and widens under it over the GIF's ten 20 ms frames.
 - **Sound** is 22 kHz, passed through the console's 4-bit ADPCM compression, with a touch of street
   reverb on the world's sounds. Every sound, the interface's included, is made of public-domain
-  recordings (`tools/sounds/sources/`), given that grain by `tools/generate_sounds.py`; footsteps play where the feet land in the walk and run clips; other players' sounds are panned from where they are, and the
+  recordings (`tools/sounds/sources/`) but Kedrovy's winter night (gusts, a dog, a far horn),
+  synthesized as the recordings of one were a roar of wind, all given that grain by `tools/generate_sounds.py`; footsteps play where the feet land in the walk and run clips; other players' sounds are panned from where they are, and the
   map's ambience loops in the background (a town at night, or a winter night on a map that keeps
   its snow; a town laid over a network brings its own, heard there), with the rain's and the snow's wind as loud as it rains
   or snows. Down a tunnel these fade for the tunnels' own (a great hall's room tone, steel
@@ -1026,6 +1034,8 @@ crates/
 │   ├── doors.rs      doors: their styles, where a leaf is at a swing, which way it opens, which
 │   │                 door a player uses
 │   ├── glass.rs      panes of glass, which break: which are broken, one component for all
+│   ├── paint.rs      spray cans' colours, splats (an entity each, on what they're painted on),
+│   │                 paint in the eyes
 │   ├── vehicles.rs   kinds of vehicles (size, mass, what they take), wrecks
 │   ├── train/        the trains' cars: their frames, their layout (`trains/car.ron`), their doors,
 │   │                 how they collide and stop shots; `rail.rs` where a car stands on the track,
@@ -1080,12 +1090,13 @@ crates/
 │   ├── trains.rs     puts the map's trains' cars on the rails, moves them as players pull them,
 │   │                 opens their doors for who uses them, slides them, never shut on a body
 │   ├── glass.rs      the broken panes, and which panes a shot or a blast breaks
+│   ├── paint.rs      the splats of spray cans, in the frame of what they land on, paint in the eyes
 │   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, blasts, drowning,
 │   │                 first aid, deaths and respawns
 │   ├── npcs/         creatures: senses, behaviors (pigeon, cat, zombie), locomotion, population,
 │   │                 petting
 │   ├── ragdolls.rs   the bodies of the dead: jointed props, put to sleep once still
-│   ├── level.rs      spawns the props the map lists
+│   ├── level.rs      spawns the props the map lists, and what waits on each platform
 │   ├── chat.rs       relays chat lines, announces arrivals and departures
 │   ├── emotes.rs     starts and ends emotes
 │   ├── voice.rs      forwards voices to the players within earshot
@@ -1134,7 +1145,8 @@ crates/
     │                 waterfalls, glass, swings, vehicles, trains, players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
-    │                 wounds, hitmarker, effects (gunfire, explosions), decals, death screen, camera, own body
+    │                 wounds, hitmarker, effects (gunfire, explosions), decals, paint (splats,
+    │                 paint in the eyes), death screen, camera, own body
     │                 seen in first person (first_person), aiming,
     │                 input, HUD, ammunition counter, player list, item wheel, vibrations, hands
     │                 holding ledges (grips), rendering (render, textures, atmosphere, rain, coronas,

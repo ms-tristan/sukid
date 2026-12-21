@@ -82,25 +82,24 @@ pub struct Inventory {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Reflect)]
 pub struct Carried {
     pub item: ItemKind,
-    /// The rounds in its magazine: always 0 for what has none.
-    pub loaded: u8,
+    /// The rounds in its magazine, or the paint left in a can: always 0 for what has neither.
+    pub loaded: u16,
 }
 
 impl Carried {
-    /// An item with `loaded` rounds in it, at most what its magazine holds.
-    pub fn new(item: ItemKind, loaded: u8) -> Self {
-        let capacity = item.magazine().map_or(0, |magazine| magazine.capacity);
+    /// An item with `loaded` rounds (or paint) in it, at most what it holds.
+    pub fn new(item: ItemKind, loaded: u16) -> Self {
         Self {
             item,
-            loaded: loaded.min(capacity),
+            loaded: loaded.min(item.capacity()),
         }
     }
 }
 
-/// A new item: a gun comes with a full magazine.
+/// A new item: a gun comes with a full magazine, a can full of paint.
 impl From<ItemKind> for Carried {
     fn from(item: ItemKind) -> Self {
-        Self::new(item, u8::MAX)
+        Self::new(item, u16::MAX)
     }
 }
 
@@ -169,7 +168,7 @@ impl Inventory {
         added
     }
 
-    /// Spends a round of the gun in a slot, if it has one.
+    /// Spends a round of the gun in a slot (or a splat of a can), if it has one.
     pub(crate) fn fire(&mut self, slot: HotbarSlot) {
         if let Some(Some(carried)) = self.slots.get_mut(slot.index()) {
             carried.loaded = carried.loaded.saturating_sub(1);
@@ -185,11 +184,10 @@ impl Inventory {
             return;
         };
         let carried_rounds = &mut self.ammunition.0[magazine.ammo as usize];
-        let wanted = u16::from(magazine.capacity.saturating_sub(carried.loaded));
+        let wanted = u16::from(magazine.capacity).saturating_sub(carried.loaded);
         let moved = wanted.min(*carried_rounds);
         *carried_rounds -= moved;
-        // At most the capacity, which fits in a byte.
-        carried.loaded += moved as u8;
+        carried.loaded += moved;
     }
 }
 

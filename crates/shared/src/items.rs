@@ -7,10 +7,13 @@
 //! Guns fire the rounds of their magazine ([`Magazine`]), and are reloaded from the rounds their
 //! player carries (see [`crate::inventory::Ammunition`]). Firing, reloading and the rounds they use
 //! are predicted like the rest: both sides run this code, from the same inputs.
+//!
+//! A can of spray paint holds [`paint::CAN`] splats (see [`crate::paint`]), and is never refilled.
 
 use crate::aim::Aim;
 use crate::inventory::{Inventory, SelectedSlot, select_slots};
 use crate::life::Life;
+use crate::paint::{self, Paint};
 use crate::player::PlayerMovementSystems;
 use crate::props::{PropDefinition, PropShape};
 use crate::protocol::{Actions, PlayerInput};
@@ -45,6 +48,8 @@ pub enum ItemKind {
     Pistol,
     /// An automatic rifle.
     Rifle,
+    /// A can of spray paint, of one colour.
+    Spray(Paint),
 }
 
 /// What an item is, as a prop lying in the world and in a player's hands.
@@ -82,6 +87,8 @@ pub enum UseStyle {
     Swing,
     /// Fires at whatever is aimed at.
     Shot,
+    /// Paints whatever is aimed at.
+    Spray,
 }
 
 /// The magazine of a gun: what it's loaded with, how much it holds, how long it takes to reload.
@@ -115,7 +122,18 @@ impl AmmoKind {
 
 impl ItemKind {
     /// Every item.
-    pub const ALL: [Self; 4] = [Self::Bat, Self::Hammer, Self::Pistol, Self::Rifle];
+    pub const ALL: [Self; 10] = [
+        Self::Bat,
+        Self::Hammer,
+        Self::Pistol,
+        Self::Rifle,
+        Self::Spray(Paint::Red),
+        Self::Spray(Paint::Yellow),
+        Self::Spray(Paint::Green),
+        Self::Spray(Paint::Blue),
+        Self::Spray(Paint::White),
+        Self::Spray(Paint::Black),
+    ];
 
     pub const fn definition(self) -> ItemDefinition {
         match self {
@@ -213,12 +231,44 @@ impl ItemKind {
                     }),
                 },
             },
+            Self::Spray(paint) => ItemDefinition {
+                prop: PropDefinition {
+                    label: paint.label(),
+                    // Not a cylinder: it would roll around forever.
+                    shape: PropShape::Cuboid {
+                        size: Vec3::new(0.08, 0.2, 0.08),
+                    },
+                    mass: 0.6,
+                    friction: 0.6,
+                    restitution: 0.3,
+                },
+                usage: ItemUsage {
+                    style: UseStyle::Spray,
+                    range: paint::REACH,
+                    radius: 0.0,
+                    impulse: 0.0,
+                    damage: 0.0,
+                    // Sixteen splats a second.
+                    cooldown: 4,
+                    repeats: true,
+                    magazine: None,
+                },
+            },
         }
     }
 
     /// What it fires, if it's a gun.
     pub const fn magazine(self) -> Option<Magazine> {
         self.definition().usage.magazine
+    }
+
+    /// How many rounds its magazine holds, or splats a can: 0 for what never runs out.
+    pub const fn capacity(self) -> u16 {
+        match (self, self.magazine()) {
+            (Self::Spray(_), _) => paint::CAN,
+            (_, Some(magazine)) => magazine.capacity as u16,
+            (_, None) => 0,
+        }
     }
 }
 
@@ -327,7 +377,7 @@ impl Default for Trigger {
 /// `actions` and its trigger is as `trigger` says. `None`: nothing.
 fn wanted_use(
     item: ItemKind,
-    loaded: u8,
+    loaded: u16,
     inventory: &Inventory,
     actions: Actions,
     trigger: Trigger,
@@ -335,13 +385,15 @@ fn wanted_use(
     let usage = item.definition().usage;
     let pulled = actions.contains(Actions::USE) && (usage.repeats || trigger.released);
     let Some(magazine) = usage.magazine else {
-        return pulled.then_some(UseKind::Use);
+        // An empty can does nothing.
+        return (pulled && (loaded > 0 || item.capacity() == 0)).then_some(UseKind::Use);
     };
     if pulled && loaded > 0 {
         return Some(UseKind::Use);
     }
     // Pulling the trigger of an empty gun reloads it, as asking to does.
-    let can_reload = loaded < magazine.capacity && inventory.ammunition().rounds(magazine.ammo) > 0;
+    let can_reload =
+        loaded < u16::from(magazine.capacity) && inventory.ammunition().rounds(magazine.ammo) > 0;
     (can_reload && (pulled || actions.contains(Actions::RELOAD))).then_some(UseKind::Reload)
 }
 
@@ -380,7 +432,7 @@ fn use_items(
             released: released && !(fired && pulled),
         });
         if let Some(item_use) = used {
-            if fired && item_use.item.magazine().is_some() {
+            if fired && item_use.item.capacity() > 0 {
                 inventory.fire(selected.0);
             }
             last_use.0 = Some(item_use);
@@ -410,7 +462,7 @@ mod tests {
     use super::*;
     use crate::inventory::HotbarSlot;
 
-    const PISTOL_CAPACITY: u8 = 12;
+    const PISTOL_CAPACITY: u16 = 12;
 
     #[test]
     fn uses_wait_for_the_cooldown() {
@@ -465,9 +517,11 @@ mod tests {
             assert!(prop.mass > 0.0, "{}", prop.label);
             assert!(usage.range > 0.0, "{}", prop.label);
             assert!(usage.radius >= 0.0, "{}", prop.label);
-            assert!(usage.impulse > 0.0, "{}", prop.label);
-            assert!(usage.damage > 0.0, "{}", prop.label);
             assert!(usage.cooldown > 0, "{}", prop.label);
+            // Everything hits but paint.
+            let paints = usage.style == UseStyle::Spray;
+            assert_eq!(usage.impulse > 0.0, !paints, "{}", prop.label);
+            assert_eq!(usage.damage > 0.0, !paints, "{}", prop.label);
             // Guns, and only guns, take rounds.
             let is_gun = usage.style == UseStyle::Shot;
             assert_eq!(usage.magazine.is_some(), is_gun, "{}", prop.label);
@@ -500,9 +554,21 @@ mod tests {
         assert_eq!(pistol(held), None);
         let rifle = wanted_use(ItemKind::Rifle, 5, &inventory, fire, held);
         assert_eq!(rifle, Some(UseKind::Use));
-        // Clubs never run out.
+        // Clubs never run out; a can does, and is never reloaded.
         let bat = wanted_use(ItemKind::Bat, 0, &inventory, fire, held);
         assert_eq!(bat, Some(UseKind::Use));
+        let can = |loaded, actions| {
+            wanted_use(
+                ItemKind::Spray(Paint::Red),
+                loaded,
+                &inventory,
+                actions,
+                held,
+            )
+        };
+        assert_eq!(can(1, fire), Some(UseKind::Use));
+        assert_eq!(can(0, fire), None);
+        assert_eq!(can(0, Actions::RELOAD), None);
     }
 
     #[test]

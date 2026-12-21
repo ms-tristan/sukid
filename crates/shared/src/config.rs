@@ -36,7 +36,7 @@ pub const DISCOVERY_PORT: u16 = DEFAULT_PORT + 1;
 /// size, sleeping and getting up; 23: openings in the ground, stations with stairs to the surface).
 /// The map travels with it, so changing [`crate::map::Map`] or what it lists (elements, props)
 /// changes the wire format too.
-const PROTOCOL_REVISION: u32 = 25;
+const PROTOCOL_REVISION: u32 = 26;
 
 /// Identifies this version of the network protocol.
 ///

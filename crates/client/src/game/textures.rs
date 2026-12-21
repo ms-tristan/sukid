@@ -53,6 +53,8 @@ pub(super) enum Texture {
     Flash,
     /// The mark a blast leaves on the ground (see `effects`).
     Scorch,
+    /// A splat of spray paint (see `paint`), tinted by its colour.
+    Spray,
     /// Cast concrete: panels, slabs, poles.
     Concrete,
     /// Courses of bricks, pale: tinted red or white.
@@ -86,7 +88,7 @@ pub(super) enum Texture {
 }
 
 impl Texture {
-    const ALL: [Self; 45] = [
+    const ALL: [Self; 46] = [
         Self::Stone,
         Self::Plaster,
         Self::Wood,
@@ -113,6 +115,7 @@ impl Texture {
         Self::Smoke,
         Self::Flash,
         Self::Scorch,
+        Self::Spray,
         Self::Concrete,
         Self::Bricks,
         Self::Snow,
@@ -163,6 +166,7 @@ impl Texture {
             Self::Smoke => "textures/smoke.png",
             Self::Flash => "textures/flash.png",
             Self::Scorch => "textures/scorch.png",
+            Self::Spray => "textures/spray.png",
             Self::Concrete => "textures/concrete.png",
             Self::Bricks => "textures/bricks.png",
             Self::Snow => "textures/snow.png",
@@ -207,7 +211,8 @@ impl Texture {
             | Self::Blood
             | Self::Smoke
             | Self::Flash
-            | Self::Scorch => 1.0,
+            | Self::Scorch
+            | Self::Spray => 1.0,
             Self::Fur | Self::Feathers => 0.25,
             Self::Concrete | Self::Snow => 3.0,
             Self::Bricks
@@ -239,6 +244,7 @@ impl Texture {
                 | Self::Smoke
                 | Self::Flash
                 | Self::Scorch
+                | Self::Spray
         )
     }
 }

@@ -10,14 +10,15 @@
 //! the hands never lag behind each other.
 //!
 //! Shots are seen and heard: the muzzle flashes, a trail races to what was hit, smoke comes out of
-//! the barrel (see [`super::effects`]).
+//! the barrel (see [`super::effects`]). A can of paint is held out like a pistol, in one hand, and
+//! hisses a mist of its colour at each splat.
 
 use super::GameState;
 use super::aiming::{Bodies, first_body};
 use super::camera::{self, PlayerCamera};
 use super::effects::Effects;
 use super::grips;
-use super::models::{ModelStyle, Models};
+use super::models::{ModelStyle, Models, NOZZLE};
 use super::players::{ArmBones, GestureBones, Hand, LocalPlayer, PlayerVisuals};
 use super::rumble::Rumble;
 use crate::AppState;
@@ -148,7 +149,7 @@ struct Gun {
 
 fn gun(item: Option<ItemKind>) -> Option<Gun> {
     match item? {
-        ItemKind::Bat | ItemKind::Hammer => None,
+        ItemKind::Bat | ItemKind::Hammer | ItemKind::Spray(_) => None,
         ItemKind::Pistol => Some(Gun {
             muzzle: Vec3::new(0.0, 0.05, -0.125),
             support: Vec3::new(-0.06, -0.09, 0.09),
@@ -184,8 +185,9 @@ fn carry(item: Option<ItemKind>) -> Quat {
         Some(ItemKind::Bat | ItemKind::Hammer) => {
             Quat::from_mat3(&Mat3::from_cols(Vec3::Z, Vec3::X, Vec3::Y))
         }
-        // The barrel (`-Z`) along the fingers, the grip (`-Y`) along the thumb.
-        Some(ItemKind::Pistol | ItemKind::Rifle) => {
+        // The barrel (`-Z`) along the fingers, the grip (`-Y`) along the thumb: a can's nozzle and
+        // its bottom.
+        Some(ItemKind::Pistol | ItemKind::Rifle | ItemKind::Spray(_)) => {
             Quat::from_mat3(&Mat3::from_cols(-Vec3::Z, Vec3::X, -Vec3::Y))
         }
         None => Quat::IDENTITY,
@@ -196,7 +198,8 @@ fn carry(item: Option<ItemKind>) -> Quat {
 /// club's head (`Y`) too, and an empty hand's fingers. Relative to a view looking that way.
 fn pointing(item: Option<ItemKind>) -> Quat {
     match item {
-        Some(ItemKind::Pistol | ItemKind::Rifle) => Quat::IDENTITY,
+        // A can upright, its nozzle (`-Z`) where the arm points.
+        Some(ItemKind::Pistol | ItemKind::Rifle | ItemKind::Spray(_)) => Quat::IDENTITY,
         Some(ItemKind::Bat | ItemKind::Hammer) => Quat::from_rotation_x(-FRAC_PI_2),
         None => Quat::from_rotation_x(-FRAC_PI_2) * carry(None).inverse(),
     }
@@ -209,6 +212,7 @@ fn handle(item: ItemKind) -> Vec3 {
         ItemKind::Hammer => Vec3::new(0.0, 0.3, 0.0),
         ItemKind::Pistol => Vec3::new(0.0, 0.035, -0.075),
         ItemKind::Rifle => Vec3::new(0.0, 0.05, -0.1),
+        ItemKind::Spray(_) => Vec3::ZERO,
     }
 }
 
@@ -291,6 +295,29 @@ fn show_uses(
         shown.tick = Some(item_use.tick);
         let usage = item_use.item.definition().usage;
         let direction = item_use.aim.direction();
+        let eye = player::eye_position(feet.0, *stance);
+        let volume = if is_local {
+            1.0
+        } else {
+            distance_volume(camera.translation, feet.0)
+        };
+        // Ours is heard from where we are; others' come from where they are.
+        let play = |commands: &mut Commands, sound: PlaySound| {
+            if volume > 0.0 {
+                let sound = sound.with_volume(volume);
+                commands.trigger(if is_local { sound } else { sound.at(feet.0) });
+            }
+        };
+        if let ItemKind::Spray(paint) = item_use.item {
+            // The arm keeps pointing it: a splat isn't a motion of its own.
+            let nozzle = handle(item_use.item) + NOZZLE;
+            let from = hands
+                .get(hand.0)
+                .map_or(eye, |hand| hand.transform_point(nozzle));
+            effects.spray(from, direction, paint);
+            play(&mut commands, PlaySound::new(SoundEffect::Spray));
+            continue;
+        }
         let gun = gun(Some(item_use.item));
         let motion = match (item_use.kind, gun) {
             (UseKind::Reload, _) => UseMotion::Reload {
@@ -308,7 +335,6 @@ fn show_uses(
             elapsed: 0.0,
         });
 
-        let eye = player::eye_position(feet.0, *stance);
         let sound = match (motion, gun) {
             (UseMotion::Reload { duration }, _) => {
                 PlaySound::new(SoundEffect::Reload).with_speed(RELOAD_SOUND / duration)
@@ -335,16 +361,7 @@ fn show_uses(
             }
             _ => PlaySound::new(SoundEffect::Swing),
         };
-        let volume = if is_local {
-            1.0
-        } else {
-            distance_volume(camera.translation, feet.0)
-        };
-        if volume > 0.0 {
-            let sound = sound.with_volume(volume);
-            // Ours is heard from where we are; others' come from where they are.
-            commands.trigger(if is_local { sound } else { sound.at(feet.0) });
-        }
+        play(&mut commands, sound);
     }
 }
 
@@ -429,8 +446,8 @@ fn arm_target(shown: &ShownUse, item: Option<ItemKind>, aim: Option<Vec3>) -> Op
     match item.map(|item| item.definition().usage.style) {
         // A club is held up, ready to strike.
         Some(UseStyle::Swing) => Some(raised(READY + ops::asin(aim.y.clamp(-1.0, 1.0)) * 0.5)),
-        // A gun points where the player aims, an empty hand reaches out for what it grabs.
-        Some(UseStyle::Shot) | None => Some(aim),
+        // A gun or a can points where the player aims, an empty hand reaches out for what it grabs.
+        Some(UseStyle::Shot | UseStyle::Spray) | None => Some(aim),
     }
 }
 
@@ -641,20 +658,25 @@ fn pose_arms(
 /// Sounds of the local player's inventory changing, as the server confirms it.
 fn play_inventory_sounds(
     player: Query<(&Inventory, &SelectedSlot), LocalPlayer>,
-    mut last: Local<Option<(usize, SelectedSlot)>>,
+    mut last: Local<Option<(usize, SelectedSlot, bool)>>,
     mut commands: Commands,
 ) {
-    let current = player
-        .single()
-        .ok()
-        .map(|(inventory, selected)| (inventory.items().count(), *selected));
-    if let (Some((count, selected)), Some((last_count, last_selected))) = (current, *last) {
+    let current = player.single().ok().map(|(inventory, selected)| {
+        let can = matches!(inventory.get(selected.0), Some(ItemKind::Spray(_)));
+        (inventory.items().count(), *selected, can)
+    });
+    if let (Some((count, selected, can)), Some((last_count, last_selected, _))) = (current, *last) {
         let effect = if count > last_count {
             Some(SoundEffect::PickUp)
         } else if count < last_count {
             Some(SoundEffect::Throw)
         } else if selected != last_selected {
-            Some(SoundEffect::Select)
+            // A can taken in hand rattles.
+            Some(if can {
+                SoundEffect::SprayRattle
+            } else {
+                SoundEffect::Select
+            })
         } else {
             None
         };
@@ -761,7 +783,7 @@ mod tests {
         for item in ItemKind::ALL {
             // In the hand, a club's length runs along the thumb, a gun's barrel along the fingers.
             let (axis, hand_axis) = match item {
-                ItemKind::Pistol | ItemKind::Rifle => (Vec3::NEG_Z, Vec3::Y),
+                ItemKind::Pistol | ItemKind::Rifle | ItemKind::Spray(_) => (Vec3::NEG_Z, Vec3::Y),
                 ItemKind::Bat | ItemKind::Hammer => (Vec3::Y, Vec3::X),
             };
             assert!(

@@ -171,7 +171,7 @@ fn players_fire_reload_and_take_supplies() {
     inventory.insert(ItemKind::Pistol, slot(0));
     inventory.insert(ItemKind::Rifle, slot(1));
     harness.equip(a, peer_a, inventory);
-    let capacity = |item: ItemKind| item.magazine().unwrap().capacity;
+    let capacity = |item: ItemKind| item.capacity();
     let pistol = capacity(ItemKind::Pistol);
 
     // A pistol fires once per press: the server and A's prediction spend the same rounds.

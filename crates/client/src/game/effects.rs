@@ -1,6 +1,6 @@
 //! Effects, the way the games of the time drew them: sprites turned to the camera (smoke, fire,
 //! flashes, sparks), streaks along a line (the trail of a bullet), flying debris and marks on the
-//! ground. Gunfire and explosions are made of them.
+//! ground. Gunfire, explosions and the mist of spray cans are made of them.
 //!
 //! They're only looks, from what the client sees: shots (the replicated uses of guns, see
 //! [`super::held_items`]) and explosions (the server's [`Explosion`] messages). As on the hardware
@@ -25,6 +25,7 @@ use lightyear::prelude::client::Client;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::rng::Rng;
 use sukid_shared::explosions::{BLAST_RADIUS, Explosion};
+use sukid_shared::paint::{Paint, REACH};
 use sukid_shared::player::GRAVITY;
 
 /// How many materials of decreasing opacity each look has.
@@ -94,10 +95,12 @@ enum Look {
     Mist,
     /// A glint of broken glass.
     Shard,
+    /// The mist out of a can of paint, of its colour.
+    Paint(Paint),
 }
 
 impl Look {
-    const ALL: [Self; 9] = [
+    const FIXED: [Self; 9] = [
         Self::GunSmoke,
         Self::Soot,
         Self::Dust,
@@ -108,6 +111,11 @@ impl Look {
         Self::Mist,
         Self::Shard,
     ];
+
+    /// Every look, in the order of [`EffectAssets::looks`].
+    fn all() -> impl Iterator<Item = Self> {
+        Self::FIXED.into_iter().chain(Paint::ALL.map(Self::Paint))
+    }
 
     /// Its color and opacity at the full step, its texture, and whether it's added to the picture
     /// (light) rather than blended over it.
@@ -135,6 +143,11 @@ impl Look {
             Self::Shard => (Color::srgb(0.75, 0.85, 0.95), Some(Texture::Glow), true),
             Self::Mist => (
                 Color::srgba(0.88, 0.92, 0.95, 0.45),
+                Some(Texture::Smoke),
+                false,
+            ),
+            Self::Paint(paint) => (
+                super::paint::color(paint).with_alpha(0.5),
                 Some(Texture::Smoke),
                 false,
             ),
@@ -175,7 +188,7 @@ impl FromWorld for EffectAssets {
                     .with_alpha_mode(alpha)
             })
         };
-        let looks: Vec<_> = Look::ALL.into_iter().map(painted).collect();
+        let looks: Vec<_> = Look::all().map(painted).collect();
         let world_materials = world.resource::<RetroWorld>();
         let wood = world_materials
             .material(Color::srgb(0.9, 0.36, 0.28), Lighting::Dynamic)
@@ -207,7 +220,8 @@ impl FromWorld for EffectAssets {
 
 impl EffectAssets {
     fn material(&self, look: Look, step: usize) -> Handle<RetroMaterial> {
-        self.looks[look as usize][step.min(FADE_STEPS - 1)].clone()
+        let index = Look::all().position(|other| other == look).unwrap_or(0);
+        self.looks[index][step.min(FADE_STEPS - 1)].clone()
     }
 }
 
@@ -442,6 +456,23 @@ impl Effects<'_, '_> {
                     velocity,
                     acceleration: Vec3::NEG_Y * GRAVITY,
                     ..Sprite::new(Look::Spark, (0.06, 0.03), lifetime)
+                },
+            );
+        }
+    }
+
+    /// A puff of `paint` out of the nozzle of a can at `at`, spraying along `direction`: it
+    /// spreads as it flies, slows down, and is gone within the can's reach.
+    pub fn spray(&mut self, at: Vec3, direction: Vec3, paint: Paint) {
+        for _ in 0..2 {
+            let velocity = self.scatter(direction, 0.12) * REACH * 2.5;
+            let lifetime = self.rng().range(0.25, 0.4);
+            self.spawn_sprite(
+                at + direction * 0.05,
+                Sprite {
+                    velocity,
+                    drag: 4.0,
+                    ..Sprite::new(Look::Paint(paint), (0.05, 0.45), lifetime)
                 },
             );
         }

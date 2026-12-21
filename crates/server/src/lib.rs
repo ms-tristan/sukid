@@ -22,6 +22,7 @@ mod level;
 mod netcode_log;
 mod network;
 mod npcs;
+mod paint;
 mod physics;
 mod players;
 mod props;
@@ -80,6 +81,7 @@ impl Plugin for ServerPlugin {
         .add_plugins((
             sky::plugin,
             glass::plugin,
+            paint::plugin,
             allowance::plugin,
             chat::plugin,
             emotes::plugin,

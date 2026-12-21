@@ -703,6 +703,18 @@ def photo(name, drawn, saturation=0.5, contrast=1.0):
     return shade
 
 
+def spray():
+    """A splat of spray paint, from a scanned splatter of `sources/` (dark where the paint is):
+    white, so that each can's colour tints it, as opaque as the scan is dark, cut out along that."""
+    width, height, pixels = read_png(SOURCES / "spray.png")
+
+    def splat(u, v):
+        r, g, b = pixels[min(int(v * height), height - 1)][min(int(u * width), width - 1)]
+        return (1.0, 1.0, 1.0, 1.0 - (0.299 * r + 0.587 * g + 0.114 * b))
+
+    return splat
+
+
 TEXTURES = [
     ("stone", photo("stone", stone, saturation=0.4), 128, 128),
     ("plaster", photo("plaster", plaster, saturation=0.3, contrast=1.8), 128, 128),
@@ -731,6 +743,7 @@ TEXTURES = [
     ("smoke", smoke, 64, 64),
     ("flash", flash, 64, 64),
     ("scorch", scorch, 64, 64),
+    ("spray", spray(), 64, 64),
     ("concrete", photo("concrete", concrete, saturation=0.3, contrast=0.55), 128, 128),
     ("bricks", photo("bricks", bricks, saturation=0.25), 128, 128),
     ("snow", photo("snow", snow, saturation=0.2), 128, 128),

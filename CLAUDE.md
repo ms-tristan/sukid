@@ -177,6 +177,12 @@ it drives the block as its `Lever` says (`motion::driven`); grabbed, it comes of
   obstacles of every body's movement (players and creatures) and stop shots. Using one is the
   pick-up press (`doors::used`; nearest of an item and a door wins). Locked doors never swing; a
   swinging leaf stops at creatures and at players it would pin to a wall, and pushes other players.
+- **Paint is the server's, kept on what it's on.** A spray can's use is aimed like any item's
+  (`combat.rs`, lag-compensated) and made a `Splat` there by `server/paint.rs`: an entity of its
+  own, replicated once, in the frame of what it's on (a car, a prop, a body, or the `Canvas` for
+  the world), going away with it. Never a list in one component (it would be resent whole). It
+  says where the spray landed and which way it went: clients paint it onto what they draw there
+  (`game/paint/surface.rs`), never onto colliders, which aren't what is drawn.
 - **Glass, water and vehicles are the server's.** Broken panes are one replicated `BrokenPanes` on
   one entity (`server/glass.rs`): a broken window stays as solid as its wall, so prediction never
   depends on it. Drowning is a death of `combat.rs`. A vehicle's wear is the server's (`Wear`);
@@ -250,7 +256,8 @@ and sound" in the README.
   square corners, `palette` colors, `DISPLAY_FONT` for titles and big figures, a hard text shadow.
   No rounded "web" widgets, flat fills or blurred shadows. Text stays readable at 448 lines
   (body 14 to 17 px, captions 11 to 12).
-- **Sound:** recordings only (no synthesized sound), 22 kHz, through the PS-ADPCM round trip and,
+- **Sound:** recordings only (no synthesized sound, but Kedrovy's winter ambience, by the user's
+  choice), 22 kHz, through the PS-ADPCM round trip and,
   for world sounds, the short reverb of `tools/generate_sounds.py` (voice: 8 kHz, PS-ADPCM on the wire, the same reverb at playback). World sounds are positioned (`PlaySound::at`) and fade with
   `distance_volume`. Underground, the ambience is the tunnels' and the world's sounds play from
   their `sounds/tunnel/` variant (the script writes one for each, the interface's excepted: a new

@@ -12,6 +12,7 @@
 //! - [`map`]: what the world is made of, as data: the [`city`], its [`terrain`], the props lying
 //!   around and where creatures start. Its [`arena`] is what the rules collide with.
 //! - [`hits`]: the server tells a shooter that a shot hurt someone, for the hitmarker.
+//! - [`paint`]: the splats of spray cans, kept on what they're painted on.
 //! - [`life`] and [`ragdoll`]: damage, deaths, and the bodies the dead leave.
 //! - [`names`], [`chat`], [`emotes`] and [`voice`]: how players call themselves and talk to each
 //!   other.
@@ -44,6 +45,7 @@ pub mod names;
 pub mod npc;
 pub mod obstacles;
 pub mod pack;
+pub mod paint;
 pub mod pickups;
 pub mod player;
 pub mod pose;

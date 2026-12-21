@@ -62,6 +62,43 @@ pub fn snap(rails: &[Stretch], point: Vec3, reach: f32) -> Option<RailPlace> {
         .map(|(place, _)| place)
 }
 
+/// The rails, each turned to run on from the one it meets: a module laid with its entry on another's
+/// entry (the first station's, which a network grows from both ways) has its track start where the
+/// other's starts, and a train going from one to the other would find no way on.
+pub fn end_to_end(mut rails: Vec<Stretch>) -> Vec<Stretch> {
+    let meet = |a: (Vec3, f32), b: (Vec3, f32)| {
+        a.0.distance(b.0) < JOINT && turn_between(a.1, b.1) < JOINT_TURN
+    };
+    let mut settled = vec![false; rails.len()];
+    for root in 0..rails.len() {
+        if settled[root] {
+            continue;
+        }
+        settled[root] = true;
+        let mut reached = vec![root];
+        while let Some(a) = reached.pop() {
+            let start = (rails[a].start, rails[a].yaw);
+            let end = rails[a].end();
+            let back = |(at, yaw): (Vec3, f32)| (at, yaw + core::f32::consts::PI);
+            for b in 0..rails.len() {
+                if settled[b] {
+                    continue;
+                }
+                let (b_start, b_end) = ((rails[b].start, rails[b].yaw), rails[b].end());
+                let backwards = meet(b_end, back(end)) || meet(b_start, back(start));
+                if backwards {
+                    rails[b] = rails[b].reversed();
+                }
+                if backwards || meet(b_start, end) || meet(b_end, start) {
+                    settled[b] = true;
+                    reached.push(b);
+                }
+            }
+        }
+    }
+    rails
+}
+
 /// The stretch that goes on from where `stretch` ends, if any.
 fn next(rails: &[Stretch], stretch: usize) -> Option<usize> {
     let (end, yaw) = rails[stretch].end();

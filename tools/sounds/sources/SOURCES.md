@@ -62,7 +62,6 @@ Add a recording only if its page says Creative Commons 0, and list it here.
 | `pat.wav` | [Pat on the shoulder.wav](https://freesound.org/people/theshuggie/sounds/371035/) | theshuggie | 0.28 s, 0.3 s |
 | `doorknob_rattle.wav` | [Locked doorknob rattle 3.wav](https://freesound.org/people/CastIronCarousel/sounds/216875/) | CastIronCarousel | 0.38 s, 0.5 s |
 | `city_night.wav` | [Downtown LA, Little Tokyo, late night semi distant traffic.wav](https://freesound.org/people/janbezouska/sounds/330427/) | janbezouska | 30 s, 20.5 s |
-| `winter_night.wav` | [Winter night - frozen trees](https://freesound.org/people/traus/sounds/370266/) | traus | 100 s, 24.5 s |
 | `transformer.wav` | [Power Transformer Waterloo Station London-2.aiff](https://freesound.org/people/kiefspoon/sounds/144559/) | kiefspoon | 20 s, 4.5 s |
 | `boiler_room.wav` | [boiler room](https://freesound.org/people/rucisko/sounds/164746/) | rucisko | 4 s, 8.5 s |
 | `cave_drips.wav` | [Water Dripping in Cave.wav](https://freesound.org/people/Sclolex/sounds/177958/) | Sclolex | 0.5 s, 12.5 s |
@@ -72,3 +71,5 @@ Add a recording only if its page says Creative Commons 0, and list it here.
 | `river.wav` | [Rushing River Loop](https://freesound.org/people/ThanksForTheInspiration/sounds/523022/) | ThanksForTheInspiration | 0.5 s, 10.5 s |
 | `rain.wav` | [1 Minute Rain (Medium)](https://freesound.org/people/yzhamua/sounds/188655/) | yzhamua | 10 s, 12.5 s |
 | `winter_wind.wav` | [winter wind 01c.aiff](https://freesound.org/people/klangfabrik/sounds/117513/) | klangfabrik | 140 s, 12.5 s |
+| `spray.wav` | [Spray Paint.wav](https://freesound.org/people/sKydran/sounds/240899/) | sKydran | 0.04 s, 0.52 s |
+| `spray_rattle.wav` | [Spray Can Rattle 170428_1483.wav](https://freesound.org/people/megashroom/sounds/390334/) | megashroom | 0.28 s, 0.6 s |

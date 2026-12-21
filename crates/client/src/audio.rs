@@ -157,10 +157,14 @@ pub(crate) enum SoundEffect {
     TrainDoorOpen,
     /// A car's side doors shut.
     TrainDoorClose,
+    /// A can of paint sprayed.
+    Spray,
+    /// A can of paint taken in hand: its ball rattles.
+    SprayRattle,
 }
 
 impl SoundEffect {
-    const ALL: [Self; 45] = [
+    const ALL: [Self; 47] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -206,6 +210,8 @@ impl SoundEffect {
         Self::RailClack,
         Self::TrainDoorOpen,
         Self::TrainDoorClose,
+        Self::Spray,
+        Self::SprayRattle,
     ];
 
     /// The sound file, relative to the `assets` folder.
@@ -256,6 +262,8 @@ impl SoundEffect {
             Self::RailClack => "sounds/rail_clack.wav",
             Self::TrainDoorOpen => "sounds/train_door_open.wav",
             Self::TrainDoorClose => "sounds/train_door_close.wav",
+            Self::Spray => "sounds/spray.wav",
+            Self::SprayRattle => "sounds/spray_rattle.wav",
         }
     }
 
@@ -282,6 +290,8 @@ impl SoundEffect {
             | Self::Throw
             | Self::Select
             | Self::Swing
+            | Self::Spray
+            | Self::SprayRattle
             | Self::PistolShot
             | Self::RifleShot
             | Self::Reload
