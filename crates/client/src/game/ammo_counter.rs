@@ -62,7 +62,7 @@ struct Warning;
 #[derive(Default)]
 struct Shown {
     /// The gun's slot and rounds in its magazine.
-    loaded: Option<(SelectedSlot, u8)>,
+    loaded: Option<(SelectedSlot, u16)>,
     /// The total carried, as it's counted (it catches up with the real one).
     carried: f32,
     /// Time since the last change of the magazine, and how big that change bounced.
@@ -160,7 +160,7 @@ fn spawn(mut commands: Commands) {
 /// What the counter shows of a gun.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Reading {
-    loaded: u8,
+    loaded: u16,
     capacity: u8,
     carried: u16,
     /// How far a reload went, if one is going on.
@@ -325,7 +325,7 @@ fn update(
 mod tests {
     use super::*;
 
-    fn reading(loaded: u8, carried: u16, reloading: Option<f32>) -> Reading {
+    fn reading(loaded: u16, carried: u16, reloading: Option<f32>) -> Reading {
         Reading {
             loaded,
             capacity: 12,

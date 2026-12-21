@@ -23,6 +23,7 @@ use sukid_shared::map::Map;
 use sukid_shared::names::PlayerName;
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::pack::MapPack;
+use sukid_shared::paint::PaintedEyes;
 use sukid_shared::player::eye_position;
 use sukid_shared::props::{Grabbed, PropKind};
 use sukid_shared::protocol::{
@@ -153,6 +154,7 @@ impl Harness {
         client.init_resource::<Inbox<Explosion>>();
         client.init_resource::<Inbox<HitConfirmed>>();
         client.init_resource::<Inbox<Sky>>();
+        client.init_resource::<Inbox<PaintedEyes>>();
         client.add_systems(
             Update,
             (
@@ -161,6 +163,7 @@ impl Harness {
                 collect::<Explosion>,
                 collect::<HitConfirmed>,
                 collect::<Sky>,
+                collect::<PaintedEyes>,
             ),
         );
         client.finish();
@@ -513,7 +516,7 @@ impl Harness {
 
     /// The rounds in the magazine of a player's gun in hand, and those of its kind it carries, as
     /// seen by the server, or by a client.
-    pub(crate) fn rounds(&mut self, client: Option<usize>, peer: PeerId) -> Option<(u8, u16)> {
+    pub(crate) fn rounds(&mut self, client: Option<usize>, peer: PeerId) -> Option<(u16, u16)> {
         let inventory: Inventory = self.player(client, peer)?;
         let selected: SelectedSlot = self.player(client, peer)?;
         let gun = inventory.carried(selected.0)?;
@@ -539,6 +542,14 @@ impl Harness {
         &self.clients[client]
             .world()
             .resource::<Inbox<HitConfirmed>>()
+            .0
+    }
+
+    /// The paint the server said a client got in the eyes.
+    pub(crate) fn painted_eyes(&self, client: usize) -> &[PaintedEyes] {
+        &self.clients[client]
+            .world()
+            .resource::<Inbox<PaintedEyes>>()
             .0
     }
 

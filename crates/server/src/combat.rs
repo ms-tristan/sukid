@@ -2,7 +2,8 @@
 //!
 //! - Items: the uses that start on a tick hit the first prop or player in the aimed direction. A
 //!   player is judged where its shooter saw it (lag compensation): the shooter's client shows the
-//!   others in the past, by an interpolation delay it reports with its inputs.
+//!   others in the past, by an interpolation delay it reports with its inputs. A can of paint hurts
+//!   nobody: where it lands goes to [`crate::paint`].
 //! - Falls: landing too fast.
 //! - Smashes: running into something, carried on at a train's speed (a tunnel's mouth knocking a
 //!   player off a roof, see [`Momentum`]).
@@ -20,6 +21,7 @@
 
 use crate::explosions::{self, Detonate, Wear, in_the_open};
 use crate::items::{hit_impulse, scatter_items};
+use crate::paint::{Painted, Sprayed};
 use crate::players::{Motion, PlayerActionSystems, spawn_point};
 use crate::ragdolls::Fallen;
 use crate::trains::{self, OwnTrain};
@@ -39,7 +41,7 @@ use sukid_shared::explosions::{BLAST_IMPULSE, EventChannel, blast_damage, blast_
 use sukid_shared::glass::BrokenPanes;
 use sukid_shared::hits::{HitConfirmed, Outcome};
 use sukid_shared::inventory::Inventory;
-use sukid_shared::items::{LastUse, UseKind, UseStyle};
+use sukid_shared::items::{ItemKind, LastUse, UseKind, UseStyle};
 use sukid_shared::life::{Death, DeathCause, Life, fall_damage, impact_damage, smash_damage};
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::obstacles::{self, BodyContact, Obstacle};
@@ -71,6 +73,7 @@ pub(crate) fn plugin(app: &mut App) {
             record_poses,
             heal,
             hit_with_items,
+            crate::paint::spray,
             // The barrels shot go off at once.
             explosions::detonate,
             hit_by_creatures,
@@ -269,11 +272,12 @@ fn hit_with_items(
     mut victims: Query<(&mut Health, &mut Vitals)>,
     caster: PropCaster,
     doors: Query<(Entity, &Door, &DoorSwing)>,
-    cars: Query<(&CarPlace, &CarDoors)>,
+    cars: Query<(Entity, &CarPlace, &CarDoors)>,
     mut bodies: Query<(Forces, &ComputedMass)>,
     mut glazing: Query<&mut BrokenPanes>,
     mut wear: ResMut<Wear>,
     mut detonations: MessageWriter<Detonate>,
+    mut sprays: MessageWriter<Sprayed>,
     mut confirmations: Query<&mut MessageSender<HitConfirmed>, (With<ClientOf>, With<Connected>)>,
 ) {
     let now = timeline.tick();
@@ -302,27 +306,48 @@ fn hit_with_items(
         // Through nothing of the city, nor a door, nor a train's car.
         let wall = arena.raycast(eye, direction, usage.range);
         let range = wall.unwrap_or(usage.range);
-        let range = doors::nearest(doors.iter(), arena.doors(), eye, direction, range)
-            .map_or(range, |(_, door)| door);
-        let range = train::nearest(
-            cars.iter().map(|(place, car_doors)| ((), place, car_doors)),
-            eye,
-            direction,
-            range,
-        )
-        .map_or(range, |(_, car)| car);
+        let door = doors::nearest(doors.iter(), arena.doors(), eye, direction, range);
+        let range = door.map_or(range, |(_, door)| door);
+        let car = train::nearest(cars.iter(), eye, direction, range);
+        let range = car.map_or(range, |(_, car)| car);
         let player_hit = targets
             .iter()
             .filter(|(target, _, life)| *target != shooter && life.is_alive())
             .filter_map(|(target, history, _)| {
                 let (feet, hitbox) = history.at(seen, overstep)?;
                 let distance = hitbox.cast(feet, eye, direction, range, usage.radius)?;
-                let headshot = usage.style == UseStyle::Shot
+                let headshot = usage.style != UseStyle::Swing
                     && hitbox.is_head(feet, eye + direction * distance);
-                Some((target, distance, hitbox, headshot))
+                Some((target, distance, hitbox, headshot, feet))
             })
             .min_by(|(_, a, ..), (_, b, ..)| a.total_cmp(b));
         let prop_hit = caster.cast(eye, direction, range, usage.radius);
+        if let ItemKind::Spray(paint) = item_use.item {
+            // The nearest of what it reaches; a door stops it unpainted (its leaf swings).
+            let surface = match (car, wall) {
+                (Some((car, distance)), _) => Some((distance, Painted::Car(car))),
+                (None, Some(_)) if door.is_none() => Some((range, Painted::World)),
+                _ => None,
+            };
+            let body = player_hit.map(|(target, distance, _, head, feet)| {
+                (distance, Painted::Body { target, feet, head })
+            });
+            let prop = prop_hit.map(|hit| (hit.distance, Painted::Prop(hit.entity)));
+            let reached = [body, prop, surface]
+                .into_iter()
+                .flatten()
+                .min_by(|(a, _), (b, _)| a.total_cmp(b));
+            if let Some((distance, on)) = reached {
+                sprays.write(Sprayed {
+                    eye,
+                    direction,
+                    distance,
+                    paint,
+                    on,
+                });
+            }
+            continue;
+        }
         // The glass it goes through breaks, up to what it hits.
         if let Ok(broken) = glazing.single() {
             // A door nearer than the city stops it there; the city a little behind its surface.
@@ -337,7 +362,7 @@ fn hit_with_items(
             crate::glass::shatter(&mut glazing, &panes);
         }
         match (player_hit, prop_hit) {
-            (Some((target, distance, hitbox, headshot)), prop)
+            (Some((target, distance, hitbox, headshot, _)), prop)
                 if prop.is_none_or(|prop| distance <= prop.distance) =>
             {
                 if let Ok((mut health, mut vitals)) = victims.get_mut(target) {

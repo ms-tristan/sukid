@@ -118,6 +118,8 @@ fn describe(cause: DeathCause) -> String {
             ItemKind::Hammer => "Hammered flat".into(),
             ItemKind::Pistol => "Shot down".into(),
             ItemKind::Rifle => "Gunned down".into(),
+            // Paint hurts nobody: only what it hit before can have killed.
+            ItemKind::Spray(_) => "Sprayed".into(),
         },
         DeathCause::Exploded => "Blown to pieces".into(),
         DeathCause::Drowned => "Swept away by the river".into(),

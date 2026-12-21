@@ -20,6 +20,8 @@ mod items;
 mod movement;
 #[path = "end_to_end/network.rs"]
 mod network;
+#[path = "end_to_end/paint.rs"]
+mod paint;
 #[path = "end_to_end/props.rs"]
 mod props;
 #[path = "end_to_end/sky.rs"]

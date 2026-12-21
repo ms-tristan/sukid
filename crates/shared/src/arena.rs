@@ -352,6 +352,7 @@ impl Arena {
             })
             .collect();
         let obstacles: Vec<Obstacle> = solids.iter().chain(&clips).map(|&s| s.into()).collect();
+        let rails = rail::end_to_end(rails);
         // A train far from any rail stands nowhere (the editor says so).
         let trains = trains
             .iter()

@@ -42,9 +42,10 @@ const SCATTER_SPEED: f32 = 1.5;
 /// A hit never changes the speed of a prop by more than this, in meters per second, however light.
 const MAX_HIT_SPEED: f32 = 14.0;
 
-/// The rounds left in a gun lying in the world. One without it is new, and full.
+/// The rounds left in a gun (or the paint in a can) lying in the world. One without it is new, and
+/// full.
 #[derive(Component, Clone, Copy, Debug)]
-pub(crate) struct Loaded(u8);
+pub(crate) struct Loaded(u16);
 
 pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
@@ -155,7 +156,7 @@ fn pick_up_items(
         // A full inventory isn't accessed mutably: it would count as changed, and be re-sent.
         let picked = match (hit.kind.item(), hit.kind.pickup()) {
             (Some(item), _) => {
-                let rounds = loaded.get(hit.entity).map_or(u8::MAX, |loaded| loaded.0);
+                let rounds = loaded.get(hit.entity).map_or(u16::MAX, |loaded| loaded.0);
                 inventory.free_slot(selected.0).is_some()
                     && inventory.insert(Carried::new(item, rounds), selected.0)
             }

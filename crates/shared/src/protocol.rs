@@ -171,6 +171,9 @@ impl Plugin for ProtocolPlugin {
         app.component::<crate::glass::BrokenPanes>().replicate();
         // A vehicle that went off stays a wreck.
         app.component::<crate::vehicles::Wrecked>().replicate();
+        // Splats of paint never change once made: each is sent once, mapped to what it's on.
+        app.component::<crate::paint::Canvas>().replicate_once();
+        app.component::<crate::paint::Splat>().replicate_once();
 
         // Gestures are decided by the server, and shown as they come: nobody predicts them.
         app.component::<Emote>().replicate();
@@ -186,6 +189,8 @@ impl Plugin for ProtocolPlugin {
         app.register_message::<Explosion>()
             .add_direction(NetworkDirection::ServerToClient);
         app.register_message::<HitConfirmed>()
+            .add_direction(NetworkDirection::ServerToClient);
+        app.register_message::<crate::paint::PaintedEyes>()
             .add_direction(NetworkDirection::ServerToClient);
         app.register_message::<Sky>()
             .add_direction(NetworkDirection::ServerToClient);

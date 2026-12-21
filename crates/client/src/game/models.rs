@@ -16,6 +16,9 @@ use sukid_shared::pickups::PickupKind;
 use sukid_shared::props::{PropKind, PropShape};
 use sukid_shared::vehicles::VehicleKind;
 
+/// Where the nozzle of a can of paint is, from its center, in the space of its model.
+pub(super) const NOZZLE: Vec3 = Vec3::new(0.0, 0.105, -0.012);
+
 /// What a part is made of: a texture (if any) tinted by a color.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Look {
@@ -287,6 +290,25 @@ fn parts(kind: PropKind) -> Vec<Part> {
             Part::cylinder(0.037, 0.2, Vec3::Y * -0.33, DARK_STEEL),
             Part::cylinder(0.05, 0.03, Vec3::Y * -0.435, DARK_WOOD),
         ],
+        // Upright, its nozzle facing `-Z`: where it sprays from is `held_items::NOZZLE`.
+        PropKind::Item(ItemKind::Spray(paint)) => {
+            let paint = Look::flat(super::paint::color(paint));
+            vec![
+                Part::cylinder(0.033, 0.15, Vec3::Y * -0.025, DARK_STEEL),
+                Part::cylinder(0.034, 0.07, Vec3::Y * -0.03, paint),
+                Part::new(
+                    PartShape::Frustum {
+                        bottom: 0.033,
+                        top: 0.018,
+                        height: 0.03,
+                    },
+                    Vec3::Y * 0.065,
+                    DARK_STEEL,
+                ),
+                Part::cylinder(0.02, 0.03, Vec3::Y * 0.09, paint),
+                Part::cuboid(Vec3::new(0.012, 0.012, 0.016), NOZZLE, WHITE),
+            ]
+        }
         PropKind::Item(ItemKind::Hammer) => vec![
             Part::cylinder(0.035, 0.95, Vec3::Y * -0.02, DARK_WOOD),
             Part::cuboid(Vec3::new(0.36, 0.18, 0.18), Vec3::Y * 0.41, STEEL),

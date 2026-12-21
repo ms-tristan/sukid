@@ -34,6 +34,7 @@ mod materials;
 mod models;
 mod name_tags;
 mod npcs;
+mod paint;
 mod player_list;
 mod player_sounds;
 mod players;
@@ -142,6 +143,7 @@ pub(crate) fn plugin(app: &mut App) {
         doors::plugin,
         spray::plugin,
     ))
+    .add_plugins(paint::plugin)
     .add_plugins((
         glass::plugin,
         swings::plugin,

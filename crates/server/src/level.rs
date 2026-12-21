@@ -1,12 +1,15 @@
 //! The props the map lists, spawned when the server starts (see [`sukid_shared::map`]), and on
-//! each station's platform an engine and decorations, for players to bring to their trains.
+//! each station's platform an engine and decorations, for players to bring to their trains, and a
+//! can of paint, of a colour of its own, to paint them with.
 
 use crate::props::PropSpawn;
 use crate::restock::Restocks;
 use bevy::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::decorations::DecorationKind;
+use sukid_shared::items::ItemKind;
 use sukid_shared::map::Map;
+use sukid_shared::paint::Paint;
 use sukid_shared::props::PropKind;
 use sukid_shared::train;
 
@@ -21,8 +24,9 @@ fn spawn_props(mut commands: Commands, map: Res<Map>, arena: Res<Arena>) {
             .zip(0..)
             .map(|(kind, i)| (4.0 + 3.0 * i as f32, kind)),
     );
-    for &stop in arena.stops() {
-        for (along, kind) in waiting.clone() {
+    for (&stop, paint) in arena.stops().iter().zip(Paint::ALL.into_iter().cycle()) {
+        let can = (-6.0, PropKind::Item(ItemKind::Spray(paint)));
+        for (along, kind) in waiting.clone().chain([can]) {
             if let Some((position, orientation)) =
                 train::on_platform(arena.rails(), stop, along, kind)
             {

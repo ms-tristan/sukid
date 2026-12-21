@@ -2,7 +2,7 @@
 """Generates the game's sound effects into crates/client/assets/sounds/.
 
 Every sound is made of recorded clips of `tools/sounds/sources/` (public domain: see its
-SOURCES.md), so that none needs a licence. They're given the grain of PS2-era sound: 22 kHz samples, a short reverb on the world's
+SOURCES.md), so that none needs a licence, but Kedrovy's winter night, synthesized (`winter`). They're given the grain of PS2-era sound: 22 kHz samples, a short reverb on the world's
 sounds (like the console's hardware reverb), and a round trip through PS-ADPCM ("VAG"), the
 console's 4-bit sample compression. Each sound of the world also gets a variant in `tunnel/`,
 through the longer, darker reverb of a metro tunnel, which the game plays underground. The output is deterministic: running this again produces the
@@ -14,6 +14,7 @@ To use other sounds, replace the WAV files (any sample rate, mono or stereo, 16-
 """
 
 import math
+import random
 import struct
 import wave
 from pathlib import Path
@@ -34,6 +35,48 @@ def lowpass(samples, smoothing):
 
 def scaled(samples, gain):
     return [sample * gain for sample in samples]
+
+
+# Kedrovy's winter night is synthesized, by choice: the recording of one was a roar of wind.
+def envelope(t, duration, attack=0.003, decay=None):
+    """Fades in over `attack` seconds, then decays exponentially (or linearly to the end)."""
+    if t < attack:
+        return t / attack
+    if decay is not None:
+        level = math.exp(-(t - attack) / decay)
+    else:
+        level = 1.0 - (t - attack) / (duration - attack)
+    # Always reach silence at the very end: no click when the sound stops.
+    tail = min(1.0, (duration - t) / 0.005)
+    return max(0.0, level * tail)
+
+def noise(duration, decay, amplitude, smoothing, seed):
+    """White noise through a one-pole low-pass filter (`smoothing` close to 1 is darker)."""
+    rng = random.Random(seed)
+    samples, low = [], 0.0
+    for i in range(int(duration * SAMPLE_RATE)):
+        t = i / SAMPLE_RATE
+        low = smoothing * low + (1.0 - smoothing) * rng.uniform(-1.0, 1.0)
+        samples.append(amplitude * low * envelope(t, duration, attack=0.001, decay=decay))
+    return samples
+
+def voice(start_hz, end_hz, duration, partials, attack=0.02, decay=None, vibrato=(0.0, 0.0),
+          tremolo=(0.0, 0.0), shape=1.0):
+    """A voiced sound: a pitch gliding from `start_hz` to `end_hz` with its overtones (`partials`
+    are the levels of the harmonics, from the fundamental up), wavering (`vibrato`: rate in hertz,
+    depth as a share of the pitch) and throbbing (`tremolo`: rate, depth)."""
+    samples, phase = [], 0.0
+    count = int(duration * SAMPLE_RATE)
+    for i in range(count):
+        t = i / SAMPLE_RATE
+        progress = (i / count) ** shape
+        frequency = start_hz + (end_hz - start_hz) * progress
+        frequency *= 1.0 + vibrato[1] * math.sin(2.0 * math.pi * vibrato[0] * t)
+        phase += 2.0 * math.pi * frequency / SAMPLE_RATE
+        value = sum(level * math.sin(k * phase) for k, level in enumerate(partials, start=1))
+        throb = 1.0 - tremolo[1] * (0.5 + 0.5 * math.sin(2.0 * math.pi * tremolo[0] * t))
+        samples.append(value * throb * envelope(t, duration, attack=attack, decay=decay))
+    return samples
 
 
 def recorded(name):
@@ -214,6 +257,9 @@ def main():
     write("item_throw.wav", reverb(faded(recorded("throw"), 0.0, 0.08), 0.15), peak=0.4)
     write("item_select.wav", faded(recorded("unholster"), 0.0, 0.15), peak=0.25)
     write("item_swing.wav", reverb(faded(recorded("stick_swing"), 0.0, 0.1), 0.15), peak=0.5)
+    # A can of paint: a short hiss at each splat, and its ball rattling when it's taken in hand.
+    write("spray.wav", reverb(faded(recorded("spray"), 0.01, 0.08), 0.08), peak=0.35)
+    write("spray_rattle.wav", reverb(faded(recorded("spray_rattle"), 0.0, 0.08), 0.06), peak=0.35)
     # Guns: a pistol's sharp report, a rifle's heavier crack, both with the street's echo.
     write("pistol_shot.wav", reverb(recorded("pistol"), 0.25, seconds=0.8), peak=0.6)
     write("rifle_shot.wav", reverb(recorded("rifle"), 0.25, seconds=0.6), peak=0.62)
@@ -250,7 +296,7 @@ def main():
     # a metro tunnel; a transformer's hum, a boiler room, water dripping in a cellar (seconds
     # apart), a draught down a tunnel, a radio's noise, a fire, a river's rapids.
     write("ambience_city.wav", seamless(recorded("city_night"), len(recorded("city_night"))), peak=0.5)
-    write("ambience_winter.wav", seamless(recorded("winter_night"), len(recorded("winter_night"))), peak=0.55)
+    write("ambience_winter.wav", winter(24.0), peak=0.55)
     write("ambience_tunnel.wav", tunnel(30.0), peak=0.5)
     for name, clip, peak in [
         ("ambient_hum.wav", "transformer", 0.45),
@@ -314,6 +360,49 @@ def seamless(out, count, fade_seconds=0.5):
         a = i / fade
         out[i] = out[i] * a + out[count - fade + i] * (1 - a)
     return out[: count - fade]
+
+
+def winter(duration):
+    """A winter night in the taiga: wind in gusts, howling round the corners at their height,
+    snow hissing; far away, a dog barks, and a diesel locomotive sounds its horn once."""
+    rng = random.Random(51)
+    count = int(duration * SAMPLE_RATE)
+    out, low, howl_low, howl_band, hiss_low = [], 0.0, 0.0, 0.0, 0.0
+    phase = 0.0
+    for i in range(count):
+        t = i / count
+        gust = 0.55 + 0.45 * math.sin(2 * math.pi * 2 * t) * math.sin(2 * math.pi * 5 * t + 0.7)
+        gust = max(0.1, gust)
+        low = 0.996 * low + 0.004 * rng.uniform(-1, 1)
+        # The howl: a narrow band of noise whose pitch follows the gusts.
+        pitch = 380 + 260 * gust
+        phase += 2 * math.pi * pitch / SAMPLE_RATE
+        howl_low = 0.97 * howl_low + 0.03 * rng.uniform(-1, 1)
+        howl_band = 0.9 * howl_band + 0.1 * howl_low
+        howl = math.sin(phase) * (0.4 + 0.6 * abs(howl_band) * 8) * max(0.0, gust - 0.45) * 0.5
+        hiss_low = 0.6 * hiss_low + 0.4 * rng.uniform(-1, 1)
+        hiss = (rng.uniform(-1, 1) - hiss_low) * 0.06 * gust
+        out.append(low * 11.0 * gust + howl + hiss)
+    events = [0.0] * count
+
+    def place(track, at, gain):
+        start = int(at * count)
+        for j, sample in enumerate(track):
+            if start + j < count:
+                events[start + j] += sample * gain
+
+    for at in (0.18, 0.205, 0.64):
+        bark = mix(
+            voice(520, 380, 0.16, [1.0, 0.6, 0.4, 0.3], attack=0.01, decay=0.06),
+            noise(0.12, 0.04, 0.4, 0.6, seed=int(at * 1000)),
+        )
+        place(lowpass(bark, 0.75), at, 0.18)
+    horn = mix(
+        voice(233, 233, 2.2, [1.0, 0.8, 0.5, 0.3], attack=0.15),
+        voice(277, 277, 2.2, [1.0, 0.7, 0.4], attack=0.15),
+    )
+    place(lowpass(horn, 0.85), 0.4, 0.1)
+    return seamless([a + b for a, b in zip(out, events)], count)
 
 
 def tunnel(duration):

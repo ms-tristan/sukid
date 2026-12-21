@@ -980,3 +980,40 @@ fn a_tunnels_mouth_smashes_to_death_who_rides_a_roof_at_full_speed_wherever_it_s
         }
     }
 }
+
+#[test]
+fn trains_go_on_where_two_modules_meet_entry_to_entry() {
+    // Two tracks heading away from the same point, as a network grows from its first station both
+    // ways: one is turned round to run on from the other, and a car rolls from one onto the other.
+    let east = Stretch {
+        start: Vec3::ZERO,
+        yaw: 0.0,
+        length: 40.0,
+        bend: 0.0,
+    };
+    let west = Stretch {
+        yaw: core::f32::consts::PI,
+        bend: 0.4,
+        ..east
+    };
+    let rails = rail::end_to_end(vec![east, west]);
+    assert_eq!(rails[0], east);
+    let start = RailPlace {
+        stretch: 0,
+        along: 20.0,
+    };
+    let back = rail::moved(&rails, start, -50.0);
+    assert_eq!(back.stretch, 1);
+    assert!(rail::point(&rails, back).distance(west.point(30.0)) < 1e-3);
+    assert!(rail::rolled(&rails, start, 1, -30.0).is_some());
+
+    // The first station of a grown network: from its platform, a train goes both ways.
+    let network = crate::city::tunnel::network::generate(3, &Default::default());
+    let map = network.map();
+    let arena = crate::arena::Arena::new(&map);
+    let first = arena.stops()[0];
+    for way in [1.0, -1.0] {
+        let far = rail::rolled(arena.rails(), first, 1, way * 150.0);
+        assert!(far.is_some(), "no way on {way}");
+    }
+}

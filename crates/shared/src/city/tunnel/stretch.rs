@@ -59,6 +59,17 @@ impl Stretch {
         (self.point(self.length), self.yaw + self.bend)
     }
 
+    /// The same stretch run the other way: from its end back to its start.
+    pub fn reversed(&self) -> Self {
+        let (end, yaw) = self.end();
+        Self {
+            start: end,
+            yaw: yaw + core::f32::consts::PI,
+            length: self.length,
+            bend: -self.bend,
+        }
+    }
+
     /// The radius of its circle, signed as its bend: `None` when straight.
     pub fn radius(&self) -> Option<f32> {
         (!self.is_straight()).then(|| self.length / self.bend)
@@ -103,6 +114,21 @@ mod tests {
 
     fn close(a: Vec3, b: Vec3) -> bool {
         a.distance(b) < 1e-3
+    }
+
+    #[test]
+    fn a_reversed_stretch_runs_back_along_the_same_path() {
+        let arc = Stretch {
+            start: Vec3::new(1.0, 2.0, 3.0),
+            yaw: 0.3,
+            length: 12.0,
+            bend: FRAC_PI_2,
+        };
+        let back = arc.reversed();
+        for s in [0.0, 3.0, 6.0, 12.0] {
+            assert!(close(back.point(s), arc.point(arc.length - s)), "{s}");
+        }
+        assert!((back.end().1 - (arc.yaw + PI)).abs() < 1e-5);
     }
 
     #[test]
