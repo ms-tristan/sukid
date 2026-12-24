@@ -29,18 +29,21 @@ pub mod rail;
 mod switch;
 
 pub use layout::{
-    CarDoorway, CarLamp, CarLayout, FILE as LAYOUT_FILE, Gangway, Mount, MountKind, Side, layout,
+    Block, CarDoorway, CarLamp, CarLayout, FILE as LAYOUT_FILE, Gangway, Mount, MountKind, Side,
+    layout,
 };
 pub use switch::{Points, Switch, used_switch};
 
 use avian3d::prelude::Collider;
+use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
 use crate::arena::Arena;
 use crate::city::tunnel::car;
-use crate::obstacles::Obstacle;
+use crate::glass::crossed;
+use crate::obstacles::{Obstacle, PIERCED};
 use crate::player;
 
 /// How long a car's doors take to open or close, in seconds.
@@ -163,11 +166,13 @@ pub fn interior() -> &'static Arena {
 
 /// How far a car's doors are open, from 0 (shut) to 1, on its left side then its right side (see
 /// [`Side`]): a side's doors open together, as a driver opens them. And whether its end doors, at
-/// its rear then its front, are open: while another car is coupled there.
+/// its rear then its front, are open: while another car is coupled there. And which of its panes are
+/// broken, a bit each (see [`panes`]): all that opens in its shell.
 #[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Reflect)]
 pub struct CarDoors {
     pub sides: [f32; 2],
     pub ends: [bool; 2],
+    pub broken: u32,
 }
 
 impl Ease for CarDoors {
@@ -175,6 +180,7 @@ impl Ease for CarDoors {
         FunctionCurve::new(Interval::EVERYWHERE, move |t| Self {
             sides: [0, 1].map(|i| start.sides[i] + (end.sides[i] - start.sides[i]) * t),
             ends: if t < 1.0 { start.ends } else { end.ends },
+            broken: if t < 1.0 { start.broken } else { end.broken },
         })
     }
 }
@@ -185,6 +191,7 @@ impl CarDoors {
         Self {
             sides,
             ends: [false; 2],
+            broken: 0,
         }
     }
 
@@ -204,25 +211,43 @@ impl CarDoors {
     }
 }
 
-/// Everything of a car that stops a body, a shot or a prop, in the world: its walls, its floor,
-/// its roof, its doors' leaves as open as `doors` says, and its end doors that are shut. Their colliders live as long as the
-/// program: any shorter lifetime will do.
+/// Everything of a car that stops a body or a prop, in the world: its walls, its floor, its roof, its
+/// doors' leaves as open as `doors` says, its end doors that are shut, and its windows that aren't
+/// broken. Their colliders live as long as the program: any shorter lifetime will do.
 pub fn obstacles<'b>(
     place: CarPlace,
     doors: CarDoors,
 ) -> impl Iterator<Item = Obstacle<'b>> + Clone {
+    shell(place, doors).chain(windows(place, doors))
+}
+
+/// The windows of a car that aren't broken. Not its doors', in their leaves: nobody fits through.
+fn windows<'b>(place: CarPlace, doors: CarDoors) -> impl Iterator<Item = Obstacle<'b>> + Clone {
+    placed(place, &layout().panes, layout::pane_colliders())
+        .enumerate()
+        .filter(move |(index, _)| doors.broken & (1 << index) == 0)
+        .map(|(_, window)| window)
+}
+
+/// Blocks of a car, as `colliders`, in the world.
+fn placed<'b>(
+    place: CarPlace,
+    blocks: &'static [Block],
+    colliders: &'static [Collider],
+) -> impl Iterator<Item = Obstacle<'b>> + Clone {
+    let orientation = place.rotation();
+    (blocks.iter().zip(colliders)).map(move |(block, collider)| Obstacle {
+        collider,
+        position: place.to_world(block.center),
+        orientation,
+    })
+}
+
+/// [`obstacles`] without the windows.
+fn shell<'b>(place: CarPlace, doors: CarDoors) -> impl Iterator<Item = Obstacle<'b>> + Clone {
     let layout = layout();
     let rotation = place.rotation();
-    let walls =
-        layout
-            .solids
-            .iter()
-            .zip(layout::solid_colliders())
-            .map(move |(solid, collider)| Obstacle {
-                collider,
-                position: place.to_world(solid.center),
-                orientation: rotation,
-            });
+    let walls = placed(place, &layout.solids, layout::solid_colliders());
     let leaves = layout.doors.iter().flat_map(move |doorway| {
         doorway
             .leaves(doors.side(doorway.side))
@@ -240,6 +265,69 @@ pub fn obstacles<'b>(
             orientation: rotation,
         });
     walls.chain(leaves).chain(ends)
+}
+
+/// Every pane of a car, whole or broken, in its frame, by its bit in [`CarDoors::broken`]: its
+/// windows', then its doors' leaves', then its end doors', if they are shut.
+pub fn panes(doors: CarDoors) -> impl Iterator<Item = (usize, Block)> {
+    let layout = layout();
+    let pane = layout.leaf_pane;
+    let first_end = layout.panes.len() + 2 * layout.doors.len();
+    let leaves = layout.doors.iter().flat_map(move |doorway| {
+        doorway
+            .leaves(doors.side(doorway.side))
+            .map(|middle| Block {
+                center: middle + pane.center,
+                ..pane
+            })
+    });
+    let ends = [0, 1].into_iter().flat_map(move |end| {
+        layout.end_leaves(end).map(|middle| Block {
+            center: middle + pane.center,
+            size: pane.size.zyx(),
+        })
+    });
+    layout
+        .panes
+        .iter()
+        .copied()
+        .chain(leaves)
+        .chain(ends)
+        .enumerate()
+        .filter(move |(index, _)| {
+            let end = index.checked_sub(first_end).map(|leaf| leaf / 2);
+            end.is_none_or(|end| !doors.ends[end])
+        })
+}
+
+/// The panes of a car that the line from `origin` along `direction` (a unit vector) breaks within
+/// `range`: the bits of those broken before, and of its own.
+pub fn broken_along(
+    place: CarPlace,
+    doors: CarDoors,
+    origin: Vec3,
+    direction: Vec3,
+    range: f32,
+) -> u32 {
+    let turn = place.rotation().inverse();
+    let (origin, direction) = (place.to_local(origin), turn * direction);
+    broken(doors, |pane| {
+        crossed(pane.center, pane.size / 2.0, 0.0, origin, direction, range).is_some()
+    })
+}
+
+/// The same for those a blast at `at` breaks, `radius` around it.
+pub fn broken_around(place: CarPlace, doors: CarDoors, at: Vec3, radius: f32) -> u32 {
+    let at = place.to_local(at);
+    broken(doors, |pane| {
+        pane.center.distance(at) < radius + pane.size.max_element() / 2.0
+    })
+}
+
+fn broken(doors: CarDoors, breaks: impl Fn(&Block) -> bool) -> u32 {
+    panes(doors)
+        .filter(|(_, pane)| breaks(pane))
+        .fold(doors.broken, |broken, (index, _)| broken | 1 << index)
 }
 
 /// The cars near `feet` that stop a body there, as obstacles of its movement.
@@ -293,6 +381,43 @@ pub fn nearest<'a, T>(
         .min_by(|(_, a), (_, b)| a.total_cmp(b))
 }
 
+/// How far a shot from `origin` along `direction` (a unit vector) goes before a car stops it, within
+/// `range`, and which: through its glass, its sides and its leaves, thinner than [`PIERCED`], not
+/// through its floor.
+pub fn stops_shot<'a, T>(
+    cars: impl IntoIterator<Item = (T, &'a CarPlace, &'a CarDoors)>,
+    origin: Vec3,
+    direction: Vec3,
+    range: f32,
+) -> Option<(T, f32)> {
+    let end = origin + direction * range;
+    cars.into_iter()
+        .filter(|(_, place, _)| place.position.distance(origin) < range + car::LENGTH)
+        .filter_map(|(car, place, doors)| {
+            let hit = shell(*place, *doors)
+                .filter_map(|wall| {
+                    let cast = |from, direction| {
+                        let (collider, at, turn) = (wall.collider, wall.position, wall.orientation);
+                        collider.cast_ray(at, turn, from, direction, range, true)
+                    };
+                    let (enter, _) = cast(origin, direction)?;
+                    let (left, _) = cast(end, -direction)?;
+                    (range - left - enter > PIERCED).then_some(enter)
+                })
+                .min_by(f32::total_cmp)?;
+            Some((car, hit))
+        })
+        .min_by(|(_, a), (_, b)| a.total_cmp(b))
+}
+
+/// The server tells clients a train hit something here, at this speed (in meters per second): the end
+/// of the track, another train, a creature on its way. For them to show, sound and shake it.
+#[derive(Message, Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Crash {
+    pub position: Vec3,
+    pub speed: f32,
+}
+
 /// The side of a car whose doors a player whose eyes are at `eye`, aiming along `direction` (a
 /// unit vector), uses when it picks up what it aims at: the leaf aimed at within reach, unless the
 /// city, the car's own walls or the prop aimed at (`prop` meters away) are nearer. With how far
@@ -312,20 +437,12 @@ pub fn used_side(
     let layout = layout();
     let rotation = place.rotation();
     // Its walls stop the aim, but not where its leaves ride: a margin over the leaves' thickness.
-    let solids = layout
-        .solids
-        .iter()
-        .zip(layout::solid_colliders())
-        .filter_map(|(solid, collider)| {
-            collider
-                .cast_ray(
-                    place.to_world(solid.center),
-                    rotation,
-                    eye,
-                    direction,
-                    range,
-                    true,
-                )
+    let solids = placed(place, &layout.solids, layout::solid_colliders())
+        .chain(windows(place, doors))
+        .filter_map(|wall| {
+            let (at, turn) = (wall.position, wall.orientation);
+            (wall.collider)
+                .cast_ray(at, turn, eye, direction, range, true)
                 .map(|(distance, _)| distance)
         })
         .min_by(f32::total_cmp);

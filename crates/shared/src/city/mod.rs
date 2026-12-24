@@ -308,17 +308,7 @@ pub struct Frame {
 /// Where the ground of `map` is open (see [`PartShape::Opening`]), in the world: over its tunnel
 /// modules' stairs, and its own openings.
 pub fn openings(map: &Map) -> Vec<Hole> {
-    map.elements
-        .iter()
-        .flat_map(|element| match element {
-            Element::Module(module) => module
-                .kind
-                .parts()
-                .map(|part| part.placed(module.pivot(), module.yaw))
-                .collect(),
-            Element::Part(part) => vec![*part],
-            _ => Vec::new(),
-        })
+    parts(map)
         .filter_map(|part| match part.shape {
             PartShape::Opening { size } => Some(Hole {
                 center: part.at,
@@ -328,6 +318,19 @@ pub fn openings(map: &Map) -> Vec<Hole> {
             _ => None,
         })
         .collect()
+}
+
+/// The parts of `map`, its tunnel modules' included, in the world and in the order they are built.
+fn parts(map: &Map) -> impl Iterator<Item = Part> {
+    map.elements.iter().flat_map(|element| match element {
+        Element::Module(module) => module
+            .kind
+            .parts()
+            .map(|part| part.placed(module.pivot(), module.yaw))
+            .collect(),
+        Element::Part(part) => vec![*part],
+        _ => Vec::new(),
+    })
 }
 
 /// Builds the city of `map` onto `canvas`, and returns what it is made of.
@@ -341,11 +344,14 @@ pub fn build(map: &Map, canvas: &mut dyn Canvas) -> Frame {
             _ => Vec::new(),
         })
         .collect();
+    let dressing = tunnel::dressing::parts(map);
+    let all: Vec<Part> = parts(map).chain(dressing.iter().copied()).collect();
+    builder.panes = crate::glass::panes(&all);
     for element in &map.elements {
         element.build(&mut builder);
     }
     builder.underground(true);
-    for part in tunnel::dressing::parts(map) {
+    for part in dressing {
         Element::Part(part).build(&mut builder);
     }
     builder.underground(false);

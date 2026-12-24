@@ -191,6 +191,8 @@ impl Plugin for ProtocolPlugin {
         .add_direction(NetworkDirection::ServerToClient);
         app.register_message::<Explosion>()
             .add_direction(NetworkDirection::ServerToClient);
+        app.register_message::<crate::train::Crash>()
+            .add_direction(NetworkDirection::ServerToClient);
         app.register_message::<HitConfirmed>()
             .add_direction(NetworkDirection::ServerToClient);
         app.register_message::<crate::paint::PaintedEyes>()
@@ -657,6 +659,8 @@ pub struct Climb {
     pub to: Vec3,
     /// The ticks spent climbing so far.
     pub ticks: u8,
+    /// Whether it ends crouching: on a window's sill, too low to stand on.
+    pub crouching: bool,
 }
 
 impl Traversal {
@@ -687,8 +691,9 @@ fn wrap_angle(radians: f32) -> f32 {
 
 /// What a player wants to do during one tick. This is the only data clients send to the server.
 ///
-/// It takes 8 bytes. The movement intent is a world-space direction on the ground plane, quantized
-/// to one byte per axis; the held buttons take one bit each; the selected hotbar slot takes one
+/// It takes 8 or 9 bytes. The movement intent is a world-space direction on the ground plane, quantized
+/// to one byte per axis; the held buttons take one bit each (a second byte only while the last ones
+/// are held); the selected hotbar slot takes one
 /// byte, and the aimed direction 4 (see [`Aim`]). Besides being compact (and therefore cheap to send
 /// redundantly every tick), integers make non-finite values unrepresentable, and
 /// [`PlayerInput::direction`] clamps the decoded vector to the unit disc: no input, however crafted,
@@ -756,11 +761,10 @@ impl PlayerInput {
 
 /// A set of buttons held during a tick, one bit each.
 ///
-/// Every bit of the byte is an action, so any byte is a valid set: a new action needs a wider field,
-/// whose unknown bits decoding must reject (only a modified client would send them).
+/// Decoding rejects the bits that are no action: only a modified client would send them.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Reflect)]
-#[serde(from = "u8", into = "u8")]
-pub struct Actions(u8);
+#[serde(try_from = "u16", into = "u16")]
+pub struct Actions(u16);
 
 impl Actions {
     pub const NONE: Self = Self(0);
@@ -777,6 +781,11 @@ impl Actions {
     pub const AIM: Self = Self(1 << 6);
     /// Reload the gun in hand.
     pub const RELOAD: Self = Self(1 << 7);
+    /// Strike with whatever is in hand, or with bare hands.
+    pub const STRIKE: Self = Self(1 << 8);
+    /// Every button there is.
+    const ALL: u16 = (1 << 9) - 1;
+
     /// Whether every button of `actions` is held.
     pub const fn contains(self, actions: Self) -> bool {
         self.0 & actions.0 == actions.0
@@ -806,13 +815,18 @@ impl core::ops::BitOr for Actions {
     }
 }
 
-impl From<u8> for Actions {
-    fn from(bits: u8) -> Self {
-        Self(bits)
+impl TryFrom<u16> for Actions {
+    type Error = &'static str;
+
+    fn try_from(bits: u16) -> Result<Self, Self::Error> {
+        match bits & !Self::ALL {
+            0 => Ok(Self(bits)),
+            _ => Err("unknown buttons"),
+        }
     }
 }
 
-impl From<Actions> for u8 {
+impl From<Actions> for u16 {
     fn from(actions: Actions) -> Self {
         actions.0
     }
@@ -860,7 +874,7 @@ mod tests {
     }
 
     #[test]
-    fn input_takes_eight_bytes_and_round_trips() {
+    fn input_takes_a_few_bytes_and_round_trips() {
         let slot = HotbarSlot::new(4).unwrap();
         let aim = Aim::from_direction(Vec3::new(1.0, -2.0, 3.0));
         let input = PlayerInput::new(Vec2::new(-0.6, 0.8), Actions::RUN | Actions::THROW)
@@ -868,6 +882,8 @@ mod tests {
             .with_aim(aim);
         let bytes = postcard::to_stdvec(&input).unwrap();
         assert_eq!(bytes.len(), 8);
+        let strikes = PlayerInput::new(Vec2::X, Actions(Actions::ALL)).with_aim(aim);
+        assert_eq!(postcard::to_stdvec(&strikes).unwrap().len(), 9);
         let decoded: PlayerInput = postcard::from_bytes(&bytes).unwrap();
         assert_eq!(decoded, input);
         assert!(decoded.actions().contains(Actions::RUN));
@@ -878,9 +894,11 @@ mod tests {
 
     #[test]
     fn malformed_inputs_are_rejected() {
+        // The buttons take two bytes, 7 bits in each.
         let decode =
-            |actions, slot| postcard::from_bytes::<PlayerInput>(&[0, 0, actions, slot, 0, 0, 0, 0]);
-        assert!(decode(0xff, 4).is_ok());
+            |more, slot| postcard::from_bytes::<PlayerInput>(&[0, 0, 0xff, more, slot, 0, 0, 0, 0]);
+        assert!(decode(0b11, 4).is_ok());
+        assert!(decode(0b100, 4).is_err());
         assert!(decode(0, 5).is_err());
         assert!(decode(0, 0xff).is_err());
     }
@@ -888,8 +906,8 @@ mod tests {
     #[test]
     fn action_sets() {
         assert_eq!(
-            Actions::from(0b111),
-            Actions::RUN | Actions::JUMP | Actions::CROUCH
+            Actions::try_from(0b111),
+            Ok(Actions::RUN | Actions::JUMP | Actions::CROUCH)
         );
         let pressed = (Actions::RUN | Actions::USE).without(Actions::RUN | Actions::JUMP);
         assert_eq!(pressed, Actions::USE);
@@ -1017,6 +1035,7 @@ mod tests {
             from: Vec3::ZERO,
             to: Vec3::new(0.6, 1.2, 0.0),
             ticks: 3,
+            crouching: false,
         };
         let noisy = Climb {
             to: climb.to + Vec3::splat(1e-5),

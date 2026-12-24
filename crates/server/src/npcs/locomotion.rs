@@ -152,7 +152,13 @@ fn move_creatures(
                 // The server may have moved it, as it moves players.
                 state.position = *position;
                 state.heading = *heading;
-                *state = player::step(stride(feet, goal), *state, &arena, obstacles, dt);
+                *state = player::step(
+                    stride(feet, *heading, goal, dt),
+                    *state,
+                    &arena,
+                    obstacles,
+                    dt,
+                );
                 let wanted = match goal {
                     Goal::Walk { to, speed } => (speed * dt).min(feet.xz().distance(to.xz())),
                     _ => 0.0,
@@ -172,20 +178,23 @@ fn move_creatures(
     }
 }
 
-/// The input of a player who would do what the creature wants.
-fn stride(feet: Vec3, goal: Goal) -> PlayerInput {
+/// The input of a player who would do what the creature wants, facing where it goes (`heading` until
+/// now): a player's body faces its aim.
+fn stride(feet: Vec3, heading: Heading, goal: Goal, dt: f32) -> PlayerInput {
+    let facing = |heading: Heading| Aim::from_direction(heading.to_quat() * Vec3::NEG_Z);
     match goal {
         Goal::Walk { to, speed } => {
             let direction = (to - feet).xz().normalize_or_zero();
             // A shorter stick walks slower.
             PlayerInput::from_direction(direction * (speed / player::WALK_SPEED).min(1.0))
+                .with_aim(facing(turn(heading, direction, dt)))
         }
         Goal::Face(point) => {
             // Aiming faces the aim at once.
             let eye = player::eye_position(feet, Stance::Standing);
             PlayerInput::new(Vec2::ZERO, Actions::AIM).with_aim(Aim::from_direction(point - eye))
         }
-        Goal::Stay | Goal::Fly(_) => PlayerInput::default(),
+        Goal::Stay | Goal::Fly(_) => PlayerInput::default().with_aim(facing(heading)),
     }
 }
 
@@ -370,6 +379,30 @@ mod tests {
         }
         assert!(blocked, "{feet}");
         assert!(feet.x < 23.0, "{feet}");
+    }
+
+    #[test]
+    fn walkers_face_where_they_go_and_keep_facing_there() {
+        let dt = 1.0 / 64.0;
+        let mut state = PlayerState {
+            position: Position(AVENUE),
+            ..default()
+        };
+        let mut walk = |goal: Goal| {
+            for _ in 0..64 {
+                let input = stride(state.position.0, state.heading, goal, dt);
+                let arena = crate::town_square();
+                state = player::step(input, state, arena, core::iter::empty(), dt);
+            }
+            state.heading.to_quat() * Vec3::NEG_Z
+        };
+        for direction in [Vec3::X, Vec3::Z, Vec3::NEG_X, Vec3::new(0.6, 0.0, -0.8)] {
+            let to = AVENUE + direction * 100.0;
+            let facing = walk(Goal::Walk { to, speed: 3.0 });
+            assert!(facing.dot(direction) > 0.99, "{facing} going {direction}");
+            let facing = walk(Goal::Stay);
+            assert!(facing.dot(direction) > 0.99, "{facing} after {direction}");
+        }
     }
 
     #[test]

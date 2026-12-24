@@ -45,6 +45,11 @@ LEAF_THICKNESS = 0.03
 # Where the leaves ride: their middle, just outside the side.
 LEAF_PLANE = HALF_WIDTH + 0.005 + LEAF_THICKNESS / 2
 
+# A leaf's window, over its bottom, and the frame either side of it; its glass, from the leaf's middle.
+LEAF_SILL, LEAF_TOP, LEAF_POST = 0.95, DOOR_HEIGHT - 0.25, 0.1
+LEAF_PANE = ((0.0, (LEAF_SILL + LEAF_TOP - DOOR_HEIGHT) / 2, 0.0),
+             (DOOR_WIDTH / 2 - 2 * LEAF_POST, LEAF_TOP - LEAF_SILL, LEAF_THICKNESS / 3))
+
 # The gangway at each end: its opening, on the floor in the middle of the end wall.
 GANGWAY_WIDTH = 1.3
 GANGWAY_HEIGHT = 1.95
@@ -70,6 +75,7 @@ class Car:
         self.lamps = []
         self.couplers = []
         self.mounts = []
+        self.panes = []
 
     def box(self, mat, center, size, hide=(), mats=None):
         self.f.box(mat, true(center), true(size), hide=hide, mats=mats)
@@ -114,6 +120,11 @@ class Car:
         for center, size in self.solids:
             lines.append(f"        (center: {v(center)}, size: {v(size)}),")
         lines.append("    ],")
+        lines.append("    panes: [")
+        for center, size in self.panes:
+            lines.append(f"        (center: {v(center)}, size: {v(size)}),")
+        lines.append("    ],")
+        lines.append(f"    leaf_pane: (center: {v(LEAF_PANE[0])}, size: {v(LEAF_PANE[1])}),")
         lines.append("    doors: [")
         for at, side in self.doors:
             name = "Right" if side > 0 else "Left"
@@ -148,8 +159,7 @@ def side_faces(side, outer, inner):
 
 def side(c, s):
     """The side `s` (+1: right, -1: left): its panels between the doors, their windows, the
-    lintels over the doors. Each stretch of wall between two doors collides as one box, its
-    glass included."""
+    lintels over the doors. Its glass breaks: the game draws it, from the layout."""
     z = s * (HALF_WIDTH - WALL / 2)
     edges = [-HALF_LENGTH + WALL]
     for x in DOORS:
@@ -157,18 +167,19 @@ def side(c, s):
     edges.append(HALF_LENGTH - WALL)
     for a, b in zip(edges[0::2], edges[1::2]):
         length, middle = b - a, (a + b) / 2
-        c.solid((middle, (FLOOR + CANT) / 2, z), (length, CANT - FLOOR, WALL))
-        c.box(BODY, (middle, (FLOOR + SILL) / 2, z), (length, SILL - FLOOR, WALL),
-              mats=side_faces(s, BODY, INSIDE))
-        c.box(BAND, (middle, (WINDOW_TOP + CANT) / 2, z), (length, CANT - WINDOW_TOP, WALL),
-              mats=side_faces(s, BAND, INSIDE))
+        c.block(BODY, (middle, (FLOOR + SILL) / 2, z), (length, SILL - FLOOR, WALL),
+                mats=side_faces(s, BODY, INSIDE))
+        c.block(BAND, (middle, (WINDOW_TOP + CANT) / 2, z), (length, CANT - WINDOW_TOP, WALL),
+                mats=side_faces(s, BAND, INSIDE))
         # The window: posts at its ends and in its middle when it is long, glass between.
-        posts = [a + 0.12, b - 0.12] + ([middle] if length > 3.0 else [])
-        for x in posts:
-            c.box(BAND, (x, (SILL + WINDOW_TOP) / 2, z), (0.24 if x != middle else 0.1,
-                  WINDOW_TOP - SILL, WALL), hide=("top", "bottom"), mats=side_faces(s, BAND, INSIDE))
-        c.box("glass", (middle, (SILL + WINDOW_TOP) / 2, z), (length - 0.4, WINDOW_TOP - SILL, 0.02),
-              hide=("top", "bottom", "east", "west"))
+        posts = [(a + 0.12, 0.24)] + ([(middle, 0.1)] if length > 3.0 else []) + [(b - 0.12, 0.24)]
+        for x, width in posts:
+            c.block(BAND, (x, (SILL + WINDOW_TOP) / 2, z), (width, WINDOW_TOP - SILL, WALL),
+                    hide=("top", "bottom"), mats=side_faces(s, BAND, INSIDE))
+        for (x0, w0), (x1, w1) in zip(posts, posts[1:]):
+            low, high = x0 + w0 / 2, x1 - w1 / 2
+            c.panes.append((((low + high) / 2, (SILL + WINDOW_TOP) / 2, z),
+                            (high - low, WINDOW_TOP - SILL, 0.02)))
     for x in DOORS:
         top = FLOOR + DOOR_HEIGHT
         c.block(BAND, (x, (top + CANT) / 2, z), (DOOR_WIDTH, CANT - top, WALL),
@@ -288,19 +299,17 @@ def car():
 
 def train_door():
     """A leaf of a car's door: painted steel, a window in its upper half, a rubber edge where it
-    meets the other leaf. Around its middle, its outer face along +z."""
+    meets the other leaf. Around its middle, its outer face along +z. The game draws its glass."""
     f = Fixture("train_door")
     w, h, t = (c / SCALE for c in (DOOR_WIDTH / 2, DOOR_HEIGHT, LEAF_THICKNESS))
     inner = {"north": INSIDE}
-    low, sill, top = -h / 2, -h / 2 + 0.95 / SCALE, h / 2 - 0.25 / SCALE
+    low, sill, top = -h / 2, -h / 2 + LEAF_SILL / SCALE, -h / 2 + LEAF_TOP / SCALE
     f.box(BODY, (0.0, (low + sill) / 2, 0.0), (w, sill - low, t), mats=inner)
     f.box(BAND, (0.0, (top + h / 2) / 2, 0.0), (w, h / 2 - top, t), mats=inner)
-    post = 0.1 / SCALE
+    post = LEAF_POST / SCALE
     for x in (-w / 2 + post / 2, w / 2 - post / 2):
         f.box(BAND, (x, (sill + top) / 2, 0.0), (post, top - sill, t), hide=("top", "bottom"),
               mats=inner)
-    f.box("glass", (0.0, (sill + top) / 2, 0.0), (w - 2 * post, top - sill, t / 3),
-          hide=("top", "bottom", "east", "west"))
     return f
 
 

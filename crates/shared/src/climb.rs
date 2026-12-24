@@ -7,6 +7,9 @@
 //! 2. check that it's a ledge: high enough not to be a step, with nothing above it, and that the
 //!    standing body fits all the way up beside the wall and on top of it.
 //!
+//! Failing that, it looks lower for a ledge under something, where it fits crouching: a window's
+//! sill, a car's too, which it climbs onto to go through.
+//!
 //! The climb then follows a fixed path, up then forward, over a few ticks: a pure function of
 //! where it started and where it ends, which the server and the prediction compute alike (see
 //! [`crate::player::step`]). Inputs only ask for it; the server finds the ledge itself.
@@ -27,6 +30,10 @@ pub const MAX_FALL_SPEED: f32 = 8.0;
 /// How far past its body a player looks for the top of a wall, in meters, nearest first: where it
 /// puts its hands, and its feet at the end of the climb.
 const PROBES: [f32; 3] = [0.2, 0.45, 0.7];
+/// Under something, how high it reaches for a ledge, in meters: a crouching body's height apart at
+/// most, not to miss an opening. And how far past its body, a thin wall's sill first.
+const HANDS_UNDER: [f32; 4] = [REACH, 1.9, 1.5, 1.1];
+const PROBES_UNDER: [f32; 4] = [0.04, 0.2, 0.45, 0.7];
 /// The movement input must be at least this strong: a player climbs where it goes.
 const MIN_INTENT: f32 = 0.3;
 /// How long a climb lasts, in ticks: this, plus [`TICKS_PER_METER`] for each meter climbed. About
@@ -57,26 +64,41 @@ pub fn find<'a>(
         return None;
     }
     let forward = direction.normalize();
-    let hand = feet.y + REACH;
-    let ledge = PROBES.into_iter().find_map(|probe| {
-        let ahead = feet.xz() + forward * (player::RADIUS + probe);
-        let top = surface_below(arena, Vec3::new(ahead.x, hand, ahead.y), obstacles.clone())?;
-        (top >= feet.y + MIN_HEIGHT).then_some(Vec3::new(ahead.x, top, ahead.y))
-    })?;
-    let rise = ledge.y - feet.y;
-    // `ceil` of a rise within reach: a handful of steps.
-    let steps = (rise / COLUMN_STEP).ceil() as usize;
-    let column = (0..=steps).map(|i| feet + Vec3::Y * rise * i as f32 / steps as f32);
-    let on_top = arena.ground(ledge) >= ledge.y
-        || obstacles::supports(obstacles.clone(), ledge, Stance::Standing);
-    let fits = |at: Vec3| {
-        arena.clamp(at).distance_squared(at) < FIT_TOLERANCE * FIT_TOLERANCE
-            && !obstacles::overlaps(obstacles.clone(), at, Stance::Standing)
+    let onto = |hand: f32, probes: &[f32], stance| {
+        let ledge = probes.iter().find_map(|probe| {
+            let ahead = feet.xz() + forward * (player::RADIUS + probe);
+            let hand = Vec3::new(ahead.x, feet.y + hand, ahead.y);
+            let top = surface_below(arena, hand, obstacles.clone())?;
+            (top >= feet.y + MIN_HEIGHT).then_some(Vec3::new(ahead.x, top, ahead.y))
+        })?;
+        let rise = ledge.y - feet.y;
+        // `ceil` of a rise within reach: a handful of steps.
+        let steps = (rise / COLUMN_STEP).ceil() as usize;
+        let mut column = (0..=steps).map(|i| feet + Vec3::Y * rise * i as f32 / steps as f32);
+        let city = arena.ground(ledge) >= ledge.y;
+        let on_top = match stance {
+            Stance::Standing => city || obstacles::supports(obstacles.clone(), ledge, stance),
+            // Onto nothing of the city but a window's sill: it would get past walls elsewhere. An
+            // obstacle's may be too thin to hold it up: it goes on through.
+            _ => !city || arena.is_in_an_open_window(ledge),
+        };
+        let fits = |at: Vec3, stance| {
+            let clamped = arena.clamp_body(at, player::body_height(stance));
+            clamped.distance_squared(at) < FIT_TOLERANCE * FIT_TOLERANCE
+                && !obstacles::overlaps(obstacles.clone(), at, stance)
+        };
+        (on_top && fits(ledge, stance) && column.all(|at| fits(at, Stance::Standing))).then_some(
+            Climb {
+                from: feet,
+                to: ledge,
+                ticks: 0,
+                crouching: stance == Stance::Crouching,
+            },
+        )
     };
-    (on_top && fits(ledge) && column.into_iter().all(fits)).then_some(Climb {
-        from: feet,
-        to: ledge,
-        ticks: 0,
+    onto(REACH, &PROBES, Stance::Standing).or_else(|| {
+        let mut hands = HANDS_UNDER.into_iter();
+        hands.find_map(|hand| onto(hand, &PROBES_UNDER, Stance::Crouching))
     })
 }
 
@@ -215,15 +237,19 @@ mod tests {
 
     #[test]
     fn ledges_without_room_on_top_are_not_climbed() {
-        // A beam over the wall, out of reach, too low to stand under.
-        let walls = [
-            wall(1.2, player::RADIUS),
-            (
-                Collider::cuboid(1.0, 1.0, 3.0),
-                START + Vec3::new(player::RADIUS + 0.5, 3.0, 0.0),
-            ),
-        ];
-        assert_eq!(find_at(&walls, START, Vec2::X), None);
+        // A beam over the wall, out of reach.
+        let under = |beam: f32| {
+            let beam = Vec3::new(player::RADIUS + 0.5, beam + 0.5, 0.0);
+            let walls = [
+                wall(1.2, player::RADIUS),
+                (Collider::cuboid(1.0, 1.0, 3.0), START + beam),
+            ];
+            find_at(&walls, START, Vec2::X).map(|climb| climb.crouching)
+        };
+        assert_eq!(under(1.2 + player::HEIGHT + 0.1), Some(false));
+        // Too low to stand under: crouching.
+        assert_eq!(under(1.2 + player::CROUCH_HEIGHT + 0.1), Some(true));
+        assert_eq!(under(1.2 + player::CROUCH_HEIGHT - 0.1), None);
     }
 
     #[test]

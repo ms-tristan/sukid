@@ -406,6 +406,28 @@ impl PropCaster<'_, '_> {
             .unwrap_or(range);
         let cars = self.cars.iter().map(|(place, doors)| ((), place, doors));
         let range = train::nearest(cars, origin, direction, range).map_or(range, |(_, car)| car);
+        self.cast_through(origin, direction, range, radius)
+    }
+
+    /// How far a shot from `origin` along `direction` (a unit vector) goes before a prop, the city or
+    /// a car stops it, up to `range`: through glass and thin walls.
+    pub fn shot_length(&self, origin: Vec3, direction: Vec3, range: f32) -> f32 {
+        let wall = self.arena.stops_shot(origin, direction, range);
+        let range = wall.unwrap_or(range);
+        let cars = self.cars.iter().map(|(place, doors)| ((), place, doors));
+        let car = train::stops_shot(cars, origin, direction, range);
+        let range = car.map_or(range, |(_, car)| car);
+        (self.cast_through(origin, direction, range, 0.0)).map_or(range, |hit| hit.distance)
+    }
+
+    /// The first prop within `radius` of the line, through whatever wall is on its way.
+    pub fn cast_through(
+        &self,
+        origin: Vec3,
+        direction: Vec3,
+        range: f32,
+        radius: f32,
+    ) -> Option<PropHit> {
         self.props
             .iter()
             .filter_map(|(entity, kind, position, orientation, collider)| {

@@ -54,8 +54,8 @@ README).
   features to `sukid_server` or `sukid_shared`.
 - **Gameplay rules live in `shared` and run in `FixedUpdate`** (64 Hz), deterministically: the
   client replays them for prediction. Movement is the pure function `player::step`.
-- **Clients only send inputs** (`PlayerInput`, 8 bytes, quantized: its buttons byte is full, a new
-  action needs a wider field), plus what players say: chat
+- **Clients only send inputs** (`PlayerInput`, 8 or 9 bytes, quantized: its buttons are bits, whose
+  unknown ones decoding rejects), plus what players say: chat
   text, emote requests and voice packets, as messages. The server validates every input and
   message and decides every action (reach, strength, cooldowns, inventory, who spoke). Never trust
   a value from the client that the server can compute. Messages from clients are rate-limited
@@ -157,7 +157,8 @@ which clients see and hear while their camera is in it (`SkyClock`): the server'
   city: it is an obstacle of movement (`blocking_cars`) for players and creatures, a kinematic body
   for props, and stops shots in `combat.rs`; anything that collides with the world must meet it
   too. Its doors (`CarDoors`) are the server's, used with the pick-up press, open or shut while it
-  stands or moves, and it moves with them open. A map stands trains with
+  stands or moves, and it moves with them open. What a train hits (a track's end, another
+  train, a prop or a creature on the track, which it kills) is a `train::Crash`, told to every client. A map stands trains with
   `Element::Train`, snapped to the nearest rail. A train's motion is the server's
   (`train/motion.rs`): players pull it by hand, grabbing a car as they grab a prop (`grabs.rs`
   starts the grab, `trains.rs` pulls); stations' platform middles are `Arena::stops`. Every player
@@ -180,9 +181,12 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   down Kedrovy's.
 - **The horde finds a train that stays** (`server/npcs/horde.rs`): its waves are timed by `HordeClock` alone
   (a test sets it, rather than wait), and players only know what `Horde` says, by lamps
-  (`render::LampPower`) and groans: never show them a timer. It walks from the tunnel to the platform by
-  the stairs it finds in the arena: a new station needs stairs from its track at both of its
-  platform's ends (a test walks them all).
+  (`render::LampPower`) and groans: never show them a timer. It comes from the
+  surface, never from the tunnels, by the way out nearest the train (`Arena::exit_near`): at a station
+  without one, the clock doesn't run. A zombie down on a track goes up by the stairs it finds in the
+  arena: a new station needs stairs from its track (a test walks them all).
+- **Zombies notice who comes near** (`npcs/zombie.rs`), and only packs and the horde
+  (`Zombie::hunter`) know where players are. Over a network, creatures live in its towns.
 - **Saves outlive the code** (`server/saves.rs`): what lies in a player's own car, its paint and what
   the player carries aboard, by player name. `Save` holds `PropKind`, `ItemKind`, `AmmoKind` and
   `Paint` by name: renaming or removing one, or a field, needs a new version in `Versioned`; its test's V1 file never changes. New state of
@@ -198,7 +202,7 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   down on the ground, stopped by walls, what it `struck` hurting it in `combat.rs`), and one on a
   roof or in a doorway where the world has no room for it (a tunnel's mouth) is knocked off.
 - **Doors** are server entities (`server/doors.rs`) indexed by the arena's doorways; they're
-  obstacles of every body's movement (players and creatures) and stop shots. Using one is the
+  obstacles of every body's movement (players and creatures) and stop blows and paint, not shots. Using one is the
   pick-up press (`doors::used`; nearest of an item and a door wins). Locked doors never swing; a
   swinging leaf stops at creatures and at players it would pin to a wall, and pushes other players.
 - **Paint is the server's, kept on what it's on.** A spray can's use is aimed like any item's
@@ -208,8 +212,13 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   says where the spray landed and which way it went: clients paint it onto what they draw there
   (`game/paint/surface.rs`), never onto colliders, which aren't what is drawn.
 - **Glass, water and vehicles are the server's.** Broken panes are one replicated `BrokenPanes` on
-  one entity (`server/glass.rs`): a broken window stays as solid as its wall, so prediction never
-  depends on it. Drowning is a death of `combat.rs`. A vehicle's wear is the server's (`Wear`);
+  one entity (`server/glass.rs`): a system on both sides copies them into the
+  arena (`glass::open_windows`, before players move), which cuts a window out of its wall
+  (`glass::cut_windows`) and opens it once broken: movement is predicted through it. Bars across it go
+  with it; what is `Pane::backed` (a curtain, a shut door) stays shut. A car's are bits of its own
+  `CarDoors::broken`, whose panes `car.ron` lists. Shots ask `Arena::stops_shot` and
+  `train::stops_shot` (through glass and what is thinner than `obstacles::PIERCED`); everything else,
+  `raycast` and `nearest`. Drowning is a death of `combat.rs`. A vehicle's wear is the server's (`Wear`);
   it goes off through `explosions::detonate`, as barrels do, and stays `Wrecked`. Swings are the
   clients' alone (no rule depends on them).
 - **The terrain is the surface's floor, not the underground's.** Inside a tunnel module's box and

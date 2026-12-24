@@ -113,6 +113,10 @@ pub struct CarLayout {
     pub inside: (Vec3, Vec3),
     /// What stops bodies, props and shots.
     pub solids: Vec<Block>,
+    /// Its windows' glass, which breaks: whole, it stops them too.
+    pub panes: Vec<Block>,
+    /// The glass of a leaf of its doors, from the leaf's middle.
+    pub leaf_pane: Block,
     pub doors: Vec<CarDoorway>,
     /// The size of a leaf of its doors: its width along the car, its height, its thickness.
     pub leaf: Vec3,
@@ -144,6 +148,18 @@ impl CarLayout {
             size: Vec3::new(outer - inner, self.gangway.height, self.gangway.width),
         }
     }
+
+    /// The middles of the two leaves shutting the gangway at an end (see [`Self::passage`]).
+    pub fn end_leaves(&self, end: usize) -> [Vec3; 2] {
+        let sign = if end == 0 { -1.0 } else { 1.0 };
+        [-0.25, 0.25].map(|share| {
+            Vec3::new(
+                sign * (self.inside.1.x + self.leaf.z),
+                self.floor() + self.gangway.height / 2.0,
+                share * self.gangway.width,
+            )
+        })
+    }
 }
 
 /// The car's layout (see the module's documentation).
@@ -157,14 +173,19 @@ pub fn layout() -> &'static CarLayout {
 
 /// The colliders of its solids, in their order.
 pub(super) fn solid_colliders() -> &'static [Collider] {
-    static COLLIDERS: LazyLock<Vec<Collider>> = LazyLock::new(|| {
-        layout()
-            .solids
-            .iter()
-            .map(|solid| Collider::cuboid(solid.size.x, solid.size.y, solid.size.z))
-            .collect()
-    });
+    static COLLIDERS: LazyLock<Vec<Collider>> = LazyLock::new(|| colliders(&layout().solids));
     &COLLIDERS
+}
+
+/// The colliders of its panes, in their order.
+pub(super) fn pane_colliders() -> &'static [Collider] {
+    static COLLIDERS: LazyLock<Vec<Collider>> = LazyLock::new(|| colliders(&layout().panes));
+    &COLLIDERS
+}
+
+fn colliders(blocks: &[Block]) -> Vec<Collider> {
+    let cuboid = |block: &Block| Collider::cuboid(block.size.x, block.size.y, block.size.z);
+    blocks.iter().map(cuboid).collect()
 }
 
 /// The collider of a leaf of its doors.

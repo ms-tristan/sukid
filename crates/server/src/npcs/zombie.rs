@@ -1,16 +1,18 @@
-//! Zombies: they shamble towards the closest living player, wherever it is (down to a station
-//! and back up), and hit it once they reach it.
+//! Zombies: they wander until they notice a player, then shamble towards the closest one (down to a
+//! station and back up), and hit it once they reach it. A pack's know where the players are,
+//! however far.
 
-use super::horde;
 use super::locomotion::{Locomotion, ground_near};
 use super::senses::{Creature, Crowd, What};
 use super::{Behavior, Blow, Goal, Intent, Me};
 use bevy::math::ops;
 use bevy::prelude::*;
+use core::ops::RangeInclusive;
 use sukid_shared::arena::Arena;
-use sukid_shared::city::tunnel::PLATFORM_HEIGHT;
+use sukid_shared::city::tunnel::{PLATFORM_EDGE, PLATFORM_HEIGHT, heading, right_of};
 use sukid_shared::city::{self, rng::Rng};
 use sukid_shared::npc::{Activity, NpcKind};
+use sukid_shared::train::rail::{self, RailPlace};
 
 /// How fast a zombie walks, in meters per second: half as fast as a walking player, who keeps away
 /// only by going on.
@@ -33,15 +35,24 @@ const DETOUR_TIME: f32 = 1.0;
 const WANDER: (f32, f32) = (3.0, 10.0);
 const WANDER_SPEED: f32 = 1.2;
 const IDLE_TIME: (f32, f32) = (2.0, 6.0);
-/// On a trail, how close a player must be for it to leave it, and how close to a point it is there,
-/// in meters.
-const NOTICED: f32 = 8.0;
+/// How near a player must come to be noticed, both on the surface or both under it, and how far it
+/// must go to be lost, in meters.
+const NOTICED: f32 = 28.0;
+const LOST: f32 = 60.0;
+/// On the stairs up from the track, how close a player must be for it to leave them, and how close to
+/// a point of its way it is there, in meters.
+const STRAYING: f32 = 8.0;
 const ARRIVED: f32 = 0.6;
+/// How far from a station's middle its platform may end, and how far from the track, in meters.
+const PLATFORM_REACH: f32 = 45.0;
+const PLATFORM_DEPTH: f32 = 9.0;
 
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub(crate) struct Zombie {
-    /// The way it follows first, the last point first: the horde's along a tunnel, or
-    /// the stairs up from the track.
+    /// Whether it knows where the players are, however far, and whether it is after one.
+    hunter: bool,
+    chasing: bool,
+    /// The way it follows first, the last point first: the stairs up from the track.
     trail: Vec<Vec3>,
     /// The blow under way: at whom, and for how long so far, in seconds.
     strike: Option<(Entity, f32)>,
@@ -75,7 +86,10 @@ impl Behavior for Zombie {
 
     fn think(&mut self, me: &Me<'_>, crowd: &Crowd, rng: &mut Rng) -> Intent {
         self.cooldown = (self.cooldown - me.dt).max(0.0);
-        let prey = crowd.closest(me.entity, me.feet, |creature| creature.what == What::Player);
+        let prey = crowd.closest(me.entity, me.feet, |creature| {
+            creature.what == What::Player && self.notices(me, creature.feet)
+        });
+        self.chasing = prey.is_some();
         if let Some((target, elapsed)) = &mut self.strike {
             let before = *elapsed;
             *elapsed += me.dt;
@@ -116,19 +130,29 @@ impl Behavior for Zombie {
 }
 
 impl Zombie {
-    /// One that goes along `points` before it chases anyone.
-    pub fn along(mut points: Vec<Vec3>) -> Self {
-        points.reverse();
+    /// One that knows where the players are.
+    pub fn hunter() -> Self {
         Self {
-            trail: points,
+            hunter: true,
             ..default()
         }
+    }
+
+    /// Whether it goes for a player at `prey`, or keeps going.
+    fn notices(&self, me: &Me, prey: Vec3) -> bool {
+        let within = |reach: f32| me.feet.distance_squared(prey) < reach * reach;
+        self.hunter
+            || if self.chasing {
+                within(LOST)
+            } else {
+                within(NOTICED) && me.arena.is_underground(me.feet) == me.arena.is_underground(prey)
+            }
     }
 
     /// Goes on to the next point of its trail once at one, and leaves it for a `prey` close by.
     fn follow_trail(&mut self, feet: Vec3, prey: &Creature) {
         let offset = prey.feet - feet;
-        if ops::abs(offset.y) < 1.0 && offset.xz().length() < NOTICED {
+        if ops::abs(offset.y) < 1.0 && offset.xz().length() < STRAYING {
             self.trail.clear();
         }
         if (self.trail.last()).is_some_and(|point| point.xz().distance(feet.xz()) < ARRIVED) {
@@ -141,7 +165,7 @@ impl Zombie {
         // Down on the track, under who stands on the platform: by its stairs.
         let above = target.y - me.feet.y > PLATFORM_HEIGHT / 2.0;
         if me.blocked && above && self.trail.is_empty() && me.arena.is_underground(me.feet) {
-            self.trail = horde::up_from_the_track(me.arena, me.feet).unwrap_or_default();
+            self.trail = up_from_the_track(me.arena, me.feet).unwrap_or_default();
             self.trail.reverse();
         }
         if me.blocked && self.detour.is_none() {
@@ -186,6 +210,63 @@ impl Zombie {
     }
 }
 
+/// The way up onto the platform for who is down on the track at `feet`, by the nearest of its stairs:
+/// across the track to their foot, then to their top. `None` out of a station.
+fn up_from_the_track(arena: &Arena, feet: Vec3) -> Option<Vec<Vec3>> {
+    let rails = arena.rails();
+    let near = |&(_, at): &(RailPlace, Vec3)| at.distance(feet) < PLATFORM_REACH;
+    let stops = arena.stops().iter();
+    let (stop, at) = stops
+        .map(|&stop| (stop, rail::point(rails, stop)))
+        .find(near)?;
+    let yaw = rails[stop.stretch].yaw_at(stop.along);
+    let (out, [foot, top]) = [heading(yaw), -heading(yaw)]
+        .into_iter()
+        .filter_map(|out| Some((out, stairs(arena, at, out, right_of(yaw))?.1)))
+        .min_by(|(_, [a, _]), (_, [b, _])| a.distance(feet).total_cmp(&b.distance(feet)))?;
+    Some(vec![at + out * (foot - at).dot(out), foot, top])
+}
+
+/// The stairs from the track onto the platform of the station whose middle is at `stop`, at its
+/// end towards `out`: which side the platform is on, their foot and their top. Found by walking the
+/// platform to its end: only over its stairs does the ground go down step by step.
+fn stairs(arena: &Arena, stop: Vec3, out: Vec3, right: Vec3) -> Option<(Vec3, [Vec3; 2])> {
+    const STEP: f32 = 0.1;
+    /// Higher than a step of theirs, less than two.
+    const DROP: RangeInclusive<f32> = -0.25..=0.25;
+    let descent = |across: Vec3| {
+        let from = stop + across + Vec3::Y * PLATFORM_HEIGHT;
+        let mut height = arena.ground(from + Vec3::Y * 0.1);
+        if (height - from.y).abs() > 0.1 {
+            return None;
+        }
+        let mut top = from;
+        for step in 1..(PLATFORM_REACH / STEP) as usize {
+            let at = from + out * (step as f32 * STEP);
+            let ground = arena.ground(at.with_y(height + 0.1));
+            if !DROP.contains(&(ground - height)) {
+                return None;
+            }
+            if ground > from.y - 0.05 {
+                top = at.with_y(ground);
+            }
+            if ground < stop.y + 0.05 {
+                return Some([at.with_y(ground) + out * 0.5, top - out]);
+            }
+            height = ground;
+        }
+        None
+    };
+    [right, -right].into_iter().find_map(|side| {
+        let offsets = ((PLATFORM_DEPTH - PLATFORM_EDGE) / 0.2) as usize;
+        let found: Vec<[Vec3; 2]> = (1..offsets)
+            .filter_map(|i| descent(side * (PLATFORM_EDGE + i as f32 * 0.2)))
+            .collect();
+        // Down the middle of them.
+        found.get(found.len() / 2).map(|&stairs| (side, stairs))
+    })
+}
+
 /// Whether the zombie at `feet` is close enough to strike `prey`.
 fn reaches(feet: Vec3, prey: &Creature) -> bool {
     let offset = prey.feet - feet;
@@ -195,6 +276,9 @@ fn reaches(feet: Vec3, prey: &Creature) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sukid_shared::pack::MapPack;
+    use sukid_shared::player::{self, PlayerState};
+    use sukid_shared::protocol::{PlayerInput, Position};
 
     const AVENUE: Vec3 = Vec3::new(2.0, 0.0, 110.0);
 
@@ -243,6 +327,82 @@ mod tests {
             }
         }
         assert_eq!(blows, 1);
+    }
+
+    #[test]
+    fn zombies_notice_who_comes_near_and_hunters_know_where_everyone_is() {
+        let mut rng = Rng::new(1);
+        let mut chases = |zombie: &mut Zombie, away: f32| {
+            let crowd = Crowd::of([player(2, AVENUE + Vec3::NEG_Z * away)]);
+            zombie.think(&me(AVENUE), &crowd, &mut rng);
+            zombie.chasing
+        };
+        let mut zombie = Zombie::default();
+        assert!(!chases(&mut zombie, NOTICED + 1.0));
+        assert!(chases(&mut zombie, NOTICED - 1.0));
+        // Once after someone, it doesn't let go so soon.
+        assert!(chases(&mut zombie, LOST - 1.0));
+        assert!(!chases(&mut zombie, LOST + 1.0));
+        assert!(chases(&mut Zombie::hunter(), LOST + 50.0));
+    }
+
+    /// Where a hunter starting at `from` gets to strike `prey`, a player standing still.
+    fn chase(arena: &Arena, from: Vec3, prey: Vec3) -> Vec3 {
+        let crowd = Crowd::of([player(2, prey)]);
+        let mut zombie = Zombie::hunter();
+        let mut me = Me { arena, ..me(from) };
+        let mut rng = Rng::new(1);
+        let mut state = PlayerState {
+            position: Position(from),
+            ..default()
+        };
+        for _ in 0..64 * 120 {
+            let Goal::Walk { to, .. } = zombie.think(&me, &crowd, &mut rng).goal else {
+                return me.feet;
+            };
+            let to = (to - me.feet).xz().normalize_or_zero() * 0.5;
+            let input = PlayerInput::from_direction(to);
+            state = player::step(input, state, arena, core::iter::empty(), me.dt);
+            let next = state.position.0;
+            me.blocked = next.xz().distance(me.feet.xz()) < 0.3 * 3.0 * me.dt;
+            me.feet = next;
+        }
+        panic!("from {from} to {prey}: stuck at {}", me.feet);
+    }
+
+    /// At every station: up from the track, and down from the surface where there are stairs to it.
+    #[test]
+    fn zombies_find_their_way_onto_the_platforms() {
+        for name in ["kedrovy.sukmap", "outpost.ron", "tunnels.ron"] {
+            let path = format!("{}/../shared/maps/{name}", env!("CARGO_MANIFEST_DIR"));
+            let map = MapPack::load(path.as_ref()).unwrap().map;
+            let arena = Arena::new(&map);
+            assert!(!arena.stops().is_empty());
+            for &stop in arena.stops() {
+                let track = rail::point(arena.rails(), stop);
+                let right = right_of(arena.rails()[stop.stretch].yaw_at(stop.along));
+                let platform = track.y + PLATFORM_HEIGHT;
+                let prey = [right, -right]
+                    .map(|side| (track + side * 2.5).with_y(platform))
+                    .into_iter()
+                    .find(|&at| (arena.ground(at + Vec3::Y * 0.1) - platform).abs() < 0.1)
+                    .unwrap();
+                let mut starts = vec![track];
+                // The modules' own map has no surface.
+                if map.terrain.is_some() {
+                    let exit = arena.exit_near(track, 80.0).expect("a way out");
+                    let mut rng = Rng::new(3);
+                    let outside = (0..200)
+                        .filter_map(|_| ground_near(&arena, exit, 30.0, 45.0, &mut rng))
+                        .filter(|&at| arena.is_open_sky(at));
+                    starts.extend(outside.take(8));
+                }
+                for from in starts {
+                    let at = chase(&arena, from, prey);
+                    assert!((at.y - platform).abs() < 0.2, "{name}: {at}");
+                }
+            }
+        }
     }
 
     #[test]

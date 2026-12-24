@@ -14,6 +14,10 @@
 //! sparks under its wheels as it brakes; two cars coupling clank, throw sparks and shake whoever
 //! stands near, as a car's end doors open onto its gangway (their leaves are only drawn shut).
 //!
+//! A car's glass is drawn from its layout, a pane at a time: hidden once the server says it is broken,
+//! and shown shattering. A train hitting something ([`Crash`]) booms, throws sparks and dust, and
+//! shakes whoever is near.
+//!
 //! An engine's lever leans the further ahead it stands, and clunks as it moves.
 
 use super::camera::{CameraShake, PlayerCamera};
@@ -33,16 +37,19 @@ use crate::audio::{
 use crate::screen::ScreenEffects;
 use crate::settings::{AudioSettings, Settings};
 use bevy::audio::{SpatialScale, Volume};
+use bevy::ecs::system::SystemParam;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
+use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
+use lightyear::prelude::{Client, MessageReceiver};
 use std::collections::HashMap;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::car;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{FramePosition, Traversal};
 use sukid_shared::train::motion::{ARRIVAL_SPEED, COUPLING_SPEED, FULL_SPEED, PUSH_SPEED};
-use sukid_shared::train::{Car, CarDoors, CarPlace, Lever, SHUT, Side, layout};
+use sukid_shared::train::{self, Block, Car, CarDoors, CarPlace, Crash, Lever, SHUT, Side, layout};
 
 /// How long the world takes to come out of the grey as a player gets up in its train, in seconds...
 const WAKING: f32 = 3.75;
@@ -81,7 +88,23 @@ type Parts = Vec<(Handle<Mesh>, Handle<RetroMaterial>)>;
 struct TrainModels {
     car: Handle<Gltf>,
     leaf: Handle<Gltf>,
-    parts: Option<(Parts, Parts)>,
+    parts: Option<TrainParts>,
+}
+
+struct TrainParts {
+    car: Parts,
+    leaf: Parts,
+    /// The panes of its windows, in the layout's order, and a leaf's.
+    windows: Vec<Handle<Mesh>>,
+    leaf_pane: Handle<Mesh>,
+    glass: Handle<RetroMaterial>,
+}
+
+/// A pane of a car, by its bit in [`CarDoors::broken`].
+#[derive(Component)]
+struct CarPane {
+    car: Entity,
+    index: usize,
 }
 
 /// Marks the cars whose model is on: how far their doors were open when last heard, where the car
@@ -153,7 +176,7 @@ pub(super) fn plugin(app: &mut App) {
             prepare_models,
             dress,
             // Effects need the map; the editor's scene shakes no camera.
-            (hear_doors, brake).run_if(resource_exists::<Arena>),
+            (hear_doors, break_glass, brake, crash).run_if(resource_exists::<Arena>),
             // Only the game plays loops: an editor's scene has no sound settings.
             (start_rolling, roll, hum_engines)
                 .run_if(resource_exists::<Arena>.and_then(resource_exists::<Settings>)),
@@ -235,7 +258,7 @@ fn load_models(assets: Res<AssetServer>, mut commands: Commands) {
 }
 
 /// Once the files are loaded: each part with its texture projected by position and its material
-/// lit per vertex; the glass, see-through.
+/// lit per vertex; and the glass, see-through.
 #[allow(clippy::too_many_arguments)]
 fn prepare_models(
     mut models: ResMut<TrainModels>,
@@ -287,21 +310,14 @@ fn prepare_models(
             let material = looks
                 .entry(name.clone())
                 .or_insert_with(|| {
-                    let material = if name.starts_with("glass") {
-                        world
-                            .material(Color::srgba(0.32, 0.4, 0.46, 0.45), Lighting::Dynamic)
-                            .with_alpha_mode(AlphaMode::Blend)
-                    } else {
-                        // What moves is lit as it goes: nothing of a car is baked.
-                        let lighting = match lighting {
-                            Lighting::Prelit => Lighting::Dynamic,
-                            other => other,
-                        };
-                        world
-                            .material(tint, lighting)
-                            .with_texture(texture.map(|texture| textures.get(texture)))
+                    // What moves is lit as it goes: nothing of a car is baked.
+                    let lighting = match lighting {
+                        Lighting::Prelit => Lighting::Dynamic,
+                        other => other,
                     };
-                    materials.add(material)
+                    let material = world.material(tint, lighting);
+                    materials
+                        .add(material.with_texture(texture.map(|texture| textures.get(texture))))
                 })
                 .clone();
             let metres = texture.map_or(1.0, |texture| texture.metres());
@@ -311,7 +327,17 @@ fn prepare_models(
     };
     let car = parts_of(&models.car);
     let leaf = parts_of(&models.leaf);
-    models.parts = Some((car, leaf));
+    let glass = world
+        .material(Color::srgba(0.32, 0.4, 0.46, 0.45), Lighting::Dynamic)
+        .with_alpha_mode(AlphaMode::Blend);
+    let mut pane = |pane: &Block| meshes.add(Cuboid::from_size(pane.size));
+    models.parts = Some(TrainParts {
+        car,
+        leaf,
+        windows: layout().panes.iter().map(&mut pane).collect(),
+        leaf_pane: pane(&layout().leaf_pane),
+        glass: materials.add(glass),
+    });
 }
 
 /// Where a leaf is in its car, as open as `doors` says: its outer face out of the car.
@@ -327,15 +353,8 @@ fn leaf_transform(leaf: Leaf, doors: CarDoors) -> Transform {
 
 /// Where a leaf of an end door is in its car: in the opening of its end wall, its outer face out.
 fn end_leaf_transform(leaf: EndLeaf) -> Transform {
-    let layout = layout();
     let sign = if leaf.end == 0 { -1.0 } else { 1.0 };
-    let width = layout.gangway.width;
-    let middle = Vec3::new(
-        sign * (layout.inside.1.x + layout.leaf.z),
-        layout.floor() + layout.gangway.height / 2.0,
-        (leaf.which as f32 - 0.5) * width / 2.0,
-    );
-    Transform::from_translation(middle)
+    Transform::from_translation(layout().end_leaves(leaf.end)[leaf.which])
         .with_rotation(Quat::from_rotation_y(sign * core::f32::consts::FRAC_PI_2))
 }
 
@@ -345,8 +364,16 @@ fn dress(
     cars: Query<(Entity, &Car, &CarPlace, &CarDoors), Without<Dressed>>,
     mut commands: Commands,
 ) {
-    let Some((body, leaf)) = &models.parts else {
+    let Some(parts) = &models.parts else {
         return;
+    };
+    let glass = |car: Entity, index: usize, mesh: &Handle<Mesh>, at: Vec3| {
+        (
+            CarPane { car, index },
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(parts.glass.clone()),
+            Transform::from_translation(at),
+        )
     };
     for (entity, car, place, doors) in &cars {
         // The glows of its lamps stand in the world, apart from it: they follow it.
@@ -373,26 +400,34 @@ fn dress(
                 DrawDistance::of_size(car::LENGTH),
             ))
             .with_children(|car| {
-                for (mesh, material) in body {
+                for (mesh, material) in &parts.car {
                     car.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone())));
                 }
-                let draw = |parts: &mut ChildSpawnerCommands| {
-                    for (mesh, material) in leaf {
-                        parts.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone())));
+                for (index, (mesh, pane)) in parts.windows.iter().zip(&layout().panes).enumerate() {
+                    car.spawn(glass(entity, index, mesh, pane.center));
+                }
+                // The leaves' panes come after the windows', in the order they are spawned here.
+                let mut index = parts.windows.len();
+                let mut draw = |leaf: &mut ChildSpawnerCommands| {
+                    for (mesh, material) in &parts.leaf {
+                        leaf.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone())));
                     }
+                    let at = layout().leaf_pane.center;
+                    leaf.spawn(glass(entity, index, &parts.leaf_pane, at));
+                    index += 1;
                 };
                 for door in 0..layout().doors.len() {
                     for which in 0..2 {
                         let at = Leaf { door, which };
                         car.spawn((at, leaf_transform(at, *doors), Visibility::default()))
-                            .with_children(draw);
+                            .with_children(&mut draw);
                     }
                 }
                 for end in 0..2 {
                     for which in 0..2 {
                         let at = EndLeaf { end, which };
                         car.spawn((at, end_leaf_transform(at), Visibility::default()))
-                            .with_children(draw);
+                            .with_children(&mut draw);
                     }
                 }
             });
@@ -433,9 +468,8 @@ fn train_volume(listener: Vec3, at: Vec3) -> f32 {
 /// throw sparks and shake whoever stands near.
 fn hear_doors(
     listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
-    player: Query<&Transform, LocalPlayer>,
     mut cars: Query<(&CarPlace, &CarDoors, &mut Dressed)>,
-    mut shake: Option<ResMut<CameraShake>>,
+    mut jolt: Jolt,
     mut effects: Effects,
     mut commands: Commands,
 ) {
@@ -456,14 +490,23 @@ fn hear_doors(
                     .at(at)
                     .with_volume(train_volume(listener.translation(), at)),
             );
-            let felt_from = player
-                .single()
-                .map_or(listener.translation(), |player| player.translation);
-            let felt = (1.0 - felt_from.distance(at) / COUPLING_FELT).max(0.0) * 0.7;
-            if let Some(shake) = shake.as_mut().filter(|_| felt > 0.0) {
-                shake.add(felt);
-                commands.trigger(Rumble::Blast(felt));
-            }
+            jolt.feel(at, 0.7);
+        }
+        for (_, pane) in train::panes(*doors)
+            .filter(|(index, _)| doors.broken & !heard.broken & (1 << index) != 0)
+        {
+            let at = place.to_world(pane.center);
+            // Its shards spread along its length, whichever way that is.
+            let (half, turn) = match pane.size.x < pane.size.z {
+                true => (pane.size.zyx() / 2.0, core::f32::consts::FRAC_PI_2),
+                false => (pane.size / 2.0, 0.0),
+            };
+            effects.shatter(at, half, place.yaw + turn);
+            commands.trigger(
+                PlaySound::new(SoundEffect::GlassBreak)
+                    .at(at)
+                    .with_volume(distance_volume(listener.translation(), at)),
+            );
         }
         for side in Side::BOTH {
             let (was, is) = (heard.side(side), doors.side(side));
@@ -479,6 +522,79 @@ fn hear_doors(
             if volume > 0.0 {
                 commands.trigger(PlaySound::new(effect).at(at).with_volume(volume));
             }
+        }
+    }
+}
+
+/// Shakes the local player, for what jolts the train.
+#[derive(SystemParam)]
+struct Jolt<'w, 's> {
+    player: Query<'w, 's, &'static Transform, LocalPlayer>,
+    shake: Option<ResMut<'w, CameraShake>>,
+    commands: Commands<'w, 's>,
+}
+
+impl Jolt<'_, '_> {
+    /// The less, the further the player is from `at`: `strength` there, out of 1.
+    fn feel(&mut self, at: Vec3, strength: f32) {
+        let (Ok(player), Some(shake)) = (self.player.single(), &mut self.shake) else {
+            return;
+        };
+        let felt = (1.0 - player.translation.distance(at) / COUPLING_FELT).max(0.0) * strength;
+        if felt > 0.0 {
+            shake.add(felt);
+            self.commands.trigger(Rumble::Blast(felt));
+        }
+    }
+}
+
+/// Hides the cars' broken panes.
+fn break_glass(cars: Query<&CarDoors>, mut panes: Query<(&CarPane, &mut Visibility)>) {
+    for (pane, mut visibility) in &mut panes {
+        let broken = (cars.get(pane.car)).is_ok_and(|doors| doors.broken & (1 << pane.index) != 0);
+        visibility.set_if_neq(if broken {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        });
+    }
+}
+
+/// Shows, makes heard and makes felt what the trains hit, as hard as they go.
+fn crash(
+    mut receivers: Query<&mut MessageReceiver<Crash>, With<Client>>,
+    listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
+    mut jolt: Jolt,
+    mut effects: Effects,
+    mut commands: Commands,
+) {
+    for Crash { position, speed } in receivers
+        .iter_mut()
+        .flat_map(|mut r| r.receive().collect::<Vec<_>>())
+    {
+        let strength = (speed / FULL_SPEED).clamp(0.3, 1.0);
+        effects.sparks(position, (60.0 * strength) as usize);
+        // Dust thrown all round, as wide as a car.
+        for eighth in 0..16 {
+            let side =
+                Quat::from_rotation_y(eighth as f32 * core::f32::consts::FRAC_PI_4) * Vec3::X;
+            effects.impact(position + side * (0.4 + 1.1 * strength), -side);
+        }
+        jolt.feel(position, strength);
+        let volume = listener
+            .as_ref()
+            .map_or(0.0, |at| train_volume(at.translation(), position));
+        // A clank lower than two cars coupling, and the thud of its weight.
+        for (effect, pitch) in [
+            (SoundEffect::Coupling, 0.7),
+            (SoundEffect::ImpactMetal, 0.5),
+        ] {
+            commands.trigger(
+                PlaySound::new(effect)
+                    .at(position)
+                    .with_volume(volume * (0.5 + strength))
+                    .with_speed(pitch),
+            );
         }
     }
 }

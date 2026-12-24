@@ -8,6 +8,8 @@
 //! player carries (see [`crate::inventory::Ammunition`]). Firing, reloading and the rounds they use
 //! are predicted like the rest: both sides run this code, from the same inputs.
 //!
+//! Whatever a player holds, or its bare hands, also strikes (see [`blow`]).
+//!
 //! A can of spray paint holds [`paint::CAN`] splats (see [`crate::paint`]), and is never refilled.
 
 use crate::aim::Aim;
@@ -272,6 +274,25 @@ impl ItemKind {
     }
 }
 
+/// What striking with `item`, or with bare hands, does: a club its own blow, anything else one that
+/// hurts more the heavier it is.
+pub fn blow(item: Option<ItemKind>) -> ItemUsage {
+    let definition = item.map(ItemKind::definition);
+    match definition {
+        Some(definition) if definition.usage.style == UseStyle::Swing => definition.usage,
+        _ => ItemUsage {
+            style: UseStyle::Swing,
+            range: 2.0,
+            radius: 0.3,
+            impulse: 90.0,
+            damage: 14.0 + 3.0 * definition.map_or(0.0, |definition| definition.prop.mass),
+            cooldown: 30,
+            repeats: true,
+            magazine: None,
+        },
+    }
+}
+
 /// The last time a player used an item, if it ever did.
 ///
 /// It's enough to enforce cooldowns and to show the use to everyone, and it only changes (and so is
@@ -292,10 +313,11 @@ impl ItemKind {
 )]
 pub struct LastUse(pub Option<ItemUse>);
 
-/// A single use of an item.
+/// A single use of an item, or a blow.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Reflect)]
 pub struct ItemUse {
-    pub item: ItemKind,
+    /// `None` for a blow with bare hands.
+    pub item: Option<ItemKind>,
     pub tick: Tick,
     /// Where the player was aiming.
     pub aim: Aim,
@@ -310,12 +332,22 @@ pub enum UseKind {
     Use,
     /// Started reloading it.
     Reload,
+    /// Struck with it, or with bare hands (see [`blow`]).
+    Strike,
 }
 
 impl ItemUse {
+    /// What it does to what it reaches.
+    pub fn usage(&self) -> ItemUsage {
+        match (self.kind, self.item) {
+            (UseKind::Use | UseKind::Reload, Some(item)) => item.definition().usage,
+            (UseKind::Strike, item) | (_, item @ None) => blow(item),
+        }
+    }
+
     /// How many ticks it lasts: until the item can be used again.
     pub fn duration(&self) -> u32 {
-        let usage = self.item.definition().usage;
+        let usage = self.usage();
         match (self.kind, usage.magazine) {
             (UseKind::Reload, Some(magazine)) => magazine.reload,
             _ => usage.cooldown,
@@ -336,17 +368,18 @@ impl LastUse {
     }
 
     /// Whether `item` can be used on `tick`: the last use is over. A reload doesn't hold up another
-    /// item: putting the gun away abandons it.
-    fn ready(&self, item: ItemKind, tick: Tick) -> bool {
+    /// item, nor a blow: putting the gun away or striking with it abandons it.
+    fn ready(&self, item: Option<ItemKind>, tick: Tick, kind: UseKind) -> bool {
         self.0.is_none_or(|last| {
-            let abandoned = last.kind == UseKind::Reload && last.item != item;
+            let abandoned =
+                last.kind == UseKind::Reload && (last.item != item || kind == UseKind::Strike);
             abandoned || i64::from(tick - last.tick) >= i64::from(last.duration())
         })
     }
 
     /// The use that starts on `tick`, unless the last one is still going on.
-    fn next(&self, item: ItemKind, aim: Aim, tick: Tick, kind: UseKind) -> Option<ItemUse> {
-        self.ready(item, tick).then_some(ItemUse {
+    fn next(&self, item: Option<ItemKind>, aim: Aim, tick: Tick, kind: UseKind) -> Option<ItemUse> {
+        self.ready(item, tick, kind).then_some(ItemUse {
             item,
             tick,
             aim,
@@ -414,25 +447,27 @@ fn use_items(
         let pulled = actions.contains(Actions::USE);
         let released = trigger.released || !pulled;
         let alive = life.is_none_or(Life::is_alive);
-        // Empty hands grab props instead.
-        let carried = inventory.carried(selected.0).filter(|_| alive);
-        let used = carried.and_then(|carried| {
-            let wanted = wanted_use(
-                carried.item,
-                carried.loaded,
-                &inventory,
-                actions,
-                Trigger { released },
-            )?;
-            last_use.next(carried.item, input.0.aim(), now, wanted)
-        });
+        let carried = inventory.carried(selected.0);
+        let item = carried.map(|carried| carried.item);
+        let wanted = if !alive {
+            None
+        } else if actions.contains(Actions::STRIKE) {
+            Some(UseKind::Strike)
+        } else {
+            // Empty hands grab props instead.
+            carried.and_then(|carried| {
+                let trigger = Trigger { released };
+                wanted_use(carried.item, carried.loaded, &inventory, actions, trigger)
+            })
+        };
+        let used = wanted.and_then(|kind| last_use.next(item, input.0.aim(), now, kind));
         // Only accessed mutably when they change: they'd be re-sent otherwise.
         let fired = used.is_some_and(|item_use| item_use.kind == UseKind::Use);
         trigger.set_if_neq(Trigger {
             released: released && !(fired && pulled),
         });
         if let Some(item_use) = used {
-            if fired && item_use.item.capacity() > 0 {
+            if fired && item.is_some_and(|item| item.capacity() > 0) {
                 inventory.fire(selected.0);
             }
             last_use.0 = Some(item_use);
@@ -450,7 +485,7 @@ fn finish_reloads(
         let Some(reload) = last_use.0.filter(|last| last.ends_reload_on(now)) else {
             continue;
         };
-        let in_hand = inventory.get(selected.0) == Some(reload.item);
+        let in_hand = inventory.get(selected.0) == reload.item;
         if in_hand && life.is_none_or(Life::is_alive) {
             inventory.reload(selected.0);
         }
@@ -470,23 +505,23 @@ mod tests {
         let cooldown = ItemKind::Hammer.definition().usage.cooldown;
         let mut last_use = LastUse::default();
         let start = Tick(1_000);
-        let first = last_use.next(ItemKind::Hammer, aim, start, UseKind::Use);
+        let first = last_use.next(Some(ItemKind::Hammer), aim, start, UseKind::Use);
         assert!(first.is_some());
         last_use.0 = first;
         let almost = start + (cooldown as i32 - 1);
         assert_eq!(
-            last_use.next(ItemKind::Hammer, aim, almost, UseKind::Use),
+            last_use.next(Some(ItemKind::Hammer), aim, almost, UseKind::Use),
             None
         );
         // Switching to a faster item doesn't skip the cooldown.
         assert_eq!(
-            last_use.next(ItemKind::Pistol, aim, almost, UseKind::Use),
+            last_use.next(Some(ItemKind::Pistol), aim, almost, UseKind::Use),
             None
         );
         let ready = start + cooldown as i32;
         assert!(
             last_use
-                .next(ItemKind::Pistol, aim, ready, UseKind::Use)
+                .next(Some(ItemKind::Pistol), aim, ready, UseKind::Use)
                 .is_some()
         );
     }
@@ -497,15 +532,17 @@ mod tests {
         let start = Tick(50);
         let reload = ItemKind::Rifle.magazine().unwrap().reload;
         let last_use = LastUse(Some(ItemUse {
-            item: ItemKind::Rifle,
+            item: Some(ItemKind::Rifle),
             tick: start,
             aim,
             kind: UseKind::Reload,
         }));
         let during = start + (reload as i32 - 1);
-        assert!(!last_use.ready(ItemKind::Rifle, during));
-        assert!(last_use.ready(ItemKind::Bat, during));
-        assert!(last_use.ready(ItemKind::Rifle, start + reload as i32));
+        assert!(!last_use.ready(Some(ItemKind::Rifle), during, UseKind::Use));
+        assert!(last_use.ready(Some(ItemKind::Bat), during, UseKind::Use));
+        // Striking with the gun abandons its reload.
+        assert!(last_use.ready(Some(ItemKind::Rifle), during, UseKind::Strike));
+        assert!(last_use.ready(Some(ItemKind::Rifle), start + reload as i32, UseKind::Use));
         assert!(last_use.0.unwrap().ends_reload_on(start + reload as i32));
         assert!(!last_use.0.unwrap().ends_reload_on(during));
     }
@@ -535,9 +572,20 @@ mod tests {
     #[test]
     fn uses_show_at_the_end_of_interpolation() {
         let start = LastUse::default();
-        let end = LastUse(start.next(ItemKind::Bat, Aim::default(), Tick(1), UseKind::Use));
+        let end = LastUse(start.next(Some(ItemKind::Bat), Aim::default(), Tick(1), UseKind::Use));
         assert_eq!(LastUse::interpolate(start, end, 0.99), start);
         assert_eq!(LastUse::interpolate(start, end, 1.0), end);
+    }
+
+    #[test]
+    fn everything_strikes_and_clubs_strike_as_they_are_used() {
+        let hands = blow(None);
+        for item in ItemKind::ALL {
+            let (usage, blow) = (item.definition().usage, blow(Some(item)));
+            assert_eq!(blow.style, UseStyle::Swing);
+            assert!(blow.damage > hands.damage && blow.magazine.is_none());
+            assert_eq!(blow == usage, usage.style == UseStyle::Swing, "{item:?}");
+        }
     }
 
     fn armed() -> Trigger {
@@ -648,5 +696,10 @@ mod tests {
         assert_eq!(loaded(&app), (PISTOL_CAPACITY - 4, 30));
         run(&mut app, player, Actions::NONE, 1);
         assert_eq!(loaded(&app), (PISTOL_CAPACITY, 26));
+        // Striking with it, trigger pulled or not, fires nothing.
+        run(&mut app, player, Actions::STRIKE | Actions::USE, 20);
+        assert_eq!(loaded(&app), (PISTOL_CAPACITY, 26));
+        let last = app.world().get::<LastUse>(player).unwrap().0.unwrap();
+        assert_eq!(last.kind, UseKind::Strike);
     }
 }

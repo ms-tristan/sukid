@@ -1,5 +1,5 @@
 //! The horde: a train standing for long draws a wave of zombies, which players are warned of, and
-//! which comes down the tunnel and up onto the platform to them.
+//! which comes from the surface, down the station's stairs to them.
 
 use bevy::prelude::*;
 use core::time::Duration;
@@ -22,7 +22,7 @@ fn told(harness: &mut Harness, client: usize) -> Option<Horde> {
 }
 
 #[test]
-fn a_train_that_stays_draws_a_wave_up_onto_its_platform() {
+fn a_train_that_stays_draws_a_wave_down_to_its_platform() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../shared/maps/outpost.ron");
     let pack = MapPack::load(&path).expect("the outpost opens");
     let one = Population::none().with(NpcKind::Zombie, 1);
@@ -31,12 +31,10 @@ fn a_train_that_stays_draws_a_wave_up_onto_its_platform() {
     harness.run_until("A to be told of a quiet horde", |h| {
         told(h, a) == Some(Horde::default())
     });
-    let below = |h: &mut Harness| -> Vec<Vec3> {
+    let zombies = |h: &mut Harness| -> Vec<Vec3> {
         let zombies = h.creatures(Some(a), NpcKind::Zombie);
-        let zombies = zombies.into_iter().map(|(_, at)| at);
-        zombies.filter(|&at| h.arena().is_underground(at)).collect()
+        zombies.into_iter().map(|(_, at)| at).collect()
     };
-    assert_eq!(below(&mut harness), []);
 
     // On the platform, five minutes later but for a few seconds.
     let arena = harness.arena();
@@ -50,13 +48,15 @@ fn a_train_that_stays_draws_a_wave_up_onto_its_platform() {
     harness.run_until("A to be warned", |h| {
         told(h, a).is_some_and(|horde| horde.coming && horde.dread > 5)
     });
-    assert_eq!(below(&mut harness), []);
+    assert_eq!(zombies(&mut harness).len(), 1);
     late(&mut harness, 299.5);
-    harness.run_until("A to see the wave", |h| below(h).len() == 2);
-    let far = below(&mut harness);
+    harness.run_until("A to see the wave", |h| zombies(h).len() == 5);
+    let appeared = zombies(&mut harness);
     assert!(
-        far.iter().all(|at| at.distance(platform) > 30.0),
-        "{far:?} near {platform}"
+        appeared
+            .iter()
+            .all(|&at| !harness.arena().is_underground(at)),
+        "in the station: {appeared:?}"
     );
     harness.run_until_within(Duration::from_secs(60), "the wave to strike A", |h| {
         let (player, _) = h.server_player(peer).unwrap();

@@ -6,6 +6,7 @@
 use crate::aim::{Aim, Aiming, Gaze};
 use crate::arena::Arena;
 use crate::doors::{self, Door, DoorSwing};
+use crate::glass;
 use crate::life::Life;
 use crate::obstacles::{self, CONTACT_MARGIN, Obstacle};
 use crate::props::collider_radius;
@@ -79,7 +80,12 @@ impl Plugin for PlayerMovementPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             FixedUpdate,
-            (move_players.run_if(resource_exists::<Arena>), update_aiming)
+            (
+                (glass::open_windows, move_players)
+                    .chain()
+                    .run_if(resource_exists::<Arena>),
+                update_aiming,
+            )
                 .in_set(PlayerMovementSystems),
         );
     }
@@ -409,7 +415,7 @@ fn update_aiming(
 ) {
     for (input, mut aiming, gaze, life) in &mut players {
         let actions = input.0.actions();
-        let aims = actions.contains(Actions::AIM) || actions.contains(Actions::USE);
+        let aims = actions.intersects(Actions::AIM | Actions::USE | Actions::STRIKE);
         let alive = life.is_none_or(Life::is_alive);
         let downed = life.is_some_and(|life| life.down().is_some());
         aiming.set_if_neq(Aiming(((aims && alive) || downed).then_some(input.0.aim())));
@@ -629,14 +635,14 @@ fn climbing(input: PlayerInput, state: PlayerState, climb: Climb, dt: f32) -> Pl
     let climb = climb.advanced();
     let (stance, traversal) = if !climb.is_over() {
         (Stance::Standing, Traversal::Climb(climb))
-    } else if input.actions().contains(Actions::CROUCH) {
+    } else if climb.crouching || input.actions().contains(Actions::CROUCH) {
         (Stance::Crouching, Traversal::Free)
     } else {
         (Stance::Standing, Traversal::Free)
     };
     // Up a wall, the body faces it, unless the player aims or uses something.
     let actions = input.actions();
-    let heading = if actions.contains(Actions::USE) || actions.contains(Actions::AIM) {
+    let heading = if actions.intersects(Actions::AIM | Actions::USE | Actions::STRIKE) {
         input.aim().heading()
     } else {
         turn(state.heading, climb.direction(), dt)

@@ -214,7 +214,7 @@ fn update(
             let magazine = gun.item.magazine()?;
             let reloading = last_use
                 .0
-                .filter(|last| last.kind == UseKind::Reload && last.item == gun.item)
+                .filter(|last| last.kind == UseKind::Reload && last.item == Some(gun.item))
                 .map(|reload| {
                     let elapsed = (timeline.tick() - reload.tick) as f32;
                     elapsed / reload.duration() as f32

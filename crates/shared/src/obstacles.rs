@@ -14,6 +14,9 @@ use std::sync::LazyLock;
 pub const CONTACT_MARGIN: f32 = 0.01;
 /// Players can stand on surfaces whose normal goes up at least this much (45°).
 pub const MIN_STANDABLE_NORMAL: f32 = 0.7;
+/// How much wall a shot goes through, in meters, along its way: a car's side, a partition, not a
+/// building's wall.
+pub const PIERCED: f32 = 0.2;
 /// How far a player can be pushed out of obstacles in a tick, in meters. It's more than players
 /// move, so they never enter obstacles, but an obstacle landing on one doesn't teleport it.
 const MAX_PUSH: f32 = 0.2;

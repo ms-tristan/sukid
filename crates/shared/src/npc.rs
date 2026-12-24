@@ -109,7 +109,7 @@ impl NpcKind {
                 health: 80.0,
                 variants: 3,
                 pettable: false,
-                population: 4,
+                population: 30,
             },
         }
     }

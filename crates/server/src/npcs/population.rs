@@ -3,6 +3,7 @@
 //! hand stand where it says when the server starts, besides the population: nothing replaces them.
 
 use super::locomotion::free_ground;
+use super::zombie::Zombie;
 use super::{Brains, NpcSpawn};
 use crate::settings::ServerSettings;
 use bevy::prelude::*;
@@ -20,7 +21,7 @@ use sukid_shared::protocol::{Heading, PlayerId, Position};
 /// How often the census is taken, in ticks (half a second).
 const CENSUS_EVERY: u32 = TICK_RATE_HZ as u32 / 2;
 /// A creature that died is replaced after this long, in seconds.
-const REPLACEMENT_DELAY: f32 = 30.0;
+const REPLACEMENT_DELAY: f32 = 15.0;
 /// New creatures appear this far from every player, at least, if a place can be found, in meters.
 pub(super) const OUT_OF_SIGHT: f32 = 30.0;
 /// How many places are tried for each new creature.
@@ -35,20 +36,34 @@ pub(super) fn plugin(app: &mut App) {
     app.add_systems(FixedUpdate, (take_census, call_packs, despawn_the_dead));
 }
 
-/// `count` zombies to come from around a place, besides the population: nothing replaces them.
+/// `count` zombies to come from around a place for the players, wherever they are, besides the
+/// population: nothing replaces them.
 #[derive(Message, Clone, Copy, Debug)]
 pub(crate) struct Pack {
     pub around: Vec3,
     pub count: usize,
+    /// Whether they are the horde's, which the train loses (see [`super::horde`]).
+    pub horde: bool,
 }
 
 /// How near its place a pack appears, and how far, in meters.
 const PACK_RING: (f32, f32) = (OUT_OF_SIGHT, OUT_OF_SIGHT + 20.0);
 
-/// A creature that isn't of the population, which doesn't count it: placed by the map, a pack's or the
-/// horde's.
+/// Somewhere a pack called `around` a place appears, on a `side` of it.
+fn ring(around: Vec3, side: f32, rng: &mut Rng) -> Vec3 {
+    // Wider and wider around that side, for one where nobody can stand.
+    let angle = side + rng.range(-1.0, 1.0) * rng.range(0.3, PI);
+    let away = rng.range(PACK_RING.0, PACK_RING.1);
+    around + Quat::from_rotation_y(angle) * Vec3::X * away
+}
+
+/// A creature that isn't of the population, which doesn't count it: placed by the map or a pack's.
 #[derive(Component)]
 pub(super) struct Placed;
+
+/// A zombie of the horde.
+#[derive(Component)]
+pub(super) struct OfTheHorde;
 
 /// Spawns the packs called, all from about the same side, on the surface: none on a server without
 /// zombies.
@@ -68,12 +83,8 @@ fn call_packs(
         for _ in 0..pack.count {
             let feet = place(
                 &arena,
-                |_, rng| {
-                    // Wider and wider around that side, for one where nobody can stand.
-                    let angle = side + rng.range(-1.0, 1.0) * rng.range(0.3, PI);
-                    let away = rng.range(PACK_RING.0, PACK_RING.1);
-                    pack.around + Quat::from_rotation_y(angle) * Vec3::X * away
-                },
+                |_, rng| ring(pack.around, side, rng),
+                Some(pack.around),
                 &players,
                 &mut rng,
             );
@@ -91,7 +102,11 @@ fn call_packs(
                 seed: rand::random(),
             };
             if let Some(entity) = spawn.spawn(&brains, &mut commands) {
-                commands.entity(entity).insert(Placed);
+                let mut zombie = commands.entity(entity);
+                zombie.insert((Placed, Zombie::hunter()));
+                if pack.horde {
+                    zombie.insert(OfTheHorde);
+                }
             }
         }
     }
@@ -236,7 +251,13 @@ fn take_census(
             continue;
         };
         for _ in 0..missing {
-            let Some(feet) = place(&arena, brain.habitat, &players, &mut rng) else {
+            let Some(feet) = place(
+                &arena,
+                |arena, rng| home(arena, brain.habitat, rng),
+                None,
+                &players,
+                &mut rng,
+            ) else {
                 continue;
             };
             let variants = kind.definition().variants.max(1);
@@ -256,10 +277,11 @@ fn take_census(
     census.taken = true;
 }
 
-/// A free place in the creature's habitat, as far from players as possible.
+/// A free place among those `somewhere` picks, as far from players as possible.
 fn place(
     arena: &Arena,
-    habitat: impl Fn(&Arena, &mut Rng) -> Vec3,
+    somewhere: impl Fn(&Arena, &mut Rng) -> Vec3,
+    called_to: Option<Vec3>,
     players: &Query<&Position, With<PlayerId>>,
     rng: &mut Rng,
 ) -> Option<Vec3> {
@@ -271,7 +293,7 @@ fn place(
     };
     let mut best: Option<(Vec3, f32)> = None;
     for _ in 0..TRIES {
-        let Some(feet) = candidate(arena, &habitat, rng) else {
+        let Some(feet) = candidate(arena, &somewhere, called_to, rng) else {
             continue;
         };
         let distance = nearest_player(feet);
@@ -285,28 +307,48 @@ fn place(
     best.map(|(feet, _)| feet)
 }
 
-/// A place in the creature's habitat where it could appear, if this try found one.
-fn candidate(
-    arena: &Arena,
-    habitat: impl Fn(&Arena, &mut Rng) -> Vec3,
-    rng: &mut Rng,
-) -> Option<Vec3> {
-    // A habitat laid out for the town square may be off another map: anywhere in it then.
-    let mut point = habitat(arena, rng).xz();
-    let half = arena.half_extent();
-    if !point.abs().cmplt(half).all() {
+/// Somewhere a kind of creature lives. Its habitat, laid out for the town square, may be off another
+/// map: anywhere in it then. Over a network, in one of its towns: nothing lives in the snow between.
+fn home(arena: &Arena, habitat: impl Fn(&Arena, &mut Rng) -> Vec3, rng: &mut Rng) -> Vec3 {
+    let within = |half: Vec2, rng: &mut Rng| {
         let inside = half * 0.95;
-        point = Vec2::new(
+        Vec2::new(
             rng.range(-inside.x, inside.x),
             rng.range(-inside.y, inside.y),
-        );
+        )
+    };
+    if let towns @ [_, ..] = arena.towns() {
+        let town = &towns[rng.pick(towns.len())];
+        let point = town.world(within(town.terrain.half_size(), rng));
+        return Vec3::new(point.x, 0.0, point.y);
+    }
+    let point = habitat(arena, rng);
+    let half = arena.half_extent();
+    if point.xz().abs().cmplt(half).all() {
+        return point;
+    }
+    let point = within(half, rng);
+    Vec3::new(point.x, 0.0, point.y)
+}
+
+/// A place `somewhere` picks where a creature could appear, if this try found one.
+fn candidate(
+    arena: &Arena,
+    somewhere: impl Fn(&Arena, &mut Rng) -> Vec3,
+    called_to: Option<Vec3>,
+    rng: &mut Rng,
+) -> Option<Vec3> {
+    let point = somewhere(arena, rng).xz();
+    if !point.abs().cmplt(arena.half_extent()).all() {
+        return None;
     }
     let feet = free_ground(arena, point)?;
     // Creatures come from the open, not from inside a building, nor from behind the map's
-    // invisible walls: they would never come out.
-    let mut spawns = arena.spawn_points().peekable();
-    let behind_the_walls =
-        spawns.peek().is_some() && spawns.all(|spawn| arena.crosses_a_clip(feet.xz(), spawn.xz()));
+    // invisible walls, as seen from where players appear or from the place itself they are called
+    // to: they would never come out.
+    let mut reached = arena.spawn_points().chain(called_to).peekable();
+    let behind_the_walls = reached.peek().is_some()
+        && reached.all(|place| arena.crosses_a_clip(feet.xz(), place.xz()));
     (arena.is_open_sky(feet) && !behind_the_walls).then_some(feet)
 }
 
@@ -331,6 +373,7 @@ mod tests {
     use super::super::{Behavior, cat::Cat, pigeon::Pigeon, zombie::Zombie};
     use super::*;
     use sukid_shared::pack::MapPack;
+    use sukid_shared::train::rail;
 
     /// Kedrovy's mountain is past invisible walls, east of x = 53 (as designed, built bigger) but
     /// for the road's cut: a creature appearing on it would never come down.
@@ -344,7 +387,12 @@ mod tests {
         let mut found = 0;
         for habitat in habitats {
             for _ in 0..400 {
-                let Some(feet) = candidate(&arena, habitat, &mut rng) else {
+                let Some(feet) = candidate(
+                    &arena,
+                    |arena, rng| home(arena, habitat, rng),
+                    None,
+                    &mut rng,
+                ) else {
                     continue;
                 };
                 found += 1;
@@ -356,6 +404,44 @@ mod tests {
             }
         }
         assert!(found > 300, "only {found} places found");
+    }
+
+    #[test]
+    fn over_a_network_creatures_live_in_its_towns() {
+        use sukid_shared::city::tunnel::network::generate_under;
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../shared/maps/kedrovy.sukmap");
+        let town = MapPack::load(path.as_ref()).unwrap();
+        let arena = Arena::new(&generate_under(3, &Default::default(), &[town]).1.map);
+        let mut rng = Rng::new(7);
+        let found: Vec<Vec3> = (0..400)
+            .filter_map(|_| {
+                candidate(
+                    &arena,
+                    |arena, rng| home(arena, Zombie::habitat, rng),
+                    None,
+                    &mut rng,
+                )
+            })
+            .collect();
+        assert!(found.len() > 50, "only {} places found", found.len());
+        assert!(found.iter().all(|&feet| arena.is_in_a_town(feet)));
+        // A pack appears around where it is called, at every station's way out, in a town or not.
+        let rails = arena.rails();
+        let exits: Vec<Vec3> = (arena.stops().iter())
+            .filter_map(|&stop| arena.exit_near(rail::point(rails, stop), 80.0))
+            .collect();
+        assert!(exits.iter().any(|&exit| arena.is_in_a_town(exit)));
+        assert!(exits.iter().any(|&exit| !arena.is_in_a_town(exit)));
+        for exit in exits {
+            let found: Vec<Vec3> = (0..200)
+                .filter_map(|_| {
+                    candidate(&arena, |_, rng| ring(exit, 0.0, rng), Some(exit), &mut rng)
+                })
+                .collect();
+            assert!(found.len() > 20, "only {} around {exit}", found.len());
+            let away = |feet: &Vec3| feet.xz().distance(exit.xz());
+            assert!(found.iter().all(|feet| (29.0..51.0).contains(&away(feet))));
+        }
     }
 
     #[test]

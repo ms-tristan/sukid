@@ -17,6 +17,8 @@ use lightyear::prelude::{LinkConditionerConfig, PeerId};
 use sukid_shared::city::tunnel::{ModuleKind, PLATFORM_HEIGHT};
 use sukid_shared::city::{Element, Module, ParkedTrain};
 use sukid_shared::doors::{Door, DoorSwing, Doorway};
+use sukid_shared::inventory::Inventory;
+use sukid_shared::items::ItemKind;
 use sukid_shared::map::{Map, Placement};
 use sukid_shared::player::MAX_HEALTH;
 use sukid_shared::player::RADIUS;
@@ -30,7 +32,7 @@ use sukid_shared::train::{
     self, Car, CarDoors, CarPlace, Lever, Points, Side, layout, motion, rail,
 };
 
-use crate::harness::Harness;
+use crate::harness::{Harness, slot};
 use lightyear::prelude::LocalTimeline;
 use sukid_client::connection::LeaveServer;
 use sukid_shared::life::{Death, DeathCause, Life, RESPAWN_DELAY};
@@ -1125,5 +1127,128 @@ fn a_train_goes_the_way_a_player_sets_the_switch_and_pushes_it_over_coming_back(
     });
     harness.run_until_within(Duration::from_secs(20), "the train to come back", |h| {
         place_of(h, Some(a), car).unwrap().position.x < switch.at.x - 11.0
+    });
+}
+
+#[test]
+fn a_shot_breaks_a_cars_windows_and_goes_through() {
+    let (mut harness, a, peer_a, car, _) = car_at_the_back_of_the_station();
+    let place = place_of(&mut harness, None, car).unwrap();
+    // From the platform, through a window of the near side and one of the far side.
+    let pane = (layout().panes.iter())
+        .filter(|pane| pane.center.z > 0.0)
+        .max_by(|a, b| a.center.x.total_cmp(&b.center.x))
+        .unwrap();
+    let outside = place.to_world(pane.center + Vec3::Z * 2.0);
+    harness.teleport(a, peer_a, outside.with_y(PLATFORM_HEIGHT + 0.2));
+    let mut inventory = Inventory::default();
+    inventory.insert(ItemKind::Pistol, slot(0));
+    harness.equip(a, peer_a, inventory);
+    let input = harness.aiming_at(a, peer_a, place.to_world(pane.center));
+    harness.press(a, input, Actions::USE);
+    harness.run_until("everyone to see both windows broken", |h| {
+        [None, Some(a)].into_iter().all(|world| {
+            doors_of(h, world, car).is_some_and(|doors| doors.broken.count_ones() == 2)
+        })
+    });
+    // By which A climbs in.
+    harness.set_input_with_actions(a, Vec2::NEG_Y, Actions::JUMP);
+    harness.run_until("A to be in the car", |h| {
+        frame(h, Some(a), peer_a).is_some_and(|frame| frame.car == Some(car))
+    });
+}
+
+/// Sets the engine on `car` and runs it back, towards the near end of the track.
+fn back_up(harness: &mut Harness, car: Car) {
+    use avian3d::prelude::Position as BodyPosition;
+    let place = place_of(harness, None, car).unwrap();
+    let (entity, ..) = engine(harness, None).unwrap();
+    let front = place.to_world(Vec3::X).x - place.position.x;
+    let back = Lever(if front > 0.0 { -2 } else { 2 });
+    let seat = place.to_world(train::engine_seat().unwrap());
+    let world = harness.server.world_mut();
+    world.entity_mut(entity).insert(BodyPosition(seat));
+    harness.run_until("the engine to be on its mount", |h| {
+        engine(h, None).is_some_and(|(_, at, _)| at.distance(seat) < 0.02)
+    });
+    harness.server.world_mut().entity_mut(entity).insert(back);
+    harness.run_until("the train to run", |h| {
+        place_of(h, None, car).is_some_and(|now| now.speed.abs() > 2.5)
+    });
+}
+
+#[test]
+fn a_train_runs_over_a_zombie_and_stops_dead_at_the_end_of_the_track_as_everyone_is_told() {
+    use sukid_shared::npc::NpcKind;
+    let mut map = line();
+    map.creatures.push(sukid_shared::map::Creature {
+        kind: NpcKind::Zombie,
+        pose: Pose::at(Vec3::new(40.0, 0.0, 0.0)),
+    });
+    map.props = vec![Placement::new(
+        PropKind::Crate,
+        Vec3::new(12.0, 0.8, 0.0),
+        0.0,
+    )];
+    let mut harness = Harness::with_map(map);
+    let (a, _) = harness.join();
+    let car = Car { train: 0, index: 0 };
+    harness.run_until("A to see the train, the engine and the zombie", |h| {
+        place_of(h, Some(a), car).is_some()
+            && engine(h, Some(a)).is_some()
+            && h.creatures(Some(a), NpcKind::Zombie).len() == 1
+    });
+    back_up(&mut harness, car);
+    let now = place_of(&mut harness, None, car).unwrap().position;
+    let (zombie, _) = harness.creatures(None, NpcKind::Zombie)[0];
+    let track = Vec3::new(now.x - 12.0, now.y, now.z);
+    harness
+        .server
+        .world_mut()
+        .get_mut::<Position>(zombie)
+        .unwrap()
+        .0 = track;
+    harness.run_until(
+        "A to be told of the zombie run over, and see it dead",
+        |h| {
+            (h.crashes(a).iter()).any(|crash| crash.position.distance(track) < 2.0)
+                && (h.creature::<Life>(Some(a), NpcKind::Zombie))
+                    .is_none_or(|life| !life.is_alive())
+        },
+    );
+    // Then a crate, which it throws ahead; then the end, dead.
+    let hit = |h: &Harness, x: core::ops::Range<f32>| {
+        let mut crashes = h.crashes(a).iter();
+        crashes.any(|crash| x.contains(&crash.position.x) && crash.speed > 2.0)
+    };
+    harness.run_until("A to be told of the crate", |h| hit(h, 5.0..16.0));
+    harness.run_until("A to be told the train hit the end", |h| hit(h, -1.0..1.0));
+    // Its engine still pulling, it doesn't hit it again.
+    let told = harness.crashes(a).len();
+    harness.run_for(Duration::from_secs(1));
+    assert_eq!(harness.crashes(a).len(), told);
+}
+
+#[test]
+fn a_running_train_throws_and_hurts_the_player_it_hits() {
+    use sukid_shared::protocol::Momentum;
+    let mut harness = Harness::with_map(line());
+    let (a, peer_a) = harness.join();
+    let car = Car { train: 0, index: 0 };
+    harness.run_until("A to see the train and the engine", |h| {
+        place_of(h, Some(a), car).is_some() && engine(h, Some(a)).is_some()
+    });
+    back_up(&mut harness, car);
+    let now = place_of(&mut harness, None, car).unwrap().position;
+    let track = Vec3::new(now.x - 13.0, now.y, now.z);
+    harness.teleport(a, peer_a, track);
+    harness.run_until("A to be hurt, thrown and told of it", |h| {
+        let thrown = h.player::<Momentum>(Some(a), peer_a);
+        h.client_health(a, peer_a)
+            .is_some_and(|health| health < MAX_HEALTH)
+            && thrown.is_some_and(|thrown| thrown.velocity.x < -2.5)
+            && h.crashes(a)
+                .iter()
+                .any(|crash| crash.position.distance(track) < 2.0)
     });
 }

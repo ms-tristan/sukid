@@ -31,9 +31,11 @@ use avian3d::prelude::{
 };
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use lightyear::prelude::server::ClientOf;
 use lightyear::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::car;
+use sukid_shared::explosions::EventChannel;
 use sukid_shared::life::Life;
 use sukid_shared::names::PlayerName;
 use sukid_shared::obstacles;
@@ -45,7 +47,9 @@ use sukid_shared::protocol::{
 };
 use sukid_shared::train::motion::{self, Run};
 use sukid_shared::train::rail::{self, RailPlace, Track};
-use sukid_shared::train::{self, Car, CarDoors, CarPlace, Lever, Points, SHUT, Side, layout};
+use sukid_shared::train::{
+    self, Car, CarDoors, CarPlace, Crash, Lever, Points, SHUT, Side, layout,
+};
 
 /// The track as its switches are set, which trains follow: the arena's has them all straight on.
 #[derive(Resource, Default, Deref, DerefMut)]
@@ -157,11 +161,18 @@ const OVERRUN: f32 = 2.0;
 const SEATED: f32 = 0.01;
 /// Below this speed, in meters per second, a car stands still: who sleeps in it wakes.
 const STILL: f32 = 0.05;
+/// Slower than this, a train stopped by something only touches it, in meters per second.
+const CRASH: f32 = 0.5;
+/// How fast a train rams what is on the track, in meters per second: faster than pushed by hand.
+const FAST: f32 = 2.0;
+/// How near its end what it rams is, in meters: more than a body's radius and a tick's way.
+const BUMPER: f32 = 0.7;
 /// How many trains a block holds at most: one per player.
 const MAX_TRAINS: usize = 4;
 
 pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<Line>();
+    app.add_message::<Crash>();
     app.add_systems(
         PreUpdate,
         park_trains.run_if(resource_exists_and_changed::<Arena>),
@@ -175,13 +186,13 @@ pub(crate) fn plugin(app: &mut App) {
         (
             (
                 drop_riders,
-                (run_trains, open_gangways, seat_engines, get_up)
+                (run_trains, ram_props, open_gangways, seat_engines, get_up)
                     .chain()
                     .run_if(resource_exists::<Arena>),
             )
                 .before(PlayerMovementSystems),
             slide_doors.after(PlayerMovementSystems),
-            show_points.after(PlayerActionSystems),
+            (show_points, tell_crashes).after(PlayerActionSystems),
         ),
     );
 }
@@ -640,6 +651,55 @@ fn drop_riders(cars: Query<&Car>, mut riders: Query<(&Position, &mut FramePositi
     }
 }
 
+/// How fast a train that ran as `before` hit something, if it did: another train or the end of the
+/// track stop it where it was, when it eases or brakes to a stop anywhere else.
+fn struck(before: Run, after: Run) -> Option<f32> {
+    let dead = after.speed == 0.0 && after.middle == before.middle;
+    Some(before.speed.abs()).filter(|&speed| dead && speed > CRASH)
+}
+
+/// Whether what stands `at` a place is on the track right ahead of a car running fast.
+pub(crate) fn rams(place: &CarPlace, at: Vec3) -> bool {
+    let local = place.to_local(at);
+    let ahead = local.x * place.speed.signum() - car::LENGTH / 2.0;
+    place.speed.abs() > FAST
+        && (0.0..BUMPER).contains(&ahead)
+        && local.z.abs() < car::WIDTH / 2.0
+        && (-1.0..car::FLOOR - 0.1).contains(&local.y)
+}
+
+/// The props on the track that a train runs into: the physics throws them. Once pushed, they go as
+/// fast as it.
+fn ram_props(
+    cars: Query<&CarPlace>,
+    props: Query<(&BodyPosition, &LinearVelocity), With<PropKind>>,
+    mut crashes: MessageWriter<Crash>,
+) {
+    for place in cars.iter().filter(|place| place.speed.abs() > FAST) {
+        let along = place.rotation() * Vec3::X * place.speed.signum();
+        for (at, velocity) in &props {
+            if rams(place, at.0) && velocity.dot(along) < place.speed.abs() / 2.0 {
+                crashes.write(Crash {
+                    position: at.0,
+                    speed: place.speed.abs(),
+                });
+            }
+        }
+    }
+}
+
+/// Tells every client what the trains hit.
+fn tell_crashes(
+    mut crashes: MessageReader<Crash>,
+    mut senders: Query<&mut MessageSender<Crash>, (With<ClientOf>, With<Connected>)>,
+) {
+    for crash in crashes.read() {
+        for mut sender in &mut senders {
+            sender.send::<EventChannel>(*crash);
+        }
+    }
+}
+
 /// What a player using a car's doors on `side` does to them: opens them if they're shut, shuts
 /// them otherwise, standing or on the move.
 pub(crate) fn use_car_doors(doors: CarDoors, targets: &mut DoorTargets, side: Side) {
@@ -675,6 +735,7 @@ fn run_trains(
     holders: Holders,
     riders: Query<(&PlayerId, &FramePosition, &HorizontalVelocity)>,
     engines: Query<(&PropKind, &Position, Option<&Lever>), Without<Grabbed>>,
+    mut crashes: MessageWriter<Crash>,
     mut commands: Commands,
 ) {
     let dt = time.delta_secs();
@@ -753,6 +814,19 @@ fn run_trains(
             .map(|(car, place)| (car.train, place));
         let met = bumps(&ahead, run.speed, others);
         let run = if met.is_some() { still } else { run };
+        // One arriving couples.
+        if let Some(struck) = struck(block.run, run).filter(|_| block.arriving.is_none()) {
+            let end = usize::from(block.run.speed > 0.0);
+            let car = if end == 1 {
+                ahead.first()
+            } else {
+                ahead.last()
+            };
+            crashes.write_batch(car.map(|car| Crash {
+                position: car.to_world(layout().couplers[end]),
+                speed: struck,
+            }));
+        }
         if let Some(left) = block.arriving {
             let left = left - (run.speed * dt).abs();
             block.arriving = Some(left);
@@ -1007,6 +1081,41 @@ mod tests {
             offset += (pace - speed) * dt;
         }
         (offset, speed)
+    }
+
+    #[test]
+    fn a_train_hits_the_end_of_the_track_and_not_the_platform_it_eases_onto() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../shared/maps/outpost.ron");
+        let map = sukid_shared::pack::MapPack::load(path.as_ref())
+            .unwrap()
+            .map;
+        let arena = Arena::new(&map);
+        let (rails, stop) = (arena.rails(), arena.stops()[0]);
+        let dt = 1.0 / 64.0;
+        // Let go at a hand's fastest, from anywhere near the middle of the platform.
+        for tenth in -40..40 {
+            let mut run = Run {
+                middle: rail::moved(rails, stop, tenth as f32 / 10.0 + 0.05),
+                speed: motion::PUSH_SPEED,
+            };
+            for _ in 0..64 * 4 {
+                let next = motion::advanced(rails, arena.stops(), 1, run, 0.0, dt);
+                assert_eq!(struck(run, next), None, "{run:?} {next:?}");
+                run = next;
+            }
+        }
+        // Driven on until the track ends: once.
+        let mut run = Run {
+            middle: stop,
+            speed: 0.0,
+        };
+        let mut hits = Vec::new();
+        for _ in 0..64 * 300 {
+            let next = motion::driven(rails, 1, 1, run, motion::FULL_SPEED, dt);
+            hits.extend(struck(run, next));
+            run = next;
+        }
+        assert_eq!(hits.len(), 1, "{hits:?}");
     }
 
     #[test]

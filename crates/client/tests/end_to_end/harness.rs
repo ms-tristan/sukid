@@ -34,6 +34,7 @@ use sukid_shared::protocol::{
 };
 use sukid_shared::ragdoll::{Corpse, Remains};
 use sukid_shared::sky::Sky;
+use sukid_shared::train::Crash;
 use sukid_shared::voice::VoiceFrame;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -191,6 +192,7 @@ impl Harness {
         client.init_resource::<Inbox<VoiceFrame>>();
         client.init_resource::<Inbox<Explosion>>();
         client.init_resource::<Inbox<HitConfirmed>>();
+        client.init_resource::<Inbox<Crash>>();
         client.init_resource::<Inbox<Sky>>();
         client.init_resource::<Inbox<PaintedEyes>>();
         client.add_systems(
@@ -200,6 +202,7 @@ impl Harness {
                 collect::<VoiceFrame>,
                 collect::<Explosion>,
                 collect::<HitConfirmed>,
+                collect::<Crash>,
                 collect::<Sky>,
                 collect::<PaintedEyes>,
             ),
@@ -568,6 +571,11 @@ impl Harness {
             .world()
             .resource::<Inbox<Explosion>>()
             .0
+    }
+
+    /// What the trains hit, as a client was told.
+    pub(crate) fn crashes(&self, client: usize) -> &[Crash] {
+        &self.clients[client].world().resource::<Inbox<Crash>>().0
     }
 
     /// The skies (time of day and weather) the server told a client about.
