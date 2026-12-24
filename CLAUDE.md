@@ -164,6 +164,11 @@ coupled there, so nobody walks out of a train's ends; a player crossing a gangwa
 car at once (`player::move_players`). An engine is a prop (`PropKind::Engine`, one on every
 station's platform): set on a car's mount, the server holds it there (`trains::seat_engines`) and
 it drives the block as its `Lever` says (`motion::driven`); grabbed, it comes off.
+- **Saves outlive the code** (`server/saves.rs`): what lies in a player's own car, its paint and what
+  the player carries aboard, by player name. `Save` holds `PropKind`, `ItemKind`, `AmmoKind` and
+  `Paint` by name: renaming or removing one, or a field, needs a new version in `Versioned`; its test's V1 file never changes. New state of
+  a prop or a car that should last goes in `Save` (`#[serde(default)]`), checked in `Saves::give`:
+  the file isn't trusted. What is saved must leave the world with its player, or it is duplicated.
 - **Players move in their frame.** `FramePosition` (the car ridden and the feet in it, or the world)
   is what the owner predicts and rollbacks compare, and what players are drawn from; `Position`
   stays in the world for every other rule and never triggers a rollback. Anything on the server

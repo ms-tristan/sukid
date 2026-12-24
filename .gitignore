@@ -1,4 +1,6 @@
 /target
+# Players' saves of a server run from here.
+/saves
 # Personal Claude Code settings; the shared ones are .claude/settings.json.
 /.claude/settings.local.json
 

@@ -451,7 +451,7 @@ fn players_wake_in_trains_of_their_own_come_back_in_them_and_take_them_away() {
 
 /// A long straight line: a side platform's station and tunnels on from it, players appearing on its
 /// platform, no train of the map's.
-fn long_line() -> Map {
+pub(crate) fn long_line() -> Map {
     let mut map = Map::empty(Vec2::new(400.0, 40.0));
     let mut module = Module {
         kind: ModuleKind::StationSide,

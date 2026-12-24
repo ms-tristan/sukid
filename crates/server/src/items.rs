@@ -11,6 +11,7 @@ use crate::combat::Heal;
 use crate::doors::{Opening, use_door};
 use crate::players::{JustPressed, Motion, PlayerActionSystems};
 use crate::props::PropSpawn;
+use crate::saves::{Kept, is_carried_away};
 use crate::trains::{DoorTargets, use_car_doors};
 use bevy::math::ops;
 use bevy::prelude::*;
@@ -24,7 +25,7 @@ use sukid_shared::pickups::Supply;
 use sukid_shared::player;
 use sukid_shared::props::{Grabbed, PropCaster, PropKind};
 use sukid_shared::protocol::{
-    Actions, Health, Orientation, PlayerId, PlayerInput, Position, Stance,
+    Actions, FramePosition, Health, Orientation, PlayerId, PlayerInput, Position, Stance,
 };
 use sukid_shared::train::{self, CarDoors, CarPlace, Lever};
 
@@ -45,7 +46,7 @@ const MAX_HIT_SPEED: f32 = 14.0;
 /// The rounds left in a gun (or the paint in a can) lying in the world. One without it is new, and
 /// full.
 #[derive(Component, Clone, Copy, Debug)]
-pub(crate) struct Loaded(u16);
+pub(crate) struct Loaded(pub(crate) u16);
 
 pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
@@ -247,14 +248,16 @@ pub(crate) fn hit_impulse(impulse: f32, mass: f32) -> f32 {
     impulse.min(mass * MAX_HIT_SPEED)
 }
 
-/// Players drop everything they carry when they leave.
+/// Players drop everything they carry when they leave, unless it's saved with them.
 fn drop_items_of_leaving_players(
     trigger: On<Remove<Inventory>>,
     arena: Res<Arena>,
-    players: Query<(&Inventory, &Position)>,
+    players: Query<(&Inventory, &Position, &FramePosition, Has<Kept>)>,
     mut commands: Commands,
 ) {
-    if let Ok((inventory, feet)) = players.get(trigger.entity) {
+    if let Ok((inventory, feet, frame, kept)) = players.get(trigger.entity)
+        && !(kept && is_carried_away(frame))
+    {
         scatter_items(&mut commands, &arena, inventory, feet.0);
     }
 }

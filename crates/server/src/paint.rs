@@ -18,7 +18,7 @@ use sukid_shared::train::CarPlace;
 // shortcut: a bound on what newcomers are sent, not a budget per player; give each sprayer its
 // own if some players fill the world with paint.
 const MAX_ON_THE_WORLD: usize = 4096;
-const MAX_ON_ONE: usize = 512;
+pub(crate) const MAX_ON_ONE: usize = 512;
 /// A splat whose middle is closer than this to one of its colour isn't made, in meters.
 const COVERED: f32 = SPLAT_SIZE * 0.3;
 /// How much a player must face the can to get its paint in the eyes: the cosine of the angle.

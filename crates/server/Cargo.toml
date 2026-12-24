@@ -31,6 +31,8 @@ clap.workspace = true
 # that the server shuts down gracefully when stopped by a process manager or a container runtime.
 ctrlc = { workspace = true, features = ["termination"] }
 rand.workspace = true
+ron.workspace = true
+serde.workspace = true
 thiserror.workspace = true
 
 [lints]

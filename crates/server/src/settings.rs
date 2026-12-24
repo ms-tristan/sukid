@@ -2,6 +2,7 @@ use crate::npcs::Population;
 use bevy::prelude::*;
 use core::net::SocketAddr;
 use lightyear::netcode::{Key, PRIVATE_KEY_BYTES, generate_key};
+use std::path::PathBuf;
 use sukid_shared::map::Map;
 use sukid_shared::pack::Asset;
 #[cfg(test)]
@@ -33,6 +34,8 @@ pub struct ServerSettings {
     pub assets: Vec<Asset>,
     /// How long a day lasts, from one noon to the next, in seconds.
     pub day_seconds: f32,
+    /// The folder players' trains are saved in, `None` to forget them when they leave.
+    pub saves: Option<PathBuf>,
 }
 
 impl ServerSettings {
@@ -112,6 +115,7 @@ mod tests {
             map: Map::empty(Vec2::splat(10.0)),
             assets: Vec::new(),
             day_seconds: DEFAULT_DAY_SECONDS,
+            saves: None,
         };
         assert!(!format!("{settings:?}").contains("171"));
     }
