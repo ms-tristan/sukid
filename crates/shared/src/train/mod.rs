@@ -403,6 +403,21 @@ pub fn on_engine_mount(place: &CarPlace, point: Vec3) -> bool {
         })
 }
 
+/// How far along the line from `origin` along `direction` (a unit vector) the engine mount of the car
+/// at `place` is, up to `range`: what tells who looks at it what goes there.
+pub fn cast_engine_mount(
+    place: &CarPlace,
+    origin: Vec3,
+    direction: Vec3,
+    range: f32,
+) -> Option<f32> {
+    let mount = (layout().mounts.iter()).find(|mount| mount.kind == MountKind::Engine)?;
+    let middle = place.to_world(mount.center + Vec3::Y * mount.size.y / 2.0);
+    Collider::cuboid(mount.size.x, mount.size.y, mount.size.z)
+        .cast_ray(middle, place.rotation(), origin, direction, range, true)
+        .map(|(distance, _)| distance)
+}
+
 /// The collider of a whole car, its leaves as open as `doors` says, in its own frame: what the
 /// physics knows it by (props and bodies bump into it).
 pub fn body(doors: CarDoors) -> Collider {

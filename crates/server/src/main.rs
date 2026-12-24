@@ -6,7 +6,7 @@ use clap::Parser;
 use core::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use sukid_server::{PRIVATE_KEY_ENV, Population, ServerPlugin, ServerSettings};
-use sukid_shared::city::tunnel::network::{NetworkParams, generate};
+use sukid_shared::city::tunnel::network::{NetworkParams, generate_under};
 use sukid_shared::config::{DEFAULT_PORT, DISCOVERY_PORT, TICK_DURATION};
 use sukid_shared::map;
 use sukid_shared::pack::MapPack;
@@ -48,8 +48,7 @@ struct Cli {
     map: Option<PathBuf>,
 
     /// Grow a network of metro tunnels from this seed and run it, the towns over some of its
-    /// stations (those that fit nowhere left out), instead of a map file: the same seed always
-    /// gives the same network.
+    /// stations, instead of a map file: the same seed always gives the same network.
     #[arg(long, env = "SUKID_SEED", conflicts_with = "map")]
     seed: Option<u64>,
 
@@ -86,7 +85,7 @@ fn main() -> AppExit {
     let pack = match (&cli.map, cli.seed) {
         (Some(path), _) => MapPack::load(path),
         (None, Some(seed)) => MapPack::from_bytes(TOWNS[0])
-            .map(|kedrovy| generate(seed, &NetworkParams::default()).map_with(&[kedrovy])),
+            .map(|kedrovy| generate_under(seed, &NetworkParams::default(), &[kedrovy]).1),
         (None, None) => MapPack::from_bytes(map::TOWN_SQUARE.as_bytes()),
     };
     let MapPack { map, assets } = match pack {

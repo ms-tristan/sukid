@@ -174,7 +174,7 @@
         Part(at: (53.0, 7.4125, 22.0), yaw: 0.0, shape: Box(size: (4.0, 0.6, 0.32), material: concrete, faces: (top: Painted(stone), bottom: Hidden))),
         Part(at: (53.0, 7.5813, 22.32), yaw: 0.0, shape: Box(size: (4.0, 0.6, 0.32), material: concrete, faces: (top: Painted(stone), bottom: Hidden))),
         Part(at: (53.0, 7.75, 22.64), yaw: 0.0, shape: Box(size: (4.0, 0.6, 0.32), material: concrete, faces: (top: Painted(stone), bottom: Hidden))),
-        Part(at: (53.0, 4.525, 16.4), yaw: -1.5708, shape: Slope(size: (12.8, 0.3, 4.0), rise: 6.75)),
+        Part(at: (53.0, 4.485, 16.4), yaw: -1.5708, shape: Slope(size: (12.8, 0.3, 4.0), rise: 6.67)),
         Part(at: (50.85, 3.95, 12.85), yaw: 0.0, shape: Box(size: (0.3, 7.9, 8.7), material: tile_white, solid: true)),
         Part(at: (55.15, 3.95, 12.85), yaw: 0.0, shape: Box(size: (0.3, 7.9, 8.7), material: tile_white, solid: true)),
         Part(at: (53.0, 5.8984, 13.6), yaw: -1.5708, shape: Box(size: (8.1398, 0.2, 4.6), material: tile_white, tilt: (0.0, 0.4853))),

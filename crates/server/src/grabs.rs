@@ -37,6 +37,10 @@ const FOLLOW_RATE: f32 = 10.0;
 const MAX_FOLLOW_SPEED: f32 = 9.0;
 /// How long props take to reach that speed, if the player is strong enough, in seconds.
 const RESPONSE_TIME: f32 = 0.06;
+/// The share of its weight a player heaves up of a prop too heavy to be lifted, and the most it can,
+/// in newtons: enough to raise the end it holds over a curb, never the whole.
+const HEAVED: f32 = 0.55;
+const MAX_HEAVE: f32 = 1.5 * STRENGTH;
 /// How long held props keep swinging about the point they're held by, in seconds.
 const SPIN_TIME: f32 = 0.5;
 
@@ -227,11 +231,15 @@ fn pull_force(mass: f32, moved: Mat3, offset: Vec3, velocity: Vec3) -> Vec3 {
     let mut force = moved * acceleration;
     if weight < STRENGTH {
         force.y += weight;
-    } else {
-        // Too heavy to be lifted: put all the strength in dragging it.
-        force.y = 0.0;
+        return force.clamp_length_max(STRENGTH);
     }
-    force.clamp_length_max(STRENGTH)
+    // Too heavy to be lifted: dragged with all its strength, and heaved up by the end it holds if it
+    // aims higher.
+    let heave = match offset.y > 0.0 {
+        true => force.y.clamp(0.0, (HEAVED * weight).min(MAX_HEAVE)),
+        false => 0.0,
+    };
+    force.with_y(0.0).clamp_length_max(STRENGTH) + Vec3::Y * heave
 }
 
 #[cfg(test)]
@@ -263,13 +271,14 @@ mod tests {
     #[test]
     fn strength_is_limited() {
         for mass in [1.0, 20.0, 49.0, 90.0, 400.0] {
-            let force = pull_force(
-                mass,
-                Mat3::IDENTITY * mass,
-                Vec3::new(50.0, -20.0, 3.0),
-                Vec3::X * -30.0,
-            );
-            assert!(force.length() <= STRENGTH * 1.001, "{mass} kg: {force}");
+            let pull = |up: f32| {
+                let offset = Vec3::new(50.0, up, 3.0);
+                pull_force(mass, Mat3::IDENTITY * mass, offset, Vec3::X * -30.0)
+            };
+            assert!(pull(-20.0).length() <= STRENGTH * 1.001, "{mass} kg");
+            let heaved = pull(20.0);
+            assert!(heaved.xz().length() <= STRENGTH * 1.001, "{mass} kg");
+            assert!(heaved.y <= MAX_HEAVE, "{mass} kg");
         }
     }
 
@@ -292,11 +301,18 @@ mod tests {
         let force = pull_force(
             90.0,
             Mat3::IDENTITY * 90.0,
-            Vec3::new(1.0, 2.0, 0.0),
+            Vec3::new(1.0, 0.0, 0.0),
             Vec3::ZERO,
         );
         assert_eq!(force.y, 0.0);
         assert!((force.x - STRENGTH).abs() < 1.0);
+        // Aimed up, more than half its weight: the end held comes up, not the whole.
+        let heave = |mass: f32| {
+            let up = Vec3::new(1.0, 2.0, 0.0);
+            pull_force(mass, Mat3::IDENTITY * mass, up, Vec3::ZERO).y / (mass * GRAVITY)
+        };
+        assert!(heave(90.0) > 0.5 && heave(90.0) < 1.0);
+        assert!(heave(400.0) < 0.5);
     }
 
     #[test]

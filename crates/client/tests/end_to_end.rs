@@ -18,6 +18,8 @@ mod doors;
 mod downed;
 #[path = "end_to_end/items.rs"]
 mod items;
+#[path = "end_to_end/mission.rs"]
+mod mission;
 #[path = "end_to_end/movement.rs"]
 mod movement;
 #[path = "end_to_end/network.rs"]
