@@ -72,7 +72,7 @@ impl Stretch {
 
     /// The radius of its circle, signed as its bend: `None` when straight.
     pub fn radius(&self) -> Option<f32> {
-        (!self.is_straight()).then(|| self.length / self.bend)
+        (!self.is_straight()).then_some(self.length / self.bend)
     }
 
     /// How many straight pieces it is cut into to draw and collide, each turning by `max_turn`
