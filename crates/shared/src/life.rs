@@ -1,5 +1,9 @@
 //! Whether players and creatures are alive, how they die, and how much what happens to them hurts.
 //!
+//! A player whose health runs out while another still stands is only downed: a ragdoll that keeps
+//! what it carries and can talk and look around, for a teammate to carry, and to revive within
+//! [`BLEED_OUT`]. Alone, it dies at once.
+//!
 //! Only the server applies damage and decides deaths: [`Health`](crate::protocol::Health) and
 //! [`Life`] are replicated, never written by a client. The client predicts its own movement and
 //! uses, and must stop both while its player is dead, so [`Life`] reaches it like any other state.
@@ -15,6 +19,13 @@ use serde::{Deserialize, Serialize};
 
 /// How long a dead player waits before it can come back, pressing Jump, in ticks (3 seconds).
 pub const RESPAWN_DELAY: u32 = 3 * TICK_RATE_HZ as u32;
+
+/// How long a downed player lasts before it dies for good, in ticks (60 seconds).
+pub const BLEED_OUT: u32 = 60 * TICK_RATE_HZ as u32;
+/// How long a teammate takes to revive it, holding the pick-up button, in ticks (3 seconds).
+pub const REVIVE_TIME: u32 = 3 * TICK_RATE_HZ as u32;
+/// The health it gets up with.
+pub const REVIVED_HEALTH: f32 = 0.4 * MAX_HEALTH;
 
 /// Landing slower than this doesn't hurt, in meters per second: a fall of about 4.7 m. Jumping
 /// down from two stacked crates, or from the top of a 3 m wall, is safe.
@@ -41,7 +52,28 @@ pub const LETHAL_IMPACT_ENERGY: f32 = 4_400.0;
 pub enum Life {
     #[default]
     Alive,
+    /// A player only: neither alive to the rules nor dead for good.
+    Downed(Down),
     Dead(Death),
+}
+
+/// How and when a player went down, and who is reviving it.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Reflect)]
+pub struct Down {
+    pub cause: DeathCause,
+    /// The server tick it dies for good, if nobody revives it before.
+    pub until: Tick,
+    /// The [`Corpse`](crate::ragdoll::Corpse) id of its body.
+    pub corpse: u32,
+    pub revival: Option<Revival>,
+}
+
+/// A teammate reviving a downed player.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Reflect)]
+pub struct Revival {
+    pub by: PeerId,
+    /// The server tick it started.
+    pub since: Tick,
 }
 
 /// How and when a player or a creature died.
@@ -81,8 +113,25 @@ impl Life {
     /// The death, if the player is dead.
     pub fn death(&self) -> Option<&Death> {
         match self {
-            Self::Alive => None,
+            Self::Alive | Self::Downed(_) => None,
             Self::Dead(death) => Some(death),
+        }
+    }
+
+    /// How the player went down, if it's downed.
+    pub fn down(&self) -> Option<&Down> {
+        match self {
+            Self::Downed(down) => Some(down),
+            Self::Alive | Self::Dead(_) => None,
+        }
+    }
+
+    /// The [`Corpse`](crate::ragdoll::Corpse) id of the body that stands for it, dead or downed.
+    pub fn corpse(&self) -> Option<u32> {
+        match self {
+            Self::Alive => None,
+            Self::Downed(down) => Some(down.corpse),
+            Self::Dead(death) => Some(death.corpse),
         }
     }
 
@@ -90,6 +139,20 @@ impl Life {
     /// them, in step with the interpolated position (a respawn moves the player across the map).
     pub(crate) fn interpolate(start: Self, end: Self, t: f32) -> Self {
         if t < 1.0 { start } else { end }
+    }
+}
+
+impl Down {
+    /// How long it still lasts at `now`, in ticks, if nobody revives it.
+    pub fn ticks_left(&self, now: Tick) -> i32 {
+        (self.until - now).max(0)
+    }
+}
+
+impl Revival {
+    /// How far it is at `now`, from 0 to 1.
+    pub fn progress(&self, now: Tick) -> f32 {
+        ((now - self.since) as f32 / REVIVE_TIME as f32).clamp(0.0, 1.0)
     }
 }
 
@@ -183,5 +246,27 @@ mod tests {
             death.death().unwrap().respawn_tick(),
             Tick(10 + RESPAWN_DELAY)
         );
+    }
+
+    #[test]
+    fn the_downed_last_a_while_and_are_neither_alive_nor_dead() {
+        let revival = Revival {
+            by: PeerId::Local(1),
+            since: Tick(100),
+        };
+        let down = Down {
+            cause: DeathCause::Fall,
+            until: Tick(500),
+            corpse: 3,
+            revival: Some(revival),
+        };
+        let life = Life::Downed(down);
+        assert!(!life.is_alive() && life.death().is_none());
+        assert_eq!(life.corpse(), Some(3));
+        assert_eq!(down.ticks_left(Tick(10)), 490);
+        assert_eq!(down.ticks_left(Tick(501)), 0);
+        assert_eq!(revival.progress(Tick(90)), 0.0);
+        assert_eq!(revival.progress(Tick(100 + REVIVE_TIME / 2)), 0.5);
+        assert_eq!(revival.progress(Tick(101 + REVIVE_TIME)), 1.0);
     }
 }

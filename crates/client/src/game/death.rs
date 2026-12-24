@@ -1,6 +1,6 @@
 //! Dying, as the local player sees it: the world fades to sepia under a big title saying what
 //! happened, how long the player waits, then which button brings it back; getting hurt flushes
-//! the picture red.
+//! the picture red. Downed, the world fades slowly, with the time left to revive the player.
 //!
 //! The server decides both (see [`sukid_shared::life`]): this only shows the replicated
 //! [`Health`] and [`Life`] of the local player.
@@ -17,17 +17,20 @@ use bevy::math::ops;
 use bevy::prelude::*;
 use lightyear::frame_interpolation::FrameInterpolationSystems;
 use lightyear::prediction::correction::PreviousVisual;
-use lightyear::prelude::LocalTimeline;
+use lightyear::prelude::{LocalTimeline, Tick};
 use sukid_shared::config::TICK_RATE_HZ;
 use sukid_shared::items::ItemKind;
-use sukid_shared::life::{DeathCause, Life};
+use sukid_shared::life::{BLEED_OUT, DeathCause, Down, Life};
+use sukid_shared::names::PlayerName;
 use sukid_shared::npc::NpcKind;
 use sukid_shared::props::PropKind;
-use sukid_shared::protocol::{Heading, Health, Position};
+use sukid_shared::protocol::{Heading, Health, PlayerId, Position};
 
 /// How fast the world fades out when the player dies, and back when it comes back, per second.
 const DEATH_FADE_IN: f32 = 1.6;
 const DEATH_FADE_OUT: f32 = 4.0;
+/// How far the world is faded for a downed player, as it falls and as its time runs out, out of 1.
+const DOWN_FADE: (f32, f32) = (0.25, 0.8);
 /// How long the red of a wound lasts, in seconds, and how red the worst one is.
 const HURT_DURATION: f32 = 0.45;
 const MAX_HURT: f32 = 0.8;
@@ -131,47 +134,89 @@ fn describe(cause: DeathCause) -> String {
     }
 }
 
-/// Shows the death screen while the local player is dead, and fades the world accordingly.
+/// What the screen of a downed player says under its title, `by` being who revives it: what
+/// happened and how long it lasts, or who is there and how far it is.
+fn hang_on(down: &Down, by: Option<&PlayerName>, now: Tick) -> (String, String) {
+    match (down.revival, by) {
+        (Some(revival), Some(name)) => (
+            format!("{name} is getting you back on your feet"),
+            format!("{:.0}%", 100.0 * revival.progress(now)),
+        ),
+        _ => {
+            let seconds = (down.ticks_left(now) as f32 / TICK_RATE_HZ as f32).ceil();
+            (
+                describe(down.cause),
+                format!("Call for help! {seconds:.0} s left"),
+            )
+        }
+    }
+}
+
+/// Shows the death screen while the local player is dead or downed, and fades the world accordingly.
 fn show_death(
     time: Res<Time>,
     timeline: Res<LocalTimeline>,
     player: Query<&Life, LocalPlayer>,
+    players: Query<(&PlayerId, &PlayerName)>,
     screen: Single<&mut Visibility, With<DeathScreen>>,
-    mut title: Single<(&mut TextFont, &mut TextColor), With<DeathTitle>>,
+    mut title: Single<
+        (&mut Text, &mut TextFont, &mut TextColor),
+        (With<DeathTitle>, Without<DeathCaption>),
+    >,
     settings: Res<Settings>,
     device: Res<ActiveGamepad>,
     mut caption: Single<&mut Text, With<DeathCaption>>,
     mut countdown: Single<&mut ui::GlyphText, With<RespawnCountdown>>,
     mut effects: ResMut<ScreenEffects>,
-    mut dead_for: Local<f32>,
+    mut shown: Local<(&'static str, f32)>,
 ) {
     let dt = time.delta_secs();
-    let death = player.single().ok().and_then(|life| life.death().copied());
+    // The server's tick, as near as the client knows it: the countdowns are a guide.
+    let now = timeline.tick();
+    // The title, what is under it, and how far the world fades.
+    let screens = match player.single() {
+        Ok(Life::Downed(down)) => {
+            let by = down.revival.and_then(|revival| {
+                let (_, name) = players.iter().find(|(id, _)| id.0 == revival.by)?;
+                Some(name)
+            });
+            let (what, left) = hang_on(down, by, now);
+            let (first, last) = DOWN_FADE;
+            let gone = 1.0 - down.ticks_left(now) as f32 / BLEED_OUT as f32;
+            Some(("DOWN", what, left, first + (last - first) * gone))
+        }
+        Ok(Life::Dead(death)) => {
+            let ticks = (death.respawn_tick() - now).max(0);
+            let left = come_back(ticks, &settings, device.0);
+            Some(("LIGHTS OUT", describe(death.cause), left, 1.0))
+        }
+        _ => None,
+    };
     let mut visibility = screen.into_inner();
-    let fade = match death {
-        Some(death) => {
-            *dead_for += dt;
-            visibility.set_if_neq(Visibility::Inherited);
-            let text = describe(death.cause);
-            if caption.0 != text {
-                caption.0 = text;
+    let fade = match screens {
+        Some((name, what, left, faded)) => {
+            let (text, font, color) = &mut *title;
+            if shown.0 != name {
+                *shown = (name, 0.0);
+                text.0 = name.into();
             }
-            // The server's tick, as near as the client knows it: the countdown is a guide.
-            let ticks = (death.respawn_tick() - timeline.tick()).max(0);
-            let text = come_back(ticks, &settings, device.0);
-            if countdown.0 != text {
-                countdown.0 = text;
+            shown.1 += dt;
+            visibility.set_if_neq(Visibility::Inherited);
+            if caption.0 != what {
+                caption.0 = what;
+            }
+            if countdown.0 != left {
+                countdown.0 = left;
             }
             // The title comes down onto the screen, and stays.
-            let settled = (*dead_for / TITLE_SETTLE).min(1.0);
+            let settled = (shown.1 / TITLE_SETTLE).min(1.0);
             let zoom = 1.0 + (TITLE_ZOOM - 1.0) * (1.0 - settled) * (1.0 - settled);
-            let (font, color) = &mut *title;
             font.font_size = FontSize::Px(TITLE_SIZE * zoom);
             color.0 = TITLE_COLOR.with_alpha(settled);
-            effects.death + (1.0 - effects.death) * (1.0 - ops::exp(-DEATH_FADE_IN * dt))
+            effects.death + (faded - effects.death) * (1.0 - ops::exp(-DEATH_FADE_IN * dt))
         }
         None => {
-            *dead_for = 0.0;
+            *shown = default();
             visibility.set_if_neq(Visibility::Hidden);
             let faded = effects.death * ops::exp(-DEATH_FADE_OUT * dt);
             if faded < 1e-3 { 0.0 } else { faded }
@@ -259,6 +304,33 @@ mod tests {
         let prompt = come_back(0, &settings, None);
         assert!(prompt.ends_with("] Come back"), "{prompt}");
         assert!(!prompt.contains("Unbound"), "{prompt}");
+    }
+
+    #[test]
+    fn the_downed_know_how_long_they_last_and_who_helps() {
+        use sukid_shared::life::{REVIVE_TIME, Revival};
+        let ada = PlayerName::new("Ada").unwrap();
+        let down = Down {
+            cause: DeathCause::Fall,
+            until: Tick(BLEED_OUT),
+            corpse: 0,
+            revival: None,
+        };
+        let now = Tick(10 * TICK_RATE_HZ as u32);
+        let (what, left) = hang_on(&down, None, now);
+        assert_eq!(what, describe(DeathCause::Fall));
+        assert_eq!(left, "Call for help! 50 s left");
+        let revival = Revival {
+            by: lightyear::prelude::PeerId::Local(1),
+            since: now - REVIVE_TIME / 2,
+        };
+        let down = Down {
+            revival: Some(revival),
+            ..down
+        };
+        let (what, left) = hang_on(&down, Some(&ada), now);
+        assert!(what.starts_with("Ada "), "{what}");
+        assert_eq!(left, "50%");
     }
 
     #[test]

@@ -33,10 +33,11 @@ pub const DISCOVERY_PORT: u16 = DEFAULT_PORT + 1;
 /// trains' cars, their places and doors, trains standing in a map; 20: trains that move, players'
 /// positions in their frames; 21: cars' end doors onto their gangways; 22: engines and their
 /// levers, decorations, where a prop is grabbed, cars' speeds, players' momentum, impacts, players'
-/// size, sleeping and getting up; 23: openings in the ground, stations with stairs to the surface).
+/// size, sleeping and getting up; 23: openings in the ground, stations with stairs to the surface; 27:
+/// downed players).
 /// The map travels with it, so changing [`crate::map::Map`] or what it lists (elements, props)
 /// changes the wire format too.
-const PROTOCOL_REVISION: u32 = 26;
+const PROTOCOL_REVISION: u32 = 27;
 
 /// Identifies this version of the network protocol.
 ///

@@ -14,6 +14,8 @@ mod combat;
 mod creatures;
 #[path = "end_to_end/doors.rs"]
 mod doors;
+#[path = "end_to_end/downed.rs"]
+mod downed;
 #[path = "end_to_end/items.rs"]
 mod items;
 #[path = "end_to_end/movement.rs"]

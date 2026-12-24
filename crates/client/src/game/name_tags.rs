@@ -1,6 +1,7 @@
 //! Names above the other players' heads, in their color, as the multiplayer games of the time drew
 //! them. Nobody's health shows above its head: only the HUD tells a player its own. A tag only
-//! shows within [`SHOWN_WITHIN`], and not through the city's walls.
+//! shows within [`SHOWN_WITHIN`], and not through the city's walls. A downed player's floats over its
+//! body, and says so.
 
 use super::PresentationSystems;
 use super::camera::PlayerCamera;
@@ -19,13 +20,15 @@ use sukid_shared::protocol::PlayerId;
 const SHOWN_WITHIN: f32 = 30.0;
 /// How high above the body the tag floats, in meters.
 const ABOVE_HEAD: f32 = 0.45;
+/// How high above the middle of a downed player's body, in meters.
+const ABOVE_BODY: f32 = 0.5;
 /// The width of a tag, in pixels: names are centered in it.
 const TAG_WIDTH: f32 = 140.0;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        (spawn_tags, despawn_orphans).run_if(in_state(AppState::InGame)),
+        (spawn_tags, name_tags, despawn_orphans).run_if(in_state(AppState::InGame)),
     );
     app.add_systems(
         PostUpdate,
@@ -78,6 +81,27 @@ fn spawn_tags(
     }
 }
 
+/// Writes what each tag says: the name, and whether its player is down.
+fn name_tags(
+    players: Query<(&PlayerName, &Life)>,
+    tags: Query<(&NameTag, &Children)>,
+    mut texts: Query<&mut Text>,
+) {
+    for (tag, children) in &tags {
+        let Ok((name, life)) = players.get(tag.player) else {
+            continue;
+        };
+        let text = match life.down() {
+            Some(_) => format!("{name} - DOWN"),
+            None => name.to_string(),
+        };
+        let mut texts = texts.iter_many_mut(children);
+        while let Some(Ok(mut shown)) = texts.fetch_next() {
+            shown.set_if_neq(Text(text.clone()));
+        }
+    }
+}
+
 /// Tags of players who left.
 fn despawn_orphans(
     tags: Query<(Entity, &NameTag)>,
@@ -107,10 +131,14 @@ fn place_tags(
         let Ok((transform, height, life)) = players.get(tag.player) else {
             continue;
         };
-        let head = transform.translation + Vec3::Y * (height.0 + ABOVE_HEAD);
+        let above = match life.down() {
+            Some(_) => ABOVE_BODY,
+            None => height.0 + ABOVE_HEAD,
+        };
+        let head = transform.translation + Vec3::Y * above;
         let to_head = head - eye;
         let distance = to_head.length();
-        let seen = life.is_alive()
+        let seen = life.death().is_none()
             && distance < SHOWN_WITHIN
             && arena
                 .raycast(eye, to_head / distance.max(f32::EPSILON), distance)

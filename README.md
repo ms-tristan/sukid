@@ -53,10 +53,16 @@ cats and zombies live in the city.
 - **Guns and supplies.** A pistol and an automatic rifle, fed from magazines and reloaded from the
   rounds carried (both predicted), with a muzzle flash, a bullet's trail and smoke out of the
   barrel. Boxes of rounds and first aid kits lie around, and come back after being taken.
+- **Down, not out.** While a teammate stands, a player without health goes down instead of dying: a
+  ragdoll that keeps what it carries, talks and turns its head to look around. Teammates see its name
+  over its body, drag it to safety or hide it like any prop, and revive it by holding the pick-up
+  button on it for 3 s: it gets up where it lies, with 40 health points. After 60 s
+  (`life::BLEED_OUT`), or once nobody stands, it dies for good. Alone, a player dies at once; so does
+  who a river takes. Creatures leave the downed alone.
 - **Damage and death.** Items hurt players (shots are lag-compensated), so do long falls, heavy
   props falling on them, red barrels, which go off when shot and set each other off, and rivers,
   whose current takes whoever wades in too deep. Whoever is hurt bleeds, with a wet thud: a hit never goes unnoticed. The dead leave a ragdoll that stays in the world as a prop (the 24 latest), see their
-  death on a fading screen, and after three seconds come back at a spawn point when they press
+  death on a fading screen, and after three seconds come back in their train, or at a spawn point, when they press
   Jump (on its release, so that it doesn't also jump there). A shot in the head
   hurts a player two and a half times as much, and puts a zombie down at once. A shot that hurts
   someone shows a hitmarker round the crosshair (red for the shot that kills).
@@ -184,6 +190,7 @@ button.
 | Drag a prop, with empty hands | Hold left click |
 | Pet a cat, with empty hands | Left click it |
 | Pick up the item aimed at, or open or close the door aimed at / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
+| Revive a downed teammate | Hold <kbd>E</kbd> on its body |
 | Select a hotbar slot | <kbd>1</kbd> to <kbd>5</kbd>, or the wheel |
 | Chat: open the line, send it / close it | <kbd>T</kbd>, then <kbd>Enter</kbd> / <kbd>Esc</kbd> |
 | Emotes: open the list, play one | <kbd>G</kbd>, then <kbd>1</kbd> to <kbd>5</kbd> |
@@ -1045,7 +1052,7 @@ crates/
 │   ├── sky.rs        the time of day and the weather, and the map's starting sky
 │   ├── inventory.rs  hotbar slots and what they contain, rounds carried
 │   ├── npc.rs        kinds of creatures (body, health, looks), what they do, finding them on a line
-│   ├── life.rs       alive or dead, causes of death, how much falls and impacts hurt
+│   ├── life.rs       alive, downed or dead, causes of death, how much falls and impacts hurt
 │   ├── ragdoll/      the parts and joints of the bodies the dead leave: human, cat, pigeon
 │   ├── map.rs        the map as data (RON): the city's elements, spawn points, limits, props,
 │   │                 creatures, terrain, sky; loading it, and keeping the arena in step with it
@@ -1111,7 +1118,7 @@ crates/
 │   ├── glass.rs      the broken panes, and which panes a shot or a blast breaks
 │   ├── paint.rs      the splats of spray cans, in the frame of what they land on, paint in the eyes
 │   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, blasts, drowning,
-│   │                 first aid, deaths and respawns
+│   │                 first aid, deaths and respawns, with combat/: reviving the downed, or losing them
 │   ├── npcs/         creatures: senses, behaviors (pigeon, cat, zombie), locomotion, population,
 │   │                 petting
 │   ├── ragdolls.rs   the bodies of the dead: jointed props, put to sleep once still
@@ -1274,7 +1281,10 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   shooter saw its target, never further back than that.
 - **Damage and death.** Only the server changes `Health` and `Life`. `Life` is also predicted by
   the owner: it stops its predicted movement and uses, and a rollback replays each tick with the
-  life the player had then. Others see deaths and respawns interpolated, in step with the player's
+  life the player had then. A downed player (`Life::Downed`) isn't alive to any rule: only its aim
+  still goes out (`Aiming`), for others to see its head turn, and the server takes its voice from
+  its body. When it dies and since when it is being revived are ticks in `Life`: nothing is sent as
+  they count. Others see deaths and respawns interpolated, in step with the player's
   position. A respawn cuts the owner's view to the spawn point instead of smoothing the jump.
 - **LAN discovery.** Outside the game connection, while in the menu a client sends a probe every
   2 s, broadcast to `255.255.255.255:7778`, to the broadcast address of each local network (like
@@ -1293,8 +1303,8 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   pigeon), simulated on the server and interpolated like the others; the client drives the
   character's bones with a human one, and draws an animal's parts where they are. The joints and the ground
   never quite agree, so the server puts a body to sleep once it stops moving: at rest, bodies cost
-  neither simulation nor bandwidth. Past 24 bodies the oldest goes (never one whose dead player
-  still looks at it): kept for good, they slowed the server and the clients in a long session.
+  neither simulation nor bandwidth. Past 24 bodies the oldest goes (never one whose dead or downed
+  player still looks from it): kept for good, they slowed the server and the clients in a long session.
 
 ## Security
 
@@ -1318,7 +1328,7 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   control or bidirectional characters).
 - **Talk is checked and bounded.** The server cleans chat messages and decides who said them,
   starts an emote only for a living player standing still, and forwards voice packets only of whole
-  blocks, from the living, to those within earshot. Each client's chat lines, emotes and voice
+  blocks, from the living and the downed, to those within earshot. Each client's chat lines, emotes and voice
   packets are rate-limited (`allowance.rs`).
 - **Actions are checked by the server.** It finds what players aim at (and pet, and open) itself, and enforces reach,
   strength, cooldowns, inventory sizes and damage, the rounds in magazines and carried, and who

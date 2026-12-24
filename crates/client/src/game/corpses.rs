@@ -5,20 +5,35 @@
 //! [`sukid_shared::ragdoll`]), interpolated here like any prop. The model isn't animated: each
 //! frame, the bone each part stands for is put where the part is, and the bones in between (the
 //! hands, the feet, the upper back) keep their place relative to their parent.
+//!
+//! The body of a downed player is still someone: its head turns to where the player looks, as far as
+//! a neck goes. Only the drawing does: the ragdoll's head lies as it fell. The local player sees from
+//! there, so its own body has no head in its view while it lies.
 
 use super::PresentationSystems;
 use super::draw_distance::DrawDistance;
-use super::players::{CharacterAssets, Outfit, Wardrobe};
+use super::players::{CharacterAssets, LocalPlayer, Outfit, Wardrobe};
+use super::voice::Talking;
 use crate::AppState;
 use bevy::math::{Affine3A, Isometry3d};
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 use core::f32::consts::PI;
 use std::collections::{HashMap, HashSet};
+use sukid_shared::aim::Aiming;
+use sukid_shared::life::Life;
 use sukid_shared::player;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Orientation, Position};
 use sukid_shared::ragdoll::{BodyPart, Corpse, HumanPart, Skeleton};
+
+/// How far from straight ahead of its chest a downed player turns its head, in radians.
+const NECK_REACH: f32 = 1.2;
+
+/// The size of the head hidden from its owner: not 0, which couldn't be undone for its children.
+const HIDDEN: f32 = 1e-3;
+/// How much the loudest voice lifts that head, in radians.
+const NOD: f32 = 0.25;
 
 /// The bone each part of a body moves.
 fn bone(part: HumanPart) -> &'static str {
@@ -215,13 +230,34 @@ fn isometry_affine(isometry: Isometry3d) -> Affine3A {
     Affine3A::from_rotation_translation(isometry.rotation, isometry.translation.into())
 }
 
+/// The head of a body whose chest is at `torso`, turned towards `looks` (a unit vector) about the
+/// neck, as far as it goes.
+fn turned_head(torso: Isometry3d, looks: Vec3) -> Isometry3d {
+    let (chest, head) = (HumanPart::Torso.rest(), HumanPart::Head.rest());
+    let neck = HumanPart::Head
+        .parent()
+        .map_or(Vec3::ZERO, |(_, neck, _)| neck);
+    // The chest's axes, as the player's: `-Z` ahead.
+    let ahead = torso * chest.inverse();
+    let turn = Quat::from_rotation_arc(Vec3::NEG_Z, ahead.rotation.inverse() * looks);
+    let turn = Quat::IDENTITY.rotate_towards(turn, NECK_REACH);
+    ahead
+        * Isometry3d::from_translation(neck)
+        * Isometry3d::from_rotation(turn)
+        * Isometry3d::from_translation(-neck)
+        * head
+}
+
 /// Puts the bones of every body where its parts are. Only bodies that moved, or were just rigged:
-/// those lying still (most of them) cost nothing.
+/// those lying still (most of them) cost nothing. And those of the downed, who look around.
 fn pose_bodies(
     rigs: Query<(&CorpseModel, &CorpseRig, Ref<CorpseRig>)>,
     parts: Query<(&Corpse, &PropKind, &Position, &Orientation)>,
     // Interpolation writes `Position` every frame: a part's transform only changes when it moves.
     moved: Query<&Corpse, (With<PropKind>, Changed<Transform>)>,
+    downed: Query<(&Life, &Aiming, Option<&Talking>)>,
+    me: Query<&Life, LocalPlayer>,
+    mut mine: Local<Option<u32>>,
     // The bones: never parts, which `moved` reads.
     mut transforms: Query<&mut Transform, Without<Corpse>>,
 ) {
@@ -231,6 +267,22 @@ fn pose_bodies(
             .filter(|(.., rig)| rig.is_added())
             .map(|(CorpseModel(corpse), ..)| corpse.id),
     );
+    let looks: HashMap<u32, Vec3> = downed
+        .iter()
+        .filter_map(|(life, aiming, talking)| {
+            // It bobs with the voice, as a standing player's does: that shows who talks.
+            let nod = talking.map_or(0.0, |talking| talking.level * NOD);
+            let looks = aiming.0?.direction() + Vec3::Y * nod;
+            Some((life.down()?.corpse, looks.normalize_or(Vec3::Y)))
+        })
+        .collect();
+    posed.extend(looks.keys());
+    // The local player's own body, whose head is hidden; the one it leaves gets it back.
+    let own = me.single().ok().and_then(Life::corpse);
+    if *mine != own {
+        posed.extend(mine.iter().chain(&own));
+        *mine = own;
+    }
     if posed.is_empty() {
         return;
     }
@@ -242,6 +294,21 @@ fn pose_bodies(
             let pose = Affine3A::from_rotation_translation(orientation.0, position.0);
             poses.entry(corpse.id).or_default().insert(*part, pose);
         }
+    }
+    for (id, &looks) in &looks {
+        if let Some(poses) = poses.get_mut(id)
+            && let Some(torso) = poses.get(&HumanPart::Torso)
+        {
+            let (_, turn, at) = torso.to_scale_rotation_translation();
+            let head = turned_head(Isometry3d::new(at, turn), looks);
+            poses.insert(HumanPart::Head, isometry_affine(head));
+        }
+    }
+    if let Some(head) = own
+        .and_then(|id| poses.get_mut(&id))
+        .and_then(|poses| poses.get_mut(&HumanPart::Head))
+    {
+        *head *= Affine3A::from_scale(Vec3::splat(HIDDEN));
     }
     for (CorpseModel(corpse), rig, _) in &rigs {
         let Some(poses) = poses.get(&corpse.id) else {
@@ -260,5 +327,34 @@ fn pose_bodies(
                 transform.set_if_neq(local);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_downed_look_around_as_far_as_their_neck_goes() {
+        // On its back, its feet towards -Z.
+        let fallen = Isometry3d::new(
+            Vec3::new(3.0, 0.2, -2.0),
+            Quat::from_rotation_x(core::f32::consts::FRAC_PI_2),
+        );
+        let torso = fallen * HumanPart::Torso.rest();
+        let ahead = fallen.rotation * Vec3::NEG_Z;
+        let face = |looks: Vec3| turned_head(torso, looks).rotation * Vec3::NEG_Z;
+        // Straight ahead, the head is where the T-pose has it.
+        let straight = turned_head(torso, ahead);
+        let rest = fallen * HumanPart::Head.rest();
+        assert!(straight.translation.distance(rest.translation) < 1e-4);
+        assert!(face(ahead).distance(ahead) < 1e-3);
+        // At someone beside it; then behind it, further than its neck goes.
+        let aside = (ahead + Vec3::X * 0.8).normalize();
+        assert!(face(aside).distance(aside) < 1e-3);
+        assert!((face(-ahead).angle_between(ahead) - NECK_REACH).abs() < 1e-3);
+        // The head stays on the neck.
+        let turned = turned_head(torso, aside);
+        assert!(turned.translation.distance(rest.translation) < 0.3);
     }
 }

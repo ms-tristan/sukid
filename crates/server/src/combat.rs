@@ -15,9 +15,12 @@
 //! First aid ([`Heal`]) gives health back: whatever changes health goes through here.
 //!
 //! Creatures are hurt by items and props too, and judged the same way: clients show them in the
-//! past as well. Whoever's health runs out leaves a body (see [`crate::ragdolls`]); a player also
-//! leaves its items where it died, and comes back at a spawn point a few seconds later. Everything
+//! past as well. Whoever's health runs out leaves a body (see [`crate::ragdolls`]). A player is only
+//! downed while another stands (see [`downed`]); dead for good, it leaves its items where it died,
+//! and comes back in its train, or at a spawn point, a few seconds later. Everything
 //! here is decided by the server alone: clients only see the replicated [`Health`] and [`Life`].
+
+mod downed;
 
 use crate::explosions::{self, Detonate, Wear, in_the_open};
 use crate::items::{hit_impulse, scatter_items};
@@ -28,6 +31,7 @@ use crate::trains::{self, OwnTrain};
 use avian3d::prelude::{
     Collider, ComputedMass, Forces, LinearVelocity, Sleeping, WriteRigidBodyForces,
 };
+use bevy::ecs::query::QueryData;
 use bevy::prelude::*;
 use lightyear::prelude::input::native::ActionState;
 use lightyear::prelude::server::ClientOf;
@@ -42,7 +46,9 @@ use sukid_shared::glass::BrokenPanes;
 use sukid_shared::hits::{HitConfirmed, Outcome};
 use sukid_shared::inventory::Inventory;
 use sukid_shared::items::{ItemKind, LastUse, UseKind, UseStyle};
-use sukid_shared::life::{Death, DeathCause, Life, fall_damage, impact_damage, smash_damage};
+use sukid_shared::life::{
+    BLEED_OUT, Death, DeathCause, Down, Life, fall_damage, impact_damage, smash_damage,
+};
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::obstacles::{self, BodyContact, Obstacle};
 use sukid_shared::player::{self, GRAVITY, STRENGTH};
@@ -83,6 +89,8 @@ pub(crate) fn plugin(app: &mut App) {
             hurt_by_props,
             drown,
             kill,
+            downed::tend,
+            downed::raise_or_lose,
             respawn,
         )
             .chain()
@@ -619,7 +627,8 @@ fn hurt_by_props(
     }
 }
 
-/// Players and creatures without health left die: they leave a body, and players their items.
+/// Players and creatures without health left die: they leave a body, and players their items. A
+/// player goes down instead while another still stands, unless a river took it.
 fn kill(
     timeline: Res<LocalTimeline>,
     arena: Res<Arena>,
@@ -637,6 +646,9 @@ fn kill(
     )>,
     mut commands: Commands,
 ) {
+    let someone_stands = dying
+        .iter()
+        .any(|(id, _, health, life, ..)| id.is_some() && life.is_alive() && !health.is_dead());
     for (id, npc, health, mut life, feet, heading, motion, inventory, vitals) in &mut dying {
         if !life.is_alive() || !health.is_dead() {
             continue;
@@ -660,6 +672,19 @@ fn kill(
             push: hit.push,
         }
         .spawn(&mut commands);
+        if let Some(PlayerId(peer)) = id
+            && someone_stands
+            && hit.cause != DeathCause::Drowned
+        {
+            *life = Life::Downed(Down {
+                cause: hit.cause,
+                until: timeline.tick() + BLEED_OUT as i32,
+                corpse: corpse.id,
+                revival: None,
+            });
+            info!("{peer} went down: {:?}", hit.cause);
+            continue;
+        }
         if let Some(mut inventory) = inventory
             && inventory.items().next().is_some()
         {
@@ -689,40 +714,12 @@ fn respawn(
     mut players: Query<(
         (&PlayerId, Option<&OwnTrain>),
         &ActionState<PlayerInput>,
-        &mut Life,
-        &mut Health,
-        (&mut Position, &mut FramePosition),
-        (
-            &mut VerticalVelocity,
-            (&mut HorizontalVelocity, &mut Momentum),
-            &mut Stance,
-            &mut Traversal,
-            &mut JumpTiming,
-        ),
-        &mut Motion,
-        &mut Vitals,
-        &mut PoseHistory,
+        Standing,
     )>,
 ) {
-    for (
-        (id, own),
-        input,
-        mut life,
-        mut health,
-        (mut position, mut frame),
-        (
-            mut vertical_velocity,
-            (mut horizontal_velocity, mut momentum),
-            mut stance,
-            mut traversal,
-            mut jump,
-        ),
-        mut motion,
-        mut vitals,
-        mut history,
-    ) in &mut players
-    {
-        let Some(death) = life.death().copied() else {
+    for ((id, own), input, mut player) in &mut players {
+        let jump = &mut player.jump;
+        let Some(death) = player.life.death().copied() else {
             continue;
         };
         // The dead don't move: their jump timing only follows the button.
@@ -751,26 +748,59 @@ fn respawn(
                 (spawn, FramePosition::world(spawn))
             }
         };
-        *life = Life::Alive;
-        *health = Health::full();
-        position.0 = spawn;
-        *frame = next;
-        // Standing still: neither a fall, a slide nor a climb goes on from where it died.
-        vertical_velocity.0 = 0.0;
-        horizontal_velocity.0 = Vec2::ZERO;
-        *momentum = Momentum::default();
-        *stance = Stance::Standing;
         // Back in its train, it gets up from its floor again, at once: its block may be on the
         // move.
-        *traversal = if next.car.is_some() {
+        let traversal = if next.car.is_some() {
             Traversal::Waking(0)
         } else {
             Traversal::Free
         };
-        *jump = JumpTiming::default();
-        motion.reset(spawn);
-        *vitals = Vitals::default();
-        history.0.clear();
+        player.stand(Health::full(), spawn, next, traversal);
+    }
+}
+
+/// All that says how a player stands, for it to stand anew, back from the dead or revived.
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct Standing {
+    life: &'static mut Life,
+    health: &'static mut Health,
+    position: &'static mut Position,
+    frame: &'static mut FramePosition,
+    vertical_velocity: &'static mut VerticalVelocity,
+    horizontal_velocity: &'static mut HorizontalVelocity,
+    momentum: &'static mut Momentum,
+    stance: &'static mut Stance,
+    traversal: &'static mut Traversal,
+    jump: &'static mut JumpTiming,
+    motion: &'static mut Motion,
+    vitals: &'static mut Vitals,
+    history: &'static mut PoseHistory,
+}
+
+impl StandingItem<'_, '_> {
+    /// Alive with `health`, at `position` in the world, which is `frame`, standing still: neither a
+    /// fall, a slide nor a climb goes on from where it fell.
+    fn stand(
+        &mut self,
+        health: Health,
+        position: Vec3,
+        frame: FramePosition,
+        traversal: Traversal,
+    ) {
+        *self.life = Life::Alive;
+        *self.health = health;
+        self.position.0 = position;
+        *self.frame = frame;
+        self.vertical_velocity.0 = 0.0;
+        self.horizontal_velocity.0 = Vec2::ZERO;
+        *self.momentum = Momentum::default();
+        *self.stance = Stance::Standing;
+        *self.traversal = traversal;
+        *self.jump = JumpTiming::default();
+        self.motion.reset(position);
+        *self.vitals = Vitals::default();
+        self.history.0.clear();
     }
 }
 

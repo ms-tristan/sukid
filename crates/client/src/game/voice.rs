@@ -125,7 +125,7 @@ fn transmit(
         talking,
         ..
     } = &mut *transmitter;
-    if !held || !life.is_alive() {
+    if !held || life.death().is_some() {
         if *talking {
             // The next time starts afresh.
             (*talking, *encoder) = (false, Encoder::default());

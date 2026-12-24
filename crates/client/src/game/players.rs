@@ -29,6 +29,7 @@ use sukid_shared::arena::Arena;
 use sukid_shared::config::TICK_DURATION;
 use sukid_shared::life::Life;
 use sukid_shared::player::{self, GET_UP_TICKS};
+use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{
     FramePosition, Heading, PlayerId, Position, Stance, Traversal, VerticalVelocity,
 };
@@ -794,16 +795,24 @@ fn enable_frame_interpolation(
 
 /// Puts players where they stand in their frame (corrections eased, see the protocol): a passenger
 /// in its car wherever the car is this frame, so that it moves with it, smoothly, however late the
-/// car is seen.
+/// car is seen. The downed are where their body is, wherever it's carried: their voice comes from
+/// there, and their name floats over it.
 pub(super) fn sync_transforms(
-    mut players: Query<(&FramePosition, &Heading, &mut Transform), With<PlayerVisuals>>,
+    mut players: Query<(&FramePosition, &Heading, &Life, &mut Transform), With<PlayerVisuals>>,
     cars: Query<(&Car, &CarPlace)>,
+    parts: Query<(&Corpse, &PropKind, &Position), Without<PlayerVisuals>>,
 ) {
-    for (frame, heading, mut transform) in &mut players {
+    for (frame, heading, life, mut transform) in &mut players {
+        let body = life.down().and_then(|down| {
+            parts.iter().find(|(corpse, kind, _)| {
+                corpse.id == down.corpse && **kind == PropKind::Body(corpse.of.skeleton().root())
+            })
+        });
         // A car not seen yet: its passenger stays where it was.
-        let at = match frame.car {
-            None => frame.feet,
-            Some(_) => match ridden(frame, &cars) {
+        let at = match (body, frame.car) {
+            (Some((.., body)), _) => body.0,
+            (None, None) => frame.feet,
+            (None, Some(_)) => match ridden(frame, &cars) {
                 Some(place) => place.to_world(frame.feet),
                 None => continue,
             },
@@ -842,7 +851,7 @@ struct SeenDying(f32);
 #[derive(Component)]
 pub(super) struct LeavesABody;
 
-/// Hides the dead: their body is the ragdoll they left. A dead player or creature stays shown until
+/// Hides the dead and the downed: their body is the ragdoll they left. A dead player or creature stays shown until
 /// its ragdoll appears (it's interpolated, a little later than the news of the death reaches the
 /// owner), and a player shows again when it comes back.
 fn hide_the_dead(
@@ -853,7 +862,7 @@ fn hide_the_dead(
 ) {
     let now = time.elapsed_secs();
     for (entity, life, mut visibility, seen) in &mut players {
-        match (life.death(), seen) {
+        match (life.corpse(), seen) {
             (None, seen) => {
                 visibility.set_if_neq(Visibility::Inherited);
                 if seen.is_some() {
@@ -863,8 +872,8 @@ fn hide_the_dead(
             (Some(_), None) => {
                 commands.entity(entity).insert(SeenDying(now));
             }
-            (Some(death), Some(seen)) => {
-                let body_shown = corpses.iter().any(|corpse| corpse.id == death.corpse);
+            (Some(body), Some(seen)) => {
+                let body_shown = corpses.iter().any(|corpse| corpse.id == body);
                 if body_shown || now - seen.0 > MAX_DEATH_GAP {
                     visibility.set_if_neq(Visibility::Hidden);
                 }

@@ -3,12 +3,13 @@
 
 use bevy::prelude::*;
 use core::time::Duration;
+use lightyear::prelude::LocalTimeline;
 use sukid_shared::city::DROP_TOWER_TOP;
 use sukid_shared::config::TICK_RATE_HZ;
 use sukid_shared::hits::Outcome;
 use sukid_shared::inventory::Inventory;
 use sukid_shared::items::ItemKind;
-use sukid_shared::life::{DeathCause, Life, RESPAWN_DELAY};
+use sukid_shared::life::{DeathCause, Down, Life, RESPAWN_DELAY};
 use sukid_shared::player::{self, MAX_HEALTH};
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, PlayerInput};
@@ -62,16 +63,29 @@ fn players_are_hurt_die_and_come_back() {
             && h.client_health(a, peer_b) == hurt
     });
 
-    // A walks off the top of the drop tower: the fall kills it, for everyone.
+    // A walks off the top of the drop tower: the fall puts it down, and as nobody revives it (see
+    // `downed`), kills it, for everyone.
     let pistols = harness.props(None, PropKind::Item(ItemKind::Pistol)).len();
     // By its west edge: the props of the platform are on the other side.
     harness.teleport(a, peer_a, DROP_TOWER_TOP + Vec3::new(-1.2, 0.0, 1.0));
     harness.set_input(a, Vec2::NEG_X);
-    harness.run_until("A to die", |h| {
+    harness.run_until("A to fall", |h| {
         h.player::<Life>(None, peer_a)
             .is_some_and(|life| !life.is_alive())
     });
     harness.set_input(a, Vec2::ZERO);
+    let life: Life = harness.player(None, peer_a).unwrap();
+    let down = *life.down().unwrap();
+    let (entity, _) = harness.server_player(peer_a).unwrap();
+    let late = Life::Downed(Down {
+        until: harness.server.world().resource::<LocalTimeline>().tick(),
+        ..down
+    });
+    harness.server.world_mut().entity_mut(entity).insert(late);
+    harness.run_until("A to die for good", |h| {
+        h.player::<Life>(None, peer_a)
+            .is_some_and(|life| life.death().is_some())
+    });
     let life: Life = harness.player(None, peer_a).unwrap();
     let death = *life.death().unwrap();
     assert_eq!(death.cause, DeathCause::Fall);
@@ -211,12 +225,12 @@ fn shot_barrels_go_off_and_hurt_who_is_around() {
             .all(|world| h.props(world, PropKind::Barrel).len() == barrels - 4)
     });
 
-    // The blasts killed B, who was too close, and spared A.
-    harness.run_until("B to die of it, for everyone to see", |h| {
+    // The blasts put down B, who was too close, and spared A.
+    harness.run_until("B to go down, for everyone to see", |h| {
         [None, Some(a), Some(b)].into_iter().all(|world| {
             h.player::<Life>(world, peer_b)
-                .and_then(|life| life.death().copied())
-                .is_some_and(|death| death.cause == DeathCause::Exploded)
+                .and_then(|life| life.down().copied())
+                .is_some_and(|down| down.cause == DeathCause::Exploded)
         })
     });
     assert_eq!(harness.server_health(peer_a), Some(MAX_HEALTH));
