@@ -31,12 +31,70 @@ const HANDOVER_TICKS: i32 = TICK_RATE_HZ as i32;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(Startup, spawn_placed);
-    app.add_systems(FixedUpdate, (take_census, despawn_the_dead));
+    app.add_message::<Pack>();
+    app.add_systems(FixedUpdate, (take_census, call_packs, despawn_the_dead));
 }
 
-/// A creature the map placed, which the population doesn't count.
+/// `count` zombies to come from around a place, besides the population: nothing replaces them.
+#[derive(Message, Clone, Copy, Debug)]
+pub(crate) struct Pack {
+    pub around: Vec3,
+    pub count: usize,
+}
+
+/// How near its place a pack appears, and how far, in meters.
+const PACK_RING: (f32, f32) = (OUT_OF_SIGHT, OUT_OF_SIGHT + 20.0);
+
+/// A creature that isn't of the population, which doesn't count it: placed by the map, or a pack's.
 #[derive(Component)]
 struct Placed;
+
+/// Spawns the packs called, all from about the same side, on the surface: none on a server without
+/// zombies.
+fn call_packs(
+    mut packs: MessageReader<Pack>,
+    settings: Res<ServerSettings>,
+    arena: Res<Arena>,
+    brains: Res<Brains>,
+    players: Query<&Position, With<PlayerId>>,
+    mut commands: Commands,
+) {
+    let zombie = NpcKind::Zombie;
+    for pack in packs.read().filter(|_| settings.npcs.of(zombie) > 0) {
+        let mut rng = Rng::new(rand::random());
+        let side = rng.range(-PI, PI);
+        info!("A pack of {} comes from around {}", pack.count, pack.around);
+        for _ in 0..pack.count {
+            let feet = place(
+                &arena,
+                |_, rng| {
+                    // Wider and wider around that side, for one where nobody can stand.
+                    let angle = side + rng.range(-1.0, 1.0) * rng.range(0.3, PI);
+                    let away = rng.range(PACK_RING.0, PACK_RING.1);
+                    pack.around + Quat::from_rotation_y(angle) * Vec3::X * away
+                },
+                &players,
+                &mut rng,
+            );
+            let Some(feet) = feet else {
+                continue;
+            };
+            let variants = zombie.definition().variants.max(1);
+            let spawn = NpcSpawn {
+                npc: Npc {
+                    kind: zombie,
+                    variant: rng.pick(usize::from(variants)) as u8,
+                },
+                feet,
+                heading: Heading::new(rng.range(-PI, PI)),
+                seed: rand::random(),
+            };
+            if let Some(entity) = spawn.spawn(&brains, &mut commands) {
+                commands.entity(entity).insert(Placed);
+            }
+        }
+    }
+}
 
 /// Puts the creatures of the map where it says, on free ground.
 fn spawn_placed(map: Res<Map>, arena: Res<Arena>, brains: Res<Brains>, mut commands: Commands) {
@@ -200,7 +258,7 @@ fn take_census(
 /// A free place in the creature's habitat, as far from players as possible.
 fn place(
     arena: &Arena,
-    habitat: fn(&Arena, &mut Rng) -> Vec3,
+    habitat: impl Fn(&Arena, &mut Rng) -> Vec3,
     players: &Query<&Position, With<PlayerId>>,
     rng: &mut Rng,
 ) -> Option<Vec3> {
@@ -212,7 +270,7 @@ fn place(
     };
     let mut best: Option<(Vec3, f32)> = None;
     for _ in 0..TRIES {
-        let Some(feet) = candidate(arena, habitat, rng) else {
+        let Some(feet) = candidate(arena, &habitat, rng) else {
             continue;
         };
         let distance = nearest_player(feet);
@@ -227,7 +285,11 @@ fn place(
 }
 
 /// A place in the creature's habitat where it could appear, if this try found one.
-fn candidate(arena: &Arena, habitat: fn(&Arena, &mut Rng) -> Vec3, rng: &mut Rng) -> Option<Vec3> {
+fn candidate(
+    arena: &Arena,
+    habitat: impl Fn(&Arena, &mut Rng) -> Vec3,
+    rng: &mut Rng,
+) -> Option<Vec3> {
     // A habitat laid out for the town square may be off another map: anywhere in it then.
     let mut point = habitat(arena, rng).xz();
     let half = arena.half_extent();

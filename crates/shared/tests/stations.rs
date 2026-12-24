@@ -8,7 +8,7 @@
 use bevy::math::{Vec2, Vec3, Vec3Swizzles};
 use std::path::Path;
 use sukid_shared::arena::Arena;
-use sukid_shared::city::tunnel::network::{NetworkParams, generate};
+use sukid_shared::city::tunnel::network::{NetworkParams, generate, generate_under};
 use sukid_shared::city::tunnel::{self, ModuleKind};
 use sukid_shared::city::{self, Element, Module};
 use sukid_shared::map::Map;
@@ -195,6 +195,23 @@ fn a_town_that_fits_nowhere_is_left_out() {
     let map = with_town(NO_ROOM);
     assert!(map.patches.is_empty());
     assert_eq!(map, generate(NO_ROOM, &NetworkParams::default()).map());
+}
+
+#[test]
+fn a_network_is_grown_again_until_the_town_fits() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(TOWN);
+    let towns = [MapPack::load(&path).expect("the map opens")];
+    let under = |seed| {
+        generate_under(seed, &NetworkParams::default(), &towns)
+            .1
+            .map
+    };
+    for seed in [1, 2, NO_ROOM] {
+        assert_eq!(under(seed).patches.len(), 1, "seed {seed}");
+    }
+    assert_eq!(under(NO_ROOM), under(NO_ROOM));
+    // One that has room is left as it is.
+    assert_eq!(under(NETWORK), with_town(NETWORK));
 }
 
 #[test]

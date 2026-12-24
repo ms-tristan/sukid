@@ -19,6 +19,7 @@ mod glass;
 mod grabs;
 mod items;
 mod level;
+mod mission;
 mod netcode_log;
 mod network;
 mod npcs;
@@ -89,6 +90,7 @@ impl Plugin for ServerPlugin {
             voice::plugin,
             trains::plugin,
             saves::plugin,
+            mission::plugin,
         ));
     }
 }

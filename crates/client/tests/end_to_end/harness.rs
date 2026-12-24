@@ -125,7 +125,11 @@ impl Harness {
         Self::with(None, npcs, MapPack::of(Map::town_square()))
     }
 
-    fn with(discovery: Option<std::net::SocketAddr>, npcs: Population, pack: MapPack) -> Self {
+    pub(crate) fn with(
+        discovery: Option<std::net::SocketAddr>,
+        npcs: Population,
+        pack: MapPack,
+    ) -> Self {
         Self::saving(discovery, npcs, pack, None)
     }
 

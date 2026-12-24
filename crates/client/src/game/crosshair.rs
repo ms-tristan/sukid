@@ -97,8 +97,10 @@ fn update(
 ) {
     let hands = player.single().map(Hands::of).unwrap_or_default();
     let color = match *target {
-        Target::Nothing => palette::TEXT,
-        Target::Prop(_) | Target::Creature(_) | Target::Switch(_) => palette::FOCUS_RING,
+        Target::Nothing | Target::EmptyMount { .. } => palette::TEXT,
+        Target::Prop(_) | Target::Creature(_) | Target::Switch(_) | Target::Engine(_) => {
+            palette::FOCUS_RING
+        }
         Target::Grabbing => palette::ACCENT_HOVERED,
     };
     crosshair.set_if_neq(BackgroundColor(color));
@@ -203,6 +205,18 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
             };
             let pull = settings.bindings.label(Action::PickUp, device);
             return format!("Track set {way}\n[{pull}] Switch");
+        }
+        Target::Engine(hit) => {
+            let push = settings.bindings.label(Action::PickUp, device);
+            let engine = describe(Target::Prop(hit), hands, settings, device);
+            return format!("{engine}\n[{push}] Move its lever, by the end aimed at");
+        }
+        Target::EmptyMount { in_town } => {
+            let place = match in_town {
+                true => "up in the town",
+                false => "in a station's technical room",
+            };
+            return format!("Engine mount, empty\nThere must be an engine left {place}");
         }
         Target::Nothing | Target::Grabbing => return String::new(),
     };
@@ -325,6 +339,15 @@ mod tests {
         assert_eq!(
             describe(Target::Switch(-1), empty, &Settings::default(), None),
             "Track set left\n[E] Switch"
+        );
+        let engine = PropHit {
+            entity: Entity::PLACEHOLDER,
+            kind: PropKind::Engine,
+            distance: 1.0,
+        };
+        assert_eq!(
+            describe(Target::Engine(engine), empty, &Settings::default(), None),
+            "Engine (100 kg)\n[Left click] Hold to drag\n[E] Move its lever, by the end aimed at"
         );
         let nothing = describe(
             Target::Nothing,

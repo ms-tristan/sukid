@@ -16,6 +16,8 @@
 
 mod towns;
 
+pub use towns::generate_under;
+
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 

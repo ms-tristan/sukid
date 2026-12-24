@@ -16,6 +16,29 @@ use crate::pack::{AssetKind, MapPack};
 use crate::relief::Patch;
 use crate::terrain::Surface;
 
+/// How many networks are grown for one with room for the towns: Kedrovy fits over one in four.
+const TRIES: u64 = 32;
+
+/// The network of `seed` and its map, `towns` laid over it (see [`Network::map_with`]): grown again
+/// from seeds derived from it until every town has room, as missions need them. The first one if
+/// none has.
+pub fn generate_under(
+    seed: u64,
+    params: &super::NetworkParams,
+    towns: &[MapPack],
+) -> (Network, MapPack) {
+    let grown = |attempt: u64| {
+        let derived = seed.wrapping_add(attempt.wrapping_mul(0xD1B5_4A32_D192_ED03));
+        let network = super::generate(derived, params);
+        let pack = network.map_with(towns);
+        (network, pack)
+    };
+    (0..TRIES)
+        .map(grown)
+        .find(|(_, pack)| pack.map.patches.len() == towns.len())
+        .unwrap_or_else(|| grown(0))
+}
+
 /// How far from a town's edge the snowfield climbs or falls to meet it, in meters.
 const RAMP: f32 = 40.0;
 /// How steep the snowfield's swell over a tunnel near a town is: gentle, its grid being coarse.

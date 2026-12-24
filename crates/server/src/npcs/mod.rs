@@ -24,6 +24,7 @@ mod population;
 mod senses;
 mod zombie;
 
+pub(crate) use population::Pack;
 pub use population::{Population, PopulationError};
 
 use crate::combat::{PoseHistory, Strike, Vitals};

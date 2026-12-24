@@ -13,7 +13,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Instant;
 use sukid_shared::city::PartShape;
-use sukid_shared::city::tunnel::network::{NetworkParams, generate};
+use sukid_shared::city::tunnel::network::{NetworkParams, generate_under};
 use sukid_shared::city::tunnel::{Course, HALF_WIDTH, LINING, Stretch};
 use sukid_shared::pack::MapPack;
 
@@ -27,7 +27,10 @@ fn main() {
 
     let params = NetworkParams::default();
     let started = Instant::now();
-    let network = generate(seed, &params);
+    let kedrovy =
+        MapPack::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("maps/kedrovy.sukmap"))
+            .expect("Kedrovy opens");
+    let (network, with_towns) = generate_under(seed, &params, &[kedrovy]);
     let took = started.elapsed();
     let map = network.map();
     let surface = network.stations.iter().filter(|s| s.surface).count();
@@ -155,12 +158,8 @@ fn main() {
     let map_path = dir.join(format!("network-{seed}.ron"));
     std::fs::write(&svg_path, svg).expect("the picture is written");
     std::fs::write(&map_path, map.to_ron().expect("written")).expect("the map is written");
-    let kedrovy =
-        MapPack::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("maps/kedrovy.sukmap"))
-            .expect("Kedrovy opens");
     let towns_path = dir.join(format!("network-{seed}-towns.sukmap"));
-    network
-        .map_with(&[kedrovy])
+    with_towns
         .save(&towns_path)
         .expect("the map with its towns is written");
     println!(

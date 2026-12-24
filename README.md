@@ -22,6 +22,7 @@ cats and zombies live in the city.
 - [Features](#features)
 - [Getting started](#getting-started)
 - [Playing](#playing)
+- [The mission](#the-mission)
 - [Kedrovy](#kedrovy)
 - [Tunnels](#tunnels)
 - [Trains](#trains)
@@ -89,12 +90,15 @@ cats and zombies live in the city.
   stands trains on its rails, and every player wakes in a train of its own; a newcomer's arrives
   through the tunnels, braking, and couples to the others' into one block, which players walk
   through from car to car. Players pull a train by hand along the track, its front leading
-  through the bends, and it stops at the middle of a platform; an engine, found in stations'
-  technical rooms, dragged onto a car's mount drives it by itself as its lever says. At a junction,
+  through the bends, and it stops at the middle of a platform; an engine, brought down from the town
+  over a station, dragged onto a car's mount drives it by itself as its lever says. At a junction,
   they set the switch by a lever beside the track, whose rails slide over; and the
   armchairs, lamps and gnomes of Kedrovy's flats decorate it. Who rides it, inside or on its roof, walks,
   runs, jumps and crouches there as on the ground; who steps off a moving train keeps its speed,
   and a tunnel's mouth smashes who rides its roof. See [Trains](#trains).
+- **The mission.** Somewhere in the town over the station lies an engine. Players find it, drag it down
+  to their train, a pack of zombies on their heels midway, and set it on its mount. See
+  [The mission](#the-mission).
 - **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
   close; cats stroll, sit and nap, run from running players, and can be petted; zombies shamble
   after the closest player and hit it. They're hurt like players, and leave a ragdoll too.
@@ -219,7 +223,8 @@ level while push to talk is held (to test it, nothing is sent from the menu), an
 the voice chat off altogether.
 
 Hands are empty when the selected slot is. Players lift light props easily, struggle with barrels,
-only drag heavy crates, and can't move the steel block. A prop is held by the point aimed at
+only drag heavy crates, and can't move the steel block. Aiming higher, they heave up the end they hold
+of what they drag, a little over half its weight: over a curb. A prop is held by the point aimed at
 when grabbed, not by its middle: held by a corner it hangs from it, dragged by an end it turns,
 which is how a long one goes through a doorway (pulled sideways by its top, a heavy one tips
 over). Heavy props block players and can be climbed on.
@@ -333,6 +338,27 @@ dead zone of both sticks (*Stick dead zone*, 20 % by default: raise it if a stic
 what you use, the gamepad vibrates when you get hurt, die, fire a gun or a blast goes off nearby
 (*Gamepad vibration*,
 0 % turns it off).
+
+## The mission
+
+A train starts without an engine: players push it by hand, or go and find one. Looking at the empty
+mount in a car says where to look.
+
+- **The search.** The map says where an engine may lie, by placing engines (in Kedrovy: garage 6's
+  workshop, behind its gate; the boiler house's coal store; the road, by the lorry the rockfall
+  stopped). When the server starts, one alone is there, at random (`server/mission.rs`).
+- **The haul.** It takes both hands, and is dragged: along the streets, over the curbs by heaving up
+  its end, down the station's stairs, through a car's doors and onto the mount. A robot takes it
+  to the platform in half a minute to two minutes.
+- **The pack.** Once it is 25 m from where it lay, zombies come for whoever drags it, from 30 to 50 m
+  around, out of sight: three for a player alone, two more for each teammate (`npcs::Pack`), none
+  on a server without zombies (`--npcs zombie=0`).
+- **The way back.** A player lost for good wakes in its train, without what it carried, and may walk
+  back up to the others at once: only the way costs it.
+- **Again.** There is always an engine to find: when the last one leaves with its player's saved
+  train, or sinks in the river, another lies at one of the places.
+
+A map which places no engine has no mission: its stations' technical rooms have them.
 
 ## Kedrovy
 
@@ -467,8 +493,9 @@ rises from its edge at 45° at most (the back of its horizon faces the snowfield
 comes up through its ground where it is played (the river's bed is lower than a tunnel's roof),
 outside of which the ground is raised into an embankment over any tunnel passing under, and where
 it overlaps no other town; among those, the seed chooses. A town that fits over no station of a
-network is left out (about one network in three has room for Kedrovy: seed 3 has, 42 hasn't).
-`--seed` lays Kedrovy, built into the server, over its network. A patch keeps its town's sky
+network is left out: only one network in four has room for Kedrovy. `--seed` lays Kedrovy, built into
+the server, over its network, grown again from seeds derived from it until the town fits
+(`network::generate_under`). A patch keeps its town's sky
 (`Patch::sky`): a client whose camera is over or under the town sees its hour and weather instead
 of the server's, easing in and out over 4 s (`SkyClock`), and hears its ambience. Players wake at
 the town's platform, its stairs leading into it, and the train waiting at the network's first
@@ -502,8 +529,8 @@ follows them down.
 **What is in a station.** The modules only have benches, lamps and a name board. The rest is
 `city/tunnel/dressing.rs`, which furnishes each station a map places from the map's seed and where
 it stands, so that no two look alike and both sides build the same one. Between the benches,
-against the back wall, up to three **rooms**: a restroom, a technical room (humming cabinets, an
-engine), the staff's (a table at the window, a bunk, a radio or a television left on), each behind
+against the back wall, up to three **rooms**: a restroom, a technical room (humming cabinets, and an
+engine if the map places none, see [The mission](#the-mission)), the staff's (a table at the window, a bunk, a radio or a television left on), each behind
 a door that opens, or a newspaper kiosk; their walls' materials, side and furniture change. Around
 the benches, bins, line maps, posters, stopped clocks and fire cabinets. Few things are to be
 found there: one bin in three holds a can of paint, rounds or a first aid kit, and there may be a
@@ -648,9 +675,9 @@ set for it (`trains::set_the_way`); a train coming back out of a way its switch 
 it over. A train only stops at another by its coupler: one left
 standing where the ways part is brushed by those that pass on the other.
 
-**Engines.** An engine (`PropKind::Engine`, 100 kg) is a prop: one lies in every
-technical room of the stations (see [Stations](#stations)), until missions bring them back, and
-players drag it as they drag a heavy crate, into a car through its doors (pulled by an end, it goes in end first).
+**Engines.** An engine (`PropKind::Engine`, 100 kg) is a prop, which players look for up in the town
+(see [The mission](#the-mission)); on a map without a town, one lies in every technical room of the
+stations. Players drag it as they drag a heavy crate, into a car through its doors (pulled by an end, it goes in end first).
 Set down on the car's engine mount (`train::on_engine_mount`), the server holds it there,
 turned as the car and riding it (`trains::seat_engines`), one a car. Its `Lever` stands at reverse, stop, slow or full ahead
 (-3, 0, 3 or 8 m/s): the pick-up press on the engine moves it a notch towards the end of it aimed
@@ -1153,6 +1180,7 @@ crates/
 │   │                 petting
 │   ├── ragdolls.rs   the bodies of the dead: jointed props, put to sleep once still
 │   ├── level.rs      spawns the props the map lists, and what lies in its stations (`dressing::finds`)
+│   ├── mission.rs    the engine to find in the town, and the pack it draws midway
 │   ├── chat.rs       relays chat lines, announces arrivals and departures
 │   ├── emotes.rs     starts and ends emotes
 │   ├── voice.rs      forwards voices to the players within earshot

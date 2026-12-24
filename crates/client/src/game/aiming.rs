@@ -16,12 +16,13 @@ use sukid_shared::aim::Aim;
 use sukid_shared::arena::Arena;
 use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::life::Life;
+use sukid_shared::map::Map;
 use sukid_shared::npc::{NpcCaster, NpcHit, petted};
 use sukid_shared::obstacles;
 use sukid_shared::player;
-use sukid_shared::props::{Grabbed, PropCaster, PropHit};
+use sukid_shared::props::{Grabbed, PropCaster, PropHit, PropKind};
 use sukid_shared::protocol::{PlayerId, Position, Stance};
-use sukid_shared::train::{CarDoors, CarPlace, Points, used_switch};
+use sukid_shared::train::{self, CarDoors, CarPlace, Points, used_switch};
 
 /// Where the player aims when there's nothing under the crosshair, in meters.
 const MAX_AIM_DISTANCE: f32 = 100.0;
@@ -38,6 +39,11 @@ pub(super) enum Target {
     /// The lever of a junction's switch, within reach: which way it is set, 0 straight on, 1 to a
     /// branch on the right, -1 on the left.
     Switch(i8),
+    /// The engine on its mount, whose lever drives the train.
+    Engine(PropHit),
+    /// An engine mount with nothing on it, and whether the engine to find is up in a town (see the
+    /// server's `mission.rs`), or down in the stations.
+    EmptyMount { in_town: bool },
     /// The player already holds a prop.
     Grabbing,
 }
@@ -111,6 +117,8 @@ pub(super) struct Aiming<'w, 's> {
     creatures: NpcCaster<'w, 's>,
     cars: Query<'w, 's, (&'static CarPlace, &'static CarDoors)>,
     points: Query<'w, 's, &'static Points>,
+    positions: Query<'w, 's, &'static Position, With<PropKind>>,
+    map: Res<'w, Map>,
 }
 
 impl Aiming<'_, '_> {
@@ -145,9 +153,29 @@ impl Aiming<'_, '_> {
         match petted(self.creatures.target(eye, aim), prop) {
             Some(creature) => Target::Creature(creature),
             None => (self.switch(eye, aim, prop.map(|prop| prop.distance)))
-                .or(prop.map(Target::Prop))
+                .or(prop.map(|prop| match self.is_seated(prop) {
+                    true => Target::Engine(prop),
+                    false => Target::Prop(prop),
+                }))
+                .or_else(|| self.empty_mount(eye, aim))
                 .unwrap_or_default(),
         }
+    }
+
+    /// Whether a prop is an engine on a car's mount.
+    fn is_seated(&self, prop: PropHit) -> bool {
+        prop.kind == PropKind::Engine
+            && self.positions.get(prop.entity).is_ok_and(|position| {
+                (self.cars.iter()).any(|(place, _)| train::on_engine_mount(place, position.0))
+            })
+    }
+
+    /// The engine mount of the car the player is in, if it looks at it, no prop in front of it.
+    fn empty_mount(&self, eye: Vec3, aim: Aim) -> Option<Target> {
+        let (place, _) = self.cars.iter().find(|(place, _)| place.holds(eye))?;
+        train::cast_engine_mount(place, eye, aim.direction(), player::REACH)?;
+        let in_town = (self.map.props.iter()).any(|prop| prop.kind == PropKind::Engine);
+        Some(Target::EmptyMount { in_town })
     }
 
     /// The switch whose lever the player aims at, nearer than the prop it does, if any.
@@ -269,7 +297,7 @@ mod tests {
     #[test]
     fn the_player_aims_at_the_prop_or_the_ground_under_the_crosshair() {
         use bevy::ecs::system::RunSystemOnce;
-        use sukid_shared::map::{LoadMap, Map};
+        use sukid_shared::map::LoadMap;
         use sukid_shared::props::{PropKind, PropPlugin};
         use sukid_shared::protocol::Orientation;
 

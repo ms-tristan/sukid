@@ -55,9 +55,11 @@ pub fn parts(map: &Map) -> Vec<Part> {
         .collect()
 }
 
-/// The props lying in the stations of `map`, for the server to spawn: an engine in each technical
-/// room, and now and then something in a bin or on a table.
+/// The props lying in the stations of `map`, for the server to spawn: now and then something in a bin
+/// or on a table, and an engine in each technical room, unless the map places its own: those are gone
+/// then, taken up there.
 pub fn finds(map: &Map) -> Vec<Placement> {
+    let taken = (map.props.iter()).any(|prop| prop.kind == PropKind::Engine);
     dressed(map)
         .flat_map(|(station, dressing)| {
             dressing.finds.into_iter().map(move |mut find| {
@@ -68,6 +70,7 @@ pub fn finds(map: &Map) -> Vec<Placement> {
                 find
             })
         })
+        .filter(|find| !(taken && find.kind == PropKind::Engine))
         .collect()
 }
 

@@ -330,9 +330,8 @@ mod tests {
         let kedrovy = include_bytes!("../../shared/maps/kedrovy.sukmap");
         let map = MapPack::from_bytes(kedrovy).unwrap().map;
         let arena = Arena::new(&map);
-        let finds = sukid_shared::city::tunnel::dressing::finds(&map);
-        let engine = finds.iter().find(|find| find.kind == PropKind::Engine);
-        let at = engine.unwrap().pose.position;
+        let stop = arena.stops()[0];
+        let at = sukid_shared::train::rail::point(arena.rails(), stop) + Vec3::Y * 0.4;
         assert!(at.y < -0.5, "{at}: not underground, this tests nothing");
         assert!(is_inside(&arena, at));
         // Fallen out of the station.

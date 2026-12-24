@@ -112,6 +112,12 @@ fn what_is_found_lies_free_within_reach_and_the_first_station_has_an_engine() {
             let arena = Arena::new(&map);
             let finds = finds(&map);
             assert!(finds.iter().any(|find| find.kind == PropKind::Engine));
+            // Not where the map places its own.
+            let mut mission = map.clone();
+            let engine = Placement::new(PropKind::Engine, Vec3::Y * 9.0, 0.0);
+            mission.props.push(engine);
+            let left = super::finds(&mission);
+            assert!(left.iter().all(|find| find.kind != PropKind::Engine));
             assert!(finds.len() <= 6, "{kind:?} {seed}: {} finds", finds.len());
             for find in finds {
                 let at = find.pose.position;
