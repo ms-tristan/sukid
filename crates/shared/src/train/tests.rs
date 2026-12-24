@@ -1,7 +1,7 @@
 //! A car fits the room the tunnels leave a train, players fit through its doors and stand in it,
 //! shut doors keep them out, and trains stand on the rails as their bogies put them.
 
-use super::rail::{self, RailPlace};
+use super::rail::{self, RailPlace, Track};
 use super::*;
 use crate::city::tunnel::{
     self, GAUGE, ModuleKind, PLATFORM_EDGE, PLATFORM_HEIGHT, RAIL_TOP, Stretch,
@@ -358,7 +358,7 @@ fn the_physics_knows_a_car_by_all_its_parts() {
 }
 
 /// A straight stretch of `length` meters along +x from `start`, then a quarter bend to the left.
-fn straight_then_bend(start: Vec3, length: f32) -> [Stretch; 2] {
+fn straight_then_bend(start: Vec3, length: f32) -> Track {
     let straight = Stretch {
         start,
         yaw: 0.0,
@@ -372,7 +372,7 @@ fn straight_then_bend(start: Vec3, length: f32) -> [Stretch; 2] {
         length: radius * FRAC_PI_2,
         bend: FRAC_PI_2,
     };
-    [straight, bend]
+    Track::new(vec![straight, bend])
 }
 
 #[test]
@@ -438,7 +438,7 @@ fn a_car_in_a_bend_stands_on_both_its_bogies() {
 
 /// `ticks` ticks of a train of `cars` cars, pulled by `force` newtons all along.
 fn roll(
-    rails: &[Stretch],
+    rails: &Track,
     stops: &[RailPlace],
     cars: u8,
     run: motion::Run,
@@ -718,12 +718,12 @@ fn players_walk_through_a_gangway_into_the_next_car_even_on_the_tightest_bend() 
         .map(|stretch| stretch.length / stretch.bend.abs())
         .fold(f32::INFINITY, f32::min);
     assert!(radius.is_finite());
-    let rails = [Stretch {
+    let rails = Track::new(vec![Stretch {
         start: Vec3::ZERO,
         yaw: 0.0,
         length: 60.0,
         bend: 60.0 / radius,
-    }];
+    }]);
     let cars = rail::train_places(
         &rails,
         RailPlace {
@@ -950,7 +950,7 @@ fn trains_go_on_where_two_modules_meet_entry_to_entry() {
         bend: 0.4,
         ..east
     };
-    let rails = rail::end_to_end(vec![east, west]);
+    let rails = Track::new(vec![east, west]);
     assert_eq!(rails[0], east);
     let start = RailPlace {
         stretch: 0,
@@ -969,5 +969,111 @@ fn trains_go_on_where_two_modules_meet_entry_to_entry() {
     for way in [1.0, -1.0] {
         let far = rail::rolled(arena.rails(), first, 1, way * 150.0);
         assert!(far.is_some(), "no way on {way}");
+    }
+}
+
+/// A junction, its branch to the right, and tunnels on from both its ways; a tunnel before it.
+fn junction(yaw: f32) -> Map {
+    let mut map = Map::empty(Vec2::splat(300.0));
+    let before = Module {
+        kind: ModuleKind::StraightLong,
+        at: Vec2::ZERO,
+        height: 0.0,
+        yaw,
+    };
+    let junction = Module::joined_to(ModuleKind::JunctionRight, before.portals()[1]);
+    map.elements.push(Element::Module(before));
+    map.elements.push(Element::Module(junction));
+    for way in &junction.portals()[1..] {
+        let on = Module::joined_to(ModuleKind::StraightLong, *way);
+        map.elements.push(Element::Module(on));
+    }
+    map
+}
+
+#[test]
+fn a_train_goes_the_way_the_switch_is_set_and_pushes_it_over_coming_back() {
+    let arena = Arena::new(&junction(0.0));
+    let mut track = arena.rails().clone();
+    let [switch] = track.switches() else {
+        panic!("one junction, one switch");
+    };
+    let (at, side) = (switch.at, switch.side);
+    assert_eq!((at.x, side), (46.0, 1.0));
+    let start = RailPlace {
+        stretch: 0,
+        along: 20.0,
+    };
+    let run = |track: &Track, from, by| rail::rolled(track, from, 1, by).unwrap();
+    // Straight on, then onto the branch, nine meters to the right.
+    let straight = run(&track, start, 90.0);
+    assert!(rail::point(&track, straight).z.abs() < 1e-3);
+    track.set(0, true);
+    assert!(track.is_set(0));
+    let branch = run(&track, start, 90.0);
+    assert!((rail::point(&track, branch).z - tunnel::BRANCH_OFFSET).abs() < 1e-3);
+    // Only a train over it is on it: not one stopped before it, nor past it.
+    assert_eq!(track.switches_under(start, 1), []);
+    assert_eq!(track.switches_under(branch, 1), []);
+    let over = run(&track, start, 20.0);
+    assert_eq!(track.switches_under(over, 1), [(0, true)]);
+
+    // Set straight on behind a train on the branch: coming back, it is on its branch as soon as
+    // its end reaches it, whatever the switch says, and it goes back the way it came.
+    track.set(0, false);
+    let mut middle = branch;
+    let mut last = rail::car_place(&track, middle).position;
+    while middle.stretch != 0 {
+        middle = run(&track, middle, -0.1);
+        for (switch, branch) in track.switches_under(middle, 1) {
+            track.set(switch, branch);
+        }
+        let place = rail::car_place(&track, middle).position;
+        assert!(place.distance(last) < 0.15, "it jumped: {last} {place}");
+        last = place;
+    }
+    assert!(track.is_set(0));
+}
+
+#[test]
+fn a_switchs_lever_is_beside_the_track_within_reach_whichever_way_it_is_met() {
+    for yaw in [0.0, 2.5] {
+        let map = junction(yaw);
+        // And met from a track laid the other way: the junction's rails are turned round.
+        let mut turned = map.clone();
+        let entry = match &map.elements[0] {
+            Element::Module(before) => before.portals()[0],
+            _ => unreachable!(),
+        };
+        let station = Module::joined_to(ModuleKind::StraightShort, entry);
+        turned.elements.insert(0, Element::Module(station));
+        for map in [map, turned] {
+            let arena = Arena::new(&map);
+            let [switch] = arena.rails().switches() else {
+                panic!("one junction, one switch");
+            };
+            assert_eq!(switch.side, 1.0);
+            // Standing before the switch, clear of a train there, a player reaches it, not through
+            // a car stopped there.
+            let stand = switch.stand();
+            let feet = stand.transform_point(Vec3::new(-0.8, 0.0, 0.6));
+            assert!(arena.has_room(feet, player::HEIGHT));
+            let eye = feet + Vec3::Y * 1.6;
+            let aim = (stand.transform_point(Vec3::Y * 0.9) - eye).normalize();
+            assert_eq!(used_switch(&arena, [], eye, aim, None), Some(0));
+            assert_eq!(used_switch(&arena, [], eye, aim, Some(0.2)), None);
+            assert_eq!(used_switch(&arena, [], eye, -aim, None), None);
+            // From where a passenger stands: through its car's wall, no.
+            let car = CarPlace {
+                position: switch.at - tunnel::heading(switch.yaw) * 5.0 + Vec3::Y * RAIL_TOP,
+                yaw: switch.yaw,
+                speed: 0.0,
+            };
+            let eye = stand.transform_point(Vec3::new(0.0, 2.6, 1.8));
+            let aim = (stand.transform_point(Vec3::Y * 0.9) - eye).normalize();
+            let cars = [(&car, &CarDoors::default())];
+            assert_eq!(used_switch(&arena, [], eye, aim, None), Some(0));
+            assert_eq!(used_switch(&arena, cars, eye, aim, None), None);
+        }
     }
 }

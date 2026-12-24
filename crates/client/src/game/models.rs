@@ -555,6 +555,23 @@ pub(super) fn lever() -> Vec<Part> {
     ]
 }
 
+/// The stand of a junction's switch (see `super::switches`), from its foot: what its lever moves is
+/// in the box.
+pub(super) fn switch_stand() -> Vec<Part> {
+    vec![
+        Part::cuboid(Vec3::new(0.3, 0.5, 0.3), Vec3::Y * 0.25, YELLOW),
+        Part::cuboid(Vec3::new(0.34, 0.06, 0.34), Vec3::Y * 0.52, DARK_STEEL),
+    ]
+}
+
+/// One of its blades, from its heel along `x`: a rail worn bright, a hair over the others it meets.
+pub(super) fn switch_blade() -> Vec<Part> {
+    use sukid_shared::city::tunnel::{BLADE, RAIL_TOP};
+    let size = Vec3::new(BLADE, 0.12, 0.08);
+    let middle = Vec3::new(BLADE / 2.0, RAIL_TOP + 0.004 - size.y / 2.0, 0.0);
+    vec![Part::cuboid(size, middle, STEEL)]
+}
+
 /// Where an engine's lever stands on it: on its plate, in the engine's frame.
 pub(super) const LEVER_PIVOT: Vec3 = Vec3::new(0.25, 0.445, 0.0);
 

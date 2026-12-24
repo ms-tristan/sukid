@@ -334,6 +334,13 @@ pub fn openings(map: &Map) -> Vec<Hole> {
 pub fn build(map: &Map, canvas: &mut dyn Canvas) -> Frame {
     let mut builder = CityBuilder::new(canvas, map.seed, map.relief());
     builder.holes = openings(map);
+    builder.laid = (map.elements.iter())
+        .flat_map(|element| match element {
+            Element::Module(module) => module.rails(),
+            Element::Part(part) => part.rail().into_iter().collect(),
+            _ => Vec::new(),
+        })
+        .collect();
     for element in &map.elements {
         element.build(&mut builder);
     }

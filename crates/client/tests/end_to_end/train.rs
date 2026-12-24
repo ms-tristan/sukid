@@ -7,7 +7,8 @@
 //! drives its train as its lever says, and comes off in the hands of who grabs it; it waits in the
 //! station's technical room, behind a door. Dragged by an end, it turns and comes in through a doorway. A train
 //! runs with its doors open; who steps off it keeps its speed, who rides its roof rides it, until a
-//! tunnel's mouth smashes it.
+//! tunnel's mouth smashes it. At a junction, a player sets the switch by its lever, not under a
+//! train, which goes that way, and pushes the switch over coming back.
 
 use bevy::prelude::*;
 use core::time::Duration;
@@ -25,7 +26,9 @@ use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{
     Actions, FramePosition, Health, Orientation, PlayerInput, Position, Traversal,
 };
-use sukid_shared::train::{self, Car, CarDoors, CarPlace, Lever, Side, layout, motion, rail};
+use sukid_shared::train::{
+    self, Car, CarDoors, CarPlace, Lever, Points, Side, layout, motion, rail,
+};
 
 use crate::harness::Harness;
 use lightyear::prelude::LocalTimeline;
@@ -1018,5 +1021,109 @@ fn a_tunnel_hurts_who_rides_a_slow_trains_roof_and_leaves_it_behind() {
         frame(h, Some(a), peer_a).is_some_and(|frame| frame.car.is_none())
             && h.player::<Health>(Some(a), peer_a)
                 .is_some_and(|seen| (seen.current() - health).abs() < 1e-3)
+    });
+}
+
+/// Which switches a world sees set onto their branch.
+fn points(harness: &mut Harness, client: Option<usize>) -> Option<Points> {
+    let world = harness.world_mut(client);
+    let mut query = world.query::<&Points>();
+    query.iter(world).next().cloned()
+}
+
+#[test]
+fn a_train_goes_the_way_a_player_sets_the_switch_and_pushes_it_over_coming_back() {
+    use avian3d::prelude::{AngularVelocity, LinearVelocity, Position as BodyPosition};
+    // A station, then a junction, its branch to the right.
+    let mut map = Map::empty(Vec2::new(250.0, 60.0));
+    let station = Module {
+        kind: ModuleKind::StationSide,
+        at: Vec2::ZERO,
+        height: 0.0,
+        yaw: 0.0,
+    };
+    let junction = Module::joined_to(ModuleKind::JunctionRight, station.portals()[1]);
+    map.elements.push(Element::Module(station));
+    map.elements.push(Element::Module(junction));
+    for way in &junction.portals()[1..] {
+        let on = Module::joined_to(ModuleKind::StraightLong, *way);
+        map.elements.push(Element::Module(on));
+    }
+    // Away from the platform's middle, where A's own train stands.
+    map.spawns = vec![Pose::at(Vec3::new(10.0, PLATFORM_HEIGHT, 5.0))];
+    let mut harness = Harness::with_map(map);
+    let (a, peer_a) = harness.join();
+    let set = |h: &mut Harness, branch: bool| {
+        [None, Some(a)]
+            .into_iter()
+            .all(|world| points(h, world) == Some(Points(vec![branch])))
+    };
+    harness.run_until("A to wake at the platform and see the switch", |h| {
+        let car = frame(h, Some(a), peer_a).and_then(|frame| frame.car);
+        car.is_some_and(|car| place_of(h, Some(a), car).is_some())
+            && engine(h, Some(a)).is_some()
+            && set(h, false)
+    });
+    let car = frame(&mut harness, None, peer_a).unwrap().car.unwrap();
+    let place = place_of(&mut harness, None, car).unwrap();
+    let (entity, ..) = engine(&mut harness, None).unwrap();
+    harness.server.world_mut().entity_mut(entity).insert((
+        BodyPosition(place.to_world(train::engine_seat().unwrap())),
+        LinearVelocity::ZERO,
+        AngularVelocity::ZERO,
+    ));
+    let drive = |h: &mut Harness, lever| {
+        let world = h.server.world_mut();
+        world.entity_mut(entity).insert(Lever(lever));
+    };
+
+    // On foot at its stand, A pulls the switch's lever: it is set onto the branch, for everyone.
+    let switch = harness.arena().rails().switches()[0];
+    let stand = switch.stand();
+    harness.teleport(a, peer_a, stand.transform_point(Vec3::new(-0.7, 0.05, 0.4)));
+    harness.run_for(Duration::from_millis(300));
+    let pull = |h: &mut Harness| {
+        let input = h.aiming_at(a, peer_a, stand.transform_point(Vec3::Y * 0.8));
+        h.press(a, input, Actions::PICK_UP);
+    };
+    pull(&mut harness);
+    harness.run_until("everyone to see the switch set", |h| set(h, true));
+
+    // Its train stands over it: it can't be set.
+    drive(&mut harness, 2);
+    harness.run_until_within(Duration::from_secs(20), "the train to get there", |h| {
+        place_of(h, None, car).unwrap().position.x > switch.at.x - 18.0
+    });
+    drive(&mut harness, 0);
+    harness.run_until_within(Duration::from_secs(10), "the train to stop", |h| {
+        place_of(h, None, car).unwrap().speed == 0.0
+    });
+    let over = place_of(&mut harness, None, car).unwrap().position;
+    assert!(over.distance(switch.at) < 9.0, "{over} {}", switch.at);
+    pull(&mut harness);
+    harness.run_for(Duration::from_millis(500));
+    assert!(set(&mut harness, true));
+
+    // On it goes, onto the branch, as A sees it.
+    drive(&mut harness, 2);
+    harness.run_until_within(Duration::from_secs(20), "the train to take it", |h| {
+        place_of(h, Some(a), car).unwrap().position.x > switch.at.x + 14.0
+    });
+    drive(&mut harness, 0);
+    harness.run_until_within(Duration::from_secs(10), "the train to stop", |h| {
+        place_of(h, None, car).unwrap().speed == 0.0
+    });
+    let taken = place_of(&mut harness, None, car).unwrap().position;
+    assert!(taken.z > 2.0, "{taken}");
+
+    // A sets it back behind the train, which pushes it over as it comes back.
+    pull(&mut harness);
+    harness.run_until("everyone to see the switch set back", |h| set(h, false));
+    drive(&mut harness, -1);
+    harness.run_until_within(Duration::from_secs(20), "the train to push it over", |h| {
+        set(h, true)
+    });
+    harness.run_until_within(Duration::from_secs(20), "the train to come back", |h| {
+        place_of(h, Some(a), car).unwrap().position.x < switch.at.x - 11.0
     });
 }

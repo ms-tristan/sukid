@@ -21,6 +21,7 @@ use sukid_shared::obstacles;
 use sukid_shared::player;
 use sukid_shared::props::{Grabbed, PropCaster, PropHit};
 use sukid_shared::protocol::{PlayerId, Position, Stance};
+use sukid_shared::train::{CarDoors, CarPlace, Points, used_switch};
 
 /// Where the player aims when there's nothing under the crosshair, in meters.
 const MAX_AIM_DISTANCE: f32 = 100.0;
@@ -34,6 +35,9 @@ pub(super) enum Target {
     Prop(PropHit),
     /// A creature to pet, within reach.
     Creature(NpcHit),
+    /// The lever of a junction's switch, within reach: which way it is set, 0 straight on, 1 to a
+    /// branch on the right, -1 on the left.
+    Switch(i8),
     /// The player already holds a prop.
     Grabbing,
 }
@@ -105,6 +109,8 @@ pub(super) struct Aiming<'w, 's> {
     arena: Res<'w, Arena>,
     bodies: Bodies<'w, 's>,
     creatures: NpcCaster<'w, 's>,
+    cars: Query<'w, 's, (&'static CarPlace, &'static CarDoors)>,
+    points: Query<'w, 's, &'static Points>,
 }
 
 impl Aiming<'_, '_> {
@@ -138,8 +144,18 @@ impl Aiming<'_, '_> {
         let prop = self.props.target(eye, aim);
         match petted(self.creatures.target(eye, aim), prop) {
             Some(creature) => Target::Creature(creature),
-            None => prop.map_or(Target::Nothing, Target::Prop),
+            None => (self.switch(eye, aim, prop.map(|prop| prop.distance)))
+                .or(prop.map(Target::Prop))
+                .unwrap_or_default(),
         }
+    }
+
+    /// The switch whose lever the player aims at, nearer than the prop it does, if any.
+    fn switch(&self, eye: Vec3, aim: Aim, prop: Option<f32>) -> Option<Target> {
+        let index = used_switch(&self.arena, self.cars.iter(), eye, aim.direction(), prop)?;
+        let side = self.arena.rails().switches().get(index)?.side as i8;
+        let set = self.points.iter().any(|points| points.is_set(index));
+        Some(Target::Switch(if set { side } else { 0 }))
     }
 
     /// The camera, as it was when the player last saw the crosshair, and the player's eyes.

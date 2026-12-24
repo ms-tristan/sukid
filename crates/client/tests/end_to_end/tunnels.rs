@@ -29,9 +29,9 @@ fn clients_rebuild_the_tunnels_and_players_walk_them() {
     // The client got the modules with its token, and built the same track and openings.
     assert_eq!(harness.clients[a].world().resource::<Map>(), &map);
     let client = harness.clients[a].world().resource::<Arena>();
-    let (rails, portals) = (client.rails().to_vec(), client.portals().to_vec());
+    let (rails, portals) = (client.rails().clone(), client.portals().to_vec());
     assert!(rails.len() > 20 && portals.len() > 20);
-    assert_eq!(rails, harness.arena().rails());
+    assert_eq!(&rails, harness.arena().rails());
     assert_eq!(portals, harness.arena().portals());
 
     // From the spawn point, a player walks down the first tunnel, along its track, on its floor,

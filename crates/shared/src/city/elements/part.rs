@@ -612,7 +612,8 @@ impl Build for Part {
                 let Some(stretch) = self.stretch() else {
                     return;
                 };
-                for (material, corners) in tunnel::track(&stretch) {
+                let parting = tunnel::parting(&stretch, &b.laid);
+                for (material, corners) in tunnel::track(&stretch, parting) {
                     b.quad(material, corners);
                 }
                 b.rail(stretch);

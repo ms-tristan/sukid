@@ -15,8 +15,25 @@ const SLEEPER: Vec3 = Vec3::new(2.4, 0.08, 0.24);
 /// The width of a rail's head.
 const RAIL_HEAD: f32 = 0.08;
 
-/// The faces of the track along `stretch`, each of a material, counter-clockwise from outside.
-pub fn track(stretch: &Stretch) -> Vec<(Material, [Vec3; 4])> {
+/// How long the blades of a switch are, in meters: the first of the rail each of its two ways has
+/// between those of the other, which moves (see [`crate::train::Switch`]).
+pub const BLADE: f32 = 5.0;
+
+/// Which side of `stretch` the other way of its switch leaves to (1 right, -1 left), if one of
+/// `rails` starts where it does.
+pub fn parting(stretch: &Stretch, rails: &[Stretch]) -> Option<f32> {
+    rails
+        .iter()
+        .filter(|other| other.start.distance(stretch.start) < 0.05)
+        .filter(|other| heading(other.yaw).dot(heading(stretch.yaw)) > 0.99)
+        .map(|other| (other.point(BLADE) - stretch.point(BLADE)).dot(right_of(stretch.yaw)))
+        .find(|aside| aside.abs() > 0.01)
+        .map(f32::signum)
+}
+
+/// The faces of the track along `stretch`, each of a material, counter-clockwise from outside. At a
+/// switch, without its blade, on the side `parting` says: what moves isn't drawn here.
+pub fn track(stretch: &Stretch, parting: Option<f32>) -> Vec<(Material, [Vec3; 4])> {
     let mut faces = Vec::new();
     let count = (stretch.length / SLEEPER_SPACING).floor() as usize;
     let margin = (stretch.length - (count.max(1) - 1) as f32 * SLEEPER_SPACING) / 2.0;
@@ -48,9 +65,14 @@ pub fn track(stretch: &Stretch) -> Vec<(Material, [Vec3; 4])> {
             faces.push((Material::WoodDark, facing(quad, edge)));
         }
     }
-    let pieces = stretch.pieces(MAX_TURN);
-    let step = stretch.length / pieces as f32;
-    for rail in [-GAUGE / 2.0, GAUGE / 2.0] {
+    for side in [-1.0, 1.0] {
+        let rail = side * GAUGE / 2.0;
+        let from = match parting == Some(side) {
+            true => BLADE.min(stretch.length),
+            false => 0.0,
+        };
+        let pieces = stretch.pieces(MAX_TURN);
+        let step = (stretch.length - from) / pieces as f32;
         // The profile of a rail's head: inside foot, inside top, outside top, outside foot.
         let half = RAIL_HEAD / 2.0;
         let profile = [
@@ -60,7 +82,7 @@ pub fn track(stretch: &Stretch) -> Vec<(Material, [Vec3; 4])> {
             Vec2::new(rail + half, SLEEPER.y),
         ];
         for i in 0..pieces {
-            let (s0, s1) = (step * i as f32, step * (i + 1) as f32);
+            let (s0, s1) = (from + step * i as f32, from + step * (i + 1) as f32);
             let at = |s: f32, p: Vec2| stretch.beside(s, p.x, p.y);
             let inside = at((s0 + s1) / 2.0, Vec2::new(rail, SLEEPER.y));
             for pair in profile.windows(2) {
@@ -90,7 +112,7 @@ mod tests {
             length: 30.0,
             bend: 0.8,
         };
-        let faces = track(&stretch);
+        let faces = track(&stretch, None);
         assert!(faces.len() > 100);
         for (_, [a, b, c, _]) in faces {
             let normal = (b - a).cross(c - a);
@@ -106,12 +128,34 @@ mod tests {
             length: 10.0,
             bend: 0.0,
         };
-        let tops: Vec<f32> = track(&stretch)
+        let tops: Vec<f32> = track(&stretch, None)
             .iter()
             .filter(|(material, _)| *material == Material::Iron)
             .flat_map(|(_, corners)| corners.map(|c| c.y))
             .collect();
         assert!(tops.iter().all(|y| *y <= RAIL_TOP + 1e-5));
         assert!(tops.iter().any(|y| (*y - RAIL_TOP).abs() < 1e-5));
+    }
+
+    #[test]
+    fn at_a_switch_each_ways_rail_between_the_others_starts_after_its_blade() {
+        let rails = crate::city::tunnel::ModuleKind::JunctionRight.rails();
+        let [stem, straight, branch, ..] = rails[..] else {
+            panic!("a junction's rails");
+        };
+        assert_eq!(parting(&stem, &rails), None);
+        assert_eq!(parting(&straight, &rails), Some(1.0));
+        assert_eq!(parting(&branch, &rails), Some(-1.0));
+        // Straight on, along `x`: its right rail starts further than its left one.
+        let starts = |side: f32| {
+            track(&straight, Some(1.0))
+                .iter()
+                .filter(|(material, _)| *material == Material::Iron)
+                .flat_map(|(_, corners)| *corners)
+                .filter(|c| c.z * side > 0.0)
+                .map(|c| c.x - straight.start.x)
+                .fold(f32::MAX, f32::min)
+        };
+        assert!(starts(-1.0).abs() < 1e-4 && (starts(1.0) - BLADE).abs() < 1e-4);
     }
 }
