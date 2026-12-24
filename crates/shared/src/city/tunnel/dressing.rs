@@ -300,9 +300,6 @@ impl Dressing {
         if let Some((a, b)) = window {
             let at = base + Vec3::new((a + b) / 2.0, 1.6, middle);
             self.boxed(at, Vec3::new(b - a, 1.2, 0.02), Material::GlassClear);
-            // Solid, as every pane: broken, it still stops who would climb through.
-            let size = Vec3::new(b - a, 1.2, WALL);
-            self.part(at, 0.0, PartShape::Collider { size, clip: true });
         }
         let hung = PartShape::Door {
             style: door,

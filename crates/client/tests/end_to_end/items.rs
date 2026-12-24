@@ -64,7 +64,7 @@ fn players_pick_up_use_and_throw_items() {
     assert!(moved.x < start.x - 0.3, "{start} -> {moved}");
     harness.run_until("everyone to see the shot", |h| {
         let last_use: LastUse = h.player(None, peer_a).unwrap();
-        assert!(last_use.is_some_and(|last| last.item == ItemKind::Pistol));
+        assert!(last_use.is_some_and(|last| last.item == Some(ItemKind::Pistol)));
         [Some(a), Some(b)]
             .into_iter()
             .all(|world| h.player::<LastUse>(world, peer_a) == Some(last_use))

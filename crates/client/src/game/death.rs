@@ -117,12 +117,12 @@ fn describe(cause: DeathCause) -> String {
             format!("Flattened by a {}", kind.definition().label.to_lowercase())
         }
         DeathCause::Killed { item, .. } => match item {
-            ItemKind::Bat => "Beaten down with a bat".into(),
-            ItemKind::Hammer => "Hammered flat".into(),
-            ItemKind::Pistol => "Shot down".into(),
-            ItemKind::Rifle => "Gunned down".into(),
-            // Paint hurts nobody: only what it hit before can have killed.
-            ItemKind::Spray(_) => "Sprayed".into(),
+            None => "Beaten down with bare hands".into(),
+            Some(ItemKind::Bat) => "Beaten down with a bat".into(),
+            Some(ItemKind::Hammer) => "Hammered flat".into(),
+            Some(ItemKind::Pistol) => "Shot down".into(),
+            Some(ItemKind::Rifle) => "Gunned down".into(),
+            Some(ItemKind::Spray(_)) => "Beaten down with a can".into(),
         },
         DeathCause::Exploded => "Blown to pieces".into(),
         DeathCause::Drowned => "Swept away by the river".into(),
@@ -340,7 +340,7 @@ mod tests {
             "Flattened by a steel block"
         );
         let peer = lightyear::prelude::PeerId::Local(1);
-        for item in ItemKind::ALL {
+        for item in ItemKind::ALL.map(Some).into_iter().chain([None]) {
             let text = describe(DeathCause::Killed { by: peer, item });
             assert!(!text.is_empty() && text.len() < 40, "{text}");
         }

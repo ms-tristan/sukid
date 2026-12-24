@@ -68,20 +68,20 @@ fn an_engine_waits_in_the_town_and_draws_a_pack_midway() {
     assert!(middle.distance(at) > 25.0);
     put(&mut harness, prop, middle);
     harness.run_until("the pack to come, as A sees it", |h| {
-        h.creatures(Some(a), NpcKind::Zombie).len() == 4
+        h.creatures(Some(a), NpcKind::Zombie).len() == 7
     });
     let arena_is_underground = |h: &Harness, at| h.arena().is_underground(at);
     let far = (harness.creatures(None, NpcKind::Zombie).into_iter())
         .filter(|&(_, zombie)| (25.0..60.0).contains(&zombie.distance(middle)))
         .filter(|&(_, zombie)| !arena_is_underground(&harness, zombie))
         .count();
-    assert!(far >= 3, "{far} from around, out of sight");
+    assert!(far >= 6, "{far} from around, out of sight");
     // Once.
     put(&mut harness, prop, at + Vec3::Y * 0.5);
     harness.run_for(Duration::from_millis(300));
     put(&mut harness, prop, middle);
     harness.run_for(Duration::from_millis(700));
-    assert_eq!(harness.creatures(None, NpcKind::Zombie).len(), 4);
+    assert_eq!(harness.creatures(None, NpcKind::Zombie).len(), 7);
 
     // Sunk in the river, it is lost: another lies at one of the places.
     let river = (0..200)

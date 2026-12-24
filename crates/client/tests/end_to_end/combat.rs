@@ -8,11 +8,11 @@ use sukid_shared::city::DROP_TOWER_TOP;
 use sukid_shared::config::TICK_RATE_HZ;
 use sukid_shared::hits::Outcome;
 use sukid_shared::inventory::Inventory;
-use sukid_shared::items::ItemKind;
+use sukid_shared::items::{ItemKind, LastUse, UseKind, blow};
 use sukid_shared::life::{DeathCause, Down, Life, RESPAWN_DELAY};
 use sukid_shared::player::{self, MAX_HEALTH};
 use sukid_shared::props::PropKind;
-use sukid_shared::protocol::{Actions, PlayerInput};
+use sukid_shared::protocol::{Actions, PlayerInput, Position};
 use sukid_shared::ragdoll::{Corpse, Remains, Skeleton};
 
 use crate::harness::{Harness, slot};
@@ -298,16 +298,19 @@ fn a_shot_breaks_the_glass_of_a_window_for_everyone() {
             },
         })
     };
-    // A window: its pane in the middle of a wall, which is as solid as the wall around it.
+    // A window: its pane in the middle of a wall, as solid as it until it breaks.
     let window = Vec3::new(0.0, 1.5, -5.0);
     map.elements = vec![
         Element::Ground,
-        part(
-            Vec3::new(0.0, 1.5, -5.0),
-            Vec3::new(4.0, 3.0, 0.3),
-            Material::Brick,
-            true,
-        ),
+        Element::Part(Part {
+            group: 0,
+            at: Vec3::new(0.0, 2.5, -5.0),
+            yaw: 0.0,
+            shape: PartShape::Collider {
+                size: Vec3::new(80.0, 5.0, 0.3),
+                clip: false,
+            },
+        }),
         part(window, Vec3::new(1.2, 1.2, 0.01), Material::Glass, false),
     ];
     map.spawns = vec![Pose::at(Vec3::new(0.0, 0.0, 5.0))];
@@ -336,6 +339,15 @@ fn a_shot_breaks_the_glass_of_a_window_for_everyone() {
     harness.press(a, aim, Actions::USE);
     harness.run_until("everyone to see the window broken", |h| {
         broken(h, None) == Some(true) && broken(h, Some(a)) == Some(true)
+    });
+    // Then A climbs through it, as it predicts and as the server has it.
+    harness.teleport(a, peer_a, Vec3::new(0.0, 0.0, -4.0));
+    harness.set_input_with_actions(a, Vec2::NEG_Y, Actions::JUMP);
+    harness.run_until("A to be past the wall", |h| {
+        [None, Some(a)].into_iter().all(|world| {
+            h.player::<sukid_shared::protocol::Position>(world, peer_a)
+                .is_some_and(|at| at.0.z < -5.5)
+        })
     });
 }
 
@@ -385,4 +397,43 @@ fn a_barrel_going_off_beside_a_car_wrecks_it_and_throws_it() {
     harness.run_until("everyone to see the car wrecked", |h| {
         wrecked(h, None) && wrecked(h, Some(a))
     });
+}
+
+#[test]
+fn bare_hands_and_guns_strike() {
+    let mut harness = Harness::new();
+    let (a, peer_a) = harness.join();
+    let (b, peer_b) = harness.join();
+    let open = Vec3::new(20.0, 0.0, -20.0);
+    harness.teleport(a, peer_a, open);
+    harness.teleport(b, peer_b, open + Vec3::X * 1.2);
+    harness.run_until("A to see B beside it", |h| {
+        h.client_player(a, peer_b)
+            .is_some_and(|(_, seen, _)| seen.xz().distance(open.xz()) < 1.5)
+    });
+    let feet: Position = harness.player(None, peer_b).unwrap();
+    let mut left = MAX_HEALTH;
+    for item in [None, Some(ItemKind::Pistol)] {
+        let mut inventory = Inventory::default();
+        if let Some(item) = item {
+            inventory.insert(item, slot(0));
+        }
+        harness.equip(a, peer_a, inventory);
+        let rounds = harness.rounds(None, peer_a);
+        let input = harness
+            .aiming_at(a, peer_a, feet.0 + Vec3::Y)
+            .with_slot(slot(0));
+        harness.press(a, input, Actions::STRIKE);
+        left -= blow(item).damage;
+        harness.run_until("B to be struck, everyone seeing it", |h| {
+            [a, b].into_iter().all(|client| {
+                h.client_health(client, peer_b) == Some(left)
+                    && h.player::<LastUse>(Some(client), peer_a)
+                        .and_then(|last| last.0)
+                        .is_some_and(|last| last.kind == UseKind::Strike && last.item == item)
+            })
+        });
+        assert_eq!(harness.rounds(None, peer_a), rounds);
+        harness.run_for(Duration::from_millis(600));
+    }
 }

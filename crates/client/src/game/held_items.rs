@@ -40,9 +40,10 @@ use sukid_shared::protocol::{Health, Position, Stance};
 
 /// How long swings are shown, in seconds.
 const SWING_DURATION: f32 = 0.32;
-/// How high a club is raised before a swing, and where the swing ends, in radians above the aim.
-const SWING_RAISED: f32 = 2.2;
-const SWING_STRUCK: f32 = -0.6;
+/// How high a club is raised before a swing, and where the swing ends, in radians above the aim;
+/// and how high whatever else strikes is: a fist, the butt of a gun, a can.
+const CLUB_SWING: (f32, f32) = (2.2, -0.6);
+const BLOW_SWING: (f32, f32) = (1.1, -0.15);
 /// How high a club is held, ready, while aiming with it, in radians above the horizon.
 const READY: f32 = 0.9;
 /// How much of its length an arm stretches to, at most, to hold a gun up: never quite straight.
@@ -115,8 +116,8 @@ struct UseAnimation {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum UseMotion {
-    /// Raised, then struck down.
-    Swing,
+    /// Raised this high, then struck down to there, in radians above the aim.
+    Swing((f32, f32)),
     /// A gun kicking up this far, in radians, for this long, in seconds.
     Recoil { angle: f32, duration: f32 },
     /// A reload, lasting this long, in seconds.
@@ -203,6 +204,11 @@ fn pointing(item: Option<ItemKind>) -> Quat {
         Some(ItemKind::Bat | ItemKind::Hammer) => Quat::from_rotation_x(-FRAC_PI_2),
         None => Quat::from_rotation_x(-FRAC_PI_2) * carry(None).inverse(),
     }
+}
+
+/// Whether an item is made to be swung.
+fn club(item: Option<ItemKind>) -> bool {
+    item.is_some_and(|item| item.definition().usage.style == UseStyle::Swing)
 }
 
 /// Where the handle of an item is, from its center: the model is put that far from the palm.
@@ -293,7 +299,7 @@ fn show_uses(
             continue;
         }
         shown.tick = Some(item_use.tick);
-        let usage = item_use.item.definition().usage;
+        let usage = item_use.usage();
         let direction = item_use.aim.direction();
         let eye = player::eye_position(feet.0, *stance);
         let volume = if is_local {
@@ -308,9 +314,10 @@ fn show_uses(
                 commands.trigger(if is_local { sound } else { sound.at(feet.0) });
             }
         };
-        if let ItemKind::Spray(paint) = item_use.item {
+        if let (Some(item @ ItemKind::Spray(paint)), UseKind::Use) = (item_use.item, item_use.kind)
+        {
             // The arm keeps pointing it: a splat isn't a motion of its own.
-            let nozzle = handle(item_use.item) + NOZZLE;
+            let nozzle = handle(item) + NOZZLE;
             let from = hands
                 .get(hand.0)
                 .map_or(eye, |hand| hand.transform_point(nozzle));
@@ -318,16 +325,17 @@ fn show_uses(
             play(&mut commands, PlaySound::new(SoundEffect::Spray));
             continue;
         }
-        let gun = gun(Some(item_use.item));
+        let gun = item_use.item.zip(gun(item_use.item));
         let motion = match (item_use.kind, gun) {
             (UseKind::Reload, _) => UseMotion::Reload {
                 duration: item_use.duration() as f32 * TICK_DURATION.as_secs_f32(),
             },
-            (UseKind::Use, Some(gun)) => UseMotion::Recoil {
+            (UseKind::Use, Some((_, gun))) => UseMotion::Recoil {
                 angle: gun.recoil.0,
                 duration: gun.recoil.1,
             },
-            (UseKind::Use, None) => UseMotion::Swing,
+            _ if club(item_use.item) => UseMotion::Swing(CLUB_SWING),
+            _ => UseMotion::Swing(BLOW_SWING),
         };
         shown.animation = Some(UseAnimation {
             motion,
@@ -339,12 +347,12 @@ fn show_uses(
             (UseMotion::Reload { duration }, _) => {
                 PlaySound::new(SoundEffect::Reload).with_speed(RELOAD_SOUND / duration)
             }
-            (UseMotion::Recoil { .. }, Some(gun)) => {
+            (UseMotion::Recoil { .. }, Some((item, gun))) => {
                 let hand_transform = hands.get(hand.0).ok();
-                let muzzle = handle(item_use.item) + gun.muzzle;
+                let muzzle = handle(item) + gun.muzzle;
                 let from = hand_transform.map_or(eye, |hand| hand.transform_point(muzzle));
                 // As far as the server would judge it: the first prop, player or wall.
-                let length = props.line_length(eye, direction, usage.range);
+                let length = props.shot_length(eye, direction, usage.range);
                 let body = first_body(&bodies, entity, eye, direction, length);
                 let to = eye + direction * body.unwrap_or(length);
                 effects.tracer(from, to);
@@ -374,7 +382,7 @@ fn raised(angle: f32) -> Vec3 {
 impl UseAnimation {
     fn duration(&self) -> f32 {
         match self.motion {
-            UseMotion::Swing => SWING_DURATION,
+            UseMotion::Swing(_) => SWING_DURATION,
             UseMotion::Recoil { duration, .. } | UseMotion::Reload { duration } => duration,
         }
     }
@@ -389,9 +397,9 @@ impl UseAnimation {
         let progress = self.progress()?;
         Some(match self.motion {
             // Raised high, then struck down: fast at first, slower at the end.
-            UseMotion::Swing => {
+            UseMotion::Swing((high, struck)) => {
                 let strike = ops::sqrt(progress);
-                raised(self.pitch + SWING_RAISED + (SWING_STRUCK - SWING_RAISED) * strike)
+                raised(self.pitch + high + (struck - high) * strike)
             }
             UseMotion::Recoil { angle, .. } => raised(self.pitch + (1.0 - progress) * angle),
             UseMotion::Reload { .. } => RELOAD_DIRECTION.normalize(),
@@ -757,7 +765,7 @@ mod tests {
     #[test]
     fn animations_end() {
         for (motion, duration) in [
-            (UseMotion::Swing, SWING_DURATION),
+            (UseMotion::Swing(CLUB_SWING), SWING_DURATION),
             (RECOIL, 0.16),
             (UseMotion::Reload { duration: 1.5 }, 1.5),
         ] {
@@ -768,8 +776,10 @@ mod tests {
 
     #[test]
     fn swings_come_down_from_high_and_shots_kick_up() {
-        let start = animation(UseMotion::Swing, 0.0).direction().unwrap();
-        let end = animation(UseMotion::Swing, SWING_DURATION * 0.99)
+        let start = animation(UseMotion::Swing(CLUB_SWING), 0.0)
+            .direction()
+            .unwrap();
+        let end = animation(UseMotion::Swing(CLUB_SWING), SWING_DURATION * 0.99)
             .direction()
             .unwrap();
         assert!(start.y > 0.5, "{start}");

@@ -20,7 +20,6 @@ use crate::city::{
     AmbientSound, FixtureKind, Hinge, LampKind, MAX_CHAIN, Mark, Material, Model, Swing, Water,
 };
 use crate::doors::DoorStyle;
-use crate::glass::Pane;
 
 /// The biggest a part can be along any side, in meters: a map is a few hundred meters wide.
 pub const MAX_PART_SIZE: f32 = 1_000.0;
@@ -498,23 +497,14 @@ impl Build for Part {
                 tilt,
                 solid,
             } => {
-                let drawn = box_faces(size, tilt, material, &faces)
-                    .map(|(material, corners)| (material, corners.map(|c| self.at + turned * c)));
+                let faces: Vec<_> = box_faces(size, tilt, material, &faces)
+                    .map(|(material, corners)| (material, corners.map(|c| self.at + turned * c)))
+                    .collect();
+                // Glass is drawn on its own, with the bars across it: it breaks.
                 if material.is_glass() {
-                    // Drawn on its own: it breaks.
-                    let faces: Vec<_> = drawn.collect();
-                    let (center, half, yaw) = self.bounds();
-                    b.pane(
-                        Pane {
-                            center,
-                            half,
-                            yaw,
-                            material,
-                        },
-                        &faces,
-                    );
-                } else {
-                    for (material, corners) in drawn {
+                    b.pane(&faces);
+                } else if solid || !b.bar(self.at, size / 2.0, &faces) {
+                    for (material, corners) in faces {
                         b.quad(material, corners);
                     }
                 }

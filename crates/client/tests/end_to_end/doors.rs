@@ -6,11 +6,14 @@ use bevy::prelude::*;
 use core::time::Duration;
 use sukid_shared::city::{Element, Fixture, FixtureKind};
 use sukid_shared::doors::{Door, DoorKnocks, DoorStyle, DoorSwing};
+use sukid_shared::inventory::Inventory;
+use sukid_shared::items::ItemKind;
 use sukid_shared::map::Map;
+use sukid_shared::player::MAX_HEALTH;
 use sukid_shared::pose::Pose;
 use sukid_shared::protocol::{Actions, Position};
 
-use crate::harness::Harness;
+use crate::harness::{Harness, slot};
 
 /// The militia post (one door, unlocked, on its east side) and a substation (two, locked).
 fn post_and_substation() -> Map {
@@ -46,7 +49,7 @@ fn door(harness: &mut Harness, client: Option<usize>, index: u16) -> Option<(f32
 fn players_open_doors_and_everyone_sees_them_swing() {
     let mut harness = Harness::with_map(post_and_substation());
     let (a, peer_a) = harness.join();
-    let (b, _) = harness.join();
+    let (b, peer_b) = harness.join();
     harness.run_until("everyone to see the doors", |h| {
         [None, Some(a), Some(b)]
             .into_iter()
@@ -62,6 +65,26 @@ fn players_open_doors_and_everyone_sees_them_swing() {
     let stopped: Position = harness.player(None, peer_a).unwrap();
     assert!(stopped.x > 2.3, "walked through a shut door: {stopped:?}");
     harness.set_input(a, Vec2::ZERO);
+
+    // It doesn't stop a shot, which hurts B behind it; but it stops a blow.
+    let behind = Vec3::new(stopped.x - 1.3, stopped.y, stopped.z);
+    harness.teleport(b, peer_b, behind);
+    let mut inventory = Inventory::default();
+    inventory.insert(ItemKind::Pistol, slot(0));
+    harness.equip(a, peer_a, inventory);
+    let input = harness
+        .aiming_at(a, peer_a, behind + Vec3::Y)
+        .with_slot(slot(0));
+    harness.press(a, input, Actions::STRIKE);
+    harness.run_for(Duration::from_millis(600));
+    assert_eq!(harness.server_health(peer_b), Some(MAX_HEALTH));
+    harness.press(a, input, Actions::USE);
+    harness.run_until("B to be shot through the door", |h| {
+        h.client_health(b, peer_b)
+            .is_some_and(|health| health < MAX_HEALTH)
+    });
+    harness.teleport(b, peer_b, Vec3::new(8.0, 0.0, 8.0));
+    harness.equip(a, peer_a, Inventory::default());
 
     // Used, it opens away from A, and everyone sees it open.
     let leaf = Vec3::new(2.075, 1.2, 0.85);

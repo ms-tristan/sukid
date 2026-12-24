@@ -54,6 +54,55 @@ fn the_car_fits_the_room_the_tunnels_leave_it() {
 }
 
 #[test]
+fn its_windows_stop_players_until_they_break_and_never_shots() {
+    let place = CarPlace::default();
+    let arena = crate::arena::Arena::new(&Map::empty(Vec2::splat(50.0)));
+    for (index, pane) in panes(CarDoors::default()).take(layout().panes.len()) {
+        let side = pane.center.z.signum();
+        let outside = Vec3::new(pane.center.x, pane.center.y, side * 5.0);
+        let inwards = Vec3::NEG_Z * side;
+        // A shot goes in by the window, out by the other side, and breaks both.
+        let cars = [((), &place, &CarDoors::default())];
+        assert_eq!(stops_shot(cars, outside, inwards, 10.0), None);
+        let broken = broken_along(place, CarDoors::default(), outside, inwards, 10.0);
+        assert!(broken & (1 << index) != 0 && broken.count_ones() == 2);
+        // A blow stops at it.
+        assert!(nearest(cars, outside, inwards, 10.0).is_some());
+        let inside_with = |broken: u32| {
+            let doors = CarDoors {
+                broken,
+                ..default()
+            };
+            let mut state = PlayerState {
+                position: Position(Vec3::new(outside.x, car::FLOOR, side * 1.9)),
+                ..default()
+            };
+            let input = PlayerInput::new(Vec2::new(0.0, -side), Actions::JUMP);
+            for _ in 0..64 {
+                state = step(input, state, &arena, obstacles(place, doors), DT);
+            }
+            inside(state.position.0 + Vec3::Y * 0.1)
+        };
+        assert!(!inside_with(0), "through whole glass {index}");
+        assert!(inside_with(1 << index), "not through broken glass {index}");
+    }
+    // Open onto the next car, an end's leaves are away, and their glass with them.
+    let (shut, open) = (
+        CarDoors::default(),
+        CarDoors {
+            ends: [true, false],
+            ..default()
+        },
+    );
+    assert_eq!(panes(open).count(), panes(shut).count() - 2);
+    assert_eq!(panes(open).last(), panes(shut).last());
+    // Nor do its floor and its roof let one through, along them.
+    let cars = [((), &place, &CarDoors::default())];
+    let low = Vec3::new(0.0, car::FLOOR - 0.1, 5.0);
+    assert!(stops_shot(cars, low, Vec3::NEG_Z, 10.0).is_some());
+}
+
+#[test]
 fn players_fit_through_its_doors_and_stand_in_it() {
     let layout = layout();
     assert!(!layout.doors.is_empty());
@@ -1076,4 +1125,30 @@ fn a_switchs_lever_is_beside_the_track_within_reach_whichever_way_it_is_met() {
             assert_eq!(used_switch(&arena, cars, eye, aim, None), None);
         }
     }
+}
+
+#[test]
+fn a_slow_car_pushes_who_stands_on_its_track() {
+    let arena = Arena::new(&crate::map::Map::empty(Vec2::splat(60.0)));
+    let dt = 1.0 / 64.0;
+    let mut place = CarPlace {
+        speed: 1.0,
+        ..default()
+    };
+    let nose = car::LENGTH / 2.0;
+    let mut state = PlayerState {
+        position: Position(Vec3::new(nose + 1.0, 0.0, 0.3)),
+        ..default()
+    };
+    for _ in 0..64 * 5 {
+        place.position.x += place.speed * dt;
+        let doors = CarDoors::default();
+        let near = blocking_cars([(&place, &doors)].into_iter(), state.position.0);
+        let obstacles: Vec<_> = near.collect();
+        let input = PlayerInput::default();
+        state = step(input, state, &arena, obstacles.iter().copied(), dt);
+    }
+    let ahead = state.position.x - (place.position.x + nose);
+    assert!((0.0..0.6).contains(&ahead), "{ahead}");
+    assert_eq!(state.position.y, 0.0);
 }

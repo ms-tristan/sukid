@@ -94,7 +94,11 @@ pub enum DeathCause {
     /// A prop hit it too hard.
     Crushed(PropKind),
     /// Another player hit it with an item.
-    Killed { by: PeerId, item: ItemKind },
+    Killed {
+        by: PeerId,
+        /// `None`: with bare hands.
+        item: Option<ItemKind>,
+    },
     /// A creature attacked it.
     Attacked(NpcKind),
     /// It was caught in an explosion (see [`crate::explosions`]).

@@ -23,10 +23,12 @@
 mod downed;
 
 use crate::explosions::{self, Detonate, Wear, in_the_open};
+use crate::glass::{CarBreaks, SHATTERING};
 use crate::items::{hit_impulse, scatter_items};
 use crate::paint::{Painted, Sprayed};
 use crate::players::{Motion, PlayerActionSystems, spawn_point};
 use crate::ragdolls::Fallen;
+use crate::trains::rams;
 use crate::trains::{self, OwnTrain};
 use avian3d::prelude::{
     Collider, ComputedMass, Forces, LinearVelocity, Sleeping, WriteRigidBodyForces,
@@ -42,7 +44,7 @@ use std::collections::VecDeque;
 use sukid_shared::arena::Arena;
 use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::explosions::{BLAST_IMPULSE, EventChannel, blast_damage, blast_falloff};
-use sukid_shared::glass::BrokenPanes;
+use sukid_shared::glass::{BEHIND_SURFACE, BrokenPanes};
 use sukid_shared::hits::{HitConfirmed, Outcome};
 use sukid_shared::inventory::Inventory;
 use sukid_shared::items::{ItemKind, LastUse, UseKind, UseStyle};
@@ -58,7 +60,7 @@ use sukid_shared::protocol::{
     PlayerId, PlayerInput, Position, Stance, Traversal, VerticalVelocity,
 };
 use sukid_shared::ragdoll::{Corpse, Remains, Skeleton};
-use sukid_shared::train::{self, Car, CarDoors, CarPlace};
+use sukid_shared::train::{self, Car, CarDoors, CarPlace, Crash};
 
 /// How far back the server looks for where a shooter saw its target, in ticks (250 ms). A client
 /// reports its own delay: this bounds what a modified one can claim.
@@ -86,6 +88,7 @@ pub(crate) fn plugin(app: &mut App) {
             hurt_by_blasts,
             hurt_by_falls,
             hurt_by_smashes,
+            run_over,
             hurt_by_props,
             drown,
             kill,
@@ -283,6 +286,7 @@ fn hit_with_items(
     cars: Query<(Entity, &CarPlace, &CarDoors)>,
     mut bodies: Query<(Forces, &ComputedMass)>,
     mut glazing: Query<&mut BrokenPanes>,
+    mut car_breaks: MessageWriter<CarBreaks>,
     mut wear: ResMut<Wear>,
     mut detonations: MessageWriter<Detonate>,
     mut sprays: MessageWriter<Sprayed>,
@@ -292,14 +296,14 @@ fn hit_with_items(
     for (shooter, id, last_use, feet, stance, life, controller) in &shooters {
         let Some(item_use) = last_use
             .0
-            .filter(|last| last.tick == now && last.kind == UseKind::Use)
+            .filter(|last| last.tick == now && last.kind != UseKind::Reload)
         else {
             continue;
         };
         if !life.is_alive() {
             continue;
         }
-        let usage = item_use.item.definition().usage;
+        let usage = item_use.usage();
         let eye = player::eye_position(feet.0, *stance);
         let direction = item_use.aim.direction();
         // Where the shooter saw the others: never further back than allowed.
@@ -311,12 +315,22 @@ fn hit_with_items(
         } else {
             (seen, overstep)
         };
-        // Through nothing of the city, nor a door, nor a train's car.
-        let wall = arena.raycast(eye, direction, usage.range);
+        // Through nothing of the city, nor a door, nor a train's car; but a shot goes through every
+        // door, and their glass and thin walls.
+        let shot = usage.style == UseStyle::Shot;
+        let wall = match shot {
+            true => arena.stops_shot(eye, direction, usage.range),
+            false => arena.raycast(eye, direction, usage.range),
+        };
         let range = wall.unwrap_or(usage.range);
-        let door = doors::nearest(doors.iter(), arena.doors(), eye, direction, range);
+        let door = (!shot)
+            .then(|| doors::nearest(doors.iter(), arena.doors(), eye, direction, range))
+            .flatten();
         let range = door.map_or(range, |(_, door)| door);
-        let car = train::nearest(cars.iter(), eye, direction, range);
+        let car = match shot {
+            true => train::stops_shot(cars.iter(), eye, direction, range),
+            false => train::nearest(cars.iter(), eye, direction, range),
+        };
         let range = car.map_or(range, |(_, car)| car);
         let player_hit = targets
             .iter()
@@ -329,8 +343,8 @@ fn hit_with_items(
                 Some((target, distance, hitbox, headshot, feet))
             })
             .min_by(|(_, a, ..), (_, b, ..)| a.total_cmp(b));
-        let prop_hit = caster.cast(eye, direction, range, usage.radius);
-        if let ItemKind::Spray(paint) = item_use.item {
+        let prop_hit = caster.cast_through(eye, direction, range, usage.radius);
+        if let (Some(ItemKind::Spray(paint)), UseKind::Use) = (item_use.item, item_use.kind) {
             // The nearest of what it reaches; a door stops it unpainted (its leaf swings).
             let surface = match (car, wall) {
                 (Some((car, distance)), _) => Some((distance, Painted::Car(car))),
@@ -356,15 +370,24 @@ fn hit_with_items(
             }
             continue;
         }
-        // The glass it goes through breaks, up to what it hits.
+        // The glass it goes through breaks, up to what it hits: a door or a car nearer than the city
+        // stops it there; the city a little behind its surface.
+        let door = wall.is_none_or(|wall| range < wall - 1e-3) && range < usage.range;
+        let hit = player_hit
+            .map(|(_, distance, ..)| distance)
+            .into_iter()
+            .chain(prop_hit.as_ref().map(|hit| hit.distance))
+            .fold(usage.range, f32::min);
+        let stop = if door { hit.min(range) } else { hit };
+        for (car, place, doors) in &cars {
+            // A leaf's glass is a little behind its frame.
+            let reach = hit.min(range) + BEHIND_SURFACE;
+            let panes = train::broken_along(*place, *doors, eye, direction, reach);
+            if panes != doors.broken {
+                car_breaks.write(CarBreaks { car, panes });
+            }
+        }
         if let Ok(broken) = glazing.single() {
-            // A door nearer than the city stops it there; the city a little behind its surface.
-            let door = wall.is_none_or(|wall| range < wall - 1e-3) && range < usage.range;
-            let stop = player_hit
-                .map(|(_, distance, ..)| distance)
-                .into_iter()
-                .chain(prop_hit.as_ref().map(|hit| hit.distance))
-                .fold(if door { range } else { usage.range }, f32::min);
             let wall = wall.filter(|_| !door);
             let panes = crate::glass::along(&arena, broken, eye, direction, stop, wall);
             crate::glass::shatter(&mut glazing, &panes);
@@ -453,6 +476,8 @@ fn hurt_by_blasts(
     arena: Res<Arena>,
     mut blasts: MessageReader<Blast>,
     mut glazing: Query<&mut BrokenPanes>,
+    cars: Query<(Entity, &CarPlace, &CarDoors)>,
+    mut car_breaks: MessageWriter<CarBreaks>,
     mut bodies: Query<(
         &Position,
         Option<&Stance>,
@@ -466,6 +491,12 @@ fn hurt_by_blasts(
         if let Ok(broken) = glazing.single() {
             let panes = crate::glass::around(&arena, broken, blast.at);
             crate::glass::shatter(&mut glazing, &panes);
+        }
+        for (car, place, doors) in &cars {
+            let panes = train::broken_around(*place, *doors, blast.at, SHATTERING);
+            if panes != doors.broken {
+                car_breaks.write(CarBreaks { car, panes });
+            }
         }
         for (feet, stance, npc, life, mut health, mut vitals) in &mut bodies {
             let Some(hitbox) = Hitbox::of(stance, npc) else {
@@ -530,6 +561,54 @@ fn hurt_by_smashes(mut players: Query<(&Momentum, &Life, &mut Health, &mut Vital
         }
     }
 }
+
+/// A train running fast kills the creatures standing on the track ahead of it, and throws the
+/// players there, hurt as much as they'd be running into it. A slow one only pushes them, as
+/// anything a body can't walk through does.
+fn run_over(
+    cars: Query<&CarPlace>,
+    mut bodies: Query<(
+        &Position,
+        &Life,
+        &mut Health,
+        &mut Vitals,
+        Option<&mut Momentum>,
+    )>,
+    mut crashes: MessageWriter<Crash>,
+) {
+    for place in &cars {
+        for (feet, life, mut health, mut vitals, momentum) in &mut bodies {
+            if !life.is_alive() || !rams(place, feet.0) {
+                continue;
+            }
+            let at = feet.0 + Vec3::Y;
+            let speed = place.rotation() * Vec3::X * place.speed;
+            if let Some(mut momentum) = momentum {
+                // Once thrown ahead of it, it isn't hit again until the train catches up.
+                if momentum.velocity.dot(speed.xz()) > speed.length_squared() / 2.0 {
+                    continue;
+                }
+                momentum.velocity = speed.xz() * THROWN;
+                health.damage(smash_damage(place.speed.abs()));
+            } else {
+                health.damage(player::MAX_HEALTH);
+            }
+            vitals.last_hit = Some(Hit {
+                cause: DeathCause::Smashed,
+                push: Some((at, (speed + Vec3::Y * 2.0) * RUN_OVER)),
+            });
+            crashes.write(Crash {
+                position: at,
+                speed: place.speed.abs(),
+            });
+        }
+    }
+}
+
+/// How much faster than itself a train throws a player it hits.
+const THROWN: f32 = 1.5;
+/// How hard a train throws a body, in newton-seconds per meter per second.
+const RUN_OVER: f32 = 50.0;
 
 /// A current takes whoever goes into it deeper than a wade, player or creature: its body is
 /// swept along.

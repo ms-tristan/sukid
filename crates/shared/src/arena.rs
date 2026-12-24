@@ -10,8 +10,9 @@
 
 use crate::city::{self, Solid, turn_by};
 use crate::doors::Doorway;
+use crate::glass::{self, BrokenPanes, Pane, Window};
 use crate::map::Map;
-use crate::obstacles::CONTACT_MARGIN;
+use crate::obstacles::{CONTACT_MARGIN, PIERCED};
 use crate::player;
 use crate::pose::Pose;
 use crate::relief::{Patch, Relief};
@@ -278,9 +279,10 @@ impl Obstacle {
 /// Built from the map (see [`crate::map::LoadMap`]), the same on every machine.
 #[derive(Resource)]
 pub struct Arena {
-    /// What stops bodies: the city's colliders, and its clips.
+    /// What stops bodies: the city's colliders, its windows, and its clips.
     obstacles: Vec<Obstacle>,
-    /// Where the clips start among the obstacles.
+    /// Where the windows start among the obstacles, then the clips.
+    first_window: u32,
     first_clip: u32,
     /// The obstacles near each place, for queries to only look at those.
     grid: Grid,
@@ -298,7 +300,10 @@ pub struct Arena {
     /// The waters that drown (see [`city::Water`]).
     waters: Vec<city::Water>,
     /// The panes of glass, which break (see [`crate::glass`]).
-    panes: Vec<crate::glass::Pane>,
+    panes: Vec<Pane>,
+    /// The windows cut in the walls, and which panes are broken now (see [`Arena::set_broken`]).
+    windows: Vec<Window>,
+    broken: BrokenPanes,
     /// The paths trains follow.
     rails: Track,
     portals: Vec<city::tunnel::Portal>,
@@ -354,7 +359,18 @@ impl Arena {
             .collect();
         let rails = Track::new(rails);
         solids.extend(rails.switches().iter().map(Switch::solid));
-        let obstacles: Vec<Obstacle> = solids.iter().chain(&clips).map(|&s| s.into()).collect();
+        let windows = glass::cut_windows(&mut solids, &panes);
+        let glazing = windows.iter().map(|window| {
+            Obstacle::from(Solid::Block {
+                center: window.center,
+                size: window.size,
+                yaw: window.yaw,
+            })
+        });
+        let obstacles: Vec<Obstacle> = (solids.iter().map(|&s| s.into()))
+            .chain(glazing)
+            .chain(clips.iter().map(|&s| s.into()))
+            .collect();
         // A train far from any rail stands nowhere (the editor says so).
         let trains = trains
             .iter()
@@ -381,7 +397,8 @@ impl Arena {
             .fold(0.0, f32::min);
         Self {
             grid: Grid::new(&obstacles, map.half_extent),
-            first_clip: solids.len() as u32,
+            first_window: solids.len() as u32,
+            first_clip: (solids.len() + windows.len()) as u32,
             obstacles,
             collider: collider(&solids, map.half_extent, lowest),
             relief: (!map.relief().is_flat()).then(|| {
@@ -396,6 +413,8 @@ impl Arena {
             doors,
             waters,
             panes,
+            windows,
+            broken: BrokenPanes::default(),
             rails,
             portals,
             trains,
@@ -429,8 +448,32 @@ impl Arena {
 
     /// The panes of glass of the map, in the order their bits are kept (see
     /// [`crate::glass::BrokenPanes`]).
-    pub fn panes(&self) -> &[crate::glass::Pane] {
+    pub fn panes(&self) -> &[Pane] {
         &self.panes
+    }
+
+    /// The windows of the map: what stops bodies there while their glass is whole.
+    pub fn windows(&self) -> &[Window] {
+        &self.windows
+    }
+
+    /// Which panes are broken, as last told.
+    pub fn broken(&self) -> &BrokenPanes {
+        &self.broken
+    }
+
+    /// Opens the windows of the `broken` panes, and those alone: bodies go through them from now on.
+    pub fn set_broken(&mut self, broken: BrokenPanes) {
+        self.broken = broken;
+    }
+
+    /// Whether `feet` are on the sill of a window broken wide enough to go through.
+    pub fn is_in_an_open_window(&self, feet: Vec3) -> bool {
+        self.windows.iter().any(|window| {
+            let from = Quat::from_rotation_y(-window.yaw) * (feet - window.center);
+            let half = window.size / 2.0 + Vec3::splat(0.05);
+            window.passable && self.broken.is_broken(window.pane) && from.abs().cmple(half).all()
+        })
     }
 
     /// The water `point` is in, and how deep, if it is in one.
@@ -457,7 +500,16 @@ impl Arena {
         self.grid
             .near(p)
             .iter()
+            .filter(|&&index| !self.is_open(index))
             .map(|&index| &self.obstacles[index as usize])
+    }
+
+    /// Whether the obstacle at `index` is a window broken wide enough to go through.
+    fn is_open(&self, index: u32) -> bool {
+        (self.first_window..self.first_clip).contains(&index) && {
+            let window = &self.windows[(index - self.first_window) as usize];
+            window.passable && self.broken.is_broken(window.pane)
+        }
     }
 
     /// Whether the straight way from `from` to `to` on the ground plane crosses an invisible wall
@@ -569,6 +621,20 @@ impl Arena {
             distance(a).total_cmp(&distance(b))
         });
         nearest.map_or(to, |hole| hole.way(from, down))
+    }
+
+    /// The middle of the way out to the surface nearest `to`, if one is within `reach` meters: a
+    /// station's stairs.
+    pub fn exit_near(&self, to: Vec3, reach: f32) -> Option<Vec3> {
+        let exits = self.holes.iter().map(|hole| hole.center);
+        exits
+            .filter(|exit| exit.distance(to) < reach)
+            .min_by(|a, b| a.distance(to).total_cmp(&b.distance(to)))
+    }
+
+    /// The towns laid over the map.
+    pub fn towns(&self) -> &[Patch] {
+        &self.patches
     }
 
     /// The height of the ground under a player: the top of what it stands on, or the floor.
@@ -683,14 +749,52 @@ impl Arena {
             .any(|o| o.distance(p) < player::RADIUS - 1e-4 && o.blocks(p, feet.y, height))
     }
 
-    /// The collision shape of the city, with its ground and its limits, in world space.
+    /// The collision shape of the city, with its ground and its limits, in world space: its windows
+    /// open, their glass being apart (see [`Arena::windows`]).
     pub fn collider(&self) -> &Collider {
         &self.collider
     }
 
     /// How far the line from `origin` along `direction` (a unit vector) goes before it meets the
-    /// ground, an obstacle or the limits of the city. `None` if it's further than `range`.
+    /// ground, an obstacle, whole glass or the limits of the city. `None` if it's further than `range`.
     pub fn raycast(&self, origin: Vec3, direction: Vec3, range: f32) -> Option<f32> {
+        let shell = self.cast_walls(origin, direction, range);
+        let range = shell.unwrap_or(range);
+        self.windows
+            .iter()
+            .filter(|window| !self.broken.is_broken(window.pane))
+            .filter_map(|w| glass::crossed(w.center, w.size / 2.0, w.yaw, origin, direction, range))
+            .map(|(enter, _)| enter)
+            .min_by(f32::total_cmp)
+            .or(shell)
+    }
+
+    /// How far a shot from `origin` along `direction` (a unit vector) goes before the city stops it,
+    /// if it does within `range`: through glass, and through walls thinner than [`PIERCED`].
+    pub fn stops_shot(&self, origin: Vec3, direction: Vec3, range: f32) -> Option<f32> {
+        let mut from = 0.0;
+        while from < range {
+            let hit = from + self.cast_walls(origin + direction * from, direction, range - from)?;
+            from = hit + PIERCED;
+            if self.is_solid(origin + direction * from) {
+                return Some(hit);
+            }
+        }
+        None
+    }
+
+    /// Whether `point` is in the ground or in a wall, glass and clips apart.
+    fn is_solid(&self, point: Vec3) -> bool {
+        let p = point.xz();
+        point.y < self.floor_at(point)
+            || (self.grid.near(p).iter())
+                .filter(|&&index| index < self.first_window)
+                .map(|&index| &self.obstacles[index as usize])
+                .any(|o| o.contains(p) && (o.bottom_at(p)..=o.top_at(p)).contains(&point.y))
+    }
+
+    /// [`Arena::raycast`], through any glass.
+    fn cast_walls(&self, origin: Vec3, direction: Vec3, range: f32) -> Option<f32> {
         // Not solid: a line starting inside an obstacle (as a camera against a wall) leaves it.
         let cast = |collider: &Collider| {
             collider

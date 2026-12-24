@@ -27,6 +27,8 @@ pub(crate) enum Action {
     Throw,
     /// Reload the gun in hand.
     Reload,
+    /// Strike with what is in hand, or bare hands.
+    Strike,
     /// Zoom in and turn slower, while held.
     Aim,
     SelectSlot1,
@@ -50,7 +52,7 @@ pub(crate) enum Action {
 
 impl Action {
     /// Every action, in the order the settings menu lists them.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::MoveForward,
         Self::MoveBackward,
         Self::MoveLeft,
@@ -62,6 +64,7 @@ impl Action {
         Self::PickUp,
         Self::Throw,
         Self::Reload,
+        Self::Strike,
         Self::Aim,
         Self::SelectSlot1,
         Self::SelectSlot2,
@@ -103,6 +106,7 @@ impl Action {
             Self::PickUp => "Pick up item",
             Self::Throw => "Throw item",
             Self::Reload => "Reload",
+            Self::Strike => "Strike",
             Self::Aim => "Aim",
             Self::SelectSlot1 => "Select slot 1",
             Self::SelectSlot2 => "Select slot 2",
@@ -133,6 +137,7 @@ impl Action {
             Self::PickUp => (Key(KeyCode::KeyE), None),
             Self::Throw => (Key(KeyCode::KeyZ), None),
             Self::Reload => (Key(KeyCode::KeyR), None),
+            Self::Strike => (Key(KeyCode::KeyF), None),
             Self::Aim => (Mouse(MouseButton::Right), None),
             Self::SelectSlot1 => (Key(KeyCode::Digit1), None),
             Self::SelectSlot2 => (Key(KeyCode::Digit2), None),
@@ -181,6 +186,7 @@ impl Action {
             Self::NextSlot => Pad::RightTrigger,
             Self::Emotes => Pad::DPadRight,
             Self::Reload => Pad::DPadLeft,
+            Self::Strike => Pad::DPadUp,
             Self::MoveForward
             | Self::MoveBackward
             | Self::MoveLeft

@@ -67,8 +67,9 @@ fn draw_the_pack(
             commands.entity(engine).remove::<Sought>();
             packs.write(Pack {
                 around: position.0,
-                // Three for who is alone, two more a teammate.
-                count: 1 + 2 * players.iter().count(),
+                // Six for who is alone, three more a teammate.
+                count: 3 + 3 * players.iter().count(),
+                horde: false,
             });
         }
     }

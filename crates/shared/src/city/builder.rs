@@ -180,7 +180,9 @@ pub struct CityBuilder<'a> {
     pub perches: Vec<Vec3>,
     pub doors: Vec<Doorway>,
     pub waters: Vec<Water>,
-    pub panes: Vec<Pane>,
+    /// Every pane of the map being built, and how many are drawn yet, in the same order.
+    pub(super) panes: Vec<Pane>,
+    glazed: usize,
     /// The paths trains follow, in world space (see [`crate::city::tunnel`]).
     pub rails: Vec<Stretch>,
     /// Where tunnel modules meet, in world space.
@@ -214,6 +216,7 @@ impl<'a> CityBuilder<'a> {
             doors: Vec::new(),
             waters: Vec::new(),
             panes: Vec::new(),
+            glazed: 0,
             rails: Vec::new(),
             portals: Vec::new(),
             trains: Vec::new(),
@@ -441,10 +444,23 @@ impl<'a> CityBuilder<'a> {
         self.waters.push(water);
     }
 
-    /// A pane of glass, in the world, with its faces (see [`Canvas::pane`]).
-    pub fn pane(&mut self, pane: Pane, faces: &[(Material, [Vec3; 4])]) {
-        self.canvas.pane(self.panes.len(), faces);
-        self.panes.push(pane);
+    /// The next pane of glass, with its faces in the world (see [`Canvas::pane`]).
+    pub fn pane(&mut self, faces: &[(Material, [Vec3; 4])]) {
+        self.canvas.pane(self.glazed, faces);
+        self.glazed += 1;
+    }
+
+    /// Draws a bar across a window with its pane, which it goes with. Returns whether the box
+    /// (its middle, and half its size) is one.
+    pub fn bar(&mut self, at: Vec3, half: Vec3, faces: &[(Material, [Vec3; 4])]) -> bool {
+        let pane = self
+            .panes
+            .iter()
+            .position(|pane| pane.is_barred_by(at, half));
+        if let Some(pane) = pane {
+            self.canvas.pane(pane, faces);
+        }
+        pane.is_some()
     }
 
     /// A swing, in the world.

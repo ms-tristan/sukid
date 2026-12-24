@@ -73,8 +73,10 @@ cats and zombies live in the city.
 - **Doors.** Doors swing open away from whoever uses them, stop players, creatures, props and
   shots, and some are locked (they rattle). A gate opening towards its user pushes them aside.
   See [Playing](#playing).
-- **Glass, swings and vehicles.** Windows and windscreens break where shots and blows go through
-  them and around blasts, for everyone. Swings swing when someone walks into them. Cars and
+- **Glass, swings and vehicles.** Windows and windscreens, the trains' too, break where shots and
+  blows go through them and around blasts, for everyone. A broken window lets through whoever climbs
+  onto its sill, props and creatures, unless a curtain hangs or a shut door stands behind it. Shots go
+  on through glass, doors and thin walls (under 20 cm: a car's sides, a partition). Swings swing when someone walks into them. Cars and
   lorries are heavy props: a blast moves them, shots and blasts wear them down until they go off
   like a barrel and stay burning wrecks.
 - **Kedrovy, a winter night.** A second map: a Siberian mining settlement of 1979 under falling
@@ -100,11 +102,11 @@ cats and zombies live in the city.
 - **The mission.** Somewhere in the town over the station lies an engine. Players find it, drag it down
   to their train, a pack of zombies on their heels midway, and set it on its mount. See
   [The mission](#the-mission).
-- **The horde.** It finds a train that stays: the lamps falter, groans come up the tunnel, then waves of
-  zombies. Going on loses it. See [The horde](#the-horde).
+- **The horde.** It finds a train that stays: the lamps falter, groans come down the stairs, then waves of
+  zombies from the surface. Going on loses it. See [The horde](#the-horde).
 - **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
-  close; cats stroll, sit and nap, run from running players, and can be petted; zombies shamble
-  after the closest player and hit it. They're hurt like players, and leave a ragdoll too.
+  close; cats stroll, sit and nap, run from running players, and can be petted; zombies wander, then shamble
+  after the player who comes too near and hit it. They're hurt like players, and leave a ragdoll too.
 - **Seen through the eyes.** The camera is in the head of the player's own body, the one the others
   see: looking down shows its chest, arms, legs and feet, playing the same clips. It moves on a
   small sphere around the head (forward over the chest when looking down), so it never enters the
@@ -194,6 +196,7 @@ button.
 | Aim: face the crosshair, raise what you hold, zoom in | Hold right click |
 | Use the held item (fire a gun) | Left click |
 | Reload the gun in hand | <kbd>R</kbd> |
+| Strike with what is in hand, or bare hands | <kbd>F</kbd> |
 | Drag a prop, with empty hands | Hold left click |
 | Pet a cat, with empty hands | Left click it |
 | Pick up the item aimed at, or open or close the door, or pull the lever aimed at / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
@@ -273,13 +276,14 @@ crouch is held, until it slows down: letting go stands up at once, running on if
 Jumping ends it too. Aiming and using items work during it. On a slope steep enough for gravity to beat friction (the yard's 35° ramp, not its 12°
 one), crouching slides even from standing still. Walls with a red top can be climbed from the
 ground (up to 2.3 m above the feet: the 1, 1.6 and 2.2 m ones); the 3 m wall only by catching its
-ledge during a jump; the 4 m one is out of reach. A climb needs room for a standing body on top,
+ledge during a jump; the 4 m one is out of reach. A climb needs room for a standing body on top
+(a crouching one's is enough on a broken window's sill),
 and can't catch a ledge while falling fast. During a climb, the hands hold the edge of the wall,
 whatever its height.
 
 **Doors** open with the pick-up button (<kbd>E</kbd>), aimed at within reach: a door opens away
 from you (a garage's gate and a shelter's armoured door only open one way), and the same button
-shuts it. Nothing goes through a door: players, creatures, props and shots stop at it, and a door
+shuts it. Nothing goes through a door: players, creatures, props and blows stop at it (shots go through), and a door
 doesn't swing through someone standing in its way, it waits. A locked door rattles and stays shut.
 Low doors are crouched through: a crouching or sliding player stays down where there's no room to
 stand, and a jump stops under a ceiling instead of going through it.
@@ -314,6 +318,7 @@ The default layout follows most shooting games. Buttons are listed by position:
 | Item wheel: point with the right stick, release to take | Hold LB | Hold L1 | Hold L |
 | Emotes: open the list (also closes it) | D-pad right | D-pad right | D-pad right |
 | Reload the gun in hand | D-pad left | D-pad left | D-pad left |
+| Strike with what is in hand, or bare hands | D-pad up | D-pad up | D-pad up |
 | See the list of players | Hold View | Hold Share | Hold − |
 | Talk to the players around | Hold RS | Hold R3 | Hold RS |
 | Pause or resume | Menu | Start | + |
@@ -354,7 +359,7 @@ mount in a car says where to look.
   its end, down the station's stairs, through a car's doors and onto the mount. A robot takes it
   to the platform in half a minute to two minutes.
 - **The pack.** Once it is 25 m from where it lay, zombies come for whoever drags it, from 30 to 50 m
-  around, out of sight: three for a player alone, two more for each teammate (`npcs::Pack`), none
+  around, out of sight: six for a player alone, three more for each teammate (`npcs::Pack`), none
   on a server without zombies (`--npcs zombie=0`).
 - **The way back.** A player lost for good wakes in its train, without what it carried, and may walk
   back up to the others at once: only the way costs it.
@@ -365,20 +370,20 @@ A map which places no engine has no mission: its stations' technical rooms have 
 
 ## The horde
 
-The longer the players' train stands, the nearer the horde (`server/npcs/horde.rs`). Nothing on screen
+The longer the players' train stands at a station with stairs to the surface, the nearer the horde (`server/npcs/horde.rs`). Nothing on screen
 counts it down: players hear it and see it coming.
 
-- **It stirs.** After two minutes, groans come from down the tunnel (up in the streets, from the station's
-  stairs), louder every time, and the city's lamps falter more and more often (a train's cars have
+- **It stirs.** After two minutes, groans come from the station's stairs, louder every time, and the city's lamps falter more and more often (a train's cars have
   their own power). Fifteen seconds before a wave, they all falter and the horde is heard close
   (`client/game/horde.rs`), under three flashes a second for photosensitive players.
-- **It comes.** A first wave after five minutes, then one every two minutes, each a zombie bigger: two for
-  a player alone at first, one more for each teammate, never more of them alive at once than three and
-  three for each player. They walk down the tunnel from one of its ends, beside the cars, up the
-  stairs at the platform's end, then to whoever is closest, up in the town too.
+- **It comes.** A first wave after five minutes, then one every two minutes, each two zombies bigger: four
+  for a player alone at first, two more for each teammate, never more of them alive at once than six
+  and four for each player. They appear on the surface, 30 to 50 m around the stairs, and come down them
+  to whoever is closest, up in the town too.
 - **It is lost** when the train goes 60 m further: the count starts over, and those left behind are gone.
 
-None comes on a server without zombies (`--npcs zombie=0`), nor while no player has a train.
+None comes on a server without zombies (`--npcs zombie=0`), while no player has a train, nor at a
+station without a way out: nothing comes from the tunnels.
 
 ## Kedrovy
 
@@ -658,7 +663,11 @@ wheels clacking over each joint of the rails, an engine whose lever is set hums,
 hiss open and slide shut. A braking arrival squeals and
 throws sparks under its wheels (a client sees it by how fast the car goes, faster than hands push
 one), and two cars coupling clank, throw sparks and shake the camera of whoever stands near (a
-client sees it by a car's front end door opening). A player who dies comes back in it, if it still stands, getting up from its floor;
+client sees it by a car's front end door opening). A train stopped dead, by the end of the track or
+another train, booms, throws sparks and dust and shakes whoever is near, harder the faster it went
+(`train::Crash`); so does one running into a prop on the track, or over a creature, which dies of it, or into a player, thrown and hurt
+as much as it is fast (a train pushed by hand only pushes). Its windows break
+like any (`CarDoors::broken`), and are whole again when its player comes back. A player who dies comes back in it, if it still stands, getting up from its floor;
 it goes when the player leaves (saved, see *Saves* below), and whoever rides it is put back on the track, the trains coupled
 on either side of it staying apart where they stand (`trains::split`); a player who comes
 back wakes somewhere else, as everyone does when the map changes. Without track, or room on it, a
@@ -996,7 +1005,7 @@ Things worth knowing:
 | `--name` | `SUKID_NAME` | `Sukid server` | Name shown in clients' LAN server list (32 bytes at most) |
 | `--no-lan` | `SUKID_NO_LAN` | off | Don't answer LAN discovery probes |
 | `--day-minutes` | `SUKID_DAY_MINUTES` | `20` | How long a day lasts, from one noon to the next (0.1 to 1440); a map that keeps its sky ignores it |
-| `--npcs` | `SUKID_NPCS` | 18 pigeons, 6 cats, 4 zombies | Creatures of the city, changing the default: `kind=count` pairs, such as `zombie=0,cat=10` |
+| `--npcs` | `SUKID_NPCS` | 18 pigeons, 6 cats, 30 zombies | Creatures of the city, changing the default: `kind=count` pairs, such as `zombie=0,cat=10` |
 | `--map` | `SUKID_MAP` | the town square | A map file (`.sukmap` pack, or RON: see `crates/shared/maps/`, such as `kedrovy.sukmap`): clients receive it when they join |
 | `--seed` | `SUKID_SEED` | none | Grow a network of metro tunnels from this seed at startup, Kedrovy over one of its stations, instead of loading a map (see [Tunnels](#tunnels)) |
 | `--saves` | `SUKID_SAVES` | `saves`, in the current folder | The folder players' trains are saved in, one server at a time (see [Trains](#trains)) |
@@ -1284,7 +1293,7 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   jumping, crouching, sliding, climbing) is a pure function of the input and the player's state
   ([`player::step`](crates/shared/src/player.rs)), shared by both sides.
 - **Inputs only.** Each tick, a client records a [`PlayerInput`](crates/shared/src/protocol.rs)
-  (8 bytes: direction, held buttons, hotbar slot and aim) that Lightyear sends with redundancy
+  (8 or 9 bytes: direction, held buttons, hotbar slot and aim) that Lightyear sends with redundancy
   against packet loss. Clients never replicate state.
 - **Talking.** Besides inputs, clients send messages: chat text and emote requests (reliable,
   ordered), and voice packets (unreliable). The server sends chat lines to everyone, replicates
@@ -1396,8 +1405,7 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   server registers `authorize_controlled_targets`, so inputs for entities the sender doesn't own are
   dropped (covered by the end-to-end test).
 - **Inputs can't cheat.** Inputs are quantized integers (no NaN/infinity), decoded to at most unit
-  length; inputs with unknown hotbar slots are rejected (every bit of the buttons byte is an
-  action); jumps only start from the
+  length; inputs with unknown hotbar slots or buttons are rejected; jumps only start from the
   floor or a prop; climbs only onto a ledge the server finds within reach, and slides only from
   the speed the server simulated; and the server clamps positions to the arena: no speed hack, no
   flying, no teleport.

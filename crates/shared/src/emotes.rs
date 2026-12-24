@@ -84,7 +84,12 @@ pub struct Emote(pub Option<EmoteKind>);
 
 /// What stops a gesture: moving, or any action but crouching and running.
 pub fn interrupts(input: PlayerInput) -> bool {
-    let busy = Actions::JUMP | Actions::USE | Actions::PICK_UP | Actions::THROW | Actions::AIM;
+    let busy = Actions::JUMP
+        | Actions::USE
+        | Actions::STRIKE
+        | Actions::PICK_UP
+        | Actions::THROW
+        | Actions::AIM;
     input.direction() != Vec2::ZERO || input.actions().intersects(busy)
 }
 
