@@ -383,7 +383,7 @@ fn recess(kit: &mut Kit) {
         max + Vec3::new(0.0, 0.4, THICK),
         Material::Concrete,
     );
-    let (near, far) = (min.x + THICK, 42.0);
+    let (near, far) = (min.x + THICK, max.x);
     let top = Faces {
         top: Face::Painted(Material::Stone),
         ..Faces::default()
@@ -403,28 +403,43 @@ fn recess(kit: &mut Kit) {
         Vec3::new(far, P + 0.01, -PLATFORM_EDGE - 0.05),
         Material::PaintWhite,
     );
-    let steps = 8;
-    kit.stairs(
-        Vec3::new(far + 0.3 * steps as f32, 0.0, -7.3),
-        PI,
-        1.6,
-        steps,
-        P / steps as f32,
+    // Up from the track by a long ramp: a player alone can't haul an engine up steps.
+    let (length, foot) = (8.0, 0.02);
+    let (rise, side, tall) = (P + foot, (-HALF_WIDTH, -PLATFORM_EDGE), P + 0.2);
+    let middle = Vec3::new(far + length / 2.0, P - rise / 2.0, (side.0 + side.1) / 2.0);
+    let (width, tilt) = (side.1 - side.0, -(rise / length).atan());
+    kit.part(
+        middle - Vec3::Y * tall / 2.0,
+        0.0,
+        PartShape::Slope {
+            size: Vec3::new(length, tall, width),
+            rise: -rise,
+        },
     );
-    // Dragged here from the stairs: its trail, straight to the edge.
-    for (k, (at, turn)) in [(41.2, 0.1), (40.0, 0.25), (38.8, 0.35), (37.7, 0.3)]
-        .into_iter()
-        .enumerate()
-    {
-        for side in [-0.35, 0.35] {
-            let at = Vec3::new(at, P + 0.006, -6.3 + 0.75 * k as f32 + side);
-            kit.block(
-                at,
-                -turn,
-                Vec3::new(1.3, 0.008, 0.16),
-                Material::Soot,
-                false,
-            );
+    let along = Quat::from_rotation_z(tilt);
+    let lies = |kit: &mut Kit, on: Vec3, size: Vec3, material| {
+        let at = middle + along * (on + Vec3::Y * size.y / 2.0);
+        kit.tipped(at, 0.0, Vec2::new(0.0, tilt), size, material);
+    };
+    let long = length.hypot(rise);
+    lies(
+        kit,
+        Vec3::Y * -tall,
+        Vec3::new(long, tall, width),
+        Material::Concrete,
+    );
+    // Dragged up it, then along the platform: the engine's trail.
+    for side in [-0.3, 0.3] {
+        lies(
+            kit,
+            Vec3::new(0.0, 0.0, side),
+            Vec3::new(long - 0.4, 0.008, 0.14),
+            Material::Soot,
+        );
+        for (k, x) in [44.6, 42.3, 40.0, 37.9].into_iter().enumerate() {
+            let at = Vec3::new(x, P + 0.004, middle.z - 0.1 * k as f32 + side);
+            let size = Vec3::new(1.7, 0.008, 0.14);
+            kit.block(at, -0.06, size, Material::Soot, false);
         }
     }
     let over = Vec3::new(36.4, HEIGHT, -3.4);

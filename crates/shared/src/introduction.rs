@@ -116,7 +116,7 @@ pub const MARKS: [(Vec3, Vec3, Paint); 24] = {
         (at(98.0, 1.3, 5.4), Vec3::X, Red),
         // Along the tunnel.
         (at(60.0, 1.4, -3.5), Vec3::NEG_Z, Yellow),
-        (at(45.2, 1.0, -3.4), Vec3::NEG_X, Yellow),
+        (at(50.6, 0.55, -2.6), Vec3::NEG_Y, Yellow),
     ]
 };
 /// What it smeared on the car, in its frame: the mount it was bringing the engine to.

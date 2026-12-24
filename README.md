@@ -423,7 +423,8 @@ lies around show the way, a red cross where not to go.
   roof. It comes down with a crash (never on a player), which wakes what the red cross was about
   (one zombie and one more for each player, none with `--npcs zombie=0`).
 - **The engine** waits further on, where the first robot fell. Players haul the car to it by hand, drag it onto its
-  mount, and drive out through a barricade.
+  mount, and drive out through a barricade. Off the platform, it comes back up by the ramp at its end: one
+  player can haul an engine up a gentle ramp, not up steps.
 - **Its story** is in what is left there: a drawing, tallies, a grave, four cradles.
 
 Who dies there comes back at the last of its four camps anyone reached. The first to ride the car out owns

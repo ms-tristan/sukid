@@ -229,13 +229,12 @@ fn a_player_crosses_the_hung_car_to_the_hoist() {
 #[test]
 fn a_player_follows_the_tunnel_to_the_engine() {
     let mut walker = Walker::at(Vec3::new(66.0, 0.0, -2.4));
-    walker.go(Vec2::new(47.0, -2.4), RUN);
-    walker.go(Vec2::new(44.9, -5.0), RUN);
-    walker.go(Vec2::new(44.9, -7.3), Actions::NONE);
-    walker.go(Vec2::new(41.0, -7.3), Actions::NONE);
-    walker.go(ENGINE.xz() + Vec2::new(1.4, 0.0), Actions::NONE);
+    // Up the ramp at the platform's end, and back down.
+    walker.go(Vec2::new(45.0, -2.6), RUN);
     assert!((walker.feet().y - PLATFORM).abs() < 0.05);
-    walker.go(Vec2::new(44.9, -7.3), RUN);
+    walker.go(ENGINE.xz() + Vec2::new(1.4, 0.0), Actions::NONE);
+    walker.go(Vec2::new(56.0, -2.6), RUN);
+    assert!(walker.feet().y < 0.05, "{}", walker.feet());
 }
 
 #[test]

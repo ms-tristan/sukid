@@ -7,19 +7,22 @@ use bevy::prelude::*;
 use core::time::Duration;
 use lightyear::prelude::{LocalTimeline, PeerId, Tick};
 use sukid_client::connection::LeaveServer;
+use sukid_server::Population;
 use sukid_shared::city::tunnel::ModuleKind;
 use sukid_shared::city::{Element, Module};
 use sukid_shared::doors::{Door, DoorSwing};
-use sukid_shared::introduction::{CAMPS, CAR, CRADLES, HUNG, LEVERS, Levers, MARKS, Site};
+use sukid_shared::introduction::{CAMPS, CAR, CRADLES, ENGINE, HUNG, LEVERS, Levers, MARKS, Site};
 use sukid_shared::life::{Death, DeathCause, Life, RESPAWN_DELAY};
 use sukid_shared::map::Map;
+use sukid_shared::npc::NpcKind;
+use sukid_shared::pack::MapPack;
 use sukid_shared::paint::Splat;
 use sukid_shared::player;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, FramePosition, PlayerInput, Position, Traversal};
 use sukid_shared::train::{self, Car, CarPlace, Lever};
 
-use crate::harness::Harness;
+use crate::harness::{Harness, HoldingButtons};
 use crate::train::long_line;
 
 /// The long line, its station's near end led to by the introduction.
@@ -169,6 +172,14 @@ fn a_player_leaves_the_introduction_in_its_train_and_another_gets_its_own() {
     let site = site(&harness);
     let (a, ada) = harness.join_as("Ada");
     let (b, bob) = harness.join_as("Bob");
+    // Who leaves before it has a train isn't saved: it wakes there again.
+    let (eve, peer) = harness.join_as("Eve");
+    harness.clients[eve].world_mut().trigger(LeaveServer);
+    harness.run_until("Eve to go", |h| h.server_player(peer).is_none());
+    let (eve, peer) = harness.join_as("Eve");
+    let woke = feet(&mut harness, Some(eve), peer);
+    assert!(woke.car.is_none() && site.contains(woke.feet), "{woke:?}");
+    harness.clients[eve].world_mut().trigger(LeaveServer);
     let world = harness.server.world_mut();
     let mut levers = world.query::<&mut Levers>();
     levers.single_mut(world).unwrap().pull(1);
@@ -204,7 +215,13 @@ fn a_player_leaves_the_introduction_in_its_train_and_another_gets_its_own() {
         LinearVelocity::ZERO,
         Lever(2 * out.signum() as i8),
     ));
-    harness.run_until_within(Duration::from_secs(60), "the train to leave", |h| {
+    // Through the barricade at its first notch, as whoever moves its lever once does.
+    harness.run_until_within(Duration::from_secs(30), "it to come near", |h| {
+        cars(h, None)[0].1.position.distance(site.at(Vec3::ZERO)) < 32.0
+    });
+    let slow = Lever(out.signum() as i8);
+    harness.server.world_mut().entity_mut(engine).insert(slow);
+    harness.run_until_within(Duration::from_secs(30), "the train to leave", |h| {
         cars(h, Some(a))
             .iter()
             .any(|(other, at)| *other == car && !site.contains(at.position))
@@ -279,4 +296,57 @@ fn a_new_player_sleeps_on_its_cradle_then_gets_up_and_what_lies_there_stays_put(
             placed.kind
         );
     }
+}
+
+#[test]
+fn a_player_alone_hauls_the_engine_back_up_from_the_track() {
+    let mut harness = Harness::with_map(line());
+    let site = site(&harness);
+    let (a, peer) = harness.join();
+    let engines = harness.props(None, PropKind::Engine);
+    let mut engines = engines.into_iter();
+    let (engine, _) = engines.find(|(_, at)| site.contains(*at)).unwrap();
+    // At the foot of the platform's ramp, where whoever dragged it off brings it back.
+    let fallen = site.at(Vec3::new(56.0, 0.45, -2.6));
+    let world = harness.server.world_mut();
+    let still = (BodyPosition(fallen), Position(fallen), LinearVelocity::ZERO);
+    world.entity_mut(engine).insert(still);
+    harness.teleport(a, peer, site.at(Vec3::new(53.7, 0.1, -2.6)));
+    let input = harness.aiming_at(a, peer, fallen);
+    harness.press(a, input, Actions::NONE);
+    let up = site.along(Vec3::NEG_X);
+    harness.send(a, input.holding(Actions::USE));
+    harness.run_until("A to hold the engine", |h| h.holder(engine) == Some(peer));
+    harness.run_until_within(Duration::from_secs(30), "the engine to be up", |h| {
+        let at = h.server_prop(engine);
+        let (_, feet) = h.server_player(peer).unwrap();
+        assert_eq!(h.holder(engine), Some(peer), "it slipped at {at}");
+        // Walking backwards, no faster than it follows.
+        let pace = if feet.distance(at) > 3.0 { 0.05 } else { 0.4 };
+        let aim = h.aiming_at(a, peer, at).aim();
+        let walk = Vec2::new(up.x, up.z) * pace;
+        h.send(a, PlayerInput::new(walk, Actions::USE).with_aim(aim));
+        h.run_for(Duration::from_millis(30));
+        at.y > site.at(ENGINE).y - 0.1
+    });
+}
+
+#[test]
+fn the_car_landing_lets_out_whoever_was_shut_in() {
+    let npcs = Population::none().with(NpcKind::Zombie, 1);
+    let mut harness = Harness::with(None, npcs, MapPack::of(line()));
+    let site = site(&harness);
+    let (a, _) = harness.join();
+    let inside = |h: &mut Harness, client| {
+        let zombies = h.creatures(client, NpcKind::Zombie);
+        zombies.iter().filter(|(_, at)| site.contains(*at)).count()
+    };
+    assert_eq!(inside(&mut harness, None), 0);
+    let world = harness.server.world_mut();
+    let mut levers = world.query::<&mut Levers>();
+    levers.single_mut(world).unwrap().pull(1);
+    // One, and one more for each player.
+    harness.run_until_within(Duration::from_secs(12), "two of them to come out", |h| {
+        swing(h, a, 1) > 0.5 && inside(h, None) == 2 && inside(h, Some(a)) == 2
+    });
 }
