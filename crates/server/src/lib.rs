@@ -17,6 +17,7 @@ mod emotes;
 mod explosions;
 mod glass;
 mod grabs;
+mod introduction;
 mod items;
 mod level;
 mod mission;
@@ -94,6 +95,7 @@ impl Plugin for ServerPlugin {
             trains::plugin,
             saves::plugin,
             mission::plugin,
+            introduction::plugin,
             samovar::plugin,
             surprises::plugin,
         ));

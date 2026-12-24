@@ -82,10 +82,15 @@ fn main() -> AppExit {
             return AppExit::error();
         }
     };
+    let params = NetworkParams {
+        introduction: true,
+        ..Default::default()
+    };
     let pack = match (&cli.map, cli.seed) {
         (Some(path), _) => MapPack::load(path),
-        (None, Some(seed)) => MapPack::from_bytes(TOWNS[0])
-            .map(|kedrovy| generate_under(seed, &NetworkParams::default(), &[kedrovy]).1),
+        (None, Some(seed)) => {
+            MapPack::from_bytes(TOWNS[0]).map(|kedrovy| generate_under(seed, &params, &[kedrovy]).1)
+        }
         (None, None) => MapPack::from_bytes(map::TOWN_SQUARE.as_bytes()),
     };
     let MapPack { map, assets } = match pack {

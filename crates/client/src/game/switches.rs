@@ -1,6 +1,8 @@
 //! The junctions' switches (see [`sukid_shared::train::Switch`]): as one is set, the lever of its
 //! stand leans over with a clunk, and its two blades, the ends of the rails between those of the other
 //! way, slide across and strike home: one against its rail, the other clear of it.
+//!
+//! The introduction's levers are the same, pulled once and for all.
 
 use super::draw_distance::DrawDistance;
 use super::models::{self, ModelStyle, PartAssets};
@@ -9,6 +11,7 @@ use crate::audio::{PlaySound, SoundEffect, distance_volume};
 use bevy::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::BLADE;
+use sukid_shared::introduction::Levers;
 use sukid_shared::train::Points;
 
 /// How far the lever leans to either side, in radians.
@@ -42,19 +45,26 @@ impl FromWorld for SwitchModels {
 #[derive(Component, Clone)]
 struct Drawn;
 
+/// What sets something turning: a switch, or a lever of the introduction, by its index.
+#[derive(Clone, Copy)]
+enum Pulled {
+    Switch(usize),
+    Lever(usize),
+}
+
 /// What turns as a switch is set: which switch, how it is turned straight on, then set onto the
 /// branch, and how far it is from the one to the other, from 0 to 1.
 #[derive(Component)]
 struct Turning {
-    switch: usize,
+    by: Pulled,
     turns: [Quat; 2],
     now: f32,
 }
 
 impl Turning {
-    fn new(switch: usize, turns: [Quat; 2]) -> Self {
+    fn new(by: Pulled, turns: [Quat; 2]) -> Self {
         let now = 0.0;
-        Self { switch, turns, now }
+        Self { by, turns, now }
     }
 }
 
@@ -66,7 +76,7 @@ pub(super) fn plugin(app: &mut App) {
     app.init_resource::<SwitchModels>();
     app.add_systems(
         Update,
-        (draw, clunk, turn)
+        (draw, clunk, heave, turn)
             .chain()
             .run_if(in_state(AppState::InGame))
             .run_if(resource_exists::<Arena>),
@@ -87,31 +97,39 @@ fn draw(
     }
     let [stand_model, lever_model, blade_model] = &models.0;
     let style = ModelStyle::default();
-    for (switch, at) in arena.rails().switches().iter().enumerate() {
-        let shown = (
-            Drawn,
-            DespawnOnExit(AppState::InGame),
-            Visibility::default(),
-        );
+    let shown = (
+        Drawn,
+        DespawnOnExit(AppState::InGame),
+        Visibility::default(),
+    );
+    let switches = arena.rails().switches().iter().enumerate();
+    let switches = switches.map(|(index, at)| (Pulled::Switch(index), at.stand(), at.side));
+    let levers = (arena.introduction().into_iter())
+        .flat_map(|site| site.stands())
+        .enumerate()
+        .map(|(index, at)| (Pulled::Lever(index), at, 1.0));
+    for (by, at, side) in switches.chain(levers) {
         let stand = commands
             .spawn((
                 Name::new("Switch"),
                 shown.clone(),
-                at.stand(),
+                at,
                 DrawDistance::of_size(1.0),
             ))
             .id();
         models::attach(&mut commands, stand, stand_model, &style);
-        let turns = [-1.0, 1.0].map(|way| Quat::from_rotation_x(way * at.side * LEVER_LEAN));
+        let turns = [-1.0, 1.0].map(|way| Quat::from_rotation_x(way * side * LEVER_LEAN));
         let lever = commands
             .spawn((
                 ChildOf(stand),
-                Turning::new(switch, turns),
+                Turning::new(by, turns),
                 Transform::from_translation(LEVER_PIVOT).with_rotation(turns[0]),
                 Visibility::default(),
             ))
             .id();
         models::attach(&mut commands, lever, lever_model, &style);
+    }
+    for (switch, at) in arena.rails().switches().iter().enumerate() {
         for (way, [heel, tip]) in at.blades.into_iter().enumerate() {
             let set = Quat::from_rotation_arc(Vec3::X, (tip - heel).normalize());
             // Off its rail, both towards the middle of the track: opposite ways.
@@ -122,7 +140,7 @@ fn draw(
                 .spawn((
                     Name::new("Switch blade"),
                     shown.clone(),
-                    Turning::new(switch, turns),
+                    Turning::new(Pulled::Switch(switch), turns),
                     Transform::from_translation(heel).with_rotation(turns[0]),
                     DrawDistance::of_size(1.0),
                 ))
@@ -139,27 +157,38 @@ fn draw(
 fn turn(
     time: Res<Time>,
     points: Query<Ref<Points>>,
+    levers: Query<Ref<Levers>>,
     mut turning: Query<(&mut Turning, &mut Transform, Has<Strikes>)>,
     listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
     mut commands: Commands,
 ) {
-    let Some(points) = points.iter().next() else {
-        return;
-    };
+    let (points, levers) = (points.iter().next(), levers.iter().next());
     for (mut turning, mut transform, strikes) in &mut turning {
-        let target = f32::from(u8::from(points.is_set(turning.switch)));
+        // Where it is set, and whether it was so when the player came.
+        let set = match turning.by {
+            Pulled::Switch(index) => {
+                (points.as_ref()).map(|points| (points.is_set(index), points.is_added()))
+            }
+            Pulled::Lever(index) => {
+                (levers.as_ref()).map(|levers| (levers.is_pulled(index), levers.is_added()))
+            }
+        };
+        let Some((set, is_added)) = set else {
+            continue;
+        };
+        let target = f32::from(u8::from(set));
         let left = target - turning.now;
         if left == 0.0 {
             continue;
         }
         let step = time.delta_secs() / THROW_TIME;
-        let there = points.is_added() || left.abs() <= step;
+        let there = is_added || left.abs() <= step;
         turning.now = match there {
             true => target,
             false => turning.now + step.copysign(left),
         };
         transform.rotation = turning.turns[0].lerp(turning.turns[1], turning.now);
-        if there && strikes && !points.is_added() {
+        if there && strikes && !is_added {
             let at = transform.translation;
             play(&mut commands, &listener, SoundEffect::RailClack, at, 0.8);
         }
@@ -184,6 +213,27 @@ fn clunk(
         }
     }
     *heard = Points::clone(&points);
+}
+
+/// A lever of the introduction, heavier.
+fn heave(
+    arena: Res<Arena>,
+    levers: Query<Ref<Levers>>,
+    listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
+    mut heard: Local<Levers>,
+    mut commands: Commands,
+) {
+    let changed = levers.iter().next().filter(DetectChanges::is_changed);
+    let (Some(levers), Some(site)) = (changed, arena.introduction()) else {
+        return;
+    };
+    for (index, stand) in site.stands().enumerate() {
+        if !levers.is_added() && levers.is_pulled(index) && !heard.is_pulled(index) {
+            let at = stand.translation + Vec3::Y * 0.5;
+            play(&mut commands, &listener, SoundEffect::Lever, at, 1.0);
+        }
+    }
+    *heard = *levers;
 }
 
 fn play(
@@ -226,7 +276,11 @@ mod tests {
         let turns = [Quat::IDENTITY, Quat::from_rotation_y(0.04)];
         let blade = app
             .world_mut()
-            .spawn((Turning::new(0, turns), Transform::default(), Strikes))
+            .spawn((
+                Turning::new(Pulled::Switch(0), turns),
+                Transform::default(),
+                Strikes,
+            ))
             .id();
         // Set before the player came: there at once, in silence.
         let points = app.world_mut().spawn(Points(vec![true])).id();

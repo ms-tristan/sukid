@@ -11,6 +11,7 @@
 use crate::city::{self, Solid, turn_by};
 use crate::doors::Doorway;
 use crate::glass::{self, BrokenPanes, Pane, Window};
+use crate::introduction::Site;
 use crate::map::Map;
 use crate::obstacles::{CONTACT_MARGIN, PIERCED};
 use crate::player;
@@ -439,6 +440,11 @@ impl Arena {
     /// Where trains stop: the middles of the stations' platforms, on the track.
     pub fn stops(&self) -> &[RailPlace] {
         &self.stops
+    }
+
+    /// The introduction, if the map has one.
+    pub fn introduction(&self) -> Option<Site> {
+        Site::among(self.modules.iter().copied())
     }
 
     /// Where the map's tunnel modules meet.

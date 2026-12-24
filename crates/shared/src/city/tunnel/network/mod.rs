@@ -46,6 +46,9 @@ pub struct NetworkParams {
     pub surface_share: f32,
     /// Nothing of the network is further than this from the origin, along `x` or `z`.
     pub half_extent: f32,
+    /// Whether it begins with the introduction, behind the first station (see
+    /// [`crate::introduction`]).
+    pub introduction: bool,
 }
 
 impl Default for NetworkParams {
@@ -56,6 +59,7 @@ impl Default for NetworkParams {
             station_spacing: 350.0,
             surface_share: 0.5,
             half_extent: 500.0,
+            introduction: false,
         }
     }
 }
@@ -107,8 +111,10 @@ impl Network {
         map.elements = vec![Element::Ground];
         map.elements
             .extend(self.modules.iter().copied().map(Element::Module));
-        map.elements
-            .extend(self.modules.first().and_then(waiting_at));
+        // The introduction brings its own train there.
+        let waiting = (self.modules.first())
+            .filter(|_| (self.modules.iter()).all(|m| m.kind != ModuleKind::Introduction));
+        map.elements.extend(waiting.and_then(waiting_at));
         // On the snow, in front of the first station's entrance, facing it.
         let entrance = crate::city::openings(&map)
             .first()
@@ -254,7 +260,7 @@ fn measure(kind: ModuleKind) -> Shape {
     // whole box, in rows close enough that no gap between them is wider than a shell's radius.
     if matches!(
         kind.course(),
-        Course::Station | Course::JunctionLeft | Course::JunctionRight
+        Course::Station | Course::JunctionLeft | Course::JunctionRight | Course::Introduction
     ) {
         let (min, max) = kind.extent();
         let across = (max.z - min.z - 2.0 * RADIUS).max(0.0);
@@ -422,10 +428,18 @@ impl<'a> Growth<'a> {
             since_station: 0.0,
             next_station: 0.0,
         };
-        // The first station, and a dead end reserved behind it: its entry is open too.
+        // The first station, and a dead end reserved behind it: its entry is open too, unless the
+        // introduction leads to it.
         if let Some(id) = self.place(first, &start) {
             let behind = (Vec2::ZERO, 4, 0.0);
-            if let Some(cap) = self.reserve(&[behind], id) {
+            let entry = Open {
+                octant: 4,
+                owner: id,
+                ..start
+            };
+            let led_to =
+                self.params.introduction && self.place(ModuleKind::Introduction, &entry).is_some();
+            if !led_to && let Some(cap) = self.reserve(&[behind], id) {
                 let opens = self.opens(&[behind], cap, id, &start, true);
                 self.open.extend(opens);
             }

@@ -14,6 +14,7 @@ use crate::city::{
     turn_by,
 };
 use crate::doors::DoorStyle;
+use crate::introduction::Site;
 use crate::items::ItemKind;
 use crate::map::{Map, Placement};
 use crate::paint::Paint;
@@ -59,6 +60,7 @@ pub fn parts(map: &Map) -> Vec<Part> {
 /// or on a table, and an engine in each technical room, unless the map places its own: those are gone
 /// then, taken up there.
 pub fn finds(map: &Map) -> Vec<Placement> {
+    let introduction = Site::of(map).into_iter().flat_map(Site::props);
     let taken = (map.props.iter()).any(|prop| prop.kind == PropKind::Engine);
     dressed(map)
         .flat_map(|(station, dressing)| {
@@ -71,6 +73,7 @@ pub fn finds(map: &Map) -> Vec<Placement> {
             })
         })
         .filter(|find| !(taken && find.kind == PropKind::Engine))
+        .chain(introduction)
         .collect()
 }
 

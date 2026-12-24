@@ -24,6 +24,7 @@ mod downed;
 
 use crate::explosions::{self, Detonate, Wear, in_the_open};
 use crate::glass::{CarBreaks, SHATTERING};
+use crate::introduction::{Introduced, Introduction};
 use crate::items::{hit_impulse, scatter_items};
 use crate::paint::{Painted, Sprayed};
 use crate::players::{Motion, PlayerActionSystems, spawn_point};
@@ -787,21 +788,23 @@ fn kill(
     }
 }
 
-/// The dead come back, as new, in their own train if it still stands, or else at a spawn point,
+/// The dead come back, as new, in their own train if it still stands, or else at a spawn point (at
+/// a camp of the introduction, for who has no train yet),
 /// once they've waited and pressed Jump: they take their time to see what killed them. On the
 /// button's release, or the press would also jump where they come back (holding it jumps, see
 /// `JumpTiming`).
 fn respawn(
     timeline: Res<LocalTimeline>,
     arena: Res<Arena>,
+    introduction: Res<Introduction>,
     cars: Query<(&Car, &CarPlace)>,
     mut players: Query<(
-        (&PlayerId, Option<&OwnTrain>),
+        (&PlayerId, Option<&OwnTrain>, Has<Introduced>),
         &ActionState<PlayerInput>,
         Standing,
     )>,
 ) {
-    for ((id, own), input, mut player) in &mut players {
+    for ((id, own, introduced), input, mut player) in &mut players {
         let jump = &mut player.jump;
         let Some(death) = player.life.death().copied() else {
             continue;
@@ -827,8 +830,10 @@ fn respawn(
             }
             None => {
                 // Not always the same spawn point; out of the car it died in, if any.
-                let spawn =
-                    spawn_point(&arena, id.0.to_bits().wrapping_add(u64::from(death.corpse)));
+                let camp = introduced.then(|| introduction.camp(&arena)).flatten();
+                let spawn = camp.unwrap_or_else(|| {
+                    spawn_point(&arena, id.0.to_bits().wrapping_add(u64::from(death.corpse)))
+                });
                 (spawn, FramePosition::world(spawn))
             }
         };

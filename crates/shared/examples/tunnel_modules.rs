@@ -4,6 +4,7 @@
 //! ```sh
 //! cargo run -p sukid_shared --example tunnel_modules            # every module, and the map
 //! cargo run -p sukid_shared --example tunnel_modules -- map     # the map alone
+//! cargo run -p sukid_shared --example tunnel_modules -- introduction  # that module alone
 //! ```
 //!
 //! It was run once to lay the modules out. Since then the map editor is their source: running this
@@ -25,6 +26,9 @@ use sukid_shared::city::{
 use sukid_shared::map::Map;
 use sukid_shared::pose::Pose;
 
+#[path = "tunnel_modules/introduction.rs"]
+mod introduction;
+
 /// The radius of a gentle bend, and of a junction's turnouts.
 const GENTLE_RADIUS: f32 = 60.0;
 /// The radius of a quarter bend: tight, a train's middle cuts inside it.
@@ -34,7 +38,8 @@ const BEND_RADIUS: f32 = 30.0;
 const STUB: f32 = 4.0;
 
 fn main() {
-    let only_map = std::env::args().nth(1).is_some_and(|arg| arg == "map");
+    let only = std::env::args().nth(1);
+    let only_map = only.as_deref() == Some("map");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     if !only_map {
         // The stations with stairs to the surface were made in the editor, from the side
@@ -42,6 +47,7 @@ fn main() {
         for &kind in ModuleKind::ALL
             .iter()
             .filter(|kind| !kind.reaches_the_surface())
+            .filter(|kind| only.as_ref().is_none_or(|only| only == kind.name()))
         {
             let path = root.join("tunnels").join(format!("{}.ron", kind.name()));
             let map = module(kind).into_map();
@@ -49,6 +55,9 @@ fn main() {
             std::fs::write(&path, map.to_ron().expect("written")).expect("saved");
             println!("{}", path.display());
         }
+    }
+    if only.is_some() && !only_map {
+        return;
     }
     let path = root.join("maps/tunnels.ron");
     let map = chain();
@@ -96,6 +105,7 @@ fn module(kind: ModuleKind) -> Kit {
         DeadEndBricked => dead_end(End::Bricked),
         StationSide => station(Style::TILED),
         StationAbandoned => station(Style::ABANDONED),
+        Introduction => introduction::lay_out(),
         StationExit | StationExitEnd => unreachable!("made in the editor: `main` skips it"),
     };
     assert_eq!(kit.course, kind.course(), "{kind:?}");

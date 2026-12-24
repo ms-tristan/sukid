@@ -59,7 +59,7 @@ fn ring(around: Vec3, side: f32, rng: &mut Rng) -> Vec3 {
 
 /// A creature that isn't of the population, which doesn't count it: placed by the map or a pack's.
 #[derive(Component)]
-pub(super) struct Placed;
+pub(crate) struct Placed;
 
 /// A zombie of the horde.
 #[derive(Component)]

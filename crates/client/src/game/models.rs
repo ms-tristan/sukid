@@ -706,6 +706,18 @@ pub(super) fn switch_stand() -> Vec<Part> {
     ]
 }
 
+/// What holds the introduction's car up (see `super::introduction`): a hook, and a meter of cable.
+pub(super) fn hook() -> Vec<Part> {
+    vec![
+        Part::cuboid(Vec3::new(0.2, 0.26, 0.12), Vec3::Y * 0.13, YELLOW),
+        Part::cuboid(Vec3::new(0.12, 0.3, 0.16), Vec3::NEG_Y * 0.1, DARK_STEEL),
+    ]
+}
+
+pub(super) fn cable() -> Vec<Part> {
+    vec![Part::cylinder(0.025, 1.0, Vec3::Y * 0.5, DARK_STEEL)]
+}
+
 /// One of its blades, from its heel along `x`: a rail worn bright, a hair over the others it meets.
 pub(super) fn switch_blade() -> Vec<Part> {
     use sukid_shared::city::tunnel::{BLADE, RAIL_TOP};

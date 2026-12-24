@@ -26,13 +26,13 @@
 mod layout;
 pub mod motion;
 pub mod rail;
-mod switch;
+pub(crate) mod switch;
 
 pub use layout::{
     Block, CarDoorway, CarLamp, CarLayout, FILE as LAYOUT_FILE, Gangway, Mount, MountKind, Side,
     layout,
 };
-pub use switch::{Points, Switch, used_switch};
+pub use switch::{Points, STAND, Switch, used_switch};
 
 use avian3d::prelude::Collider;
 use bevy::math::Vec3Swizzles;

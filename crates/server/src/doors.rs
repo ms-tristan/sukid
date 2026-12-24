@@ -23,6 +23,13 @@ pub(crate) struct Opening {
     target: f32,
 }
 
+impl Opening {
+    /// Swings `doorway` open away from `from`, locked or not.
+    pub(crate) fn swing(&mut self, doorway: &Doorway, from: Vec3) {
+        self.target = doorway.opening_from(from);
+    }
+}
+
 pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
         PreUpdate,
@@ -70,7 +77,7 @@ pub(crate) fn use_door(
     if doorway.locked {
         knocks.0 = knocks.0.wrapping_add(1);
     } else if swing.0.abs() < CLOSED && opening.target == 0.0 {
-        opening.target = doorway.opening_from(from);
+        opening.swing(doorway, from);
     } else {
         opening.target = 0.0;
     }

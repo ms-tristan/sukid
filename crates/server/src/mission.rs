@@ -43,8 +43,14 @@ fn hide_engine(
     if count == 0 {
         return;
     }
+    // The introduction's isn't one to find here.
+    let introduction = arena.introduction();
+    let elsewhere = |at: Vec3| introduction.is_some_and(|site| site.contains(at));
     let mut left = false;
-    for (engine, _, position) in engines.iter().filter(|(_, k, _)| **k == PropKind::Engine) {
+    for (engine, _, position) in engines
+        .iter()
+        .filter(|(_, kind, at)| **kind == PropKind::Engine && !elsewhere(at.0))
+    {
         if arena.drowns(position.0) {
             commands.entity(engine).despawn();
         } else {

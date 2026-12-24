@@ -21,7 +21,7 @@ const BEFORE: f32 = 1.0;
 /// ...and how far from the middle of the track, by the wall: a player walks between it and a train.
 const ASIDE: f32 = 3.05;
 /// The size of a stand, which stops bodies.
-const STAND: Vec3 = Vec3::new(0.3, 1.0, 0.3);
+pub const STAND: Vec3 = Vec3::new(0.3, 1.0, 0.3);
 /// How much bigger than its stand a lever is to whoever aims at it, on every side, in meters.
 const USE_MARGIN: f32 = 0.2;
 
@@ -108,13 +108,25 @@ pub fn used_switch<'a>(
     direction: Vec3,
     other: Option<f32>,
 ) -> Option<usize> {
+    let stands = arena.rails().switches().iter().map(Switch::stand);
+    aimed_stand(arena, stands.enumerate(), cars, eye, direction, other)
+}
+
+/// The lever a player pulls so, among those on `stands` (their feet).
+pub(crate) fn aimed_stand<'a>(
+    arena: &Arena,
+    stands: impl Iterator<Item = (usize, Transform)>,
+    cars: impl IntoIterator<Item = (&'a CarPlace, &'a CarDoors)>,
+    eye: Vec3,
+    direction: Vec3,
+    other: Option<f32>,
+) -> Option<usize> {
     static HANDLE: LazyLock<Collider> = LazyLock::new(|| {
         let size = STAND + Vec3::splat(2.0 * USE_MARGIN);
         Collider::cuboid(size.x, size.y, size.z)
     });
-    let (switch, distance) = (arena.rails().switches().iter().enumerate())
-        .filter_map(|(index, switch)| {
-            let stand = switch.stand();
+    let (lever, distance) = stands
+        .filter_map(|(index, stand)| {
             let middle = stand.translation + Vec3::Y * (STAND.y / 2.0 + USE_MARGIN);
             let reach = player::REACH;
             let (distance, _) =
@@ -126,5 +138,5 @@ pub fn used_switch<'a>(
     let hidden = other.is_some_and(|other| other < distance)
         || arena.raycast(eye, direction, distance).is_some()
         || nearest(cars, eye, direction, distance).is_some();
-    (!hidden).then_some(switch)
+    (!hidden).then_some(lever)
 }

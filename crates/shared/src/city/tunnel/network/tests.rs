@@ -220,9 +220,27 @@ fn small_and_crowded_networks_hold_too() {
         station_spacing: 150.0,
         surface_share: 0.2,
         half_extent: 220.0,
+        introduction: false,
     };
     for seed in 0..200 {
         check(&generate(seed, &params), &params);
+    }
+}
+
+#[test]
+fn a_network_may_begin_with_the_introduction() {
+    let params = NetworkParams {
+        introduction: true,
+        ..Default::default()
+    };
+    for seed in 0..200 {
+        let network = generate(seed, &params);
+        let [first, introduction, ..] = network.modules[..] else {
+            panic!("seed {seed}: no introduction");
+        };
+        assert_eq!(introduction.kind, ModuleKind::Introduction, "seed {seed}");
+        assert_eq!(introduction.portals()[0].at, first.portals()[0].at);
+        check(&network, &params);
     }
 }
 

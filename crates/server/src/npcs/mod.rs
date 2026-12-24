@@ -31,7 +31,7 @@ mod zombie;
 
 pub use horde::HordeClock;
 pub(crate) use noise::Noise;
-pub(crate) use population::{Pack, somewhere_open};
+pub(crate) use population::{Pack, Placed, somewhere_open};
 pub use population::{Population, PopulationError};
 
 use crate::combat::{PoseHistory, Strike, Vitals};
@@ -173,7 +173,7 @@ struct Mind {
 
 /// How to give each kind of creature its behavior, as registered.
 #[derive(Resource, Default)]
-struct Brains(HashMap<NpcKind, Brain>);
+pub(crate) struct Brains(HashMap<NpcKind, Brain>);
 
 #[derive(Clone, Copy)]
 struct Brain {
@@ -264,7 +264,7 @@ pub(crate) struct NpcSpawn {
 
 impl NpcSpawn {
     /// Spawns it, with the behavior registered for its kind. Returns `None` if there's none.
-    fn spawn(self, brains: &Brains, commands: &mut Commands) -> Option<Entity> {
+    pub(crate) fn spawn(self, brains: &Brains, commands: &mut Commands) -> Option<Entity> {
         let Some(brain) = brains.0.get(&self.npc.kind) else {
             warn!("No behavior for {:?}: none spawned", self.npc.kind);
             return None;

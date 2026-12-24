@@ -426,6 +426,11 @@ fn module(pen: &Pen<'_>, course: Course) {
             track(&[(0.5, 0.92), (0.5, 0.3)]);
             pen.rect(0.3, 0.2, 0.7, 0.28, ROOF);
         }
+        Course::Introduction => {
+            track(&[(0.5, 0.92), (0.5, 0.42)]);
+            pen.rect(0.24, 0.12, 0.76, 0.42, WALL);
+            pen.rect(0.42, 0.24, 0.58, 0.42, GLOW);
+        }
         Course::Station => {
             track(&straight);
             pen.rect(0.62, 0.22, 0.84, 0.78, WALL);

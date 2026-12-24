@@ -120,6 +120,17 @@ impl Saves {
         self.folder.join(file + ".ron")
     }
 
+    /// Whether `player` played before.
+    pub fn knows(&self, player: &PlayerName) -> bool {
+        let path = self.path(player);
+        path.exists() || with_suffix(&path, ".bak").exists()
+    }
+
+    /// Saves `player`, who has nothing to be given, from now on.
+    pub fn keep(&self, commands: &mut Commands, player: Entity) {
+        commands.entity(player).insert(Kept(Save::default()));
+    }
+
     /// The save of `player`, or the one before if it can't be understood, or an empty one. What
     /// isn't understood is set aside, not lost. An error if it's there but can't be read.
     fn load(&self, player: &PlayerName) -> io::Result<Save> {

@@ -48,6 +48,8 @@ const RAIN: &str = "sounds/rain.wav";
 /// A car's wheels rolling, and an engine's hum: loops the trains play as they go.
 pub(crate) const TRAIN_ROLLING: &str = "sounds/train_rolling.wav";
 pub(crate) const TRAIN_MOTOR: &str = "sounds/train_motor.wav";
+/// The introduction's hoist as it sets the car down: a loop.
+pub(crate) const HOIST: &str = "sounds/hoist.wav";
 /// A prop dragged over the ground: a loop whose volume and pitch follow how fast it slides.
 pub(crate) const PROP_SCRAPE: &str = "sounds/prop_scrape.wav";
 
@@ -144,6 +146,10 @@ pub(crate) enum SoundEffect {
     CarAlarm,
     /// The power is cut.
     PowerDown,
+    /// A big lever pulled for good.
+    Lever,
+    /// A locked door gives way.
+    WallBreak,
     /// A player or a creature was hurt.
     Hit,
     /// A door started opening.
@@ -175,7 +181,7 @@ pub(crate) enum SoundEffect {
 }
 
 impl SoundEffect {
-    const ALL: [Self; 52] = [
+    const ALL: [Self; 54] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -214,6 +220,8 @@ impl SoundEffect {
         Self::ListenerScream,
         Self::CarAlarm,
         Self::PowerDown,
+        Self::Lever,
+        Self::WallBreak,
         Self::Hit,
         Self::DoorOpen,
         Self::DoorClose,
@@ -271,6 +279,8 @@ impl SoundEffect {
             Self::ListenerScream => "sounds/listener_scream.wav",
             Self::CarAlarm => "sounds/car_alarm.wav",
             Self::PowerDown => "sounds/power_down.wav",
+            Self::Lever => "sounds/lever.wav",
+            Self::WallBreak => "sounds/wall_break.wav",
             Self::Hit => "sounds/hit_flesh.wav",
             Self::DoorOpen => "sounds/door_open.wav",
             Self::DoorClose => "sounds/door_close.wav",
@@ -335,6 +345,8 @@ impl SoundEffect {
             | Self::ListenerScream
             | Self::CarAlarm
             | Self::PowerDown
+            | Self::Lever
+            | Self::WallBreak
             | Self::Hit
             | Self::DoorOpen
             | Self::DoorClose
@@ -712,7 +724,14 @@ mod tests {
         for path in paths.iter().chain(&tunnel).map(String::as_str).chain(
             AMBIENCES
                 .into_iter()
-                .chain([UNDERGROUND, RAIN, TRAIN_ROLLING, TRAIN_MOTOR, PROP_SCRAPE])
+                .chain([
+                    UNDERGROUND,
+                    RAIN,
+                    TRAIN_ROLLING,
+                    TRAIN_MOTOR,
+                    HOIST,
+                    PROP_SCRAPE,
+                ])
                 .chain(places),
         ) {
             let path = assets.join(path);

@@ -47,7 +47,7 @@ use std::collections::HashMap;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::car;
 use sukid_shared::props::PropKind;
-use sukid_shared::protocol::{FramePosition, Traversal};
+use sukid_shared::protocol::{FramePosition, Position, Traversal};
 use sukid_shared::train::motion::{ARRIVAL_SPEED, COUPLING_SPEED, FULL_SPEED, PUSH_SPEED};
 use sukid_shared::train::{self, Block, Car, CarDoors, CarPlace, Crash, Lever, SHUT, Side, layout};
 
@@ -607,7 +607,7 @@ fn over_a_joint(before: f32, after: f32, bogie: usize) -> bool {
 }
 
 /// How loud the effects are, all settings considered.
-fn effects_gain(settings: &Settings, global: &GlobalVolume) -> f32 {
+pub(super) fn effects_gain(settings: &Settings, global: &GlobalVolume) -> f32 {
     global.volume.to_linear() * AudioSettings::gain(settings.audio.effects_volume)
 }
 
@@ -856,13 +856,14 @@ fn turn_with_car(
 /// down as it stands.
 fn wake_up(
     time: Res<Time>,
-    player: Query<&Traversal, LocalPlayer>,
+    arena: Option<Res<Arena>>,
+    player: Query<(&Traversal, &Position), LocalPlayer>,
     camera: Option<Single<&mut PlayerCamera>>,
     mut effects: ResMut<ScreenEffects>,
     mut seen: Local<(Option<f32>, Traversal)>,
     mut commands: Commands,
 ) {
-    let Ok(&traversal) = player.single() else {
+    let Ok((&traversal, feet)) = player.single() else {
         *seen = default();
         if effects.dark != 0.0 {
             effects.dark = 0.0;
@@ -883,6 +884,13 @@ fn wake_up(
     let since = since.unwrap_or(WAKING);
     if let (Some(mut camera), Some(pitch)) = (camera, waking_pitch(since)) {
         camera.pitch = pitch;
+        // On a cradle of the introduction, towards the room.
+        let introduction = arena.and_then(|arena| arena.introduction());
+        if since == 0.0
+            && let Some(site) = introduction.filter(|site| site.contains(feet.0))
+        {
+            camera.yaw = site.yaw(core::f32::consts::FRAC_PI_2);
+        }
     }
     let grey = (1.0 - since / WAKING).max(0.0).powi(2);
     if grey > effects.death {

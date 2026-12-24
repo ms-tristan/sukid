@@ -29,6 +29,7 @@ mod hud;
 mod impact_sounds;
 mod imported;
 mod input;
+mod introduction;
 mod item_icons;
 mod item_wheel;
 mod materials;
@@ -154,6 +155,7 @@ pub(crate) fn plugin(app: &mut App) {
         trains::plugin,
         switches::plugin,
         surprises::plugin,
+        introduction::plugin,
         horde::plugin,
     ))
     .add_plugins((

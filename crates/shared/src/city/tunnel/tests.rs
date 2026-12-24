@@ -137,7 +137,7 @@ fn the_track_runs_from_the_entry_to_every_exit() {
         for way in &ways {
             let (end, _) = way.last().map_or((Vec3::ZERO, 0.0), Stretch::end);
             let at_exit = exits.iter().any(|exit| exit.at.distance(end) < 0.01);
-            assert!(at_exit || kind.course() == Course::DeadEnd, "{kind:?}");
+            assert!(at_exit || kind.course().exits().is_empty(), "{kind:?}");
         }
     }
 }
@@ -372,7 +372,7 @@ fn a_train_clears_every_module() {
             // From the car's rear bogie at the entry to its front at the end of the track: past
             // an exit, into the next module; at a dead end, until its coupler meets the stop, as
             // a train does (see `rail::rolled`).
-            let end = if kind.course() == Course::DeadEnd {
+            let end = if kind.course().exits().is_empty() {
                 length - (car::LENGTH - car::BOGIES) / 2.0
             } else {
                 length

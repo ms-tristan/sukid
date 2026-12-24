@@ -35,6 +35,9 @@ pub enum Course {
     DeadEnd,
     /// Straight on, past a platform.
     Station,
+    /// Where a network begins: the track ends in a depot, whose players wake under it (see
+    /// [`crate::introduction`]).
+    Introduction,
 }
 
 impl Course {
@@ -47,7 +50,7 @@ impl Course {
             Self::BendLeft => &[FRAC_PI_2],
             Self::BendRight => &[-FRAC_PI_2],
             Self::JunctionLeft | Self::JunctionRight => &[0.0, 0.0],
-            Self::DeadEnd => &[],
+            Self::DeadEnd | Self::Introduction => &[],
         }
     }
 
@@ -63,6 +66,7 @@ impl Course {
             Self::JunctionRight => "Junction, right",
             Self::DeadEnd => "Dead end",
             Self::Station => "Station",
+            Self::Introduction => "Introduction",
         }
     }
 }
@@ -137,6 +141,7 @@ modules! {
     StationAbandoned: "station_abandoned", Station, "Station, abandoned";
     StationExit: "station_exit", Station, "Station, stairs to the surface";
     StationExitEnd: "station_exit_end", Station, "Station, stairs at its east end, a canopy";
+    Introduction: "introduction", Introduction, "Introduction, a depot over a shelter";
 }
 
 impl ModuleKind {

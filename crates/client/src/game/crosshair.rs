@@ -98,9 +98,11 @@ fn update(
     let hands = player.single().map(Hands::of).unwrap_or_default();
     let color = match *target {
         Target::Nothing | Target::EmptyMount { .. } => palette::TEXT,
-        Target::Prop(_) | Target::Creature(_) | Target::Switch(_) | Target::Engine(_) => {
-            palette::FOCUS_RING
-        }
+        Target::Prop(_)
+        | Target::Creature(_)
+        | Target::Switch(_)
+        | Target::Lever
+        | Target::Engine(_) => palette::FOCUS_RING,
         Target::Grabbing => palette::ACCENT_HOVERED,
     };
     crosshair.set_if_neq(BackgroundColor(color));
@@ -205,6 +207,10 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
             };
             let pull = settings.bindings.label(Action::PickUp, device);
             return format!("Track set {way}\n[{pull}] Switch");
+        }
+        // No word of what it moves.
+        Target::Lever => {
+            return format!("[{}]", settings.bindings.label(Action::PickUp, device));
         }
         Target::Engine(hit) => {
             let push = settings.bindings.label(Action::PickUp, device);

@@ -23,6 +23,7 @@
 //! it, inside or on its roof, and who steps off keeps its speed (see `sukid_shared::player`).
 
 use crate::grabs::{Holders, SLIP_DISTANCE, held_by};
+use crate::introduction::{Introduced, Introduction};
 use crate::players::{Motion, PlayerActionSystems};
 use crate::saves::Saves;
 use avian3d::prelude::{
@@ -36,6 +37,7 @@ use lightyear::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::car;
 use sukid_shared::explosions::EventChannel;
+use sukid_shared::introduction::{CAR, HOIST, HUNG, Levers};
 use sukid_shared::life::Life;
 use sukid_shared::names::PlayerName;
 use sukid_shared::obstacles;
@@ -96,6 +98,27 @@ impl PlayersTrain<'_, '_> {
     }
 }
 
+/// How high over the track the introduction's car hangs, on its block, until it is set down.
+#[derive(Component, Clone, Copy, Debug)]
+struct Hung(f32);
+
+/// The introduction's car stands on the track.
+#[derive(Message, Clone, Copy, Debug)]
+pub(crate) struct Landed;
+
+/// How many players' trains there were: each is named by it, counted down from the top, apart from
+/// the map's (counted up), and never named twice while a client may still know an old one by it.
+#[derive(Resource, Default)]
+struct Named(u16);
+
+impl Named {
+    fn next(&mut self) -> u16 {
+        let id = u16::MAX - self.0;
+        self.0 = self.0.wrapping_add(1);
+        id
+    }
+}
+
 /// Where the server slides a car's doors to, on each side: 0 shut, 1 open.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct DoorTargets([f32; 2]);
@@ -132,6 +155,11 @@ impl Block {
             .fold(0, |cars, train| cars.saturating_add(train.cars))
     }
 
+    /// Whether a player's own train is in it.
+    fn is_owned(&self) -> bool {
+        self.trains.iter().any(|train| train.owner.is_some())
+    }
+
     /// Where `car` is in the block, counted from its front, if it is one of its.
     fn index_of(&self, car: Car) -> Option<usize> {
         let mut ahead = 0;
@@ -165,6 +193,10 @@ const STILL: f32 = 0.05;
 const CRASH: f32 = 0.5;
 /// How fast a train rams what is on the track, in meters per second: faster than pushed by hand.
 const FAST: f32 = 2.0;
+/// How far around the car being set down nobody may stand, in meters.
+const UNDER: f32 = 0.4;
+/// How hard it lands, as a train that hits something this fast, in meters per second.
+const LANDING: f32 = 2.5;
 /// How near its end what it rams is, in meters: more than a body's radius and a tick's way.
 const BUMPER: f32 = 0.7;
 /// How many trains a block holds at most: one per player.
@@ -172,21 +204,32 @@ const MAX_TRAINS: usize = 4;
 
 pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<Line>();
+    app.init_resource::<Named>();
     app.add_message::<Crash>();
+    app.add_message::<Landed>();
     app.add_systems(
         PreUpdate,
         park_trains.run_if(resource_exists_and_changed::<Arena>),
     );
     app.add_systems(
         Update,
-        (wake_in_trains, scrap_trains).run_if(resource_exists::<Arena>),
+        (wake_in_trains, leave_the_introduction, scrap_trains)
+            .chain()
+            .run_if(resource_exists::<Arena>),
     );
     app.add_systems(
         FixedUpdate,
         (
             (
                 drop_riders,
-                (run_trains, ram_props, open_gangways, seat_engines, get_up)
+                (
+                    set_down,
+                    run_trains,
+                    ram_props,
+                    open_gangways,
+                    seat_engines,
+                    get_up,
+                )
                     .chain()
                     .run_if(resource_exists::<Arena>),
             )
@@ -232,18 +275,81 @@ fn park_trains(
             None,
         );
     }
+    if let Some((train, middle)) = found_train(&arena, &line) {
+        let run = Run { middle, speed: 0.0 };
+        let (block, cars) = spawn_train(&mut commands, &line, train, run, None);
+        commands.entity(block).insert(Hung(HUNG));
+        // Its doors are open: one goes through it.
+        let doors = CarDoors {
+            sides: [1.0; 2],
+            ..default()
+        };
+        for car in cars {
+            let open = (doors, DoorTargets([1.0; 2]), train::body(doors));
+            commands.entity(car).insert(open);
+        }
+    }
+}
+
+/// The train players find in the introduction, if the map has one, and where it hangs: named after
+/// the map's.
+fn found_train(arena: &Arena, rails: &Track) -> Option<(Train, RailPlace)> {
+    let over = arena.introduction()?.at(Vec3::X * CAR);
+    let train = Train {
+        id: u16::try_from(arena.trains().len()).ok()?,
+        cars: 1,
+        owner: None,
+    };
+    Some((train, rail::snap(rails, over, 1.0)?))
+}
+
+/// Sets the introduction's car down once its lever is pulled, not on whoever is under it.
+fn set_down(
+    time: Res<Time<Fixed>>,
+    line: Res<Line>,
+    levers: Query<&Levers>,
+    mut hung: Query<(Entity, &Block, &mut Hung)>,
+    players: Query<(&Position, &Life), With<PlayerId>>,
+    mut landed: MessageWriter<Landed>,
+    mut crashes: MessageWriter<Crash>,
+    mut commands: Commands,
+) {
+    if !levers.iter().any(|levers| levers.is_pulled(1)) {
+        return;
+    }
+    for (entity, block, mut hung) in &mut hung {
+        let place = rail::car_place(&line, block.run.middle);
+        let is_under = |feet: Vec3| {
+            let at = place.to_local(feet);
+            at.y < hung.0
+                && at.x.abs() < car::LENGTH / 2.0 + UNDER
+                && at.z.abs() < car::WIDTH / 2.0 + UNDER
+        };
+        if (players.iter()).any(|(feet, life)| life.is_alive() && is_under(feet.0)) {
+            continue;
+        }
+        hung.0 -= HOIST * time.delta_secs();
+        if hung.0 <= 0.0 {
+            commands.entity(entity).remove::<Hung>();
+            landed.write(Landed);
+            crashes.write(Crash {
+                position: place.position,
+                speed: LANDING,
+            });
+        }
+    }
 }
 
 /// `train` running as `run` says, its doors shut, a block of its own (arriving as `arriving`
-/// says): one entity for it, and one per car, returned front first.
+/// says): one entity for it, and one per car, returned, the cars front first.
 fn spawn_train(
     commands: &mut Commands,
     rails: &Track,
     train: Train,
     run: Run,
     arriving: Option<f32>,
-) -> Vec<Entity> {
-    commands.spawn((
+) -> (Entity, Vec<Entity>) {
+    let block = commands.spawn((
         Name::new("Train"),
         Block {
             trains: vec![train],
@@ -251,8 +357,9 @@ fn spawn_train(
             arriving,
         },
     ));
+    let block = block.id();
     let places = rail::train_places(rails, run.middle, train.cars);
-    (0..train.cars)
+    let cars = (0..train.cars)
         .zip(places)
         .map(|(index, place)| {
             commands
@@ -274,7 +381,8 @@ fn spawn_train(
                 ))
                 .id()
         })
-        .collect()
+        .collect();
+    (block, cars)
 }
 
 /// The car of a player's own train where it wakes, and comes back after a death.
@@ -298,6 +406,12 @@ fn obstacles_to_trains(arena: &Arena, trains: &[(RailPlace, u8)]) -> Vec<(Vec3, 
         .iter()
         .map(|&(middle, cars)| (rail::point(arena.rails(), middle), half_length(cars)))
         .chain(arena.spawn_points().map(|spawn| (spawn, 0.0)))
+        // The introduction's track is for those who wake there.
+        .chain(
+            arena
+                .introduction()
+                .map(|site| (site.at(Vec3::X * CAR / 2.0), CAR / 2.0)),
+        )
         .collect()
 }
 
@@ -364,9 +478,10 @@ fn stops(arena: &Arena, in_a_town: bool) -> Vec<f32> {
 
 /// The block a newcomer's train couples to: the players'.
 fn players_block<'a>(blocks: &[&'a Block]) -> Option<&'a Block> {
-    blocks.iter().copied().find(|block| {
-        block.arriving.is_none() && block.trains.iter().any(|train| train.owner.is_some())
-    })
+    blocks
+        .iter()
+        .copied()
+        .find(|block| block.arriving.is_none() && block.is_owned())
 }
 
 /// Sets the switches from `block` to where a train starts to arrive to it, as `run` says, `left`
@@ -437,7 +552,8 @@ fn in_car(place: &CarPlace, point: Vec3) -> bool {
 /// Every player who just joined wakes in a train of its own: one car, bare or as it left it (see
 /// [`crate::saves`]), the player standing in it, arriving through the tunnels to couple to the
 /// trains of the players already there, or somewhere free on the track if there are none, or no
-/// room. Without track, or room left on it, it stays where it spawned.
+/// room. Without track, or room left on it, it stays where it spawned. Who isn't saved wakes in the
+/// introduction instead, while it lasts.
 fn wake_in_trains(
     arena: Res<Arena>,
     mut line: ResMut<Line>,
@@ -452,7 +568,8 @@ fn wake_in_trains(
         &mut Traversal,
     )>,
     blocks: Query<&Block>,
-    mut woken: Local<u16>,
+    mut named: ResMut<Named>,
+    mut introduction: ResMut<Introduction>,
     mut commands: Commands,
 ) {
     let blocks: Vec<&Block> = blocks.iter().collect();
@@ -476,6 +593,19 @@ fn wake_in_trains(
         if !id.is_added() && !arena.is_changed() {
             continue;
         }
+        let is_new = !saves.as_ref().is_some_and(|saves| saves.knows(name));
+        if let Some(cradle) = is_new.then(|| introduction.cradle(&arena)).flatten() {
+            *momentum = Momentum::default();
+            *traversal = Traversal::Asleep;
+            position.0 = cradle;
+            *frame = FramePosition::world(cradle);
+            motion.reset(cradle);
+            commands
+                .entity(player)
+                .remove::<OwnTrain>()
+                .insert(Introduced);
+            continue;
+        }
         let arrival = (!arrived && !arena.is_changed())
             .then(|| arrival(&line, &blocks, 1))
             .flatten();
@@ -492,17 +622,14 @@ fn wake_in_trains(
         if let Some(((run, left), block)) = arrival.zip(players_block(&blocks)) {
             set_the_way(&mut line, block, run, left);
         }
-        // Counted down from the top, apart from the map's (counted up), and never given twice
-        // while a client may still know an old one by it.
         let joined = id.is_added();
-        let id = u16::MAX - *woken;
-        *woken = woken.wrapping_add(1);
+        let id = named.next();
         let train = Train {
             id,
             cars: 1,
             owner: Some(player),
         };
-        let cars = spawn_train(
+        let (_, cars) = spawn_train(
             &mut commands,
             &line,
             train,
@@ -532,6 +659,84 @@ fn wake_in_trains(
             feet,
         };
         motion.reset(position.0);
+    }
+}
+
+/// Once the introduction's car is out of it, it is the own one of a player who woke there, of who
+/// rides it first; then a train arrives for each of the others, one at a time, as for a newcomer,
+/// but without it: it is up already.
+fn leave_the_introduction(
+    arena: Res<Arena>,
+    mut line: ResMut<Line>,
+    saves: Option<Res<Saves>>,
+    mut introduction: ResMut<Introduction>,
+    mut named: ResMut<Named>,
+    mut blocks: Query<&mut Block>,
+    waiting: Query<(Entity, &FramePosition), With<Introduced>>,
+    mut commands: Commands,
+) {
+    let own = |player: Entity, car: Car, commands: &mut Commands| {
+        if let Some(saves) = &saves {
+            saves.keep(commands, player);
+        }
+        commands
+            .entity(player)
+            .remove::<Introduced>()
+            .insert(OwnTrain(car));
+    };
+    if !introduction.left {
+        let Some((site, (Train { id, .. }, _))) =
+            arena.introduction().zip(found_train(&arena, &line))
+        else {
+            return;
+        };
+        let found = blocks.iter_mut().find_map(|block| {
+            let at = rail::point(&line, block.run.middle);
+            let train = block.trains.iter().position(|train| train.id == id)?;
+            (!site.contains(at)).then(|| block.map_unchanged(|block| &mut block.trains[train]))
+        });
+        let Some(mut train) = found else {
+            return;
+        };
+        introduction.left = true;
+        let rides = |frame: &FramePosition| frame.car.is_some_and(|car| car.train == id);
+        if let Some((player, _)) = waiting.iter().max_by_key(|(_, frame)| rides(frame)) {
+            train.owner = Some(player);
+            own(
+                player,
+                Car {
+                    train: id,
+                    index: 0,
+                },
+                &mut commands,
+            );
+        }
+        return;
+    }
+    let Some((player, _)) = waiting.iter().next() else {
+        return;
+    };
+    let blocks: Vec<&Block> = blocks.iter().collect();
+    let Some(joined) = players_block(&blocks) else {
+        return;
+    };
+    let busy = blocks.iter().any(|block| block.arriving.is_some());
+    if busy || joined.run.speed.abs() > STILL {
+        return;
+    }
+    if let Some((run, left)) = arrival(&line, &blocks, 1) {
+        set_the_way(&mut line, joined, run, left);
+        let train = Train {
+            id: named.next(),
+            cars: 1,
+            owner: Some(player),
+        };
+        spawn_train(&mut commands, &line, train, run, Some(left));
+        let car = Car {
+            train: train.id,
+            index: 0,
+        };
+        own(player, car, &mut commands);
     }
 }
 
@@ -714,13 +919,15 @@ pub(crate) fn use_car_doors(doors: CarDoors, targets: &mut DoorTargets, side: Si
 /// Moves every block along the track, its doors open or shut, as the players who grabbed its cars
 /// pull it (see [`motion`]), as its engines drive it, or as it arrives, and its cars' bodies with
 /// it: by their velocities, so that what lies in them rides along. A grip lets go as a prop's does.
-/// An arriving train couples to the trains it runs into, and opens its doors.
+/// An arriving train couples to the trains it runs into, and opens its doors; players' trains couple
+/// as they meet.
 #[allow(clippy::type_complexity)]
 fn run_trains(
     time: Res<Time<Fixed>>,
     arena: Res<Arena>,
     mut line: ResMut<Line>,
     mut blocks: Query<(Entity, &mut Block)>,
+    hung: Query<&Hung>,
     mut cars: Query<(
         (Entity, &Car),
         &mut CarPlace,
@@ -743,12 +950,13 @@ fn run_trains(
         .iter()
         .map(|((_, car), place, ..)| (*car, *place))
         .collect();
-    // The trains that ran into others as they arrived: which, which train they met, and whether
+    // The trains that ran into others, to couple: which, which train they met, and whether
     // from behind; and those that arrived, whose doors open.
     let mut couplings = Vec::new();
     let mut arrived = Vec::new();
     for (entity, mut block) in &mut blocks {
         let total = block.cars();
+        let hung = hung.get(entity).ok();
         let mass = f32::from(total) * motion::CAR_MASS;
         let mut force = 0.0;
         // What the levers of the engines on its cars' mounts ask for.
@@ -797,6 +1005,7 @@ fn run_trains(
                 rail::rolled(&line, block.run.middle, total, speed * dt)
                     .map_or(still, |middle| Run { middle, speed })
             }
+            None if hung.is_some() => still,
             None if driven => {
                 let speed = match engines {
                     0 => 0.0,
@@ -837,6 +1046,8 @@ fn run_trains(
                 block.arriving = None;
                 arrived.extend(block.trains.iter().map(|train| train.id));
             }
+        } else if let Some(met) = met.filter(|_| block.is_owned()) {
+            couplings.push((entity, met, block.run.speed > 0.0));
         }
         block.run = run;
         // Out of a way its switch isn't set to, it pushes it over.
@@ -845,7 +1056,12 @@ fn run_trains(
                 line.set(switch, branch);
             }
         }
-        let places = rail::train_places(&line, run.middle, total);
+        let mut places = rail::train_places(&line, run.middle, total);
+        if let Some(hung) = hung {
+            for place in &mut places {
+                place.position.y += hung.0;
+            }
+        }
         for ((_, car), mut place, _, _, _, mut position, mut rotation, mut linear, mut angular) in
             &mut cars
         {
@@ -866,23 +1082,32 @@ fn run_trains(
             });
         }
     }
+    let mut gone = Vec::new();
     for (entity, met, behind) in couplings {
         let target = blocks
             .iter()
+            .filter(|(other, _)| !gone.contains(other) && !gone.contains(&entity))
             .find(|(_, block)| block.trains.iter().any(|train| train.id == met))
             .map(|(target, _)| target);
         let pair = target.and_then(|target| blocks.get_many_mut([entity, target]).ok());
         let Some([(_, arriving), (_, mut block)]) = pair.filter(|[(_, arriving), (_, block)]| {
-            block.trains.len() + arriving.trains.len() <= MAX_TRAINS
+            let meet = block.is_owned() && block.arriving.is_none();
+            (arriving.arriving.is_some() || meet)
+                && block.trains.len() + arriving.trains.len() <= MAX_TRAINS
         }) else {
             // Nothing it may couple to: it arrives where it stopped.
-            if let Ok((_, mut arriving)) = blocks.get_mut(entity) {
+            if let Ok((_, mut arriving)) = blocks.get_mut(entity)
+                && arriving.arriving.is_some()
+            {
                 arriving.arriving = None;
                 arrived.extend(arriving.trains.iter().map(|train| train.id));
             }
             continue;
         };
-        arrived.extend(arriving.trains.iter().map(|train| train.id));
+        if arriving.arriving.is_some() {
+            arrived.extend(arriving.trains.iter().map(|train| train.id));
+        }
+        gone.push(entity);
         *block = coupled(&line, &block, &arriving, behind);
         commands.entity(entity).despawn();
     }

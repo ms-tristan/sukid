@@ -18,6 +18,8 @@ mod doors;
 mod downed;
 #[path = "end_to_end/horde.rs"]
 mod horde;
+#[path = "end_to_end/introduction.rs"]
+mod introduction;
 #[path = "end_to_end/items.rs"]
 mod items;
 #[path = "end_to_end/mission.rs"]

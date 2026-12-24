@@ -25,7 +25,10 @@ fn main() {
         .expect("usage: tunnel_network <seed> <dir>");
     let dir = PathBuf::from(args.next().unwrap_or_else(|| ".".into()));
 
-    let params = NetworkParams::default();
+    let params = NetworkParams {
+        introduction: true,
+        ..Default::default()
+    };
     let started = Instant::now();
     let kedrovy =
         MapPack::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("maps/kedrovy.sukmap"))
