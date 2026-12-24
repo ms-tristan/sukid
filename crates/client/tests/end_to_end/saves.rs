@@ -6,9 +6,11 @@ use avian3d::prelude::{LinearVelocity, Position as BodyPosition};
 use bevy::prelude::*;
 use lightyear::prelude::PeerId;
 use sukid_client::connection::LeaveServer;
+use sukid_shared::city::tunnel::PLATFORM_HEIGHT;
 use sukid_shared::decorations::DecorationKind;
 use sukid_shared::inventory::Inventory;
 use sukid_shared::items::ItemKind;
+use sukid_shared::map::{Map, Placement};
 use sukid_shared::paint::{Paint, Splat};
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{FramePosition, Position};
@@ -18,6 +20,14 @@ use crate::harness::{Harness, slot};
 use crate::train::long_line;
 
 const GNOME: PropKind = PropKind::Decoration(DecorationKind::Gnome);
+
+/// The long line, a gnome on its platform: its station has an engine of its own.
+fn line_with_a_gnome() -> Map {
+    let mut map = long_line();
+    let at = Vec3::new(30.0, PLATFORM_HEIGHT + 0.25, 4.0);
+    map.props.push(Placement::new(GNOME, at, 0.0));
+    map
+}
 
 /// The car `peer` rides, as a world sees it: its entity and its place.
 fn car_of(h: &mut Harness, client: Option<usize>, peer: PeerId) -> Option<(Entity, CarPlace)> {
@@ -82,7 +92,7 @@ fn finds_its_train(h: &mut Harness, client: usize, peer: PeerId, gnome: Vec3) {
 fn a_player_finds_its_train_as_it_left_it() {
     let folder = std::env::temp_dir().join(format!("sukid-saves-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
-    let mut harness = Harness::with_saves(long_line(), folder.clone());
+    let mut harness = Harness::with_saves(line_with_a_gnome(), folder.clone());
     let (a, peer) = harness.join_as("Ada");
     harness.run_until("A to wake in its car", |h| {
         car_of(h, Some(a), peer).is_some()
@@ -140,11 +150,11 @@ fn a_player_finds_its_train_as_it_left_it() {
     assert!(aboard(&mut harness, None, other, PropKind::Engine).is_empty());
 
     // The server stops with A in the game: another one has its train, once, beside the engine that
-    // waits at its own station.
+    // waits in the station.
     harness.server.world_mut().write_message(AppExit::Success);
     harness.server.update();
     drop(harness);
-    let mut harness = Harness::with_saves(long_line(), folder.clone());
+    let mut harness = Harness::with_saves(line_with_a_gnome(), folder.clone());
     // B first: A's train arrives through the tunnel, what is in it riding along.
     harness.join_as("Bob");
     let (a, peer) = harness.join_as("Ada");

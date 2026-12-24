@@ -1,0 +1,153 @@
+use super::*;
+use crate::arena::Arena;
+use crate::city::tunnel::PLATFORM_EDGE;
+use crate::obstacles::Obstacle;
+use crate::player::{self, REACH};
+use crate::protocol::Stance;
+use crate::terrain::{DEFAULT_CELL, Terrain};
+
+fn stations() -> impl Iterator<Item = ModuleKind> {
+    ModuleKind::ALL
+        .iter()
+        .copied()
+        .filter(|kind| kind.course() == Course::Station)
+}
+
+/// A map of one station, under the ground if it has a way up, dressed from `seed`.
+fn station(kind: ModuleKind, seed: u64) -> Map {
+    let half = Vec2::new(120.0, 60.0);
+    let mut map = Map::empty(half);
+    map.seed = seed;
+    map.terrain = Terrain::covering(half, DEFAULT_CELL).ok();
+    if let Some(terrain) = &mut map.terrain {
+        for column in 0..terrain.columns() {
+            for row in 0..terrain.rows() {
+                terrain.set_node(column, row, 8.0);
+            }
+        }
+    }
+    map.elements.push(Element::Module(Module {
+        kind,
+        at: Vec2::ZERO,
+        height: 0.0,
+        yaw: 0.0,
+    }));
+    map
+}
+
+#[test]
+fn stations_are_dressed_on_their_platform_clear_of_the_track_and_of_the_module() {
+    for kind in stations() {
+        for seed in 0..60 {
+            let parts = parts(&station(kind, seed));
+            assert!(!parts.is_empty());
+            for part in &parts {
+                assert!(part.is_sound(), "{kind:?} {seed}: {part:?}");
+                let (low, high) = around(core::slice::from_ref(part));
+                let lit = matches!(part.shape, PartShape::Lamp { .. } | PartShape::Sound(_));
+                assert!(
+                    lit || (low.z > PLATFORM_EDGE + 3.0
+                        && high.z < BACK + 0.05
+                        && low.x > 10.5
+                        && high.x < 69.5
+                        && low.y > PLATFORM_HEIGHT - 0.05
+                        && high.y < 6.4),
+                    "{kind:?} {seed}: {part:?} from {low} to {high}"
+                );
+                // The benches stay free to sit on, the rubble in sight.
+                let solid = matches!(part.shape, PartShape::Box { solid: true, .. });
+                for other in kind.parts().filter(|_| solid) {
+                    let (a, b) = around(core::slice::from_ref(other));
+                    let inside = low.max(a) + 0.02;
+                    assert!(
+                        !matches!(other.shape, PartShape::Box { solid: true, .. })
+                            || !inside.cmplt(high.min(b)).all(),
+                        "{kind:?} {seed}: {part:?} in {other:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn no_two_stations_look_alike_but_a_station_is_always_the_same() {
+    let looks = |seed| parts(&station(ModuleKind::StationSide, seed));
+    for seed in 0..20 {
+        assert_eq!(looks(seed), looks(seed));
+        assert_ne!(looks(seed), looks(seed + 1));
+    }
+}
+
+#[test]
+fn every_room_opens_and_has_room_for_who_walks_in() {
+    let mut doors = 0;
+    for kind in stations() {
+        for seed in 0..20 {
+            let arena = Arena::new(&station(kind, seed));
+            for doorway in arena.doors() {
+                doors += 1;
+                let wide = doorway.style.size().x;
+                let middle = doorway.hinge + Vec3::X * wide / 2.0;
+                let open = doorway.obstacle(doorway.opening_from(middle - Vec3::Z));
+                for ahead in [-1.2, -0.6, 0.0, 0.6, 0.9] {
+                    let feet = middle + Vec3::Z * ahead;
+                    let leaf = core::iter::once(open);
+                    let fits = player::has_room(&arena, feet, Stance::Standing, leaf);
+                    assert!(fits, "{kind:?} {seed}: {:?} at {ahead}", doorway.style);
+                    assert!((arena.ground(feet) - PLATFORM_HEIGHT).abs() < 0.02);
+                }
+            }
+        }
+    }
+    assert!(doors > 80, "only {doors} doors");
+}
+
+#[test]
+fn what_is_found_lies_free_within_reach_and_the_first_station_has_an_engine() {
+    let mut in_bins = 0;
+    for kind in stations() {
+        for seed in 0..60 {
+            let map = station(kind, seed);
+            let arena = Arena::new(&map);
+            let finds = finds(&map);
+            assert!(finds.iter().any(|find| find.kind == PropKind::Engine));
+            assert!(finds.len() <= 6, "{kind:?} {seed}: {} finds", finds.len());
+            for find in finds {
+                let at = find.pose.position;
+                let shape = find.kind.definition().shape;
+                let below = arena.surface_below(at).expect("in the open");
+                assert!(at.y - shape.size().y / 2.0 - below < 0.1, "{find:?}");
+                // Nothing of the city is in it.
+                let prop = shape.collider();
+                let solid = Obstacle {
+                    collider: &prop,
+                    position: at + Vec3::Y * 0.02,
+                    orientation: find.pose.rotation(),
+                };
+                let hit = avian3d::collision::collider::contact_query::intersection_test(
+                    solid.collider,
+                    solid.position,
+                    solid.orientation,
+                    arena.collider(),
+                    Vec3::ZERO,
+                    Quat::IDENTITY,
+                );
+                assert_eq!(hit, Ok(false), "{kind:?} {seed}: {find:?} in a wall");
+                if !matches!(find.kind, PropKind::Engine) && at.z > BACK - 0.7 {
+                    in_bins += 1;
+                    // Seen from over the bin, by who stands before it.
+                    let eye = player::eye_position(
+                        Vec3::new(at.x, PLATFORM_HEIGHT, at.z - 0.65),
+                        Stance::Standing,
+                    );
+                    let line = at - eye;
+                    assert!(line.length() < REACH);
+                    let wall = arena.raycast(eye, line.normalize(), line.length() - 0.12);
+                    assert_eq!(wall, None, "{kind:?} {seed}: {find:?} out of sight");
+                }
+            }
+        }
+    }
+    assert!(in_bins > 40, "only {in_bins} things in bins");
+}

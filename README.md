@@ -43,8 +43,7 @@ cats and zombies live in the city.
   and climb heavy ones. Strength is limited: the steel block can't be moved by hand.
 - **Items and inventory.** A five-slot hotbar, items to pick up, throw and use, with predicted
   cooldowns and animations.
-- **Spray paint.** A can of one colour waits on each station's platform (each station its own
-  colour), and one of each on the town square. Held down, it sprays a mist and paints whatever it reaches within 2.5 m, half a meter
+- **Spray paint.** One of each colour lies on the town square, and others turn up in stations' bins. Held down, it sprays a mist and paints whatever it reaches within 2.5 m, half a meter
   at a time, onto the very surfaces drawn there, round their corners: the city, the ground, a
   train's car (the paint rides it), props, players and zombies (on the limb it hit, which it
   follows). A can holds a minute of spraying, and isn't refilled. Everyone sees the paint,
@@ -90,9 +89,9 @@ cats and zombies live in the city.
   stands trains on its rails, and every player wakes in a train of its own; a newcomer's arrives
   through the tunnels, braking, and couples to the others' into one block, which players walk
   through from car to car. Players pull a train by hand along the track, its front leading
-  through the bends, and it stops at the middle of a platform; an engine, which waits on every
-  station's platform, dragged onto a car's mount drives it by itself as its lever says, and the
-  armchairs, lamps and gnomes beside it decorate it. Who rides it, inside or on its roof, walks,
+  through the bends, and it stops at the middle of a platform; an engine, found in stations'
+  technical rooms, dragged onto a car's mount drives it by itself as its lever says, and the
+  armchairs, lamps and gnomes of Kedrovy's flats decorate it. Who rides it, inside or on its roof, walks,
   runs, jumps and crouches there as on the ground; who steps off a moving train keeps its speed,
   and a tunnel's mouth smashes who rides its roof. See [Trains](#trains).
 - **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
@@ -499,6 +498,19 @@ isn't, they head for the nearest opening instead (`Arena::way`): in front of its
 its stairs and on, or up them from their foot. A horde chasing players back to their train
 follows them down.
 
+**What is in a station.** The modules only have benches, lamps and a name board. The rest is
+`city/tunnel/dressing.rs`, which furnishes each station a map places from the map's seed and where
+it stands, so that no two look alike and both sides build the same one. Between the benches,
+against the back wall, up to three **rooms**: a restroom, a technical room (humming cabinets, an
+engine), the staff's (a table at the window, a bunk, a radio or a television left on), each behind
+a door that opens, or a newspaper kiosk; their walls' materials, side and furniture change. Around
+the benches, bins, line maps, posters, stopped clocks and fire cabinets. Few things are to be
+found there: one bin in three holds a can of paint, rounds or a first aid kit, and there may be a
+kit on the staff's table. The first station of a map always has a technical room. The furniture is
+taken out of Kedrovy's fixtures, group by group (`Dressing::furniture`). A new kind of room is a
+`Room` and the method that builds it: tests check that it stays clear of the track and of the
+modules, opens, and has room inside.
+
 **Trains.** A player waking on a map with stations wakes at a platform, if one is free
 (`trains::stops`); on a line too short for a newcomer's train to arrive from 120 m away, it
 arrives from 60 or 30.
@@ -621,9 +633,9 @@ one block (`trains::Block`, its trains front first, each car keeping its name): 
 on any of its cars, as heavy as all of them, every car following the bends on its own. A train
 pulled into another stops at its coupler (`trains::bumps`); only an arriving one couples.
 
-**Engines.** An engine (`PropKind::Engine`, 100 kg) is a prop: one waits on every station's
-platform (`train::on_platform`, until missions bring them back), and players drag it as
-they drag a heavy crate, into a car through its doors (pulled by an end, it goes in end first).
+**Engines.** An engine (`PropKind::Engine`, 100 kg) is a prop: one lies in every
+technical room of the stations (see [Stations](#stations)), until missions bring them back, and
+players drag it as they drag a heavy crate, into a car through its doors (pulled by an end, it goes in end first).
 Set down on the car's engine mount (`train::on_engine_mount`), the server holds it there,
 turned as the car and riding it (`trains::seat_engines`), one a car. Its `Lever` stands at reverse, stop, slow or full ahead
 (-3, 0, 3 or 8 m/s): the pick-up press on the engine moves it a notch towards the end of it aimed
@@ -636,8 +648,9 @@ of who grabs it, its lever back at stop; a train faster than a hand that loses i
 brakes down to a walking pace. It needs no battery yet.
 
 **Decorations.** Players decorate their trains with props (`decorations::DecorationKind`): an
-armchair, a standing lamp, a potted plant, a teddy bear, a garden gnome. One of each waits on
-every station's platform beside its engine (`server::level`); players drag them into a car as any
+armchair, a standing lamp, a potted plant, a teddy bear, a garden gnome. One of each is at
+home in Kedrovy (the flats, the shop's office, beside the snowman) and on the town square; players
+drag them into a car as any
 prop, where they ride its floor and everyone sees them. They give nothing in missions.
 
 **Saves.** The server saves each player's train (`server::saves`): the engine on its mount, the
@@ -1122,7 +1135,7 @@ crates/
 │   ├── npcs/         creatures: senses, behaviors (pigeon, cat, zombie), locomotion, population,
 │   │                 petting
 │   ├── ragdolls.rs   the bodies of the dead: jointed props, put to sleep once still
-│   ├── level.rs      spawns the props the map lists, and what waits on each platform
+│   ├── level.rs      spawns the props the map lists, and what lies in its stations (`dressing::finds`)
 │   ├── chat.rs       relays chat lines, announces arrivals and departures
 │   ├── emotes.rs     starts and ends emotes
 │   ├── voice.rs      forwards voices to the players within earshot
@@ -1390,7 +1403,7 @@ Before going to production:
   the map: it comes back after being taken (`restock.rs`).
 - **New decorations:** a `DecorationKind` and its definition in `decorations.rs` (small enough for
   a car's doorway), its model in `game/models.rs` (`decoration_parts`), and its place on the square
-  (`maps/town_square.ron`): every station's platform gets one at once.
+  (`maps/town_square.ron`) or in Kedrovy.
 - **New fixtures:** a function in `tools/blender/fixtures/models/` building it with the kit
   (`kit.py`, `arch.py`), registered in its module's `FIXTURES`; then a line in the `fixtures!` list
   of `city/fixture.rs`. Every collider, door, lamp and sound comes from the script; the editor

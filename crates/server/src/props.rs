@@ -180,13 +180,13 @@ fn rescue_lost_props(
     }
 }
 
-/// Whether a prop centered at `position` is in the city. False for NaN.
+/// Whether a prop centered at `position` is in the city, or down in its tunnels. False for NaN.
 fn is_inside(arena: &Arena, position: Vec3) -> bool {
     let half_extent = arena.half_extent();
     position.x.abs() <= half_extent.x
         && position.z.abs() <= half_extent.y
-        && position.y >= -0.5
         && position.y.is_finite()
+        && (position.y >= -0.5 || arena.is_underground(position))
 }
 
 #[cfg(test)]
@@ -322,6 +322,21 @@ mod tests {
         assert!(!is_inside(arena, Vec3::NEG_Y));
         assert!(!is_inside(arena, Vec3::NAN));
         assert!(!is_inside(arena, Vec3::INFINITY));
+    }
+
+    #[test]
+    fn props_down_in_a_station_are_not_lost() {
+        use sukid_shared::pack::MapPack;
+        let kedrovy = include_bytes!("../../shared/maps/kedrovy.sukmap");
+        let map = MapPack::from_bytes(kedrovy).unwrap().map;
+        let arena = Arena::new(&map);
+        let finds = sukid_shared::city::tunnel::dressing::finds(&map);
+        let engine = finds.iter().find(|find| find.kind == PropKind::Engine);
+        let at = engine.unwrap().pose.position;
+        assert!(at.y < -0.5, "{at}: not underground, this tests nothing");
+        assert!(is_inside(&arena, at));
+        // Fallen out of the station.
+        assert!(!is_inside(&arena, at - Vec3::Y * 20.0));
     }
 
     #[test]

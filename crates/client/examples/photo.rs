@@ -22,6 +22,7 @@ use sukid_client::scene::{
     Air, CityBuilt, Depth, Looks, ScenePlugin, ShowMarks, SkyPreview, Viewer,
 };
 use sukid_shared::arena::Arena;
+use sukid_shared::city::tunnel::dressing;
 use sukid_shared::map::{LoadMap, Map, MapPlugin};
 use sukid_shared::pack::{MapAssets, MapPack};
 
@@ -114,13 +115,13 @@ fn main() {
     app.run();
 }
 
-/// The props of the map, where it puts them, as an editor shows them.
+/// The props of the map and of its stations, where they're put, as an editor shows them.
 fn place_props(map: Res<Map>, looks: Looks, mut done: Local<bool>, mut commands: Commands) {
     if *done {
         return;
     }
     *done = true;
-    for prop in &map.props {
+    for prop in map.props.iter().chain(&dressing::finds(&map)) {
         let transform = Transform::from_translation(prop.pose.position)
             .with_rotation(prop.orientation())
             .with_scale(Vec3::splat(prop.pose.scale));

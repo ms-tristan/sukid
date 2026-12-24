@@ -337,6 +337,11 @@ pub fn build(map: &Map, canvas: &mut dyn Canvas) -> Frame {
     for element in &map.elements {
         element.build(&mut builder);
     }
+    builder.underground(true);
+    for part in tunnel::dressing::parts(map) {
+        Element::Part(part).build(&mut builder);
+    }
+    builder.underground(false);
     Frame {
         solids: builder.solids,
         clips: builder.clips,
