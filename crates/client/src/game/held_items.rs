@@ -133,8 +133,8 @@ struct Gun {
     magazine: Vec3,
     rack: Vec3,
     /// Where the right wrist holds it while aiming, from the eyes, in the space of the view (its
-    /// `-Z` is where the player looks, `+X` its right): on the right of the line of sight and below
-    /// it, a pistol at arm's length, a rifle closer, its stock against the cheek.
+    /// `-Z` is where the player looks, `+X` its right): on the right of the line of sight and low
+    /// enough for the top of the gun to stay under the crosshair, a rifle closer than a pistol.
     sight: Vec3,
     /// During a reload, how far in front of the shoulder the right wrist holds it, in meters, and
     /// how far towards the middle of the body.
@@ -155,7 +155,7 @@ fn gun(item: Option<ItemKind>) -> Option<Gun> {
             support: Vec3::new(-0.06, -0.09, 0.09),
             magazine: Vec3::new(-0.02, -0.13, 0.1),
             rack: Vec3::new(-0.04, 0.06, 0.1),
-            sight: Vec3::new(0.04, -0.07, -0.32),
+            sight: Vec3::new(0.07, -0.18, -0.42),
             reach: 0.45,
             inwards: 0.1,
             recoil: (0.35, 0.16),
@@ -167,7 +167,7 @@ fn gun(item: Option<ItemKind>) -> Option<Gun> {
             support: Vec3::new(-0.04, -0.04, -0.17),
             magazine: Vec3::new(-0.02, -0.15, -0.06),
             rack: Vec3::new(-0.06, 0.07, 0.05),
-            sight: Vec3::new(0.05, -0.07, -0.3),
+            sight: Vec3::new(0.1, -0.2, -0.36),
             reach: 0.24,
             inwards: 0.04,
             recoil: (0.12, 0.09),
@@ -847,11 +847,11 @@ mod tests {
                 let direction = Vec3::new(0.0, ops::sin(pitch), -ops::cos(pitch));
                 let wrist = sighted_wrist(head, direction, gun.sight, shoulder, reach);
                 assert!(wrist.distance(shoulder) <= reach + 1e-3, "{item:?} {pitch}");
-                // From the eyes, the wrist is under the line of sight, within the narrowest view
-                // (aiming the default 60° zooms in to 48° from top to bottom).
+                // From the eyes, the wrist is well under the line of sight, about where the narrowest
+                // view ends (24° down, aiming with the default 60°): the gun is over it.
                 let eye = head + camera::eye_offset(pitch);
                 let angle = (wrist - eye).angle_between(direction).to_degrees();
-                assert!(angle > 5.0 && angle < 17.0, "{item:?} {pitch}: {angle}°");
+                assert!(angle > 20.0 && angle < 35.0, "{item:?} {pitch}: {angle}°");
                 let view = Transform::IDENTITY.looking_to(direction, Vec3::Y).rotation;
                 let seen = view.inverse() * (wrist - eye);
                 assert!(

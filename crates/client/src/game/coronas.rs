@@ -5,7 +5,7 @@
 use super::PresentationSystems;
 use super::atmosphere::{Atmosphere, lamp_color};
 use super::camera::Viewer;
-use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld, flicker};
+use super::render::{Lamp, LampPower, Lighting, RetroMaterial, RetroWorld, flicker};
 use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
 use bevy::prelude::*;
@@ -33,6 +33,8 @@ enum CoronaKind {
         kind: LampKind,
         /// A tunnel's: lit day and night.
         underground: bool,
+        /// The city's, which may lose power: a train's cars have their own.
+        powered: bool,
         /// A failing lamp's: it comes and goes with its light (see [`flicker`]).
         flicker: Option<u32>,
     },
@@ -47,6 +49,7 @@ impl Corona {
                 position: lamp.position,
                 kind: lamp.kind,
                 underground: lamp.underground,
+                powered: lamp.key.is_none(),
                 flicker: lamp.flicker_seed(),
             },
             size: 1.4 * lamp.brightness.sqrt().clamp(0.5, 2.0),
@@ -165,6 +168,7 @@ fn face_camera(
     camera: Option<Single<&Transform, (With<Viewer>, Without<Corona>)>>,
     atmosphere: Res<Atmosphere>,
     time: Res<Time>,
+    power: Res<LampPower>,
     mut coronas: Query<(&Corona, &mut Transform, &mut Visibility)>,
 ) {
     let Some(camera) = camera else {
@@ -176,6 +180,7 @@ fn face_camera(
             CoronaKind::Lamp {
                 position,
                 underground,
+                powered,
                 flicker: seed,
                 ..
             } => {
@@ -186,6 +191,7 @@ fn face_camera(
                 } else {
                     (atmosphere.lamp_gain() - 0.2).clamp(0.0, 1.0)
                 };
+                let lit = if powered { lit * power.0 } else { lit };
                 // With the shaders' clock, as their light flickers.
                 let lit = lit * seed.map_or(1.0, |seed| flicker(seed, time.elapsed_secs_wrapped()));
                 (

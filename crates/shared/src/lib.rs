@@ -35,6 +35,7 @@ pub mod emotes;
 pub mod explosions;
 pub mod glass;
 pub mod hits;
+pub mod horde;
 pub mod inventory;
 pub mod items;
 pub mod jump;

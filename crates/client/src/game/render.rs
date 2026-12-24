@@ -41,6 +41,7 @@ pub(super) fn plugin(app: &mut App) {
         .add_plugins(MaterialPlugin::<RetroMaterial>::default())
         .init_resource::<RetroWorld>()
         .init_resource::<CarriedLamps>()
+        .init_resource::<LampPower>()
         .add_systems(
             Update,
             light_the_map.run_if(
@@ -48,7 +49,8 @@ pub(super) fn plugin(app: &mut App) {
                     .or_else(resource_changed::<Air>)
                     .or_else(resource_changed::<Atmosphere>)
                     .or_else(resource_changed::<Depth>)
-                    .or_else(resource_changed::<CarriedLamps>),
+                    .or_else(resource_changed::<CarriedLamps>)
+                    .or_else(resource_changed::<LampPower>),
             ),
         );
 }
@@ -301,6 +303,16 @@ impl Canvas for LampCanvas {
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub(super) struct CarriedLamps(pub Vec<Lamp>);
 
+/// How much power the city's lamps get, from 0 to 1: a train's cars have their own.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub(super) struct LampPower(pub f32);
+
+impl Default for LampPower {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
 /// The lamps of the city of `map` (where they are depends on nothing else).
 pub(super) fn city_lamps(map: &Map) -> Vec<Lamp> {
     let mut canvas = LampCanvas::default();
@@ -353,13 +365,21 @@ fn light_the_map(
     now: Res<Atmosphere>,
     depth: Res<Depth>,
     carried: Res<CarriedLamps>,
+    power: Res<LampPower>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
 ) {
     if let Some(map) = map.filter(|map| map.is_changed()) {
         world.lamps = city_lamps(&map);
     }
-    let lamps: Vec<Lamp> = world.lamps.iter().chain(&carried.0).copied().collect();
-    let data = world_data(&air.atmosphere(&now), *depth, &lamps);
+    let powered = |lamp: &Lamp| Lamp {
+        brightness: lamp.brightness * power.0,
+        ..*lamp
+    };
+    let city = world.lamps.iter().map(powered);
+    let lamps: Vec<Lamp> = city.chain(carried.0.iter().copied()).collect();
+    let mut data = world_data(&air.atmosphere(&now), *depth, &lamps);
+    // The baked ones' light, the shader scales.
+    data[6][3] = power.0;
     if let Some(mut buffer) = buffers.get_mut(&world.buffer) {
         *buffer = ShaderBuffer::new(data, RenderAssetUsages::RENDER_WORLD);
     }
@@ -397,7 +417,7 @@ fn world_data(atmosphere: &Atmosphere, depth: Depth, lamps: &[Lamp]) -> Vec<[f32
             seen.fog_max,
         ],
         prelit_scale(atmosphere).0.extend(unbaked as f32).to_array(),
-        prelit_scale(atmosphere).1.extend(0.0).to_array(),
+        prelit_scale(atmosphere).1.extend(1.0).to_array(),
     ];
     debug_assert_eq!(data.len(), FIRST_LAMP);
     let (unbaked, baked): (Vec<&Lamp>, Vec<&Lamp>) =

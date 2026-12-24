@@ -23,6 +23,7 @@ cats and zombies live in the city.
 - [Getting started](#getting-started)
 - [Playing](#playing)
 - [The mission](#the-mission)
+- [The horde](#the-horde)
 - [Kedrovy](#kedrovy)
 - [Tunnels](#tunnels)
 - [Trains](#trains)
@@ -99,6 +100,8 @@ cats and zombies live in the city.
 - **The mission.** Somewhere in the town over the station lies an engine. Players find it, drag it down
   to their train, a pack of zombies on their heels midway, and set it on its mount. See
   [The mission](#the-mission).
+- **The horde.** It finds a train that stays: the lamps falter, groans come up the tunnel, then waves of
+  zombies. Going on loses it. See [The horde](#the-horde).
 - **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
   close; cats stroll, sit and nap, run from running players, and can be petted; zombies shamble
   after the closest player and hit it. They're hurt like players, and leave a ragdoll too.
@@ -122,7 +125,7 @@ cats and zombies live in the city.
   connect* takes an address. See [Playing](#playing).
 - **Day, night and weather.** A day lasts 20 minutes (`--day-minutes`): the sun crosses the sky and
   sets, the moon takes over, the street lamps come on, and it clouds over, rains, fogs
-  over or snows now and then, with the sound of the rain or the wind. The snow whitens the ground
+  over or snows now and then, with the sound of the rain (snow falls in silence). The snow whitens the ground
   that faces up (roofs too, the less steep the whiter), then melts away once the weather turns. The
   server keeps the clock and the weather; a map can set the time it starts at, its weather, and keep
   them for good (a night map, a rainy one), and can keep its ground under snow for good, which never melts.
@@ -359,6 +362,23 @@ mount in a car says where to look.
   train, or sinks in the river, another lies at one of the places.
 
 A map which places no engine has no mission: its stations' technical rooms have them.
+
+## The horde
+
+The longer the players' train stands, the nearer the horde (`server/npcs/horde.rs`). Nothing on screen
+counts it down: players hear it and see it coming.
+
+- **It stirs.** After two minutes, groans come from down the tunnel (up in the streets, from the station's
+  stairs), louder every time, and the city's lamps falter more and more often (a train's cars have
+  their own power). Fifteen seconds before a wave, they all falter and the horde is heard close
+  (`client/game/horde.rs`), under three flashes a second for photosensitive players.
+- **It comes.** A first wave after five minutes, then one every two minutes, each a zombie bigger: two for
+  a player alone at first, one more for each teammate, never more of them alive at once than three and
+  three for each player. They walk down the tunnel from one of its ends, beside the cars, up the
+  stairs at the platform's end, then to whoever is closest, up in the town too.
+- **It is lost** when the train goes 60 m further: the count starts over, and those left behind are gone.
+
+None comes on a server without zombies (`--npcs zombie=0`), nor while no player has a train.
 
 ## Kedrovy
 
@@ -790,11 +810,11 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   cat's head, which squashes and widens under it over the GIF's ten 20 ms frames.
 - **Sound** is 22 kHz, passed through the console's 4-bit ADPCM compression, with a touch of street
   reverb on the world's sounds. Every sound, the interface's included, is made of public-domain
-  recordings (`tools/sounds/sources/`) but Kedrovy's winter night (gusts, a dog, a far horn),
+  recordings (`tools/sounds/sources/`) but Kedrovy's winter night (a dead calm, a dog, a far horn),
   synthesized as the recordings of one were a roar of wind, all given that grain by `tools/generate_sounds.py`; footsteps play where the feet land in the walk and run clips; other players' sounds are panned from where they are, and the
   map's ambience loops in the background (a town at night, or a winter night on a map that keeps
-  its snow; a town laid over a network brings its own, heard there), with the rain's and the snow's wind as loud as it rains
-  or snows. Down a tunnel these fade for the tunnels' own (a great hall's room tone, steel
+  its snow; a town laid over a network brings its own, heard there), with the rain's as loud as it
+  rains. Down a tunnel these fade for the tunnels' own (a great hall's room tone, steel
   groaning, a train far off), and the world's sounds play from their variant in
   `sounds/tunnel/`, through a tunnel's longer, darker reverb (voices echo more too); places that make a sound of their own (a
   transformer, a boiler house, a radio, dripping water, a tunnel's draught, a fire) loop it where
@@ -1113,6 +1133,7 @@ crates/
 │   │                 creatures, terrain, sky; loading it, and keeping the arena in step with it
 │   ├── doors.rs      doors: their styles, where a leaf is at a swing, which way it opens, which
 │   │                 door a player uses
+│   ├── horde.rs      how near the horde is, as players are told
 │   ├── glass.rs      panes of glass, which break: which are broken, one component for all
 │   ├── paint.rs      spray cans' colours, splats (an entity each, on what they're painted on),
 │   │                 paint in the eyes
@@ -1177,7 +1198,7 @@ crates/
 │   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, blasts, drowning,
 │   │                 first aid, deaths and respawns, with combat/: reviving the downed, or losing them
 │   ├── npcs/         creatures: senses, behaviors (pigeon, cat, zombie), locomotion, population,
-│   │                 petting
+│   │                 petting, the horde
 │   ├── ragdolls.rs   the bodies of the dead: jointed props, put to sleep once still
 │   ├── level.rs      spawns the props the map lists, and what lies in its stations (`dressing::finds`)
 │   ├── mission.rs    the engine to find in the town, and the pack it draws midway
@@ -1226,7 +1247,7 @@ crates/
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
     │                 creatures, thumbnails of them
     ├── game/         city (and the fixtures' materials), doors, rain and snow, the spray of
-    │                 waterfalls, glass, swings, vehicles, trains, players, creatures
+    │                 waterfalls, glass, swings, vehicles, trains, the horde's signs, players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
     │                 wounds, hitmarker, effects (gunfire, explosions), decals, paint (splats,

@@ -1,12 +1,14 @@
 //! Zombies: they shamble towards the closest living player, wherever it is (down to a station
 //! and back up), and hit it once they reach it.
 
+use super::horde;
 use super::locomotion::{Locomotion, ground_near};
 use super::senses::{Creature, Crowd, What};
 use super::{Behavior, Blow, Goal, Intent, Me};
 use bevy::math::ops;
 use bevy::prelude::*;
 use sukid_shared::arena::Arena;
+use sukid_shared::city::tunnel::PLATFORM_HEIGHT;
 use sukid_shared::city::{self, rng::Rng};
 use sukid_shared::npc::{Activity, NpcKind};
 
@@ -31,9 +33,16 @@ const DETOUR_TIME: f32 = 1.0;
 const WANDER: (f32, f32) = (3.0, 10.0);
 const WANDER_SPEED: f32 = 1.2;
 const IDLE_TIME: (f32, f32) = (2.0, 6.0);
+/// On a trail, how close a player must be for it to leave it, and how close to a point it is there,
+/// in meters.
+const NOTICED: f32 = 8.0;
+const ARRIVED: f32 = 0.6;
 
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Component, Clone, Debug, Default, PartialEq)]
 pub(crate) struct Zombie {
+    /// The way it follows first, the last point first: the horde's along a tunnel, or
+    /// the stairs up from the track.
+    trail: Vec<Vec3>,
     /// The blow under way: at whom, and for how long so far, in seconds.
     strike: Option<(Entity, f32)>,
     /// How long before it can strike again, in seconds.
@@ -92,6 +101,7 @@ impl Behavior for Zombie {
             return self.wander(me, rng);
         };
         self.wander = None;
+        self.follow_trail(me.feet, prey);
         if reaches(me.feet, prey) {
             if self.cooldown <= 0.0 {
                 self.strike = Some((prey.entity, 0.0));
@@ -100,14 +110,40 @@ impl Behavior for Zombie {
             return Intent::new(Activity::Idle, Goal::Face(prey.feet));
         }
         // Down a station's stairs, or up them, if the prey is underground and it isn't.
-        let way = me.arena.way(me.feet, prey.feet);
+        let way = (self.trail.last().copied()).unwrap_or_else(|| me.arena.way(me.feet, prey.feet));
         Intent::new(Activity::Walk, self.chase(me, way, rng))
     }
 }
 
 impl Zombie {
+    /// One that goes along `points` before it chases anyone.
+    pub fn along(mut points: Vec<Vec3>) -> Self {
+        points.reverse();
+        Self {
+            trail: points,
+            ..default()
+        }
+    }
+
+    /// Goes on to the next point of its trail once at one, and leaves it for a `prey` close by.
+    fn follow_trail(&mut self, feet: Vec3, prey: &Creature) {
+        let offset = prey.feet - feet;
+        if ops::abs(offset.y) < 1.0 && offset.xz().length() < NOTICED {
+            self.trail.clear();
+        }
+        if (self.trail.last()).is_some_and(|point| point.xz().distance(feet.xz()) < ARRIVED) {
+            self.trail.pop();
+        }
+    }
+
     /// Straight at `target`, or round what is in the way.
     fn chase(&mut self, me: &Me, target: Vec3, rng: &mut Rng) -> Goal {
+        // Down on the track, under who stands on the platform: by its stairs.
+        let above = target.y - me.feet.y > PLATFORM_HEIGHT / 2.0;
+        if me.blocked && above && self.trail.is_empty() && me.arena.is_underground(me.feet) {
+            self.trail = horde::up_from_the_track(me.arena, me.feet).unwrap_or_default();
+            self.trail.reverse();
+        }
         if me.blocked && self.detour.is_none() {
             let side = if rng.chance(0.5) { 1.0 } else { -1.0 };
             self.detour = Some((side * DETOUR_ANGLE, DETOUR_TIME));

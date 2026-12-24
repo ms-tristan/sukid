@@ -37,7 +37,7 @@ mod voice;
 
 pub use discovery::DiscoveryAddr;
 pub use network::ServerListenAddr;
-pub use npcs::{Population, PopulationError};
+pub use npcs::{HordeClock, Population, PopulationError};
 pub use settings::{PRIVATE_KEY_ENV, ServerSettings, SettingsError, parse_private_key};
 
 use bevy::prelude::*;

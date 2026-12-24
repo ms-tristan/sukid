@@ -16,6 +16,8 @@ mod creatures;
 mod doors;
 #[path = "end_to_end/downed.rs"]
 mod downed;
+#[path = "end_to_end/horde.rs"]
+mod horde;
 #[path = "end_to_end/items.rs"]
 mod items;
 #[path = "end_to_end/mission.rs"]

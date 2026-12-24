@@ -17,6 +17,7 @@
 //! and the combat are shared.
 
 mod cat;
+mod horde;
 mod locomotion;
 mod petting;
 mod pigeon;
@@ -24,6 +25,7 @@ mod population;
 mod senses;
 mod zombie;
 
+pub use horde::HordeClock;
 pub(crate) use population::Pack;
 pub use population::{Population, PopulationError};
 
@@ -72,6 +74,7 @@ pub(crate) fn plugin(app: &mut App) {
         senses::plugin,
         locomotion::plugin,
         population::plugin,
+        horde::plugin,
         petting::plugin,
     ));
     app.add_behavior::<pigeon::Pigeon>()

@@ -70,6 +70,5 @@ Add a recording only if its page says Creative Commons 0, and list it here.
 | `fire.wav` | [Fire Crackle and Flames 002](https://freesound.org/people/TheWoodlandNomad/sounds/363092/) | TheWoodlandNomad | 2 s, 6.5 s |
 | `river.wav` | [Rushing River Loop](https://freesound.org/people/ThanksForTheInspiration/sounds/523022/) | ThanksForTheInspiration | 0.5 s, 10.5 s |
 | `rain.wav` | [1 Minute Rain (Medium)](https://freesound.org/people/yzhamua/sounds/188655/) | yzhamua | 10 s, 12.5 s |
-| `winter_wind.wav` | [winter wind 01c.aiff](https://freesound.org/people/klangfabrik/sounds/117513/) | klangfabrik | 140 s, 12.5 s |
 | `spray.wav` | [Spray Paint.wav](https://freesound.org/people/sKydran/sounds/240899/) | sKydran | 0.04 s, 0.52 s |
 | `spray_rattle.wav` | [Spray Can Rattle 170428_1483.wav](https://freesound.org/people/megashroom/sounds/390334/) | megashroom | 0.28 s, 0.6 s |

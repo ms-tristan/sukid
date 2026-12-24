@@ -22,7 +22,7 @@ const CENSUS_EVERY: u32 = TICK_RATE_HZ as u32 / 2;
 /// A creature that died is replaced after this long, in seconds.
 const REPLACEMENT_DELAY: f32 = 30.0;
 /// New creatures appear this far from every player, at least, if a place can be found, in meters.
-const OUT_OF_SIGHT: f32 = 30.0;
+pub(super) const OUT_OF_SIGHT: f32 = 30.0;
 /// How many places are tried for each new creature.
 const TRIES: usize = 24;
 /// A dead creature stays this long, in ticks: until clients show its body instead (they show it a
@@ -45,9 +45,10 @@ pub(crate) struct Pack {
 /// How near its place a pack appears, and how far, in meters.
 const PACK_RING: (f32, f32) = (OUT_OF_SIGHT, OUT_OF_SIGHT + 20.0);
 
-/// A creature that isn't of the population, which doesn't count it: placed by the map, or a pack's.
+/// A creature that isn't of the population, which doesn't count it: placed by the map, a pack's or the
+/// horde's.
 #[derive(Component)]
-struct Placed;
+pub(super) struct Placed;
 
 /// Spawns the packs called, all from about the same side, on the surface: none on a server without
 /// zombies.
