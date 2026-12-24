@@ -106,12 +106,12 @@ fn spawn_models(
             Name::new("Body"),
             CorpseModel(*corpse),
             // The model stays at the origin while its bones follow the parts.
-            DrawDistance::of_size(player::HEIGHT).measured_from_bounds(),
+            DrawDistance::of_size(player::HEIGHT * corpse.of.size()).measured_from_bounds(),
             WorldAssetRoot(character.scene(Outfit::of(corpse.of))),
             // At the origin, facing as players do (the model faces +Z): its T-pose is then in the
             // space the ragdoll's parts are laid out in.
             Transform::from_rotation(Quat::from_rotation_y(PI))
-                .with_scale(Vec3::splat(player::SIZE)),
+                .with_scale(Vec3::splat(player::SIZE * corpse.of.size())),
             Visibility::default(),
             DespawnOnExit(AppState::InGame),
         ));
@@ -209,6 +209,8 @@ fn rig_model(
     }) else {
         return;
     };
+    let size = corpse.of.size();
+    let waist = waist * size;
     let lift = Affine3A::from_translation(waist - Vec3::from(rest_globals[spine].translation));
     for part in HumanPart::ALL {
         let Some(index) = bones.iter().position(|bone| {
@@ -218,7 +220,8 @@ fn rig_model(
         }) else {
             continue;
         };
-        let rest = isometry_affine(part.rest());
+        let mut rest = isometry_affine(part.rest());
+        rest.translation *= size;
         bones[index].part = Some((part, rest.inverse() * lift * rest_globals[index]));
     }
     commands

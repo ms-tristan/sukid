@@ -38,7 +38,7 @@ struct Cli {
     no_lan: bool,
 
     /// How many creatures live in the city, changing the default: `kind=count` pairs separated by
-    /// commas, among pigeon, cat and zombie (`zombie=0` lets players be).
+    /// commas, among pigeon, cat, zombie and listener (`zombie=0` lets players be).
     #[arg(long, env = "SUKID_NPCS", default_value = "")]
     npcs: Population,
 

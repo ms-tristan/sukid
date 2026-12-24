@@ -81,6 +81,12 @@ pub const BLAST_WEAR: f32 = 3.5;
 )]
 pub struct Wrecked;
 
+/// A vehicle whose alarm sounds: its horn and its lamps, for all to hear.
+#[derive(
+    Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect,
+)]
+pub struct Alarm;
+
 #[cfg(test)]
 mod tests {
     use super::*;

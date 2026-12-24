@@ -1,4 +1,4 @@
-//! The creatures of the city: pigeons, cats and zombies.
+//! The creatures of the city: pigeons, cats, zombies and the Listener.
 //!
 //! Only the server decides what they do (`sukid_server::npcs`); clients see them interpolated,
 //! like the props. What both sides must agree on is here: what each kind is ([`NpcDefinition`]),
@@ -25,12 +25,17 @@ use std::sync::LazyLock;
 /// meters: a pigeon is small.
 const TARGETING_TOLERANCE: f32 = 0.15;
 
+/// How much taller than a player the Listener stands: it still goes through a door.
+const LISTENER_SIZE: f32 = 1.3;
+
 /// What a creature is.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Reflect)]
 pub enum NpcKind {
     Pigeon,
     Cat,
     Zombie,
+    /// Blind, it hunts by ear.
+    Listener,
 }
 
 /// What every creature of a kind has in common.
@@ -39,10 +44,15 @@ pub struct NpcDefinition {
     pub label: &'static str,
     /// The body it leaves when it dies.
     pub skeleton: Skeleton,
+    /// How many times bigger than its skeleton it is.
+    pub size: f32,
     /// The shape hits and props meet.
     pub body: BodyShape,
     /// The health points it spawns with.
     pub health: f32,
+    /// How many times less shots and blows hurt it than they would another. Above 1, a shot in the
+    /// head doesn't kill it at once.
+    pub toughness: f32,
     /// How many looks it comes in (see [`Npc::variant`]).
     pub variants: u8,
     /// Whether players can pet it, clicking it with empty hands.
@@ -70,19 +80,21 @@ impl BodyShape {
 }
 
 impl NpcKind {
-    pub const ALL: [Self; 3] = [Self::Pigeon, Self::Cat, Self::Zombie];
+    pub const ALL: [Self; 4] = [Self::Pigeon, Self::Cat, Self::Zombie, Self::Listener];
 
     pub const fn definition(self) -> NpcDefinition {
         match self {
             Self::Pigeon => NpcDefinition {
                 label: "Pigeon",
                 skeleton: Skeleton::Pigeon,
+                size: 1.0,
                 // Larger than the bird: it would be tedious to hit otherwise.
                 body: BodyShape {
                     radius: 0.14,
                     height: 0.3,
                 },
                 health: 5.0,
+                toughness: 1.0,
                 variants: 3,
                 pettable: false,
                 population: 18,
@@ -90,11 +102,13 @@ impl NpcKind {
             Self::Cat => NpcDefinition {
                 label: "Cat",
                 skeleton: Skeleton::Cat,
+                size: 1.0,
                 body: BodyShape {
                     radius: 0.2 * CAT_SCALE,
                     height: 0.4 * CAT_SCALE,
                 },
                 health: 20.0,
+                toughness: 1.0,
                 variants: 4,
                 pettable: true,
                 population: 6,
@@ -102,14 +116,31 @@ impl NpcKind {
             Self::Zombie => NpcDefinition {
                 label: "Zombie",
                 skeleton: Skeleton::Human,
+                size: 1.0,
                 body: BodyShape {
                     radius: player::RADIUS,
                     height: player::HEIGHT,
                 },
                 health: 80.0,
+                toughness: 1.0,
                 variants: 3,
                 pettable: false,
                 population: 30,
+            },
+            Self::Listener => NpcDefinition {
+                label: "Listener",
+                skeleton: Skeleton::Human,
+                size: LISTENER_SIZE,
+                body: BodyShape {
+                    radius: player::RADIUS * LISTENER_SIZE,
+                    height: player::HEIGHT * LISTENER_SIZE,
+                },
+                health: 100.0,
+                toughness: 5.0,
+                variants: 1,
+                pettable: false,
+                // One of a kind: only where a map puts it.
+                population: 0,
             },
         }
     }
@@ -120,6 +151,7 @@ impl NpcKind {
             Self::Pigeon => "pigeon",
             Self::Cat => "cat",
             Self::Zombie => "zombie",
+            Self::Listener => "listener",
         }
     }
 
@@ -279,7 +311,8 @@ mod tests {
                 .parts()
                 .iter()
                 .map(|part: &BodyPart| part.rest().translation.y)
-                .fold(0.0_f32, f32::max);
+                .fold(0.0_f32, f32::max)
+                * definition.size;
             assert!(size < definition.body.height * 1.2, "{kind:?}");
         }
     }

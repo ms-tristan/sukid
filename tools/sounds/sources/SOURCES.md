@@ -1,18 +1,21 @@
 # Recorded sources
 
-Recordings from [Freesound](https://freesound.org), each released under
-[Creative Commons 0](https://creativecommons.org/publicdomain/zero/1.0/) (public domain: no
+Recordings from [Freesound](https://freesound.org), the
+[Internet Archive](https://archive.org) and [Wikimedia Commons](https://commons.wikimedia.org),
+each released under [Creative Commons 0](https://creativecommons.org/publicdomain/zero/1.0/) (public domain: no
 attribution required, credited here all the same). `tools/generate_sounds.py` reads these clips and
 gives them the game's grain (22 kHz, reverb, PS-ADPCM): every sound of the game is made of them.
 
-Each clip was cut once from the sound's HQ preview, at the start and for the length given, to
-22,050 Hz mono 16-bit:
+Each clip was cut once from the sound's HQ preview (from the Internet Archive's FLAC or Commons'
+Ogg file for those), at the start and for the length given, to 22,050 Hz mono 16-bit:
 
 ```sh
-ffmpeg -ss <start> -t <length> -i <preview.mp3> -ac 1 -ar 22050 -c:a pcm_s16le -map_metadata -1 -fflags +bitexact <clip>.wav
+ffmpeg -ss <start> -t <length> -i <recording> -ac 1 -ar 22050 -c:a pcm_s16le -map_metadata -1 -fflags +bitexact <clip>.wav
 ```
 
-Add a recording only if its page says Creative Commons 0, and list it here.
+Add a recording only if its page says Creative Commons 0, and list it here. Anyone can upload to the
+Internet Archive under any licence: take only what its author recorded. Nicholas A. Judy's files name
+the microphone he used; those that don't aren't clearly his.
 
 | Clip | Recording | Author | Cut |
 |---|---|---|---|
@@ -72,3 +75,15 @@ Add a recording only if its page says Creative Commons 0, and list it here.
 | `rain.wav` | [1 Minute Rain (Medium)](https://freesound.org/people/yzhamua/sounds/188655/) | yzhamua | 10 s, 12.5 s |
 | `spray.wav` | [Spray Paint.wav](https://freesound.org/people/sKydran/sounds/240899/) | sKydran | 0.04 s, 0.52 s |
 | `spray_rattle.wav` | [Spray Can Rattle 170428_1483.wav](https://freesound.org/people/megashroom/sounds/390334/) | megashroom | 0.28 s, 0.6 s |
+| `morse_sos.wav` | [Autoalarm SOS.ogg](https://commons.wikimedia.org/wiki/File:Autoalarm_SOS.ogg) | Cqdx | 14.35 s, 7.3 s |
+| `car_horn.wav` | [VEHHorn-Samsung Galaxy Smartphone, CU_Toyota Highlander, Honking, Various, Outdoors_Nicholas Judy_TDC.flac](https://archive.org/details/Designers-Choice-Collection-Vehicles) | Nicholas A. Judy | 8.72 s, 0.6 s |
+| `truck_latch.wav` | [VEHMech-Samsung Galaxy Smartphone, CU_Semitruck, Trailer, Unlatch, Open, Close, Latch_Nicholas Judy_TDC.flac](https://archive.org/details/Designers-Choice-Collection-Vehicles) | Nicholas A. Judy | 13.49 s, 0.57 s |
+| `percolator.wav` | [MACHAppl-Samsung Galaxy Smartphone, MCU_Coffee Percolator, Working, Looped_Nicholas Judy_TDC.flac](https://archive.org/details/Designers-Choice-Collection-Machines) | Nicholas A. Judy | 18.6 s, 5.5 s |
+| `wooden_clicks.wav` | [MUSCPerc-Blue Snowball Microphone, CU_Thai Wooden Frog, Grinds, Ribbits_Nicholas Judy_TDC.flac](https://archive.org/details/Designers-Choice-Collection-Musical) | Nicholas A. Judy | 25.33 s, 0.65 s |
+| `crow_caw.wav` | [BIRDCrow-Samsung Galaxy Smartphone, CU_Angry Crows, Cawing, Fighting_The Designer's Choice_GNRL1.flac](https://archive.org/details/Designers-Choice-Collection-Birds) | Nicholas A. Judy | 122.43 s, 0.5 s |
+| `blue_jay.wav` | [BIRDCrow-Samsung Galaxy Smartphone, CU_Blue Jay Cry, Single, High Pitch_The Designer's Choice_GNRL1.flac](https://archive.org/details/Designers-Choice-Collection-Birds) | Nicholas A. Judy | 0 s, 0.6 s |
+| `harpy_cry.wav` | [CREAAvian-Blue Snowball Microphone, CU_Harpy, Cries_The Designer's Choice_GNRL1.flac](https://archive.org/details/Designers-Choice-Collection-Creatures) | Nicholas A. Judy | 5.62 s, 2.3 s |
+| `chains.wav` | [CHAINMvmt-Blue Snowball Microphone, CU_Chains, Rustling, On Wood_The Designer's Choice_GNRL2.flac](https://archive.org/details/Designers-Choice-Collection-Chains) | Nicholas A. Judy | 42.4 s, 3.4 s |
+| `winch_ratchet.wav` | [MECHRtch-Blue Snowball Microphone_Winch, Wind Up, Squeaky, Mechanical_Nicholas Judy_TDC.flac](https://archive.org/details/Designers-Choice-Collection-Mechanical) | Nicholas A. Judy | 37.86 s, 0.5 s |
+| `brick.wav` | [CERMImpt-Samsung Galaxy Smartphone, CU_Brick, Drop_Nicholas Judy_TDC.flac](https://archive.org/details/Designers-Choice-Collection-Ceramics) | Nicholas A. Judy | 3.58 s, 0.5 s |
+| `stones.wav` | [ROCKCrsh-Samsung Galaxy Smartphone, CU_Small Stones, Kicked, X4_Nicholas Judy_TDC.flac](https://archive.org/details/Designers-Choice-Collection-Rocks) | Nicholas A. Judy | 7.2 s, 0.95 s |

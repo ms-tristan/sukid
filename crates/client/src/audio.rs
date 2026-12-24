@@ -61,6 +61,8 @@ fn ambient_sound(sound: AmbientSound) -> (&'static str, f32, f32) {
         AmbientSound::Radio => ("sounds/ambient_radio.wav", 11.0, 0.5),
         AmbientSound::Fire => ("sounds/ambient_fire.wav", 14.0, 0.7),
         AmbientSound::Rapids => ("sounds/ambient_rapids.wav", 60.0, 0.9),
+        AmbientSound::Samovar => ("sounds/samovar.wav", 9.0, 0.6),
+        AmbientSound::Call => ("sounds/radio_call.wav", 45.0, 0.7),
     }
 }
 
@@ -134,6 +136,14 @@ pub(crate) enum SoundEffect {
     ZombieGroan,
     /// A zombie struck.
     ZombieStrike,
+    /// The Listener, listening.
+    ListenerClick,
+    /// It heard someone.
+    ListenerScream,
+    /// A parked car's alarm.
+    CarAlarm,
+    /// The power is cut.
+    PowerDown,
     /// A player or a creature was hurt.
     Hit,
     /// A door started opening.
@@ -165,7 +175,7 @@ pub(crate) enum SoundEffect {
 }
 
 impl SoundEffect {
-    const ALL: [Self; 48] = [
+    const ALL: [Self; 52] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -200,6 +210,10 @@ impl SoundEffect {
         Self::Pat,
         Self::ZombieGroan,
         Self::ZombieStrike,
+        Self::ListenerClick,
+        Self::ListenerScream,
+        Self::CarAlarm,
+        Self::PowerDown,
         Self::Hit,
         Self::DoorOpen,
         Self::DoorClose,
@@ -253,6 +267,10 @@ impl SoundEffect {
             Self::Pat => "sounds/pat.wav",
             Self::ZombieGroan => "sounds/zombie_groan.wav",
             Self::ZombieStrike => "sounds/zombie_strike.wav",
+            Self::ListenerClick => "sounds/listener_click.wav",
+            Self::ListenerScream => "sounds/listener_scream.wav",
+            Self::CarAlarm => "sounds/car_alarm.wav",
+            Self::PowerDown => "sounds/power_down.wav",
             Self::Hit => "sounds/hit_flesh.wav",
             Self::DoorOpen => "sounds/door_open.wav",
             Self::DoorClose => "sounds/door_close.wav",
@@ -313,6 +331,10 @@ impl SoundEffect {
             | Self::Pat
             | Self::ZombieGroan
             | Self::ZombieStrike
+            | Self::ListenerClick
+            | Self::ListenerScream
+            | Self::CarAlarm
+            | Self::PowerDown
             | Self::Hit
             | Self::DoorOpen
             | Self::DoorClose

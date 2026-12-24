@@ -112,7 +112,7 @@ fn pose_animals(
         let (posture, joints): (Posture, fn(&Gait, BodyPart) -> Joint) = match npc.kind {
             NpcKind::Cat => (cat_posture(&gait), cat_joint),
             NpcKind::Pigeon => (pigeon_posture(&gait), pigeon_joint),
-            NpcKind::Zombie => continue,
+            NpcKind::Zombie | NpcKind::Listener => continue,
         };
         let body = Affine3A::from_translation(posture.offset + posture.pivot)
             * Affine3A::from_quat(posture.turn)

@@ -28,6 +28,7 @@ use std::collections::{HashMap, VecDeque};
 use sukid_shared::arena::Arena;
 use sukid_shared::config::TICK_DURATION;
 use sukid_shared::life::Life;
+use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::player::{self, GET_UP_TICKS};
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{
@@ -39,6 +40,8 @@ use sukid_shared::train::{Car, CarPlace};
 const CHARACTER_MODEL: &str = "models/characters/character.glb";
 /// The players' robot, on the character's skeleton (`tools/blender/robot.py`).
 const ROBOT_MODEL: &str = "models/characters/robot.glb";
+/// The Listener, on the character's skeleton too (`tools/blender/listener.py`).
+const LISTENER_MODEL: &str = "models/characters/listener.glb";
 /// The bones of the character's right arm, from the shoulder to the hand that holds items.
 const ARM_BONES: [&str; 4] = [
     "mixamorig:RightShoulder",
@@ -124,6 +127,8 @@ pub(super) enum Outfit {
     Player(Color),
     /// A zombie, in one of its looks.
     Zombie(u8),
+    /// The Listener, as it is.
+    Listener,
 }
 
 impl Outfit {
@@ -131,7 +136,15 @@ impl Outfit {
     pub fn of(remains: Remains) -> Self {
         match remains {
             Remains::Player(peer) => Self::Player(player_color(peer)),
-            Remains::Npc(npc) => Self::Zombie(npc.variant),
+            Remains::Npc(npc) => Self::of_creature(npc),
+        }
+    }
+
+    /// The outfit of a creature drawn as a character.
+    pub fn of_creature(npc: Npc) -> Self {
+        match npc.kind {
+            NpcKind::Listener => Self::Listener,
+            _ => Self::Zombie(npc.variant),
         }
     }
 
@@ -140,6 +153,7 @@ impl Outfit {
         match self {
             Self::Player(cape) => (0, cape.to_srgba().to_u8_array()),
             Self::Zombie(variant) => (1, [variant, 0, 0, 0]),
+            Self::Listener => (2, [0; 4]),
         }
     }
 
@@ -149,13 +163,14 @@ impl Outfit {
             Self::Player(cape) if zone == "cape" => cape,
             Self::Player(_) => zone_color(zone),
             Self::Zombie(variant) => zombie_color(zone, variant),
+            Self::Listener => listener_color(zone),
         }
     }
 
     /// What the face's drawing is multiplied by.
     fn face(self) -> Color {
         match self {
-            Self::Player(_) => Color::WHITE,
+            Self::Player(_) | Self::Listener => Color::WHITE,
             // Sunken, bloodshot eyes.
             Self::Zombie(_) => Color::srgb(0.85, 0.7, 0.62),
         }
@@ -381,6 +396,7 @@ pub(super) struct CharacterAssets {
     scene: Handle<WorldAsset>,
     /// The players' robot.
     robot: Handle<WorldAsset>,
+    listener: Handle<WorldAsset>,
     gltf: Handle<Gltf>,
     graph: Handle<AnimationGraph>,
     nodes: Vec<AnimationNodeIndex>,
@@ -394,6 +410,7 @@ impl CharacterAssets {
         match outfit {
             Outfit::Player(_) => self.robot.clone(),
             Outfit::Zombie(_) => self.scene.clone(),
+            Outfit::Listener => self.listener.clone(),
         }
     }
 
@@ -412,6 +429,7 @@ fn load_character(mut commands: Commands, assets: Res<AssetServer>) {
     commands.insert_resource(CharacterAssets {
         scene: assets.load(GltfAssetLabel::Scene(0).from_asset(CHARACTER_MODEL)),
         robot: assets.load(GltfAssetLabel::Scene(0).from_asset(ROBOT_MODEL)),
+        listener: assets.load(GltfAssetLabel::Scene(0).from_asset(LISTENER_MODEL)),
         gltf: assets.load(CHARACTER_MODEL),
         graph: default(),
         nodes: Vec::new(),
@@ -644,6 +662,17 @@ fn zombie_color(zone: &str, variant: u8) -> Color {
         "leather" | "boots" => Color::srgb(0.2, 0.17, 0.14),
         "trousers" => Color::srgb(0.14, 0.13, 0.12),
         _ => rag,
+    }
+}
+
+/// The Listener's colors per zone: a corpse's skin, bone, and the rags of a coat.
+fn listener_color(zone: &str) -> Color {
+    match zone {
+        "bone" => Color::srgb(0.72, 0.68, 0.58),
+        "ear" => Color::srgb(0.96, 0.86, 0.78),
+        "maw" => Color::srgb(0.1, 0.04, 0.05),
+        "cloth" => Color::srgb(0.17, 0.18, 0.21),
+        _ => Color::srgb(0.4, 0.4, 0.42), // the skin
     }
 }
 

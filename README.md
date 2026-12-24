@@ -24,6 +24,7 @@ cats and zombies live in the city.
 - [Playing](#playing)
 - [The mission](#the-mission)
 - [The horde](#the-horde)
+- [Noise and surprises](#noise-and-surprises)
 - [Kedrovy](#kedrovy)
 - [Tunnels](#tunnels)
 - [Trains](#trains)
@@ -104,6 +105,8 @@ cats and zombies live in the city.
   [The mission](#the-mission).
 - **The horde.** It finds a train that stays: the lamps falter, groans come down the stairs, then waves of
   zombies from the surface. Going on loses it. See [The horde](#the-horde).
+- **Noise.** Shots, broken glass, blasts, trains, what falls and who talks draw the dead: hands and bats
+  are quiet. In Kedrovy, something hears better than them. See [Noise and surprises](#noise-and-surprises).
 - **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
   close; cats stroll, sit and nap, run from running players, and can be petted; zombies wander, then shamble
   after the player who comes too near and hit it. They're hurt like players, and leave a ragdoll too.
@@ -265,8 +268,8 @@ soon as anyone or anything comes within 5 m (3 m when perched): they land on the
 fountains' rims, the drop tower and the training walls. **Cats** (20) stroll near where they live, sit
 and nap; a running player within 7 m, or a zombie, sends them running. Walk up to one with empty
 hands and click it to pet it: each click is a pat, which everyone sees. **Zombies** (80) come from the
-ends of the avenues and walk after the closest player, wherever it is; within reach, they
-strike (15 health points). They walk at 3 m/s: a walking player outpaces them, a player who stops
+ends of the avenues and walk after the player who comes near; within reach, they
+strike (15 health points). They go and see what makes a noise near them, too. They walk at 3 m/s: a walking player outpaces them, a player who stops
 doesn't. Items, falls of props and falls hurt creatures like players; the dead
 leave a ragdoll, and a creature appears again, out of sight, half a minute later.
 
@@ -384,6 +387,25 @@ counts it down: players hear it and see it coming.
 
 None comes on a server without zombies (`--npcs zombie=0`), while no player has a train, nor at a
 station without a way out: nothing comes from the tunnels.
+
+## Noise and surprises
+
+Whatever is loud is heard (`server/npcs/noise.rs`): a shot 60 m away, a blast 90, a crash of trains 60, a
+broken pane, a rolling train 30, a prop that falls 16, a voice 14, never from the streets to the tunnels nor
+back. A zombie that hears one goes and looks around there, half a minute at most: a bottle thrown leads it away.
+
+- **The Listener** (`server/npcs/listener.rs`) waits in Kedrovy's boiler house. Blind, it hears who runs 18 m
+  away and who walks 6 m away, not who crouches or stands still, and every noise half as far again as zombies.
+  It charges there at 8 m/s, slower than who runs, strikes for 45, listens a while, and goes back. It takes five times what a zombie does.
+- **The samovar** it stands by is Kedrovy's other haul: 60 kg of brass, which draws a pack midway as an engine
+  does. Standing upright, on the ground or in a train, it gives 2 health points a second to
+  who is within 3 m (`server/samovar.rs`).
+- **In the streets** (`server/surprises.rs`): a parked car pushed or hit sounds its alarm for 20 s, heard 80 m
+  away; a field radio left somewhere calls in Morse beside its owner's supplies, until someone moves it; every
+  four to seven minutes that players are up there, the power is cut for half a minute, and a few zombies come.
+- **The strongbox** of the shop's back office opens to whoever beats it long enough, or blows it up.
+
+On a server without zombies (`--npcs zombie=0`), there are neither alarms, nor radio, nor blackouts.
 
 ## Kedrovy
 
@@ -812,7 +834,8 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   water and rapids, clouds, fur, feathers, the lit windows, and the effects' sprites (glow,
   shadow, smoke, flash, blood, scorch, the hand).
 - **Models** are low-poly: about 2,500 triangles for the character, which zombies wear in rags,
-  and a few hundred for the players' robot (`tools/blender/robot.py`).
+  and for the Listener (`tools/blender/listener.py`), a few hundred for the players' robot
+  (`tools/blender/robot.py`).
   Cats and pigeons are a few hundred triangles of simple shapes, cut along their skeleton: code
   poses the parts (walk, trot, sit, nap, peck, flap), and their ragdoll is made of the same parts.
 - **Petting** is the "pet the cat" meme: at each pat, a cartoon hand (a sprite) comes down on the
@@ -868,6 +891,8 @@ blender -b --factory-startup --python tools/blender/wake_clips.py -- \
     crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
 # Then the players' robot, on its skeleton:
 blender -b --factory-startup --python tools/blender/robot.py
+# And the Listener, on it too:
+blender -b --factory-startup --python tools/blender/listener.py
 # The fixtures (buildings, street furniture, trees) and the doors' leaves, all or some of them:
 blender -b --factory-startup --python tools/blender/fixtures/build.py -- panel_block garages
 # A map as players see it, from places listed in a file, without playing it:
@@ -1142,7 +1167,8 @@ crates/
 │   │                 creatures, terrain, sky; loading it, and keeping the arena in step with it
 │   ├── doors.rs      doors: their styles, where a leaf is at a swing, which way it opens, which
 │   │                 door a player uses
-│   ├── horde.rs      how near the horde is, as players are told
+│   ├── horde.rs      how near the horde is, as players are told, and whether the power is cut
+│   ├── samovar.rs    how far a samovar warms, and when
 │   ├── glass.rs      panes of glass, which break: which are broken, one component for all
 │   ├── paint.rs      spray cans' colours, splats (an entity each, on what they're painted on),
 │   │                 paint in the eyes
@@ -1206,11 +1232,13 @@ crates/
 │   ├── paint.rs      the splats of spray cans, in the frame of what they land on, paint in the eyes
 │   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, blasts, drowning,
 │   │                 first aid, deaths and respawns, with combat/: reviving the downed, or losing them
-│   ├── npcs/         creatures: senses, behaviors (pigeon, cat, zombie), locomotion, population,
-│   │                 petting, the horde
+│   ├── npcs/         creatures: senses, noises, behaviors (pigeon, cat, zombie, listener, and how
+│   │                 the last two hunt), locomotion, population, petting, the horde
 │   ├── ragdolls.rs   the bodies of the dead: jointed props, put to sleep once still
 │   ├── level.rs      spawns the props the map lists, and what lies in its stations (`dressing::finds`)
 │   ├── mission.rs    the engine to find in the town, and the pack it draws midway
+│   ├── surprises.rs  car alarms, a radio calling, blackouts, what a strongbox keeps
+│   ├── samovar.rs    the samovars' warmth
 │   ├── chat.rs       relays chat lines, announces arrivals and departures
 │   ├── emotes.rs     starts and ends emotes
 │   ├── voice.rs      forwards voices to the players within earshot
@@ -1256,7 +1284,7 @@ crates/
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
     │                 creatures, thumbnails of them
     ├── game/         city (and the fixtures' materials), doors, rain and snow, the spray of
-    │                 waterfalls, glass, swings, vehicles, trains, the horde's signs, players, creatures
+    │                 waterfalls, glass, swings, vehicles, trains, the horde's signs, the streets' surprises, players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
     │                 wounds, hitmarker, effects (gunfire, explosions), decals, paint (splats,
@@ -1277,7 +1305,7 @@ crates/
         │               its crouching clips made by tools/blender/crouch_clips.py, its slide and
         │               climb clips by tools/blender/traversal_clips.py, its get-up clip by
         │               tools/blender/wake_clips.py; the players' robot, on its skeleton, by
-        │               tools/blender/robot.py)
+        │               tools/blender/robot.py, and the Listener by tools/blender/listener.py)
         ├── shaders/    the world's material (retro.wesl) and the screen pass (screen.wesl)
         └── fonts/      the interface's fonts (SIL Open Font License, see the OFL files), and the
                         gamepad symbols, made by tools/generate_button_font.py

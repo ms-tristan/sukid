@@ -129,10 +129,14 @@ fn sound_of(kind: PropKind) -> (SoundEffect, f32) {
         PropKind::Pickup(PickupKind::FirstAid) => (SoundEffect::ImpactSoft, 1.2),
         PropKind::SteelBlock => (SoundEffect::ImpactMetal, 0.75),
         PropKind::Engine => (SoundEffect::ImpactMetal, 0.85),
+        PropKind::Samovar => (SoundEffect::ImpactMetal, 1.25),
+        PropKind::Strongbox => (SoundEffect::ImpactMetal, 0.65),
         PropKind::Decoration(DecorationKind::Armchair | DecorationKind::TeddyBear) => {
             (SoundEffect::ImpactSoft, 1.0)
         }
-        PropKind::Decoration(DecorationKind::StandingLamp) => (SoundEffect::ImpactMetal, 1.2),
+        PropKind::Decoration(DecorationKind::StandingLamp | DecorationKind::Radio) => {
+            (SoundEffect::ImpactMetal, 1.2)
+        }
         PropKind::Decoration(DecorationKind::PottedPlant | DecorationKind::Gnome) => {
             (SoundEffect::ImpactWood, 1.2)
         }

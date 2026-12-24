@@ -2,7 +2,7 @@
 //! sight, and the dead go once their body has taken their place. The creatures the map places by
 //! hand stand where it says when the server starts, besides the population: nothing replaces them.
 
-use super::locomotion::free_ground;
+use super::locomotion::{free_ground, street};
 use super::zombie::Zombie;
 use super::{Brains, NpcSpawn};
 use crate::settings::ServerSettings;
@@ -198,7 +198,7 @@ impl FromStr for Population {
 pub enum PopulationError {
     #[error("expected `kind=count`, got `{0}`")]
     Syntax(String),
-    #[error("no creature is called `{0}` (pigeon, cat, zombie)")]
+    #[error("no creature is called `{0}` (pigeon, cat, zombie, listener)")]
     UnknownKind(String),
 }
 
@@ -329,6 +329,12 @@ fn home(arena: &Arena, habitat: impl Fn(&Arena, &mut Rng) -> Vec3, rng: &mut Rng
     }
     let point = within(half, rng);
     Vec3::new(point.x, 0.0, point.y)
+}
+
+/// Somewhere in the streets anyone could come across, if there is a street.
+pub(crate) fn somewhere_open(arena: &Arena, rng: &mut Rng) -> Option<Vec3> {
+    let streets = |arena: &Arena, rng: &mut Rng| home(arena, |_, rng| street(rng), rng);
+    (0..200).find_map(|_| candidate(arena, streets, None, rng))
 }
 
 /// A place `somewhere` picks where a creature could appear, if this try found one.

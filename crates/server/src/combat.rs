@@ -194,12 +194,17 @@ impl Hitbox {
     }
 
     /// How much a shot doing `damage` in the body hurts this body, with `health` left, where it
-    /// lands. A shot in the head hurts a player more, and puts a creature down at once.
+    /// lands. A shot in the head hurts a player more, and puts a creature down at once, but the
+    /// toughest.
     fn shot_damage(self, damage: f32, health: f32, headshot: bool) -> f32 {
+        let toughness = match self {
+            Self::Player(_) => 1.0,
+            Self::Npc(kind) => kind.definition().toughness,
+        };
         match (headshot, self) {
-            (false, _) => damage,
-            (true, Self::Player(_)) => damage * HEADSHOT_DAMAGE,
-            (true, Self::Npc(_)) => health,
+            (false, _) => damage / toughness,
+            (true, Self::Npc(_)) if toughness <= 1.0 => health,
+            (true, _) => damage * HEADSHOT_DAMAGE / toughness,
         }
     }
 
@@ -420,8 +425,8 @@ fn hit_with_items(
             (_, Some(hit)) if usage.style == UseStyle::Shot && hit.kind.explodes() => {
                 detonations.write(Detonate(hit.entity));
             }
-            (_, Some(hit)) if hit.kind.vehicle().is_some() => {
-                // Worn down by every shot and blow, it goes off past what it takes.
+            (_, Some(hit)) if hit.kind.toughness().is_some() => {
+                // Worn down by every shot and blow, it goes off, or opens, past what it takes.
                 if wear.wear(hit.entity, hit.kind, usage.damage) {
                     detonations.write(Detonate(hit.entity));
                 }

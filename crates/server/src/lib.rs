@@ -29,9 +29,11 @@ mod players;
 mod props;
 mod ragdolls;
 mod restock;
+mod samovar;
 mod saves;
 mod settings;
 mod sky;
+mod surprises;
 mod trains;
 mod voice;
 
@@ -39,6 +41,7 @@ pub use discovery::DiscoveryAddr;
 pub use network::ServerListenAddr;
 pub use npcs::{HordeClock, Population, PopulationError};
 pub use settings::{PRIVATE_KEY_ENV, ServerSettings, SettingsError, parse_private_key};
+pub use surprises::Blackouts;
 
 use bevy::prelude::*;
 use lightyear::prelude::server::ServerPlugins;
@@ -91,6 +94,8 @@ impl Plugin for ServerPlugin {
             trains::plugin,
             saves::plugin,
             mission::plugin,
+            samovar::plugin,
+            surprises::plugin,
         ));
     }
 }

@@ -187,6 +187,12 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   arena: a new station needs stairs from its track (a test walks them all).
 - **Zombies notice who comes near** (`npcs/zombie.rs`), and only packs and the horde
   (`Zombie::hunter`) know where players are. Over a network, creatures live in its towns.
+- **Noise is a message** (`npcs/noise.rs`): what is loud writes a `Noise` (where, how far it carries), which
+  creatures hear through `Crowd::heard`, on their side of the ground. It gives a place, never a player: a zombie
+  that goes and looks isn't a `hunter`. A new loud thing writes one. The Listener (`npcs/listener.rs`) knows of
+  players only what they do aloud (`NpcDefinition::toughness` and `size` are its own).
+- **Surprises are quiet without zombies** (`server/surprises.rs`): tests run with `Population::none()`, so
+  whatever happens by itself in the streets is gated on zombies, as the horde is. The blackout is `Horde::dark`.
 - **Saves outlive the code** (`server/saves.rs`): what lies in a player's own car, its paint and what
   the player carries aboard, by player name. `Save` holds `PropKind`, `ItemKind`, `AmmoKind` and
   `Paint` by name: renaming or removing one, or a field, needs a new version in `Versioned`; its test's V1 file never changes. New state of
@@ -374,6 +380,8 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   the crouch script).
 - `tools/blender/wake_clips.py`: adds the get-up clip to the character (run it after the traversal
   script, whose helpers it imports).
+- `tools/blender/listener.py`: builds the Listener (`listener.glb`) on the character's skeleton (run it
+  after the character's scripts).
 - `tools/blender/robot.py`: builds the players' robot (`robot.glb`) on the character's skeleton
   (run it after the character's scripts); zombies keep the human.
 - `crates/server/Dockerfile`: packages a prebuilt `server` binary (CI passes it as the context).

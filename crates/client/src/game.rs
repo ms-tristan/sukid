@@ -45,6 +45,7 @@ mod render;
 mod rumble;
 pub mod scene;
 mod spray;
+mod surprises;
 mod swings;
 mod switches;
 mod textures;
@@ -152,6 +153,7 @@ pub(crate) fn plugin(app: &mut App) {
         vehicles::plugin,
         trains::plugin,
         switches::plugin,
+        surprises::plugin,
         horde::plugin,
     ))
     .add_plugins((

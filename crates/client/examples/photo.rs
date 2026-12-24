@@ -9,12 +9,15 @@
 //! The world is drawn by the game's own scenery, in its haze and under the sky the map starts with,
 //! at the console's 448 lines, with the props where the map puts them when the server starts.
 
+use bevy::app::ScheduleRunnerPlugin;
 use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::render::view::{DebandDither, Tonemapping};
-use bevy::window::WindowResolution;
+use bevy::window::ExitCondition;
+use bevy::winit::WinitPlugin;
+use core::time::Duration;
 use serde::Deserialize;
 use std::path::PathBuf;
 use sukid_client::assets;
@@ -55,7 +58,7 @@ const SETTLE: u32 = 4;
 /// The size of the pictures: the console's 448 lines, in 16:9.
 const SIZE: UVec2 = UVec2::new(796, 448);
 
-/// The picture the camera draws in, off screen: a tiling window manager can't resize it.
+/// The picture the camera draws in, off screen: no window is opened.
 #[derive(Resource)]
 struct Film(Handle<Image>);
 
@@ -84,18 +87,18 @@ fn main() {
     app.add_plugins(
         DefaultPlugins
             .set(WindowPlugin {
-                primary_window: Some(Window {
-                    title: "Sukid photo".into(),
-                    resolution: WindowResolution::new(320, 180),
-                    ..default()
-                }),
+                primary_window: None,
+                exit_condition: ExitCondition::DontExit,
                 ..default()
             })
+            // Without a window: it draws in an image alone.
+            .disable::<WinitPlugin>()
             .set(AssetPlugin {
                 file_path: assets_folder.to_string_lossy().into_owned(),
                 ..default()
             }),
     )
+    .add_plugins(ScheduleRunnerPlugin::run_loop(Duration::from_millis(16)))
     .add_plugins(ScenePlugin { air: Air::Hazy })
     .add_plugins(MapPlugin)
     .insert_resource(ShowMarks(false))

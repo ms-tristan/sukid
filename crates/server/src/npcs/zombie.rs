@@ -1,10 +1,11 @@
 //! Zombies: they wander until they notice a player, then shamble towards the closest one (down to a
-//! station and back up), and hit it once they reach it. A pack's know where the players are,
-//! however far.
+//! station and back up), and hit it once they reach it. They go and see what makes a noise. A
+//! pack's know where the players are, however far.
 
+use super::hunting::{Assault, Detour, Style};
 use super::locomotion::{Locomotion, ground_near};
 use super::senses::{Creature, Crowd, What};
-use super::{Behavior, Blow, Goal, Intent, Me};
+use super::{Behavior, Goal, Intent, Me};
 use bevy::math::ops;
 use bevy::prelude::*;
 use core::ops::RangeInclusive;
@@ -17,20 +18,16 @@ use sukid_shared::train::rail::{self, RailPlace};
 /// How fast a zombie walks, in meters per second: half as fast as a walking player, who keeps away
 /// only by going on.
 const SPEED: f32 = 3.0;
-/// How close it gets before it strikes, from its feet to the target's, in meters; how far its blow
-/// reaches, lunging.
+/// How close it gets before it strikes, from its feet to the target's, in meters.
 const STRIKE_RANGE: f32 = 1.1;
-const STRIKE_REACH: f32 = 1.6;
-/// How long a blow lasts, when it lands, and how long the zombie waits before the next, in seconds.
-const STRIKE_TIME: f32 = 0.9;
-const STRIKE_LANDS: f32 = 0.45;
-const COOLDOWN: f32 = 0.5;
-/// How much a blow hurts, in health points, and pushes, in newton-seconds.
-const DAMAGE: f32 = 15.0;
-const IMPULSE: f32 = 150.0;
-/// Blocked, it tries another way round for a while: this far aside, in radians, and this long.
-const DETOUR_ANGLE: f32 = 1.2;
-const DETOUR_TIME: f32 = 1.0;
+const BLOW: Style = Style {
+    time: 0.9,
+    lands: 0.45,
+    cooldown: 0.5,
+    reach: 1.6,
+    damage: 15.0,
+    impulse: 150.0,
+};
 /// With nobody to go after, it wanders this far, now and then.
 const WANDER: (f32, f32) = (3.0, 10.0);
 const WANDER_SPEED: f32 = 1.2;
@@ -39,6 +36,9 @@ const IDLE_TIME: (f32, f32) = (2.0, 6.0);
 /// must go to be lost, in meters.
 const NOTICED: f32 = 28.0;
 const LOST: f32 = 60.0;
+/// How close it gets to where it heard something, in meters, and how long it tries, in seconds.
+const INVESTIGATED: f32 = 3.0;
+const CURIOSITY: f32 = 30.0;
 /// On the stairs up from the track, how close a player must be for it to leave them, and how close to
 /// a point of its way it is there, in meters.
 const STRAYING: f32 = 8.0;
@@ -54,12 +54,10 @@ pub(crate) struct Zombie {
     chasing: bool,
     /// The way it follows first, the last point first: the stairs up from the track.
     trail: Vec<Vec3>,
-    /// The blow under way: at whom, and for how long so far, in seconds.
-    strike: Option<(Entity, f32)>,
-    /// How long before it can strike again, in seconds.
-    cooldown: f32,
-    /// The way round an obstacle it tries: how far aside it turns, and for how long still.
-    detour: Option<(f32, f32)>,
+    assault: Assault,
+    detour: Detour,
+    /// Where it heard something, and for how long it still goes there, in seconds.
+    heard: Option<(Vec3, f32)>,
     /// With nobody to go after: where it wanders, or how long it stands still.
     wander: Option<Vec3>,
     idle: f32,
@@ -85,43 +83,21 @@ impl Behavior for Zombie {
     }
 
     fn think(&mut self, me: &Me<'_>, crowd: &Crowd, rng: &mut Rng) -> Intent {
-        self.cooldown = (self.cooldown - me.dt).max(0.0);
         let prey = crowd.closest(me.entity, me.feet, |creature| {
             creature.what == What::Player && self.notices(me, creature.feet)
         });
         self.chasing = prey.is_some();
-        if let Some((target, elapsed)) = &mut self.strike {
-            let before = *elapsed;
-            *elapsed += me.dt;
-            let target = *target;
-            let victim = crowd.closest(me.entity, me.feet, |creature| creature.entity == target);
-            let goal = victim.map_or(Goal::Stay, |victim| Goal::Face(victim.feet));
-            let mut intent = Intent::new(Activity::Strike, goal);
-            if before < STRIKE_LANDS && *elapsed >= STRIKE_LANDS {
-                intent.blow = Some(Blow {
-                    target,
-                    reach: STRIKE_REACH,
-                    damage: DAMAGE,
-                    impulse: IMPULSE,
-                });
-            }
-            if *elapsed >= STRIKE_TIME {
-                self.strike = None;
-                self.cooldown = COOLDOWN;
-            }
-            return intent;
+        if let Some(blow) = self.assault.go_on(&BLOW, me, crowd) {
+            return blow;
         }
         let Some(prey) = prey else {
-            return self.wander(me, rng);
+            return self.investigate(me, crowd, rng);
         };
         self.wander = None;
+        self.heard = None;
         self.follow_trail(me.feet, prey);
         if reaches(me.feet, prey) {
-            if self.cooldown <= 0.0 {
-                self.strike = Some((prey.entity, 0.0));
-                return Intent::new(Activity::Strike, Goal::Face(prey.feet));
-            }
-            return Intent::new(Activity::Idle, Goal::Face(prey.feet));
+            return self.assault.strike(prey);
         }
         // Down a station's stairs, or up them, if the prey is underground and it isn't.
         let way = (self.trail.last().copied()).unwrap_or_else(|| me.arena.way(me.feet, prey.feet));
@@ -168,26 +144,27 @@ impl Zombie {
             self.trail = up_from_the_track(me.arena, me.feet).unwrap_or_default();
             self.trail.reverse();
         }
-        if me.blocked && self.detour.is_none() {
-            let side = if rng.chance(0.5) { 1.0 } else { -1.0 };
-            self.detour = Some((side * DETOUR_ANGLE, DETOUR_TIME));
-        }
-        let towards = target - me.feet;
-        let towards = match &mut self.detour {
-            Some((angle, left)) => {
-                *left -= me.dt;
-                let turned = Vec2::from_angle(*angle).rotate(towards.xz());
-                if *left <= 0.0 {
-                    self.detour = None;
-                }
-                Vec3::new(turned.x, 0.0, turned.y)
-            }
-            None => towards,
-        };
         Goal::Walk {
-            to: me.feet + towards,
+            to: self.detour.towards(me, target, rng),
             speed: SPEED,
         }
+    }
+
+    /// Nobody around: it goes and sees what it heard, and stays around there.
+    fn investigate(&mut self, me: &Me, crowd: &Crowd, rng: &mut Rng) -> Intent {
+        if let Some(noise) = crowd.heard(me, 1.0) {
+            self.heard = Some((noise, CURIOSITY));
+        }
+        if let Some((noise, left)) = &mut self.heard {
+            *left -= me.dt;
+            let noise = *noise;
+            if *left > 0.0 && me.feet.xz().distance(noise.xz()) > INVESTIGATED {
+                return Intent::new(Activity::Walk, self.chase(me, noise, rng));
+            }
+            self.heard = None;
+            self.wander = None;
+        }
+        self.wander(me, rng)
     }
 
     /// Nobody around: it stands, then shambles somewhere near, and so on.
@@ -275,6 +252,7 @@ fn reaches(feet: Vec3, prey: &Creature) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::noise::Noise;
     use super::*;
     use sukid_shared::pack::MapPack;
     use sukid_shared::player::{self, PlayerState};
@@ -319,7 +297,7 @@ mod tests {
         // Within reach: one blow, landing once, a moment after it starts.
         let at = near.feet - Vec3::X * 0.8;
         let mut blows = 0;
-        for _ in 0..(STRIKE_TIME * 64.0) as usize + 2 {
+        for _ in 0..(BLOW.time * 64.0) as usize + 2 {
             let intent = zombie.think(&me(at), &crowd, &mut rng);
             if let Some(blow) = intent.blow {
                 assert_eq!(blow.target, near.entity);
@@ -403,6 +381,32 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn zombies_go_and_see_what_makes_a_noise() {
+        let mut zombie = Zombie::default();
+        let mut rng = Rng::new(1);
+        let shot = AVENUE + Vec3::X * 20.0;
+        let noise = Noise {
+            at: shot,
+            reach: 30.0,
+        };
+        let goes = |zombie: &mut Zombie, feet: Vec3, crowd: &Crowd, rng: &mut Rng| {
+            matches!(
+                zombie.think(&me(feet), crowd, rng).goal,
+                Goal::Walk { to, speed } if to == shot && speed == SPEED
+            )
+        };
+        let heard = Crowd::of([]).with_noise(noise);
+        let far = AVENUE + Vec3::NEG_X * 20.0;
+        assert!(!goes(&mut zombie, far, &heard, &mut rng));
+        assert!(goes(&mut zombie, AVENUE, &heard, &mut rng));
+        // It goes on once it's over, until it is there.
+        let silence = Crowd::of([]);
+        assert!(goes(&mut zombie, AVENUE, &silence, &mut rng));
+        assert!(!goes(&mut zombie, shot, &silence, &mut rng));
+        assert!(!goes(&mut zombie, AVENUE, &silence, &mut rng));
     }
 
     #[test]

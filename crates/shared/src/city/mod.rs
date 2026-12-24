@@ -197,11 +197,15 @@ pub enum AmbientSound {
     Fire,
     /// Water rushing down rapids, or a fall.
     Rapids,
+    /// A samovar simmering.
+    Samovar,
+    /// Someone calling in Morse, on a radio.
+    Call,
 }
 
 impl AmbientSound {
     /// Every one, in the order of the editor's list.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Hum,
         Self::Boiler,
         Self::Drip,
@@ -209,6 +213,8 @@ impl AmbientSound {
         Self::Radio,
         Self::Fire,
         Self::Rapids,
+        Self::Samovar,
+        Self::Call,
     ];
 
     /// What the editor calls it.
@@ -221,6 +227,8 @@ impl AmbientSound {
             Self::Radio => "Radio",
             Self::Fire => "Fire",
             Self::Rapids => "Rushing water",
+            Self::Samovar => "Samovar",
+            Self::Call => "Radio call",
         }
     }
 }

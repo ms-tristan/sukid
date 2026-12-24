@@ -4,7 +4,8 @@
 //!
 //! - Animals (pigeons, cats) are low-poly models cut along their skeleton ([`looks`]), posed by
 //!   code from what they do ([`motion`]): their body, once dead, is made of the same parts.
-//! - Zombies are the players' character, in rags, shambling with its clips ([`zombies`]).
+//! - Zombies are the players' character, in rags, shambling with its clips, and the Listener is
+//!   another body on the same skeleton ([`zombies`]).
 //! - They call, take off, hiss and groan ([`sounds`]), and cats squish when petted ([`petting`]).
 //!
 //! Adding a kind is giving it a look here: shapes in [`looks`] and a posture in [`motion`] for
@@ -83,12 +84,12 @@ fn spawn_visuals(
             commands.spawn((
                 ChildOf(entity),
                 Body {
-                    outfit: Outfit::Zombie(npc.variant),
+                    outfit: Outfit::of_creature(*npc),
                 },
-                WorldAssetRoot(character.scene(Outfit::Zombie(npc.variant))),
+                WorldAssetRoot(character.scene(Outfit::of_creature(*npc))),
                 // The model faces +Z, characters face -Z.
                 Transform::from_rotation(Quat::from_rotation_y(PI))
-                    .with_scale(Vec3::splat(player::SIZE)),
+                    .with_scale(Vec3::splat(player::SIZE * definition.size)),
             ));
             continue;
         }

@@ -50,6 +50,14 @@ impl Remains {
             Self::Npc(npc) => npc.kind.definition().skeleton,
         }
     }
+
+    /// How many times bigger than its skeleton the body is.
+    pub const fn size(self) -> f32 {
+        match self {
+            Self::Player(_) => 1.0,
+            Self::Npc(npc) => npc.kind.definition().size,
+        }
+    }
 }
 
 /// How a body is built.

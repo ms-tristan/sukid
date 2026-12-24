@@ -592,6 +592,28 @@ impl Effects<'_, '_> {
         );
     }
 
+    /// A puff of steam from what boils.
+    pub fn steam(&mut self, at: Vec3) {
+        let rng = self.rng();
+        let (lifetime, size, spin) = (
+            rng.range(1.2, 2.0),
+            rng.range(0.12, 0.2),
+            rng.range(0.0, TAU),
+        );
+        let velocity = self.scatter(Vec3::Y, 0.3) * 0.45;
+        self.spawn_sprite(
+            at,
+            Sprite {
+                velocity,
+                acceleration: Vec3::Y * 0.2,
+                drag: 0.6,
+                spin,
+                spin_speed: 0.4,
+                ..Sprite::new(Look::Mist, (size, size * 3.0), lifetime)
+            },
+        );
+    }
+
     /// A barrel going off at `at`: a flash, a ball of fire, a column of soot, pieces of the barrel
     /// and sparks flying, and a scorch mark left on the ground.
     pub fn explosion(&mut self, at: Vec3) {

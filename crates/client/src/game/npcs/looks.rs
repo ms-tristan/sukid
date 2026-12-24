@@ -91,7 +91,7 @@ fn shapes(kind: NpcKind, variant: u8) -> Option<Vec<(BodyPart, Part)>> {
     match kind {
         NpcKind::Cat => Some(cat(COATS[usize::from(variant) % COATS.len()])),
         NpcKind::Pigeon => Some(pigeon(PLUMAGES[usize::from(variant) % PLUMAGES.len()])),
-        NpcKind::Zombie => None,
+        NpcKind::Zombie | NpcKind::Listener => None,
     }
 }
 

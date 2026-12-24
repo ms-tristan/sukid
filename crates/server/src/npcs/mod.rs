@@ -1,8 +1,9 @@
-//! The creatures of the city: pigeons, cats and zombies. The server alone decides what they do;
+//! The creatures of the city: pigeons, cats, zombies and the Listener. The server alone decides what they do;
 //! clients see them interpolated, like props.
 //!
 //! Every tick goes through the same steps, whatever the kind:
-//! 1. sense: what is around, for everyone at once ([`senses::Crowd`]);
+//! 1. sense: what is around and what is heard ([`Noise`]), for everyone at once
+//!    ([`senses::Crowd`]);
 //! 2. think: each creature's [`Behavior`] turns what it perceives into an [`Intent`], and the
 //!    [`Activity`] clients play;
 //! 3. move: its [`Locomotion`] carries the intent out, under the same rules as players' bodies
@@ -18,7 +19,10 @@
 
 mod cat;
 mod horde;
+mod hunting;
+mod listener;
 mod locomotion;
+mod noise;
 mod petting;
 mod pigeon;
 mod population;
@@ -26,7 +30,8 @@ mod senses;
 mod zombie;
 
 pub use horde::HordeClock;
-pub(crate) use population::Pack;
+pub(crate) use noise::Noise;
+pub(crate) use population::{Pack, somewhere_open};
 pub use population::{Population, PopulationError};
 
 use crate::combat::{PoseHistory, Strike, Vitals};
@@ -72,6 +77,7 @@ pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<Brains>();
     app.add_plugins((
         senses::plugin,
+        noise::plugin,
         locomotion::plugin,
         population::plugin,
         horde::plugin,
@@ -79,7 +85,8 @@ pub(crate) fn plugin(app: &mut App) {
     ));
     app.add_behavior::<pigeon::Pigeon>()
         .add_behavior::<cat::Cat>()
-        .add_behavior::<zombie::Zombie>();
+        .add_behavior::<zombie::Zombie>()
+        .add_behavior::<listener::Listener>();
 }
 
 /// How a kind of creature behaves: its state of mind, a component of each one.
