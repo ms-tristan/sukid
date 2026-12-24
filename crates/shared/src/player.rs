@@ -397,7 +397,8 @@ pub fn blocking_props<'a>(
 }
 
 /// Shows where players aim while they aim or use something (see [`Aiming`]), and how far up or
-/// down they look (see [`Gaze`]).
+/// down they look (see [`Gaze`]). The downed show where they look the same way: they only turn
+/// their head.
 fn update_aiming(
     mut players: Query<(
         &ActionState<PlayerInput>,
@@ -410,7 +411,8 @@ fn update_aiming(
         let actions = input.0.actions();
         let aims = actions.contains(Actions::AIM) || actions.contains(Actions::USE);
         let alive = life.is_none_or(Life::is_alive);
-        aiming.set_if_neq(Aiming((aims && alive).then_some(input.0.aim())));
+        let downed = life.is_some_and(|life| life.down().is_some());
+        aiming.set_if_neq(Aiming(((aims && alive) || downed).then_some(input.0.aim())));
         if let Some(mut gaze) = gaze
             && alive
         {

@@ -9,10 +9,14 @@ use crate::settings::{Action, Settings};
 use crate::ui::{self, palette};
 use bevy::picking::Pickable;
 use bevy::prelude::*;
+use lightyear::prelude::LocalTimeline;
 use sukid_shared::inventory::{Inventory, SelectedSlot};
 use sukid_shared::items::AmmoKind;
+use sukid_shared::life::Life;
+use sukid_shared::names::PlayerName;
 use sukid_shared::pickups::Supply;
-use sukid_shared::protocol::Health;
+use sukid_shared::protocol::{Health, PlayerId};
+use sukid_shared::ragdoll::Corpse;
 
 const SIZE: f32 = 4.0;
 /// How far on the right of the crosshair the prompt is, in pixels.
@@ -84,6 +88,10 @@ fn update(
     device: Res<ActiveGamepad>,
     wheel: Res<ItemWheel>,
     player: Query<(&Inventory, &SelectedSlot, &Health), LocalPlayer>,
+    me: Query<(&PlayerId, &Life), LocalPlayer>,
+    players: Query<(&PlayerName, &Life)>,
+    bodies: Query<&Corpse>,
+    timeline: Res<LocalTimeline>,
     mut crosshair: Single<&mut BackgroundColor, With<Crosshair>>,
     mut prompt: Single<&mut ui::GlyphText, With<Prompt>>,
 ) {
@@ -94,11 +102,34 @@ fn update(
         Target::Grabbing => palette::ACCENT_HOVERED,
     };
     crosshair.set_if_neq(BackgroundColor(color));
-    // The wheel opens over the crosshair: no prompt across it.
-    let text = if wheel.is_open() {
+    let fell = me.single().is_ok_and(|(_, life)| !life.is_alive());
+    // The wheel opens over the crosshair: no prompt across it. Nor for who can't do anything.
+    let text = if wheel.is_open() || fell {
         String::new()
+    } else if let Some(text) = players.iter().find_map(|(name, life)| {
+        // Reviving goes on wherever the player looks meanwhile.
+        let revival = life.down()?.revival?;
+        let mine = me.single().is_ok_and(|(me, _)| me.0 == revival.by);
+        mine.then(|| {
+            let done = 100.0 * revival.progress(timeline.tick());
+            format!("Reviving {name}: {done:.0}%")
+        })
+    }) {
+        text
     } else {
-        describe(*target, hands, &settings, device.0)
+        let aimed = match *target {
+            Target::Prop(hit) => bodies.get(hit.entity).ok(),
+            _ => None,
+        };
+        let downed = aimed.and_then(|body| {
+            players
+                .iter()
+                .find(|(_, life)| life.down().is_some_and(|down| down.corpse == body.id))
+        });
+        match downed {
+            Some((name, _)) => revive(name, hands, &settings, device.0),
+            None => describe(*target, hands, &settings, device.0),
+        }
     };
     if prompt.0 != text {
         prompt.0 = text;
@@ -135,6 +166,21 @@ impl Hands {
             Supply::Health(_) => self.is_wounded,
         }
     }
+}
+
+/// What the player can do with the body of `name`, who is down.
+fn revive(
+    name: &PlayerName,
+    hands: Hands,
+    settings: &Settings,
+    device: Option<PadStyle>,
+) -> String {
+    let label = |action| settings.bindings.label(action, device);
+    let mut text = format!("{name}\n[{}] Hold to revive", label(Action::PickUp));
+    if hands.are_empty {
+        text += &format!("\n[{}] Hold to drag", label(Action::Use));
+    }
+    text
 }
 
 fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<PadStyle>) -> String {
@@ -200,6 +246,21 @@ mod tests {
             ..default()
         };
         describe(Target::Prop(hit), hands, &Settings::default(), None)
+    }
+
+    #[test]
+    fn a_downed_teammate_can_be_revived_and_dragged() {
+        let name = PlayerName::new("Ada").unwrap();
+        let hands = |are_empty| Hands {
+            are_empty,
+            ..default()
+        };
+        let prompt = |hands| revive(&name, hands, &Settings::default(), None);
+        assert_eq!(
+            prompt(hands(true)),
+            "Ada\n[E] Hold to revive\n[Left click] Hold to drag"
+        );
+        assert_eq!(prompt(hands(false)), "Ada\n[E] Hold to revive");
     }
 
     #[test]

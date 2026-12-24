@@ -7,6 +7,7 @@ use avian3d::prelude::{
     AngularInertia, CollisionLayers, JointCollisionDisabled, JointDamping, RevoluteJoint,
     SleepBody, Sleeping, SphericalJoint,
 };
+use bevy::ecs::system::SystemParam;
 use bevy::math::Isometry3d;
 use bevy::prelude::*;
 use std::collections::BTreeSet;
@@ -46,6 +47,60 @@ pub(crate) fn plugin(app: &mut App) {
 #[derive(Component, Debug)]
 struct JointOf(u32);
 
+/// The bodies in the world, by their id.
+#[derive(SystemParam)]
+pub(crate) struct Bodies<'w, 's> {
+    parts: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Corpse,
+            &'static PropKind,
+            &'static Position,
+        ),
+    >,
+    joints: Query<'w, 's, (Entity, &'static JointOf)>,
+}
+
+impl Bodies<'_, '_> {
+    /// Where the body `id` is: its root part.
+    pub fn root(&self, id: u32) -> Option<Vec3> {
+        self.parts
+            .iter()
+            .find(|(_, corpse, kind, _)| {
+                corpse.id == id && **kind == PropKind::Body(corpse.of.skeleton().root())
+            })
+            .map(|(.., position)| position.0)
+    }
+
+    /// Which body `part` is of.
+    pub fn of(&self, part: Entity) -> Option<u32> {
+        self.parts.get(part).ok().map(|(_, corpse, ..)| corpse.id)
+    }
+
+    /// Where a player really is: its body, if it's downed, which may have been carried far from
+    /// `feet`, where it fell.
+    pub fn whereabouts(&self, life: &Life, feet: Vec3) -> Vec3 {
+        life.down()
+            .and_then(|down| self.root(down.corpse))
+            .unwrap_or(feet)
+    }
+
+    /// Takes the body `id` out of the world.
+    pub fn take_away(&self, id: u32, commands: &mut Commands) {
+        let parts = (self.parts.iter())
+            .filter(|(_, corpse, ..)| corpse.id == id)
+            .map(|(entity, ..)| entity);
+        let joints = (self.joints.iter())
+            .filter(|(_, joint)| joint.0 == id)
+            .map(|(entity, _)| entity);
+        for entity in parts.chain(joints) {
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
 /// Takes the oldest bodies away once there are more than [`MAX_BODIES`] (see [`to_clear`]).
 fn clear_old_bodies(
     parts: Query<(Entity, &Corpse)>,
@@ -57,10 +112,7 @@ fn clear_old_bodies(
     if bodies.len() <= MAX_BODIES {
         return;
     }
-    let watched: Vec<u32> = players
-        .iter()
-        .filter_map(|life| life.death().map(|death| death.corpse))
-        .collect();
+    let watched: Vec<u32> = players.iter().filter_map(Life::corpse).collect();
     let gone = to_clear(bodies, &watched);
     for (entity, corpse) in &parts {
         if gone.contains(&corpse.id) {
@@ -75,7 +127,7 @@ fn clear_old_bodies(
 }
 
 /// The bodies to take away, among `bodies` (their ids), to keep [`MAX_BODIES`]: the oldest, but
-/// never one in `watched`, the bodies of players still dead (their camera looks at it). Ids are
+/// never one in `watched`, the bodies of players still dead or downed (their camera looks at it). Ids are
 /// given in order (see `combat::kill`): the smallest is the oldest.
 fn to_clear(bodies: BTreeSet<u32>, watched: &[u32]) -> BTreeSet<u32> {
     let excess = bodies.len().saturating_sub(MAX_BODIES);

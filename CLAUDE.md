@@ -71,6 +71,10 @@ README).
   Hits against players are lag-compensated there (bounded rewind): keep new hits going through it.
   Anything that stops a dead player belongs in shared code that checks `Life`, which the owner
   predicts for that reason.
+- **A downed player is not alive, nor dead.** `Life::Downed` (`combat/downed.rs`) fails `is_alive()`,
+  so every rule leaves it alone; what it may still do (talk, look around) checks `death()` instead.
+  Its `Position` stays where it fell: where it really is, is its body (`ragdolls::Bodies`), which
+  players carry. A test that kills a player with another connected puts it down first.
 - **Every new gameplay action gets an assertion in the end-to-end test**
   (`crates/client/tests/end_to_end/`, one module per topic, the harness in `harness.rs`): it
   proves the server accepts it and clients see it.

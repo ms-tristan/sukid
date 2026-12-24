@@ -11,6 +11,7 @@ use crate::combat::Heal;
 use crate::doors::{Opening, use_door};
 use crate::players::{JustPressed, Motion, PlayerActionSystems};
 use crate::props::PropSpawn;
+use crate::ragdolls::Bodies;
 use crate::saves::{Kept, is_carried_away};
 use crate::trains::{DoorTargets, use_car_doors};
 use bevy::math::ops;
@@ -252,13 +253,15 @@ pub(crate) fn hit_impulse(impulse: f32, mass: f32) -> f32 {
 fn drop_items_of_leaving_players(
     trigger: On<Remove<Inventory>>,
     arena: Res<Arena>,
-    players: Query<(&Inventory, &Position, &FramePosition, Has<Kept>)>,
+    players: Query<(&Inventory, &Position, &Life, &FramePosition, Has<Kept>)>,
+    bodies: Bodies,
     mut commands: Commands,
 ) {
-    if let Ok((inventory, feet, frame, kept)) = players.get(trigger.entity)
+    if let Ok((inventory, feet, life, frame, kept)) = players.get(trigger.entity)
         && !(kept && is_carried_away(frame))
     {
-        scatter_items(&mut commands, &arena, inventory, feet.0);
+        let feet = bodies.whereabouts(life, feet.0);
+        scatter_items(&mut commands, &arena, inventory, feet);
     }
 }
 

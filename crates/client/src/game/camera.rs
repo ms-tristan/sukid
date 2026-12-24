@@ -313,10 +313,11 @@ fn follow_local_player(
     let (mut camera, mut transform) = camera.into_inner();
     let dt = time.delta_secs();
     *transform = match player.single() {
-        // While dead, the player looks from its body, on the ground.
-        Ok((_, _, Life::Dead(death), _)) => {
+        // While dead or downed, the player looks from its body, on the ground.
+        Ok((_, _, life, _)) if !life.is_alive() => {
             let head = bodies.iter().find(|(corpse, kind, _)| {
-                corpse.id == death.corpse && **kind == PropKind::Body(corpse.of.skeleton().head())
+                Some(corpse.id) == life.corpse()
+                    && **kind == PropKind::Body(corpse.of.skeleton().head())
             });
             let at = head.map_or(transform.translation, |(.., head)| {
                 let at = head.translation + Vec3::Y * ABOVE_DEAD_HEAD;
