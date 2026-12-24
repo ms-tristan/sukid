@@ -8,7 +8,9 @@ use lightyear::netcode::generate_key;
 use lightyear::prelude::client::input::InputSystems;
 use lightyear::prelude::input::native::{ActionState, InputMarker};
 use lightyear::prelude::*;
+use std::net::{TcpListener, UdpSocket};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Instant;
 use sukid_client::ClientNetworkPlugin;
 use sukid_client::connection::{ConnectionStatus, JoinServer, ServerAddress};
@@ -68,6 +70,22 @@ fn collect<M: Send + Sync + 'static>(
     }
 }
 
+/// A port of localhost free for both TCP and UDP, which no other test gets. It is below those the
+/// OS hands out: any test's client may hold one of those in UDP that is free in TCP, and the server
+/// needs both.
+pub(crate) fn free_port() -> u16 {
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    // Two runs of the tests at once start apart.
+    let run = (std::process::id() % 100) as u16 * 100;
+    (0..10_000)
+        .map(|_| 20_000 + (run + NEXT.fetch_add(1, Ordering::Relaxed)) % 10_000)
+        .find(|&port| {
+            TcpListener::bind(("127.0.0.1", port)).is_ok()
+                && UdpSocket::bind(("127.0.0.1", port)).is_ok()
+        })
+        .expect("a free port")
+}
+
 pub(crate) struct Harness {
     pub(crate) server: App,
     pub(crate) port: u16,
@@ -121,7 +139,7 @@ impl Harness {
         server.add_plugins((MinimalPlugins, StatesPlugin));
         server.add_plugins(ServerPlugin {
             settings: ServerSettings {
-                bind: "127.0.0.1:0".parse().unwrap(),
+                bind: ([127, 0, 0, 1], free_port()).into(),
                 max_players: 4,
                 name: "Test".into(),
                 discovery,

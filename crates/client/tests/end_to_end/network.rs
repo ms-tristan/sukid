@@ -12,7 +12,7 @@ use sukid_client::connection::{ConnectionStatus, ServerAddress};
 use sukid_client::discovery::{DiscoveryTargets, LanServers};
 use sukid_server::DiscoveryAddr;
 
-use crate::harness::Harness;
+use crate::harness::{Harness, free_port};
 
 #[test]
 fn a_menu_client_finds_the_server_on_the_lan() {
@@ -47,11 +47,8 @@ fn a_menu_client_finds_the_server_on_the_lan() {
 #[test]
 fn unreachable_servers_are_reported() {
     let mut harness = Harness::new();
-    // Point the client to a port nothing listens on (reserved, then released right away).
-    harness.port = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap().port()
-    };
+    // Point the client to a port nothing listens on.
+    harness.port = free_port();
     let client = harness.add_client();
     harness.run_until("the attempt to fail", |h| {
         matches!(h.status(client), ConnectionStatus::Failed(_))
