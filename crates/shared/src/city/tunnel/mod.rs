@@ -23,7 +23,7 @@ mod track;
 pub use bore::{Block, FLOOR, MAX_TURN, PROFILE, Shell, shell};
 pub use catalog::{BRANCH_OFFSET, Course, ModuleKind};
 pub use stretch::{Stretch, heading, right_of};
-pub use track::track;
+pub use track::{BLADE, parting, track};
 
 pub mod network;
 

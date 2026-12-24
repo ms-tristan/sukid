@@ -14,7 +14,7 @@
 //!
 //! A car stands on the rails by its two bogies, [`car::BOGIES`] apart (see [`rail`]): its middle
 //! between their pivots, turned from the rear one to the front one. The server moves trains along
-//! the track (see [`motion`]).
+//! the track (see [`motion`]), and at a junction the way its switch is set to (see [`switch`]).
 //!
 //! An engine set on a car's mount drives its train ([`Lever`]): it stays a prop, which the server
 //! holds there, so players drag it in and out as they drag any other.
@@ -26,10 +26,12 @@
 mod layout;
 pub mod motion;
 pub mod rail;
+mod switch;
 
 pub use layout::{
     CarDoorway, CarLamp, CarLayout, FILE as LAYOUT_FILE, Gangway, Mount, MountKind, Side, layout,
 };
+pub use switch::{Points, Switch, used_switch};
 
 use avian3d::prelude::Collider;
 use bevy::prelude::*;

@@ -2,13 +2,14 @@
 //!
 //! The map's rails are stretches (see [`Stretch`]), which the modules lay end to end: a place is a
 //! stretch and a distance along it, and moving along the track goes on into the stretch that
-//! starts where one ends (the first one listed at a switch: who chooses at a junction is for later).
+//! starts where one ends: at a junction, the one its [`Switch`] is set to (see [`Track`]).
 //! A car stands on two points of the track, its bogies' pivots, [`car::BOGIES`] apart: its front
 //! one leads through a bend.
 
 use bevy::math::Vec3;
+use core::ops::Deref;
 
-use super::CarPlace;
+use super::{CarPlace, Switch};
 use crate::city::tunnel::{RAIL_TOP, Stretch, car};
 
 /// Two stretches meet when one starts this close to where the other ends, in meters...
@@ -25,6 +26,115 @@ const SEARCH_STEP: f32 = 0.5;
 pub struct RailPlace {
     pub stretch: usize,
     pub along: f32,
+}
+
+/// The rails, each running on from the one it meets, and which one it goes on into: at a junction,
+/// its switch says. The arena's is as the map lays it, every switch straight on; the server keeps
+/// its own as players set it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Track {
+    stretches: Vec<Stretch>,
+    /// The stretch each one goes on into, and the one it comes from, if any.
+    after: Vec<Option<usize>>,
+    before: Vec<Option<usize>>,
+    switches: Vec<Switch>,
+}
+
+impl Deref for Track {
+    type Target = [Stretch];
+
+    fn deref(&self) -> &[Stretch] {
+        &self.stretches
+    }
+}
+
+impl Track {
+    /// The track `rails` make, every switch straight on: onto the first listed of its two ways.
+    pub fn new(rails: Vec<Stretch>) -> Self {
+        let rails = end_to_end(rails);
+        let mut track = Self::default();
+        for (index, stretch) in rails.iter().enumerate() {
+            let after: Vec<usize> = (0..rails.len())
+                .filter(|&other| goes_on(stretch, &rails[other]))
+                .collect();
+            let before: Vec<usize> = (0..rails.len())
+                .filter(|&other| goes_on(&rails[other], stretch))
+                .collect();
+            track.after.push(after.first().copied());
+            track.before.push(before.first().copied());
+            for (ways, forwards) in [(after, true), (before, false)] {
+                if let [straight, branch, ..] = ways[..] {
+                    let switch = Switch::new(&rails, index, [straight, branch], forwards);
+                    track.switches.push(switch);
+                }
+            }
+        }
+        track.stretches = rails;
+        track
+    }
+
+    /// The junctions' switches, in an order that every machine shares.
+    pub fn switches(&self) -> &[Switch] {
+        &self.switches
+    }
+
+    /// Sets the `index`th switch onto its branch, or straight on.
+    pub fn set(&mut self, index: usize, branch: bool) {
+        if let Some(switch) = self.switches.get(index) {
+            let way = Some(switch.ways[usize::from(branch)]);
+            match switch.forwards {
+                true => self.after[switch.stem] = way,
+                false => self.before[switch.stem] = way,
+            }
+        }
+    }
+
+    /// Whether the `index`th switch is set onto its branch.
+    pub fn is_set(&self, index: usize) -> bool {
+        self.switches.get(index).is_some_and(|switch| {
+            let way = match switch.forwards {
+                true => self.after[switch.stem],
+                false => self.before[switch.stem],
+            };
+            way == Some(switch.ways[1])
+        })
+    }
+
+    /// The switches under a train of `cars` cars whose middle is at `middle`, and whether it stands
+    /// on their branch. One rolling out of a branch is on it whatever its switch says: its wheels
+    /// push it over.
+    pub fn switches_under(&self, middle: RailPlace, cars: u8) -> Vec<(usize, bool)> {
+        let half = f32::from(cars) * car::LENGTH / 2.0;
+        let mut joints = Vec::new();
+        for (left, links) in [
+            (self[middle.stretch].length - middle.along, &self.after),
+            (middle.along, &self.before),
+        ] {
+            let (mut left, mut here) = (half - left, middle.stretch);
+            while left > 0.0
+                && let Some(next) = links[here]
+                && joints.len() <= self.len()
+            {
+                joints.push([here, next]);
+                left -= self[next].length;
+                here = next;
+            }
+        }
+        (self.switches.iter().enumerate())
+            .filter_map(|(index, switch)| {
+                let way = switch.ways.iter().position(|&way| {
+                    joints.contains(&[switch.stem, way]) || joints.contains(&[way, switch.stem])
+                })?;
+                Some((index, way == 1))
+            })
+            .collect()
+    }
+}
+
+/// Whether `b` starts where `a` ends, heading the same way.
+fn goes_on(a: &Stretch, b: &Stretch) -> bool {
+    let (end, yaw) = a.end();
+    b.start.distance(end) < JOINT && turn_between(b.yaw, yaw) < JOINT_TURN
 }
 
 /// Where the track is at `place`, on the floor between the rails.
@@ -65,7 +175,7 @@ pub fn snap(rails: &[Stretch], point: Vec3, reach: f32) -> Option<RailPlace> {
 /// The rails, each turned to run on from the one it meets: a module laid with its entry on another's
 /// entry (the first station's, which a network grows from both ways) has its track start where the
 /// other's starts, and a train going from one to the other would find no way on.
-pub fn end_to_end(mut rails: Vec<Stretch>) -> Vec<Stretch> {
+fn end_to_end(mut rails: Vec<Stretch>) -> Vec<Stretch> {
     let meet = |a: (Vec3, f32), b: (Vec3, f32)| {
         a.0.distance(b.0) < JOINT && turn_between(a.1, b.1) < JOINT_TURN
     };
@@ -99,23 +209,6 @@ pub fn end_to_end(mut rails: Vec<Stretch>) -> Vec<Stretch> {
     rails
 }
 
-/// The stretch that goes on from where `stretch` ends, if any.
-fn next(rails: &[Stretch], stretch: usize) -> Option<usize> {
-    let (end, yaw) = rails[stretch].end();
-    rails.iter().position(|other| {
-        other.start.distance(end) < JOINT && turn_between(other.yaw, yaw) < JOINT_TURN
-    })
-}
-
-/// The stretch that ends where `stretch` starts, if any.
-fn previous(rails: &[Stretch], stretch: usize) -> Option<usize> {
-    let start = rails[stretch].start;
-    rails.iter().position(|other| {
-        let (end, yaw) = other.end();
-        end.distance(start) < JOINT && turn_between(rails[stretch].yaw, yaw) < JOINT_TURN
-    })
-}
-
 /// How far apart two headings are, in radians, the shortest way round.
 fn turn_between(a: f32, b: f32) -> f32 {
     let turn = (a - b).rem_euclid(core::f32::consts::TAU);
@@ -124,13 +217,13 @@ fn turn_between(a: f32, b: f32) -> f32 {
 
 /// The place `by` meters further along the track from `place` (backwards if negative), stopping at
 /// the end of the track.
-pub fn moved(rails: &[Stretch], place: RailPlace, by: f32) -> RailPlace {
+pub fn moved(rails: &Track, place: RailPlace, by: f32) -> RailPlace {
     travel(rails, place, by).0
 }
 
 /// The place `by` meters further along the track from `place`, stopping at the end of the track,
 /// and how far short of it that left it, in meters.
-fn travel(rails: &[Stretch], place: RailPlace, by: f32) -> (RailPlace, f32) {
+fn travel(rails: &Track, place: RailPlace, by: f32) -> (RailPlace, f32) {
     let RailPlace {
         mut stretch,
         mut along,
@@ -140,13 +233,13 @@ fn travel(rails: &[Stretch], place: RailPlace, by: f32) -> (RailPlace, f32) {
     for _ in 0..=rails.len() {
         let length = rails[stretch].length;
         if along > length {
-            let Some(after) = next(rails, stretch) else {
+            let Some(after) = rails.after[stretch] else {
                 break;
             };
             along -= length;
             stretch = after;
         } else if along < 0.0 {
-            let Some(before) = previous(rails, stretch) else {
+            let Some(before) = rails.before[stretch] else {
                 break;
             };
             stretch = before;
@@ -169,21 +262,21 @@ fn travel(rails: &[Stretch], place: RailPlace, by: f32) -> (RailPlace, f32) {
 /// Where a train of `cars` cars whose middle is at `middle` has it after rolling `by` meters, if
 /// the track goes on that far: its leading coupler never leaves it (a dead end's rail ends where a
 /// front stops).
-pub fn rolled(rails: &[Stretch], middle: RailPlace, cars: u8, by: f32) -> Option<RailPlace> {
+pub fn rolled(rails: &Track, middle: RailPlace, cars: u8, by: f32) -> Option<RailPlace> {
     let next = moved(rails, middle, by);
     let leading = (f32::from(cars) * car::LENGTH / 2.0).copysign(by);
     (travel(rails, next, leading).1 < 1e-4).then_some(next)
 }
 
 /// The place `by` meters further along the track from `place`, if the track goes on that far.
-pub fn reached(rails: &[Stretch], place: RailPlace, by: f32) -> Option<RailPlace> {
+pub fn reached(rails: &Track, place: RailPlace, by: f32) -> Option<RailPlace> {
     let (place, short) = travel(rails, place, by);
     (short < 1e-4).then_some(place)
 }
 
 /// Whether a train of `cars` cars whose middle is at `middle` stands whole on the track: both its
 /// couplers on it.
-pub fn fits(rails: &[Stretch], middle: RailPlace, cars: u8) -> bool {
+pub fn fits(rails: &Track, middle: RailPlace, cars: u8) -> bool {
     let half = f32::from(cars) * car::LENGTH / 2.0;
     [half, -half]
         .into_iter()
@@ -192,7 +285,7 @@ pub fn fits(rails: &[Stretch], middle: RailPlace, cars: u8) -> bool {
 
 /// Where a car whose middle is at `middle` on the track stands: between its bogies' pivots, half
 /// [`car::BOGIES`] ahead and behind, on the rail tops, turned from the rear one to the front one.
-pub fn car_place(rails: &[Stretch], middle: RailPlace) -> CarPlace {
+pub fn car_place(rails: &Track, middle: RailPlace) -> CarPlace {
     let front = point(rails, moved(rails, middle, car::BOGIES / 2.0));
     let rear = point(rails, moved(rails, middle, -car::BOGIES / 2.0));
     let along = front - rear;
@@ -210,7 +303,7 @@ pub fn car_place(rails: &[Stretch], middle: RailPlace) -> CarPlace {
 
 /// The places of a train of `cars` cars whose middle is at `middle`: its front car first, along
 /// the track, each [`car::LENGTH`] behind the one before.
-pub fn train_places(rails: &[Stretch], middle: RailPlace, cars: u8) -> Vec<CarPlace> {
+pub fn train_places(rails: &Track, middle: RailPlace, cars: u8) -> Vec<CarPlace> {
     let first = (f32::from(cars) - 1.0) * car::LENGTH / 2.0;
     (0..cars)
         .map(|index| {

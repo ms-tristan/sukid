@@ -14,8 +14,8 @@
 //! A newcomer's train arrives by itself, through the tunnels, to couple to the trains of the
 //! players it joins: fast, then braking to meet them gently (see [`arriving`]).
 
-use super::rail::{self, RailPlace};
-use crate::city::tunnel::{Stretch, heading};
+use super::rail::{self, RailPlace, Track};
+use crate::city::tunnel::heading;
 
 /// How fast players move a train by hand at most, in meters per second.
 pub const PUSH_SPEED: f32 = 1.5;
@@ -68,7 +68,7 @@ pub struct Run {
 /// Left alone, it slows down, or, still rolling within [`STOP_REACH`] of one of `stops` (the
 /// platforms' middles), it eases onto it and stops there. It never runs off the track.
 pub fn advanced(
-    rails: &[Stretch],
+    rails: &Track,
     stops: &[RailPlace],
     cars: u8,
     run: Run,
@@ -108,7 +108,7 @@ pub fn advanced(
 /// A train of `cars` cars `dt` seconds later, driven by `engines` engines whose levers ask for
 /// `speed` between them (the average of theirs): pulled towards it, the harder the more engines and
 /// the fewer cars, or braked down to it. It never runs off the track.
-pub fn driven(rails: &[Stretch], cars: u8, engines: u8, run: Run, speed: f32, dt: f32) -> Run {
+pub fn driven(rails: &Track, cars: u8, engines: u8, run: Run, speed: f32, dt: f32) -> Run {
     let faster = run.speed * speed >= 0.0 && speed.abs() > run.speed.abs();
     let rate = if faster {
         ENGINE_FORCE * f32::from(engines) / (f32::from(cars) * CAR_MASS)
@@ -125,7 +125,7 @@ pub fn driven(rails: &[Stretch], cars: u8, engines: u8, run: Run, speed: f32, dt
 }
 
 /// A train of `cars` cars from `middle` at `speed` for `dt` seconds: stopped where the track ends.
-fn rolled(rails: &[Stretch], cars: u8, middle: RailPlace, speed: f32, dt: f32) -> Run {
+fn rolled(rails: &Track, cars: u8, middle: RailPlace, speed: f32, dt: f32) -> Run {
     match rail::rolled(rails, middle, cars, speed * dt) {
         Some(middle) => Run { middle, speed },
         None => Run { middle, speed: 0.0 },

@@ -16,7 +16,8 @@ use crate::player;
 use crate::pose::Pose;
 use crate::relief::{Patch, Relief};
 use crate::terrain::{Hole, Terrain};
-use crate::train::rail::{self, RailPlace};
+use crate::train::Switch;
+use crate::train::rail::{self, RailPlace, Track};
 use avian3d::prelude::Collider;
 use bevy::ecs::resource::Resource;
 use bevy::math::{Quat, Vec2, Vec3, Vec3Swizzles};
@@ -299,7 +300,7 @@ pub struct Arena {
     /// The panes of glass, which break (see [`crate::glass`]).
     panes: Vec<crate::glass::Pane>,
     /// The paths trains follow.
-    rails: Vec<city::tunnel::Stretch>,
+    rails: Track,
     portals: Vec<city::tunnel::Portal>,
     /// The trains the map stands on its rails: each one's middle on the track, and its cars.
     trains: Vec<(RailPlace, u8)>,
@@ -325,7 +326,7 @@ impl core::fmt::Debug for Arena {
 impl Arena {
     pub fn new(map: &Map) -> Self {
         let city::Frame {
-            solids,
+            mut solids,
             clips,
             perches,
             doors,
@@ -351,8 +352,9 @@ impl Arena {
                 }
             })
             .collect();
+        let rails = Track::new(rails);
+        solids.extend(rails.switches().iter().map(Switch::solid));
         let obstacles: Vec<Obstacle> = solids.iter().chain(&clips).map(|&s| s.into()).collect();
-        let rails = rail::end_to_end(rails);
         // A train far from any rail stands nowhere (the editor says so).
         let trains = trains
             .iter()
@@ -403,8 +405,9 @@ impl Arena {
         }
     }
 
-    /// The paths trains follow, in the order of the map (see [`city::tunnel`]).
-    pub fn rails(&self) -> &[city::tunnel::Stretch] {
+    /// The paths trains follow, in the order of the map (see [`city::tunnel`]), every switch
+    /// straight on.
+    pub fn rails(&self) -> &Track {
         &self.rails
     }
 

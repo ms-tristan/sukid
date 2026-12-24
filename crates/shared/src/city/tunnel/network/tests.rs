@@ -234,6 +234,12 @@ fn its_map_is_a_map_of_its_modules() {
     let arena = Arena::new(&map);
     let rails: usize = network.modules.iter().map(|m| m.rails().len()).sum();
     assert_eq!(arena.rails().len(), rails);
+    // One switch a junction, wherever its rails were turned round.
+    let junctions = (network.modules.iter())
+        .filter(|m| m.kind.course().exits().len() == 2)
+        .count();
+    assert!(junctions > 0);
+    assert_eq!(arena.rails().switches().len(), junctions);
     assert!(network.reach.cmplt(map.half_extent).all());
     // Under a snowfield, which only the stations' stairs come up through.
     let terrain = map.terrain.as_ref().expect("a surface");

@@ -2,7 +2,8 @@
 //! they aim at. What using items does is in [`crate::combat`].
 //!
 //! Picking up is also how players use what they aim at: a door nearer than any prop opens or
-//! closes instead (see [`crate::doors`]), and an engine on a car's mount moves its lever a notch.
+//! closes instead (see [`crate::doors`]), a junction's lever sets its switch the other way, and an
+//! engine on a car's mount moves its lever a notch.
 //!
 //! None of it is predicted by clients, as it depends on props, which only the server simulates.
 //! A gun keeps the rounds left in it when it's put back in the world ([`Loaded`]).
@@ -13,7 +14,7 @@ use crate::players::{JustPressed, Motion, PlayerActionSystems};
 use crate::props::PropSpawn;
 use crate::ragdolls::Bodies;
 use crate::saves::{Kept, is_carried_away};
-use crate::trains::{DoorTargets, use_car_doors};
+use crate::trains::{DoorTargets, Switches, use_car_doors};
 use bevy::math::ops;
 use bevy::prelude::*;
 use core::f32::consts::TAU;
@@ -79,6 +80,7 @@ fn pick_up_items(
     arena: Res<Arena>,
     mut doors: Query<(Entity, &Door, &DoorSwing, &mut Opening, &mut DoorKnocks)>,
     mut cars: Query<(Entity, &CarPlace, &CarDoors, &mut DoorTargets)>,
+    mut switches: Switches,
     mut heals: MessageWriter<Heal>,
     mut commands: Commands,
 ) {
@@ -109,6 +111,11 @@ fn pick_up_items(
             .into_iter()
             .chain(prop_distance)
             .reduce(f32::min);
+        let near = cars.iter().map(|(_, place, doors, _)| (place, doors));
+        if let Some(switch) = train::used_switch(&arena, near, eye, direction, nearer) {
+            switches.throw(switch);
+            continue;
+        }
         let door = doors::used(
             &arena,
             doors.iter().filter_map(|(entity, door, swing, ..)| {

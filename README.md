@@ -90,7 +90,8 @@ cats and zombies live in the city.
   through the tunnels, braking, and couples to the others' into one block, which players walk
   through from car to car. Players pull a train by hand along the track, its front leading
   through the bends, and it stops at the middle of a platform; an engine, found in stations'
-  technical rooms, dragged onto a car's mount drives it by itself as its lever says, and the
+  technical rooms, dragged onto a car's mount drives it by itself as its lever says. At a junction,
+  they set the switch by a lever beside the track, whose rails slide over; and the
   armchairs, lamps and gnomes of Kedrovy's flats decorate it. Who rides it, inside or on its roof, walks,
   runs, jumps and crouches there as on the ground; who steps off a moving train keeps its speed,
   and a tunnel's mouth smashes who rides its roof. See [Trains](#trains).
@@ -188,7 +189,7 @@ button.
 | Reload the gun in hand | <kbd>R</kbd> |
 | Drag a prop, with empty hands | Hold left click |
 | Pet a cat, with empty hands | Left click it |
-| Pick up the item aimed at, or open or close the door aimed at / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
+| Pick up the item aimed at, or open or close the door, or pull the lever aimed at / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
 | Revive a downed teammate | Hold <kbd>E</kbd> on its body |
 | Select a hotbar slot | <kbd>1</kbd> to <kbd>5</kbd>, or the wheel |
 | Chat: open the line, send it / close it | <kbd>T</kbd>, then <kbd>Enter</kbd> / <kbd>Esc</kbd> |
@@ -627,11 +628,25 @@ gets a car going slowly and a train of four hardly at all, and a train never goe
 1.5 m/s by hand. One player holds a car at a time; a passenger can't pull its own train. Left
 alone it rolls on and slows down, unless it rolls within 3 m of a station's platform middle
 (`Arena::stops`): then it eases onto it and stops there. It never runs off the track: its leading
-coupler stops where the rail ends. At a junction it goes on along the first stretch listed; choosing is for later. A car's
+coupler stops where the rail ends. At a junction it goes the way the switch is set (see below). A car's
 kinematic body moves by its velocity, so a crate on its floor rides along. Coupled trains run as
 one block (`trains::Block`, its trains front first, each car keeping its name): pulled by a hand
 on any of its cars, as heavy as all of them, every car following the bends on its own. A train
 pulled into another stops at its coupler (`trains::bumps`); only an arriving one couples.
+
+**Junctions.** Players choose their way by hand: they stop before a junction, step off and pull the
+lever of its switch, with the pick-up press, on a stand by the wall a meter before the track
+parts. It clunks over, and the switch's two blades (the first 5 m of the rails between those of the
+other way, which the client draws apart from the track: `game/switches.rs`) slide across and
+strike home, against one way's rail and clear of the other's. It is set straight on when the
+server starts. A switch (`train/switch.rs`) is found in the rails wherever a
+stretch goes on into two, so a map needs nothing more; `rail::Track` is the rails and where each goes
+on. The arena's has every switch straight on; the server's own (`trains::Line`) is as players set
+it, which clients only see (`Points`, one component for all). A switch doesn't move under a train,
+whose bogies would part, nor while a newcomer's train arrives, which finds the switches on its way
+set for it (`trains::set_the_way`); a train coming back out of a way its switch isn't set to pushes
+it over. A train only stops at another by its coupler: one left
+standing where the ways part is brushed by those that pass on the other.
 
 **Engines.** An engine (`PropKind::Engine`, 100 kg) is a prop: one lies in every
 technical room of the stations (see [Stations](#stations)), until missions bring them back, and
@@ -1077,7 +1092,8 @@ crates/
 │   ├── vehicles.rs   kinds of vehicles (size, mass, what they take), wrecks
 │   ├── train/        the trains' cars: their frames, their layout (`trains/car.ron`), their doors,
 │   │                 how they collide and stop shots; `rail.rs` where a car stands on the track,
-│   │                 `motion.rs` how a train moves along it, pulled by hand
+│   │                 `motion.rs` how a train moves along it, pulled by hand, `switch.rs` the
+│   │                 junctions' switches, set by hand
 │   ├── terrain.rs    the relief: a grid of heights (centimeters) and what each cell is painted with
 │   ├── relief.rs     the whole ground: the terrain and the towns' finer terrains laid over it
 │   ├── pose.rs       how a thing of the map stands (position, yaw, pitch, roll, scale) and
@@ -1126,7 +1142,8 @@ crates/
 │   ├── sky.rs        the clock and the weather, told to clients when they join and now and then
 │   ├── doors.rs      hangs the map's doors, swings them, never through a body it can't push aside
 │   ├── trains.rs     puts the map's trains' cars on the rails, moves them as players pull them,
-│   │                 opens their doors for who uses them, slides them, never shut on a body
+│   │                 opens their doors for who uses them, slides them, never shut on a body, sets
+│   │                 the junctions' switches
 │   ├── saves.rs      players' trains and what they carry, saved to files and given back
 │   ├── glass.rs      the broken panes, and which panes a shot or a blast breaks
 │   ├── paint.rs      the splats of spray cans, in the frame of what they land on, paint in the eyes

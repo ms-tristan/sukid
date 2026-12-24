@@ -98,7 +98,7 @@ fn update(
     let hands = player.single().map(Hands::of).unwrap_or_default();
     let color = match *target {
         Target::Nothing => palette::TEXT,
-        Target::Prop(_) | Target::Creature(_) => palette::FOCUS_RING,
+        Target::Prop(_) | Target::Creature(_) | Target::Switch(_) => palette::FOCUS_RING,
         Target::Grabbing => palette::ACCENT_HOVERED,
     };
     crosshair.set_if_neq(BackgroundColor(color));
@@ -194,6 +194,15 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
             } else {
                 label.to_owned()
             };
+        }
+        Target::Switch(way) => {
+            let way = match way {
+                0 => "straight on",
+                1.. => "right",
+                _ => "left",
+            };
+            let pull = settings.bindings.label(Action::PickUp, device);
+            return format!("Track set {way}\n[{pull}] Switch");
         }
         Target::Nothing | Target::Grabbing => return String::new(),
     };
@@ -312,6 +321,10 @@ mod tests {
         assert_eq!(
             describe(cat, Hands::default(), &Settings::default(), None),
             "Cat"
+        );
+        assert_eq!(
+            describe(Target::Switch(-1), empty, &Settings::default(), None),
+            "Track set left\n[E] Switch"
         );
         let nothing = describe(
             Target::Nothing,

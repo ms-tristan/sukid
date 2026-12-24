@@ -171,7 +171,9 @@ block (`trains::arrival`); coupled trains run as one `Block`, their cars keeping
 coupled there, so nobody walks out of a train's ends; a player crossing a gangway rides the next
 car at once (`player::move_players`). An engine is a prop (`PropKind::Engine`, one in every
 technical room of the stations): set on a car's mount, the server holds it there (`trains::seat_engines`) and
-it drives the block as its `Lever` says (`motion::driven`); grabbed, it comes off.
+it drives the block as its `Lever` says (`motion::driven`); grabbed, it comes off. At a junction, the
+way on is its switch's (`train/switch.rs`), set by a lever by the track: the server moves trains
+on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are all straight on.
 - **Saves outlive the code** (`server/saves.rs`): what lies in a player's own car, its paint and what
   the player carries aboard, by player name. `Save` holds `PropKind`, `ItemKind`, `AmmoKind` and
   `Paint` by name: renaming or removing one, or a field, needs a new version in `Versioned`; its test's V1 file never changes. New state of

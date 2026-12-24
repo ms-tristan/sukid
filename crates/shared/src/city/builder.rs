@@ -191,6 +191,8 @@ pub struct CityBuilder<'a> {
     pub stops: Vec<Vec3>,
     /// Where the ground is open, which the terrain is drawn without (see [`super::openings`]).
     pub(super) holes: Vec<Hole>,
+    /// Every path trains follow of the map being built, for each to know where it parts from another.
+    pub(super) laid: Vec<Stretch>,
 }
 
 impl<'a> CityBuilder<'a> {
@@ -217,6 +219,7 @@ impl<'a> CityBuilder<'a> {
             trains: Vec::new(),
             stops: Vec::new(),
             holes: Vec::new(),
+            laid: Vec::new(),
         }
     }
 
