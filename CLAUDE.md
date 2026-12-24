@@ -136,6 +136,10 @@ README).
   its snowfield (`network::SURFACE` up, as high as the stairs rise); it lies under a map listed in
   `tests/stations.rs` (which walks it and checks the ground over it, a grown network's too), and
   adding one follows "Stations" in the README.
+- **Stations are dressed from the seed** (`city/tunnel/dressing.rs`): rooms, bins and what hangs on
+  the walls are parts built after the map's elements on both sides, so nothing there may depend on
+  anything but the map. Props in them are `dressing::finds`, few and where they make sense, spawned
+  by the server. A change to it changes the city: bump `PROTOCOL_REVISION`.
 - **Networks grow from a seed** (`city/tunnel/network`), deterministically on every machine: no
   `rand`, no `HashMap` iteration, no `std` trigonometry in a decision (headings are eighths of a
   turn through an exact table, arcs `libm`, positions snapped to millimetres). A module joins only
@@ -165,8 +169,8 @@ down from `u16::MAX`, the map's up from 0. A newcomer's train arrives to couple 
 block (`trains::arrival`); coupled trains run as one `Block`, their cars keeping their names
 (passengers know them by them). A car's end doors (`CarDoors::ends`) are open only onto a car
 coupled there, so nobody walks out of a train's ends; a player crossing a gangway rides the next
-car at once (`player::move_players`). An engine is a prop (`PropKind::Engine`, one on every
-station's platform): set on a car's mount, the server holds it there (`trains::seat_engines`) and
+car at once (`player::move_players`). An engine is a prop (`PropKind::Engine`, one in every
+technical room of the stations): set on a car's mount, the server holds it there (`trains::seat_engines`) and
 it drives the block as its `Lever` says (`motion::driven`); grabbed, it comes off.
 - **Saves outlive the code** (`server/saves.rs`): what lies in a player's own car, its paint and what
   the player carries aboard, by player name. `Save` holds `PropKind`, `ItemKind`, `AmmoKind` and

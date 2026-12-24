@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
 use crate::arena::Arena;
-use crate::city::tunnel::{PLATFORM_EDGE, PLATFORM_HEIGHT, Stretch, car, right_of};
+use crate::city::tunnel::car;
 use crate::obstacles::Obstacle;
 use crate::player;
 
@@ -399,25 +399,6 @@ pub fn on_engine_mount(place: &CarPlace, point: Vec3) -> bool {
             let low = mount.center - mount.size * Vec3::new(0.5, 0.0, 0.5);
             local.cmpge(low).all() && local.cmple(low + mount.size).all()
         })
-}
-
-/// Where a prop of `kind` waits on the platform of the station whose middle is `stop`, `along`
-/// meters from it along the track: on the platform, beside the track (on its right, where a
-/// station has its platform), in its middle, clear of who steps into a train and of what stands by
-/// its back wall, turned along it. With its turn.
-pub fn on_platform(
-    rails: &[Stretch],
-    stop: rail::RailPlace,
-    along: f32,
-    kind: crate::props::PropKind,
-) -> Option<(Vec3, Quat)> {
-    let place = rail::reached(rails, stop, along)?;
-    let yaw = rails.get(place.stretch)?.yaw_at(place.along);
-    let height = kind.definition().shape.size().y;
-    let at = rail::point(rails, place)
-        + right_of(yaw) * (PLATFORM_EDGE + 2.4)
-        + Vec3::Y * (PLATFORM_HEIGHT + height / 2.0);
-    Some((at, Quat::from_rotation_y(yaw)))
 }
 
 /// The collider of a whole car, its leaves as open as `doors` says, in its own frame: what the

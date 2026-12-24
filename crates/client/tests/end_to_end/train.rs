@@ -4,8 +4,8 @@
 //! over a bad network, never corrected, opens its doors on the move, and steps out once it stopped. Every player wakes in a
 //! train of its own, which leaves with it: a newcomer's arrives through the tunnels and couples to
 //! the others', and it walks into theirs through the gangway. An engine set on a car's mount
-//! drives its train as its lever says, and comes off in the hands of who grabs it; decorations wait
-//! beside it on the platform. Dragged by an end, it turns and comes in through a doorway. A train
+//! drives its train as its lever says, and comes off in the hands of who grabs it; it waits in the
+//! station's technical room, behind a door. Dragged by an end, it turns and comes in through a doorway. A train
 //! runs with its doors open; who steps off it keeps its speed, who rides its roof rides it, until a
 //! tunnel's mouth smashes it.
 
@@ -15,7 +15,7 @@ use lightyear::prediction::prelude::PredictionMetrics;
 use lightyear::prelude::{LinkConditionerConfig, PeerId};
 use sukid_shared::city::tunnel::{ModuleKind, PLATFORM_HEIGHT};
 use sukid_shared::city::{Element, Module, ParkedTrain};
-use sukid_shared::decorations::DecorationKind;
+use sukid_shared::doors::{Door, DoorSwing, Doorway};
 use sukid_shared::map::{Map, Placement};
 use sukid_shared::player::MAX_HEALTH;
 use sukid_shared::player::RADIUS;
@@ -621,7 +621,9 @@ fn engine(harness: &mut Harness, client: Option<usize>) -> Option<(Entity, Vec3,
 
 #[test]
 fn an_engine_set_on_its_mount_drives_the_train_as_its_lever_says() {
-    use avian3d::prelude::{AngularVelocity, LinearVelocity, Position as BodyPosition};
+    use avian3d::prelude::{
+        AngularVelocity, LinearVelocity, Position as BodyPosition, Rotation as BodyRotation,
+    };
     let mut harness = Harness::with_map(long_line());
     let (a, peer_a) = harness.join();
     harness.run_until("A to wake in its car and see the station's engine", |h| {
@@ -631,24 +633,51 @@ fn an_engine_set_on_its_mount_drives_the_train_as_its_lever_says() {
     let car = frame(&mut harness, None, peer_a).unwrap().car.unwrap();
     let place = place_of(&mut harness, None, car).unwrap();
 
-    // The engine waits on the station's platform, and a decoration of every kind beside it: A sees
-    // them there.
+    // The engine waits in the station's technical room (see `dressing`), behind its door: A opens
+    // it from the platform, and sees it there.
     let (entity, waiting, _) = engine(&mut harness, None).unwrap();
     let height = PropKind::Engine.definition().shape.size().y;
+    let (index, doorway) = harness
+        .arena()
+        .doors()
+        .iter()
+        .copied()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| {
+            let far = |door: &Doorway| door.hinge.distance(waiting);
+            far(a).total_cmp(&far(b))
+        })
+        .expect("a room on the platform");
+    let (leaf, _) = doorway.leaf(0.0);
     assert!(
-        (waiting.y - PLATFORM_HEIGHT - height / 2.0).abs() < 0.05,
+        waiting.z > leaf.z && waiting.distance(leaf) < 3.0,
         "{waiting}"
     );
-    for kind in DecorationKind::ALL.map(PropKind::Decoration) {
-        let [(_, at)] = harness.props(None, kind)[..] else {
-            panic!("{kind:?}: one on the platform");
-        };
-        assert!(at.distance(waiting) < 20.0, "{kind:?} at {at}");
-        harness.run_until("A to see the decorations", |h| {
-            h.prop_near(Some(a), kind, at)
-                .is_some_and(|(_, seen)| seen.distance(at) < 0.05)
-        });
-    }
+    let home = frame(&mut harness, None, peer_a).unwrap();
+    harness.teleport(
+        a,
+        peer_a,
+        (leaf - Vec3::Z * 1.4).with_y(PLATFORM_HEIGHT + 0.1),
+    );
+    harness.run_for(Duration::from_millis(300));
+    let input = harness.aiming_at(a, peer_a, leaf);
+    harness.press(a, input, Actions::PICK_UP);
+    harness.run_until("A to see the door open, and the engine behind it", |h| {
+        let world = h.world_mut(Some(a));
+        let mut doors = world.query::<(&Door, &DoorSwing)>();
+        let open = doors
+            .iter(world)
+            .any(|(door, swing)| usize::from(door.0) == index && swing.0.abs() > 1.0);
+        open && engine(h, Some(a)).is_some_and(|(_, at, _)| at.distance(waiting) < 0.1)
+    });
+    harness.send(a, PlayerInput::default());
+    let (player, _) = harness.server_player(peer_a).unwrap();
+    let back = Position(place.to_world(home.feet));
+    let world = harness.server.world_mut();
+    world.entity_mut(player).insert((back, home));
+    harness.run_until("A to be back in its car", |h| {
+        frame(h, Some(a), peer_a).is_some_and(|frame| frame.car == Some(car))
+    });
 
     // Brought into A's car, it lies in the aisle beside the mount. A walks to it, grabs it by the
     // middle of the side facing the mount (by its top, it would tip over) and drags it onto the
@@ -658,6 +687,7 @@ fn an_engine_set_on_its_mount_drives_the_train_as_its_lever_says() {
     let side = Vec3::Z * (PropKind::Engine.definition().shape.size().z / 2.0 - 0.01);
     harness.server.world_mut().entity_mut(entity).insert((
         BodyPosition(place.to_world(aisle)),
+        BodyRotation(place.rotation()),
         LinearVelocity::ZERO,
         AngularVelocity::ZERO,
     ));
@@ -742,7 +772,9 @@ fn an_engine_set_on_its_mount_drives_the_train_as_its_lever_says() {
 
 #[test]
 fn an_engine_dragged_by_its_end_turns_through_a_doorway() {
-    use avian3d::prelude::{AngularVelocity, LinearVelocity, Position as BodyPosition};
+    use avian3d::prelude::{
+        AngularVelocity, LinearVelocity, Position as BodyPosition, Rotation as BodyRotation,
+    };
     let mut harness = Harness::with_map(line());
     let (a, peer_a) = harness.join();
     harness.run_until("A to see the train and the station's engine", |h| {
@@ -778,6 +810,7 @@ fn an_engine_dragged_by_its_end_turns_through_a_doorway() {
     let before = place.to_world(Vec3::new(door.at.x, 0.0, door.at.z + 1.1));
     harness.server.world_mut().entity_mut(entity).insert((
         BodyPosition(before.with_y(waiting.y)),
+        BodyRotation(place.rotation()),
         LinearVelocity::ZERO,
         AngularVelocity::ZERO,
     ));

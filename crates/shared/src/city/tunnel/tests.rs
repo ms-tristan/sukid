@@ -505,17 +505,17 @@ fn the_stairs_of_a_station_lead_from_the_track_onto_the_platform_and_back() {
             "{kind:?}: stopped at {up} on the way up"
         );
         // Along the platform, away from the back wall and what lies by it (walking 6 m/s).
-        let along = walk(&arena, up, &[(Vec2::new(0.5, -1.0), 0.4), (Vec2::X, 6.0)]);
+        let along = walk(&arena, up, &[(Vec2::new(0.5, -1.0), 0.65), (Vec2::X, 6.0)]);
         assert!(
             (along.y - PLATFORM_HEIGHT).abs() < 0.05 && along.x > 45.0,
             "{kind:?}: stopped at {along} along the platform"
         );
         // Down the far flight, back onto the track bed.
-        // Past the rubble by the wall, then towards the flight.
+        // Past the rubble and the rooms by the wall, then behind them to the flight.
         let down = walk(
             &arena,
             along,
-            &[(Vec2::X, 2.0), (Vec2::new(1.0, 0.25), 2.5)],
+            &[(Vec2::X, 3.0), (Vec2::Y, 0.7), (Vec2::X, 1.5)],
         );
         assert!(
             down.y.abs() < 0.05 && down.x > 72.0,

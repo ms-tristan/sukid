@@ -16,6 +16,7 @@
 
 mod bore;
 mod catalog;
+pub mod dressing;
 mod stretch;
 mod track;
 

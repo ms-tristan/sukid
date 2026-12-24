@@ -540,52 +540,6 @@ fn an_engine_set_on_its_mount_sits_there_clear_of_the_lane() {
 }
 
 #[test]
-fn engines_and_decorations_wait_on_each_stations_platform() {
-    for station in [ModuleKind::StationSide, ModuleKind::StationAbandoned] {
-        let mut map = Map::empty(Vec2::new(100.0, 40.0));
-        map.elements.push(Element::Module(Module {
-            kind: station,
-            at: Vec2::ZERO,
-            height: 0.0,
-            yaw: 0.0,
-        }));
-        let arena = Arena::new(&map);
-        let [stop] = arena.stops() else {
-            panic!("one station, one stop");
-        };
-        // On the platform, clear of what lies on it: its top under every corner, nothing higher.
-        let waiting = crate::decorations::DecorationKind::ALL
-            .map(crate::props::PropKind::Decoration)
-            .into_iter()
-            .chain([crate::props::PropKind::Engine]);
-        for kind in waiting {
-            for along in [0.0, 4.0, 16.0] {
-                let (at, _) = on_platform(arena.rails(), *stop, along, kind).unwrap();
-                let half = kind.definition().shape.size() / 2.0;
-                assert!(at.z > PLATFORM_EDGE, "{at}");
-                for corner in [
-                    Vec3::ZERO,
-                    half,
-                    half * Vec3::new(-1.0, 1.0, 1.0),
-                    -half,
-                    half * Vec3::new(1.0, 1.0, -1.0),
-                ] {
-                    let foot = (at + corner).with_y(at.y);
-                    let below = arena
-                        .surface_below(foot)
-                        .unwrap_or_else(|| panic!("{station:?}: {kind:?} in a wall at {foot}"));
-                    assert!(
-                        (below - PLATFORM_HEIGHT).abs() < 0.05
-                            && (at.y - half.y - below).abs() < 0.05,
-                        "{station:?}: {kind:?} at {at}, {below} under {foot}"
-                    );
-                }
-            }
-        }
-    }
-}
-
-#[test]
 fn a_train_stops_short_of_the_end_of_the_track() {
     let rails = straight_then_bend(Vec3::ZERO, 100.0);
     let start = motion::Run {
