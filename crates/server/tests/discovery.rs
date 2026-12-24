@@ -26,6 +26,7 @@ fn server_answers_probes() {
             map: Map::empty(Vec2::splat(10.0)),
             assets: Vec::new(),
             day_seconds: sukid_shared::sky::DEFAULT_DAY_SECONDS,
+            saves: None,
         },
     });
     server.finish();

@@ -8,6 +8,7 @@ use lightyear::netcode::generate_key;
 use lightyear::prelude::client::input::InputSystems;
 use lightyear::prelude::input::native::{ActionState, InputMarker};
 use lightyear::prelude::*;
+use std::path::PathBuf;
 use std::time::Instant;
 use sukid_client::ClientNetworkPlugin;
 use sukid_client::connection::{ConnectionStatus, JoinServer, ServerAddress};
@@ -91,6 +92,11 @@ impl Harness {
         Self::with(None, Population::none(), MapPack::of(map))
     }
 
+    /// As [`Self::with_map`], its players saved in the folder `saves`.
+    pub(crate) fn with_saves(map: Map, saves: PathBuf) -> Self {
+        Self::saving(None, Population::none(), MapPack::of(map), Some(saves))
+    }
+
     /// A server running a map that brings assets.
     pub(crate) fn with_pack(pack: MapPack) -> Self {
         Self::with(None, Population::none(), pack)
@@ -102,6 +108,15 @@ impl Harness {
     }
 
     fn with(discovery: Option<std::net::SocketAddr>, npcs: Population, pack: MapPack) -> Self {
+        Self::saving(discovery, npcs, pack, None)
+    }
+
+    fn saving(
+        discovery: Option<std::net::SocketAddr>,
+        npcs: Population,
+        pack: MapPack,
+        saves: Option<PathBuf>,
+    ) -> Self {
         let mut server = App::new();
         server.add_plugins((MinimalPlugins, StatesPlugin));
         server.add_plugins(ServerPlugin {
@@ -115,6 +130,7 @@ impl Harness {
                 map: pack.map,
                 assets: pack.assets,
                 day_seconds: sukid_shared::sky::DEFAULT_DAY_SECONDS,
+                saves,
             },
         });
         server.finish();

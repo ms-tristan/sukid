@@ -21,6 +21,7 @@
 
 use crate::grabs::{Holders, SLIP_DISTANCE, held_by};
 use crate::players::Motion;
+use crate::saves::Saves;
 use avian3d::prelude::{
     AngularVelocity, Collider, LinearVelocity, Position as BodyPosition, RigidBody,
     Rotation as BodyRotation,
@@ -30,6 +31,7 @@ use lightyear::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::{Stretch, car};
 use sukid_shared::life::Life;
+use sukid_shared::names::PlayerName;
 use sukid_shared::obstacles;
 use sukid_shared::player::PlayerMovementSystems;
 use sukid_shared::player::STRENGTH;
@@ -163,14 +165,14 @@ fn park_trains(
 }
 
 /// `train` running as `run` says, its doors shut, a block of its own (arriving as `arriving`
-/// says): one entity for it, and one per car.
+/// says): one entity for it, and one per car, returned front first.
 fn spawn_train(
     commands: &mut Commands,
     arena: &Arena,
     train: Train,
     run: Run,
     arriving: Option<f32>,
-) {
+) -> Vec<Entity> {
     commands.spawn((
         Name::new("Train"),
         Block {
@@ -180,24 +182,29 @@ fn spawn_train(
         },
     ));
     let places = rail::train_places(arena.rails(), run.middle, train.cars);
-    for (index, place) in (0..train.cars).zip(places) {
-        commands.spawn((
-            Name::new("Car"),
-            Car {
-                train: train.id,
-                index,
-            },
-            place,
-            CarDoors::default(),
-            DoorTargets::default(),
-            Replicate::to_clients(NetworkTarget::All),
-            InterpolationTarget::to_clients(NetworkTarget::All),
-            RigidBody::Kinematic,
-            train::body(CarDoors::default()),
-            BodyPosition(place.position),
-            BodyRotation(place.rotation()),
-        ));
-    }
+    (0..train.cars)
+        .zip(places)
+        .map(|(index, place)| {
+            commands
+                .spawn((
+                    Name::new("Car"),
+                    Car {
+                        train: train.id,
+                        index,
+                    },
+                    place,
+                    CarDoors::default(),
+                    DoorTargets::default(),
+                    Replicate::to_clients(NetworkTarget::All),
+                    InterpolationTarget::to_clients(NetworkTarget::All),
+                    RigidBody::Kinematic,
+                    train::body(CarDoors::default()),
+                    BodyPosition(place.position),
+                    BodyRotation(place.rotation()),
+                ))
+                .id()
+        })
+        .collect()
 }
 
 /// The car of a player's own train where it wakes, and comes back after a death.
@@ -337,15 +344,16 @@ fn in_car(place: &CarPlace, point: Vec3) -> bool {
     local.cmpge(layout().min).all() && local.cmple(layout().max).all()
 }
 
-/// Every player who just joined wakes in a train of its own: one bare car, the player standing in
-/// it, arriving through the tunnels to couple to the trains of the players already there, or
-/// somewhere free on the track if there are none, or no room. Without track, or room left on it,
-/// it stays where it spawned.
+/// Every player who just joined wakes in a train of its own: one car, bare or as it left it (see
+/// [`crate::saves`]), the player standing in it, arriving through the tunnels to couple to the
+/// trains of the players already there, or somewhere free on the track if there are none, or no
+/// room. Without track, or room left on it, it stays where it spawned.
 fn wake_in_trains(
     arena: Res<Arena>,
+    saves: Option<Res<Saves>>,
     mut players: Query<(
         Entity,
-        Ref<PlayerId>,
+        (Ref<PlayerId>, &PlayerName),
         &mut Position,
         &mut FramePosition,
         &mut Motion,
@@ -370,7 +378,7 @@ fn wake_in_trains(
     }));
     // One arrives at a time: the next would meet it on the way.
     let mut arrived = false;
-    for (player, id, mut position, mut frame, mut motion, mut momentum, mut traversal) in
+    for (player, (id, name), mut position, mut frame, mut motion, mut momentum, mut traversal) in
         &mut players
     {
         // Those who just joined; everyone when the map changed, which took their trains away.
@@ -392,6 +400,7 @@ fn wake_in_trains(
         arrived |= arrival.is_some();
         // Counted down from the top, apart from the map's (counted up), and never given twice
         // while a client may still know an old one by it.
+        let joined = id.is_added();
         let id = u16::MAX - *woken;
         *woken = woken.wrapping_add(1);
         let train = Train {
@@ -399,13 +408,20 @@ fn wake_in_trains(
             cars: 1,
             owner: Some(player),
         };
-        spawn_train(
+        let cars = spawn_train(
             &mut commands,
             &arena,
             train,
             run,
             arrival.map(|(_, left)| left),
         );
+        let place = CarPlace {
+            speed: run.speed,
+            ..rail::car_place(arena.rails(), run.middle)
+        };
+        if joined && let (Some(saves), Some(&car)) = (&saves, cars.first()) {
+            saves.give(&mut commands, (player, name), (car, place));
+        }
         clear.push((rail::point(arena.rails(), run.middle), half_length(1)));
         let car = Car {
             train: id,
@@ -416,7 +432,7 @@ fn wake_in_trains(
         *momentum = Momentum::default();
         // Asleep on its floor until the train stands (see `get_up`).
         *traversal = Traversal::Asleep;
-        position.0 = rail::car_place(arena.rails(), run.middle).to_world(feet);
+        position.0 = place.to_world(feet);
         *frame = FramePosition {
             car: Some(car),
             feet,

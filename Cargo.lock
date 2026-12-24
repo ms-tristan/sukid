@@ -8098,6 +8098,8 @@ dependencies = [
  "ctrlc",
  "lightyear",
  "rand 0.10.4",
+ "ron",
+ "serde",
  "sukid_shared",
  "thiserror 2.0.21",
 ]

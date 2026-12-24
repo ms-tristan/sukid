@@ -56,6 +56,10 @@ struct Cli {
     /// How long a day lasts, from one noon to the next, in minutes.
     #[arg(long, env = "SUKID_DAY_MINUTES", default_value_t = 20.0, value_parser = day_minutes)]
     day_minutes: f32,
+
+    /// The folder players' trains are saved in, a file per player name.
+    #[arg(long, env = "SUKID_SAVES", default_value = "saves")]
+    saves: PathBuf,
 }
 
 /// The towns laid over a network's stations (see `--seed`), built in: the server's image ships
@@ -123,6 +127,7 @@ fn main() -> AppExit {
                 map,
                 assets,
                 day_seconds: cli.day_minutes * 60.0,
+                saves: Some(cli.saves),
             },
         })
         .run()

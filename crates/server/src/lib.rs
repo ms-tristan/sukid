@@ -28,6 +28,7 @@ mod players;
 mod props;
 mod ragdolls;
 mod restock;
+mod saves;
 mod settings;
 mod sky;
 mod trains;
@@ -87,6 +88,7 @@ impl Plugin for ServerPlugin {
             emotes::plugin,
             voice::plugin,
             trains::plugin,
+            saves::plugin,
         ));
     }
 }

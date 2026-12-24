@@ -129,6 +129,8 @@ cats and zombies live in the city.
   See [Gamepad](#gamepad).
 - **Keyboard-friendly menus.** Main menu, pause menu and settings (gameplay, bindings, HUD, video,
   audio), all usable without a mouse, with the keyboard or a gamepad.
+- **Trains that wait for you.** The server saves each player's train, its engine, decorations and
+  paint, and gives it back when they return. See [Trains](#trains).
 - **Secure by default.** Encrypted, signed transport and server-issued connect tokens.
   See [Security](#security).
 
@@ -590,7 +592,7 @@ hiss open and slide shut. A braking arrival squeals and
 throws sparks under its wheels (a client sees it by how fast the car goes, faster than hands push
 one), and two cars coupling clank, throw sparks and shake the camera of whoever stands near (a
 client sees it by a car's front end door opening). A player who dies comes back in it, if it still stands, getting up from its floor;
-it goes when the player leaves, and whoever rides it is put back on the track, the trains coupled
+it goes when the player leaves (saved, see *Saves* below), and whoever rides it is put back on the track, the trains coupled
 on either side of it staying apart where they stand (`trains::split`); a player who comes
 back wakes somewhere else, as everyone does when the map changes. Without track, or room on it, a
 player appears at a spawn point, and comes back there.
@@ -630,6 +632,18 @@ brakes down to a walking pace. It needs no battery yet.
 armchair, a standing lamp, a potted plant, a teddy bear, a garden gnome. One of each waits on
 every station's platform beside its engine (`server::level`); players drag them into a car as any
 prop, where they ride its floor and everyone sees them. They give nothing in missions.
+
+**Saves.** The server saves each player's train (`server::saves`): the engine on its mount, the
+decorations and whatever else lies in its car, the paint on all of it and on the car, and what the
+player carries, if it is aboard a train. It is given back when a player of the same name joins, on
+any map with track. Saved every 10 s if something changed, when the player leaves and when the
+server stops; what is saved leaves the world with its player. Not saved: where the train stood (it
+arrives as a newcomer's does), its doors, and what a player on foot carries, which it drops as it
+leaves. A player whose name is taken gets a number after it, and that name's save. Each is a RON
+file named after the player in the `--saves` folder, with the one before beside it (`.bak`), used if
+the file is damaged; what can't be read is set aside (`.unreadable`), never written over. The format has versions (`saves::Versioned`): a new field needs
+none, but renaming or removing a kind of prop, item or paint does, or the saves holding one can't be
+read any more. There are no accounts yet: whoever joins under a name gets its train.
 
 **Riding.** A player in a car moves in the car's frame (`FramePosition`: the car it rides and its
 feet there, or no car and its feet in the world). The same `player::step` runs there
@@ -903,6 +917,7 @@ Things worth knowing:
 | `--npcs` | `SUKID_NPCS` | 18 pigeons, 6 cats, 4 zombies | Creatures of the city, changing the default: `kind=count` pairs, such as `zombie=0,cat=10` |
 | `--map` | `SUKID_MAP` | the town square | A map file (`.sukmap` pack, or RON: see `crates/shared/maps/`, such as `kedrovy.sukmap`): clients receive it when they join |
 | `--seed` | `SUKID_SEED` | none | Grow a network of metro tunnels from this seed at startup, Kedrovy over one of its stations, instead of loading a map (see [Tunnels](#tunnels)) |
+| `--saves` | `SUKID_SAVES` | `saves`, in the current folder | The folder players' trains are saved in, one server at a time (see [Trains](#trains)) |
 | — | `SUKID_PRIVATE_KEY` | random per process | 64 hex characters, shared with a token backend |
 
 The server needs **UDP and TCP on the same port**: TCP is only used to hand out connect tokens.
@@ -954,8 +969,11 @@ directory during development.
 Each push to `main` publishes a server image, and each release a versioned one:
 
 ```sh
-docker run -d --name sukid -p 7777:7777/udp -p 7777:7777/tcp ghcr.io/ms-tristan/sukid-server:latest
+docker run -d --name sukid -p 7777:7777/udp -p 7777:7777/tcp \
+  -v sukid-saves:/saves ghcr.io/ms-tristan/sukid-server:latest
 ```
+
+The `sukid-saves` volume keeps the players' trains when the container is replaced.
 
 Docker's bridge network doesn't forward LAN broadcasts: for the container to show up in clients'
 *Local network* list, run it with `--network host` (and no `-p`) instead.
@@ -1089,6 +1107,7 @@ crates/
 │   ├── doors.rs      hangs the map's doors, swings them, never through a body it can't push aside
 │   ├── trains.rs     puts the map's trains' cars on the rails, moves them as players pull them,
 │   │                 opens their doors for who uses them, slides them, never shut on a body
+│   ├── saves.rs      players' trains and what they carry, saved to files and given back
 │   ├── glass.rs      the broken panes, and which panes a shot or a blast breaks
 │   ├── paint.rs      the splats of spray cans, in the frame of what they land on, paint in the eyes
 │   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, blasts, drowning,
@@ -1329,6 +1348,8 @@ Before going to production:
   matchmaking) sharing `SUKID_PRIVATE_KEY` with the game servers. `TokenResponse::Denied` is the
   place to refuse banned or unauthenticated players; a backend writes the account's name in the
   token's user data (`PlayerName::to_user_data`).
+- Saves are found by the player's name alone: without accounts, anyone can join under a name and take
+  its train.
 - Add per-IP rate limiting in front of the token endpoint if it is exposed to the internet: the
   built-in limits don't stop an attack from many addresses, and the UDP port has no rate limit.
 - Inventories are replicated to every client, to show what players hold: a modified client can read
