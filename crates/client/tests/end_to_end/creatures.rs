@@ -102,10 +102,12 @@ fn creatures_are_petted_strike_die_and_leave_bodies() {
     // Far enough from A and the cat not to fly off.
     harness.place(pigeon, spot + Vec3::X * 6.0);
     harness.run_for(Duration::from_millis(500));
-    let pigeon_at = harness.server.world().get::<Position>(pigeon).unwrap().0;
-    let aim = harness.aiming_at(a, peer_a, pigeon_at + Vec3::Y * 0.12);
-    harness.press(a, aim, Actions::USE);
+    // It strolls: a shot may land where it was.
     harness.run_until("the pigeon to die", |h| {
+        if let Some(at) = h.server.world().get::<Position>(pigeon).map(|at| at.0) {
+            let aim = h.aiming_at(a, peer_a, at + Vec3::Y * 0.12);
+            h.press(a, aim, Actions::USE);
+        }
         h.creature::<Life>(None, NpcKind::Pigeon)
             .is_none_or(|life| !life.is_alive())
     });
