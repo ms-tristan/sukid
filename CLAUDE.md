@@ -178,6 +178,11 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   What it is dragged over must let it: a lip of a few centimetres stops a flat bottom, so what players
   walk down (the stations' stairs) starts a little under what leads to it. The end-to-end test hauls it
   down Kedrovy's.
+- **The horde finds a train that stays** (`server/npcs/horde.rs`): its waves are timed by `HordeClock` alone
+  (a test sets it, rather than wait), and players only know what `Horde` says, by lamps
+  (`render::LampPower`) and groans: never show them a timer. It walks from the tunnel to the platform by
+  the stairs it finds in the arena: a new station needs stairs from its track at both of its
+  platform's ends (a test walks them all).
 - **Saves outlive the code** (`server/saves.rs`): what lies in a player's own car, its paint and what
   the player carries aboard, by player name. `Save` holds `PropKind`, `ItemKind`, `AmmoKind` and
   `Paint` by name: renaming or removing one, or a field, needs a new version in `Versioned`; its test's V1 file never changes. New state of

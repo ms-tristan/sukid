@@ -169,6 +169,7 @@ impl Plugin for ProtocolPlugin {
         app.component::<crate::train::Lever>().replicate();
         // Which way the junctions' switches are set: one component for all of them.
         app.component::<crate::train::Points>().replicate();
+        app.component::<crate::horde::Horde>().replicate();
         // Which panes of glass are broken: one component for all of them, shown as it comes.
         app.component::<crate::glass::BrokenPanes>().replicate();
         // A vehicle that went off stays a wreck.

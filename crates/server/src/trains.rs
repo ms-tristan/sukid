@@ -73,6 +73,25 @@ impl Switches<'_, '_> {
     }
 }
 
+/// The players' train, for the horde that finds it.
+#[derive(SystemParam)]
+pub(crate) struct PlayersTrain<'w, 's> {
+    line: Res<'w, Line>,
+    blocks: Query<'w, 's, &'static Block>,
+}
+
+impl PlayersTrain<'_, '_> {
+    /// Its middle on the track, and how many cars it has, if there is one.
+    pub(crate) fn place(&self) -> Option<(RailPlace, u8)> {
+        let blocks: Vec<&Block> = self.blocks.iter().collect();
+        players_block(&blocks).map(|block| (block.run.middle, block.cars()))
+    }
+
+    pub(crate) fn rails(&self) -> &Track {
+        &self.line
+    }
+}
+
 /// Where the server slides a car's doors to, on each side: 0 shut, 1 open.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct DoorTargets([f32; 2]);

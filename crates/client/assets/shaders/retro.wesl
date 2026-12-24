@@ -156,11 +156,11 @@ fn vertex(v: Vertex) -> Varyings {
     if material.lighting == 0u {
         light = dynamic_light(position, normal) * vertex_color;
     } else if material.lighting == 1u {
-        // Underground, the time of day changes nothing.
+        // Underground, the time of day changes nothing, only the lamps' power.
         if underground {
-            light = vertex_color;
+            light = vertex_color * mix(1.0, world[6].w, lamp_share);
         } else {
-            light = vertex_color * mix(world[5].rgb, world[6].rgb, lamp_share);
+            light = vertex_color * mix(world[5].rgb, world[6].rgb * world[6].w, lamp_share);
         }
         light += failing_light(position, normal);
     }

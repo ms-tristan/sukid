@@ -23,6 +23,7 @@ mod glass;
 mod grips;
 mod held_items;
 mod hitmarker;
+mod horde;
 mod hotbar;
 mod hud;
 mod impact_sounds;
@@ -151,6 +152,7 @@ pub(crate) fn plugin(app: &mut App) {
         vehicles::plugin,
         trains::plugin,
         switches::plugin,
+        horde::plugin,
     ))
     .add_plugins((
         name_tags::plugin,

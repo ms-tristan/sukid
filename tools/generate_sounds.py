@@ -290,6 +290,12 @@ def main():
     # A zombie: a low, rough groan, and the snarl of its blow with the swish of its arm.
     write("zombie_groan.wav", reverb(resampled(recorded("zombie_groan"), 0.9), 0.15), peak=0.45)
     write("zombie_strike.wav", reverb(recorded("zombie_gargle"), 0.12), peak=0.45)
+    # The horde, far down a tunnel: many of them groaning at once, low and drawn out, their highs lost
+    # on the way.
+    groan = recorded("zombie_groan")
+    voices = [(0.55, 0.0), (0.7, 0.5), (0.48, 1.1), (0.62, 1.9), (0.8, 2.6), (0.52, 3.0)]
+    crowd = mix(*[resampled(groan, speed) for speed, _ in voices], offsets=[start for _, start in voices])
+    write("horde.wav", reverb(faded(lowpass(crowd, 0.6), 0.6, 1.5), 0.6, seconds=1.4, size=2, longer=0.08, dark=0.35), peak=0.6)
     # A blow landing on a body: a dull, wet thud, with a short squelch.
     write("hit_flesh.wav", reverb(faded(recorded("punch"), 0.0, 0.15), 0.08), peak=0.55)
     # The backgrounds and the places' sounds, looping seamlessly: a town at night, a winter night,

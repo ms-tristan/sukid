@@ -32,7 +32,7 @@ const MAX_CONCURRENT_SOUNDS: usize = 48;
 
 /// Sounds that are still around after this delay are despawned: when no audio device is
 /// available, Bevy never finishes playback. Every sound effect is shorter (a test checks it).
-const MAX_SOUND_DURATION: Duration = Duration::from_secs(8);
+const MAX_SOUND_DURATION: Duration = Duration::from_secs(12);
 
 /// Positions are scaled by this before panning: Bevy would also make sounds fainter beyond one
 /// (scaled) meter, which callers already do their own way. Up to 50 m, only the panning applies.
@@ -152,6 +152,8 @@ pub(crate) enum SoundEffect {
     Coupling,
     /// A car's wheels went over a joint of the rails.
     RailClack,
+    /// The horde stirs, down the tunnel.
+    Horde,
     /// A car's side doors started opening: a hiss of air.
     TrainDoorOpen,
     /// A car's side doors shut.
@@ -163,7 +165,7 @@ pub(crate) enum SoundEffect {
 }
 
 impl SoundEffect {
-    const ALL: [Self; 47] = [
+    const ALL: [Self; 48] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -207,6 +209,7 @@ impl SoundEffect {
         Self::Brakes,
         Self::Coupling,
         Self::RailClack,
+        Self::Horde,
         Self::TrainDoorOpen,
         Self::TrainDoorClose,
         Self::Spray,
@@ -259,6 +262,7 @@ impl SoundEffect {
             Self::Brakes => "sounds/train_brakes.wav",
             Self::Coupling => "sounds/train_coupling.wav",
             Self::RailClack => "sounds/rail_clack.wav",
+            Self::Horde => "sounds/horde.wav",
             Self::TrainDoorOpen => "sounds/train_door_open.wav",
             Self::TrainDoorClose => "sounds/train_door_close.wav",
             Self::Spray => "sounds/spray.wav",
@@ -318,6 +322,7 @@ impl SoundEffect {
             | Self::Brakes
             | Self::Coupling
             | Self::RailClack
+            | Self::Horde
             | Self::TrainDoorOpen
             | Self::TrainDoorClose => SoundCategory::Effects,
         }
