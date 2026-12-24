@@ -34,6 +34,7 @@ cargo run -p sukid_server -- --map crates/shared/maps/outpost.ron      # a stati
 cargo run -p sukid_client --example photo -- <map> <shots.ron> <dir>  # look at a map, no input
 cargo run -p sukid_shared --example break_apart -- <map> [kinds]      # fixtures into parts
 cargo run -p sukid_shared --example tunnel_modules [-- map]  # lays out the tunnel modules, maps/tunnels.ron
+cargo run -p sukid_shared --example tunnel_modules -- introduction  # rebuilds the introduction's level
 cargo run -p sukid_shared --example tunnel_network -- <seed> <dir>  # a network from a seed: SVG + map
 cargo run -p sukid_server -- --seed 3                        # grows a network, Kedrovy over a station
 blender -b --factory-startup --python tools/blender/fixtures/build.py [-- names]  # fixtures, train_car
@@ -191,6 +192,12 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   creatures hear through `Crowd::heard`, on their side of the ground. It gives a place, never a player: a zombie
   that goes and looks isn't a `hunter`. A new loud thing writes one. The Listener (`npcs/listener.rs`) knows of
   players only what they do aloud (`NpcDefinition::toughness` and `size` are its own).
+- **The introduction tells nothing in words** (`shared/src/introduction.rs`: its places, in its module's frame;
+  `server/introduction.rs`: its rules): no text, no prompt but a key, paint and light instead. Its level is built by
+  `examples/tunnel_modules/introduction.rs`, not in the editor: rebuild it after moving a place, and keep
+  `crates/shared/tests/introduction.rs` walking it, by what players can do alone. A map with an
+  `Introduction` module wakes its unsaved players there, trainless, until a first one leaves it: that is
+  why `maps/tunnels.ron` has none. Players' trains couple as they meet.
 - **Surprises are quiet without zombies** (`server/surprises.rs`): tests run with `Population::none()`, so
   whatever happens by itself in the streets is gated on zombies, as the horde is. The blackout is `Horde::dark`.
 - **Saves outlive the code** (`server/saves.rs`): what lies in a player's own car, its paint and what
@@ -365,7 +372,7 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   names gamepad buttons is written through `ui::GlyphText`.
 - `tools/blender/fixtures/`: builds the fixtures and the doors' leaves (see the rule above).
 - `crates/shared/examples/tunnel_modules.rs`: laid the tunnel modules out once (the editor is their
-  source since) and writes `maps/tunnels.ron`, which `crates/shared/tests/tunnels.rs` walks.
+  source since, but the introduction's, which it still builds) and writes `maps/tunnels.ron`, which `crates/shared/tests/tunnels.rs` walks.
 - `crates/shared/examples/kedrovy.rs`: laid Kedrovy out once, before it was broken apart and its
   river, swings and vehicles were added; the editor is its source since.
   `crates/shared/tests/kedrovy.rs` checks it as players meet it (spawns, props, doors' swings,
