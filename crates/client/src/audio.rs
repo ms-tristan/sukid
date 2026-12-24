@@ -50,7 +50,6 @@ pub(crate) const TRAIN_ROLLING: &str = "sounds/train_rolling.wav";
 pub(crate) const TRAIN_MOTOR: &str = "sounds/train_motor.wav";
 /// A prop dragged over the ground: a loop whose volume and pitch follow how fast it slides.
 pub(crate) const PROP_SCRAPE: &str = "sounds/prop_scrape.wav";
-const WIND: &str = "sounds/wind.wav";
 
 /// The file of a sound a place makes, how far it is heard (meters), and how loud it is close by.
 fn ambient_sound(sound: AmbientSound) -> (&'static str, f32, f32) {
@@ -441,26 +440,16 @@ enum Ambience {
     Underground,
 }
 
-/// The sound of the weather, which loops all game and is as loud as it rains or snows hard.
+/// The sound of the rain, which loops all game and is as loud as it rains hard. Snow falls in silence.
 #[derive(Component, Clone, Copy)]
-enum WeatherSound {
-    Rain,
-    Snow,
-}
+struct RainSound;
 
 fn start_ambience(assets: Res<AssetServer>, mut commands: Commands) {
     commands.spawn((
         Name::new("Rain"),
-        WeatherSound::Rain,
+        RainSound,
         DespawnOnExit(AppState::InGame),
         AudioPlayer::<AudioSource>(assets.load(RAIN)),
-        PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0)),
-    ));
-    commands.spawn((
-        Name::new("Wind"),
-        WeatherSound::Snow,
-        DespawnOnExit(AppState::InGame),
-        AudioPlayer::<AudioSource>(assets.load(WIND)),
         PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0)),
     ));
     for (ambience, name, file) in [
@@ -552,8 +541,8 @@ fn update_ambience_volume(
     clock: Res<SkyClock>,
     depth: Res<Depth>,
     mut sinks: Query<
-        (&mut AudioSink, Option<&WeatherSound>, Option<&Ambience>),
-        Or<(With<Ambience>, With<WeatherSound>)>,
+        (&mut AudioSink, Option<&RainSound>, Option<&Ambience>),
+        Or<(With<Ambience>, With<RainSound>)>,
     >,
 ) {
     let volume =
@@ -561,8 +550,7 @@ fn update_ambience_volume(
     let open = volume * (1.0 - depth.0);
     for (mut sink, weather, ambience) in &mut sinks {
         let volume = match (weather, ambience) {
-            (Some(WeatherSound::Rain), _) => open * clock.rain,
-            (Some(WeatherSound::Snow), _) => open * clock.snow,
+            (Some(RainSound), _) => open * clock.rain,
             (_, Some(Ambience::Underground)) => volume * depth.0,
             (_, Some(Ambience::Open(winter))) => {
                 open * if *winter {
@@ -697,14 +685,7 @@ mod tests {
         for path in paths.iter().chain(&tunnel).map(String::as_str).chain(
             AMBIENCES
                 .into_iter()
-                .chain([
-                    UNDERGROUND,
-                    RAIN,
-                    WIND,
-                    TRAIN_ROLLING,
-                    TRAIN_MOTOR,
-                    PROP_SCRAPE,
-                ])
+                .chain([UNDERGROUND, RAIN, TRAIN_ROLLING, TRAIN_MOTOR, PROP_SCRAPE])
                 .chain(places),
         ) {
             let path = assets.join(path);

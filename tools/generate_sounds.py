@@ -165,7 +165,7 @@ def tunnel_reverb(samples):
 def echoes_in_tunnels(name):
     """Whether a sound is of the world, so that it gets a tunnel variant: not the interface's,
     nor the backgrounds that loop."""
-    return not name.startswith(("ui_", "ambience", "ambient_")) and name not in ("rain.wav", "wind.wav")
+    return not name.startswith(("ui_", "ambience", "ambient_")) and name != "rain.wav"
 
 
 # The prediction filters of PS-ADPCM, in 64ths.
@@ -296,7 +296,7 @@ def main():
     # a metro tunnel; a transformer's hum, a boiler room, water dripping in a cellar (seconds
     # apart), a draught down a tunnel, a radio's noise, a fire, a river's rapids.
     write("ambience_city.wav", seamless(recorded("city_night"), len(recorded("city_night"))), peak=0.5)
-    write("ambience_winter.wav", winter(24.0), peak=0.55)
+    write("ambience_winter.wav", winter(24.0), peak=0.14)
     write("ambience_tunnel.wav", tunnel(30.0), peak=0.5)
     for name, clip, peak in [
         ("ambient_hum.wav", "transformer", 0.45),
@@ -346,10 +346,8 @@ def main():
     # A prop dragged over the ground, as a loop whose volume follows how fast it slides.
     scrape = highpass(recorded("stone_drag"), 0.95)
     write_one("prop_scrape.wav", seamless(scrape, len(scrape), fade_seconds=0.4), peak=0.6)
-    # Rain, and the wind over the snow.
-    for name, clip, peak in [("rain.wav", "rain", 0.5), ("wind.wav", "winter_wind", 0.4)]:
-        sound = recorded(clip)
-        write(name, seamless(sound, len(sound)), peak=peak)
+    rain = recorded("rain")
+    write("rain.wav", seamless(rain, len(rain)), peak=0.5)
 
 
 def seamless(out, count, fade_seconds=0.5):
@@ -363,26 +361,9 @@ def seamless(out, count, fade_seconds=0.5):
 
 
 def winter(duration):
-    """A winter night in the taiga: wind in gusts, howling round the corners at their height,
-    snow hissing; far away, a dog barks, and a diesel locomotive sounds its horn once."""
-    rng = random.Random(51)
+    """A winter night in the taiga, dead calm: far away, a dog barks, and a diesel locomotive sounds
+    its horn once."""
     count = int(duration * SAMPLE_RATE)
-    out, low, howl_low, howl_band, hiss_low = [], 0.0, 0.0, 0.0, 0.0
-    phase = 0.0
-    for i in range(count):
-        t = i / count
-        gust = 0.55 + 0.45 * math.sin(2 * math.pi * 2 * t) * math.sin(2 * math.pi * 5 * t + 0.7)
-        gust = max(0.1, gust)
-        low = 0.996 * low + 0.004 * rng.uniform(-1, 1)
-        # The howl: a narrow band of noise whose pitch follows the gusts.
-        pitch = 380 + 260 * gust
-        phase += 2 * math.pi * pitch / SAMPLE_RATE
-        howl_low = 0.97 * howl_low + 0.03 * rng.uniform(-1, 1)
-        howl_band = 0.9 * howl_band + 0.1 * howl_low
-        howl = math.sin(phase) * (0.4 + 0.6 * abs(howl_band) * 8) * max(0.0, gust - 0.45) * 0.5
-        hiss_low = 0.6 * hiss_low + 0.4 * rng.uniform(-1, 1)
-        hiss = (rng.uniform(-1, 1) - hiss_low) * 0.06 * gust
-        out.append(low * 11.0 * gust + howl + hiss)
     events = [0.0] * count
 
     def place(track, at, gain):
@@ -402,7 +383,7 @@ def winter(duration):
         voice(277, 277, 2.2, [1.0, 0.7, 0.4], attack=0.15),
     )
     place(lowpass(horn, 0.85), 0.4, 0.1)
-    return seamless([a + b for a, b in zip(out, events)], count)
+    return seamless(events, count)
 
 
 def tunnel(duration):

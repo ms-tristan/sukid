@@ -122,7 +122,7 @@ cats and zombies live in the city.
   connect* takes an address. See [Playing](#playing).
 - **Day, night and weather.** A day lasts 20 minutes (`--day-minutes`): the sun crosses the sky and
   sets, the moon takes over, the street lamps come on, and it clouds over, rains, fogs
-  over or snows now and then, with the sound of the rain or the wind. The snow whitens the ground
+  over or snows now and then, with the sound of the rain (snow falls in silence). The snow whitens the ground
   that faces up (roofs too, the less steep the whiter), then melts away once the weather turns. The
   server keeps the clock and the weather; a map can set the time it starts at, its weather, and keep
   them for good (a night map, a rainy one), and can keep its ground under snow for good, which never melts.
@@ -790,11 +790,11 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   cat's head, which squashes and widens under it over the GIF's ten 20 ms frames.
 - **Sound** is 22 kHz, passed through the console's 4-bit ADPCM compression, with a touch of street
   reverb on the world's sounds. Every sound, the interface's included, is made of public-domain
-  recordings (`tools/sounds/sources/`) but Kedrovy's winter night (gusts, a dog, a far horn),
+  recordings (`tools/sounds/sources/`) but Kedrovy's winter night (a dead calm, a dog, a far horn),
   synthesized as the recordings of one were a roar of wind, all given that grain by `tools/generate_sounds.py`; footsteps play where the feet land in the walk and run clips; other players' sounds are panned from where they are, and the
   map's ambience loops in the background (a town at night, or a winter night on a map that keeps
-  its snow; a town laid over a network brings its own, heard there), with the rain's and the snow's wind as loud as it rains
-  or snows. Down a tunnel these fade for the tunnels' own (a great hall's room tone, steel
+  its snow; a town laid over a network brings its own, heard there), with the rain's as loud as it
+  rains. Down a tunnel these fade for the tunnels' own (a great hall's room tone, steel
   groaning, a train far off), and the world's sounds play from their variant in
   `sounds/tunnel/`, through a tunnel's longer, darker reverb (voices echo more too); places that make a sound of their own (a
   transformer, a boiler house, a radio, dripping water, a tunnel's draught, a fire) loop it where
