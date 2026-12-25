@@ -1,10 +1,9 @@
 //! The light and the air of the city, through the day. One table of values per moment of the day
-//! ([`KEYS`]), mixed with the weather, read by the materials (sun, ambient, lamps, fog), the sky
-//! and the screen's colour filter, so the whole look is tuned in one place.
+//! ([`KEYS`]), mixed with the weather, read by the materials (sun, ambient, lamps, fog) and the
+//! sky, so the light in the open is tuned in one place. What each zone makes of it, and the light
+//! and the air underground, are its mood's (see `print`).
 //!
-//! The city was tuned for a hazy late afternoon: [`ATMOSPHERE`] is that moment, and what the
-//! static city's baked light is computed with (see `render`). At any other time, the baked light is
-//! scaled by how much the sun, the ambient light and the lamps differ from it.
+//! The city was tuned for a hazy late afternoon: [`ATMOSPHERE`] is that moment.
 
 use crate::AppState;
 use bevy::color::Mix;
@@ -44,15 +43,14 @@ pub(crate) struct Atmosphere {
     pub ambient: LinearRgba,
     /// What a surface right under a lamp receives.
     pub lamp: LinearRgba,
-    /// The screen's colour filter: the frame plus itself tinted by this color, `alpha` times. It's
-    /// what gives the PS2-era picture its warm, washed-out glow.
-    pub colour_filter: LinearRgba,
     /// The color of the clouds.
     pub cloud_tint: Color,
     /// How much of the sky the clouds cover, from patches (0) to a solid ceiling (1).
     pub cloud_cover: f32,
     /// How much of the ground facing up the snow covers, from bare (0) to white (1).
     pub snow_cover: f32,
+    /// How hard it rains, from dry (0) to a downpour (1), which wets the ground.
+    pub rain: f32,
 }
 
 impl Atmosphere {
@@ -79,10 +77,10 @@ impl Atmosphere {
             sun: self.sun.mix(&other.sun, t),
             ambient: self.ambient.mix(&other.ambient, t),
             lamp: self.lamp.mix(&other.lamp, t),
-            colour_filter: self.colour_filter.mix(&other.colour_filter, t),
             cloud_tint: self.cloud_tint.mix(&other.cloud_tint, t),
             cloud_cover: lerp(self.cloud_cover, other.cloud_cover),
             snow_cover: lerp(self.snow_cover, other.snow_cover),
+            rain: lerp(self.rain, other.rain),
         }
     }
 
@@ -142,7 +140,6 @@ impl Atmosphere {
             // The sky's light stays, only a little less than the sun's.
             // The snow on the ground throws light back up.
             ambient: self.ambient * (1.0 - 0.1 * rain) * (1.0 + 0.25 * cover),
-            colour_filter: self.colour_filter * (1.0 - 0.3 * overcast),
             cloud_tint: grey(
                 self.cloud_tint,
                 0.8 * overcast,
@@ -150,40 +147,14 @@ impl Atmosphere {
             ),
             cloud_cover: self.cloud_cover.max(overcast),
             snow_cover: cover,
+            rain,
             ..*self
         }
     }
 }
-
-impl Atmosphere {
-    /// The air as seen from `depth` underground (see [`Depth`]): the tunnels' close, dark,
-    /// cold haze, no sun and the faint ambient their baked walls keep (`render::below_ground`).
-    /// The sky, the lamps and the snow stay this one's: the prelit city outside is lit by them.
-    pub fn seen_from(&self, depth: Depth) -> Self {
-        if depth.0 <= 0.0 {
-            return *self;
-        }
-        let below = Self {
-            fog: Color::srgb(0.035, 0.042, 0.04),
-            fog_start: 3.0,
-            fog_end: 42.0,
-            fog_max: 1.0,
-            sun: LinearRgba::BLACK,
-            ambient: ATMOSPHERE.ambient * UNDERGROUND_SKY,
-            colour_filter: LinearRgba::new(0.72, 0.92, 0.86, 0.16),
-            ..*self
-        };
-        self.mix(&below, depth.0)
-    }
-}
-
-/// How much of the sun and the sky reaches underground: a little, so that a tunnel between its
-/// lamps is dark, not black. Its baked walls (`render::below_ground`) and what moves in it (see
-/// [`Atmosphere::seen_from`]) get the same.
-pub(super) const UNDERGROUND_SKY: f32 = 0.07;
 
 /// How far down the camera is, from 0 out in the open to 1 in a tunnel module: the air
-/// ([`Atmosphere::seen_from`]) and the sound (`audio`) follow it, easing through a portal.
+/// (see `render`) and the sound (`audio`) follow it, easing through a portal.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Depth(pub f32);
 
@@ -226,14 +197,15 @@ fn measure_depth(
 pub(crate) fn lamp_color(kind: LampKind) -> LinearRgba {
     match kind {
         LampKind::Lantern => ATMOSPHERE.lamp,
-        LampKind::Sodium => LinearRgba::rgb(1.35, 0.66, 0.2),
+        LampKind::Sodium => LinearRgba::rgb(0.8, 0.36, 0.1),
         LampKind::Bulb => LinearRgba::rgb(1.15, 0.84, 0.5),
         LampKind::Tube => LinearRgba::rgb(0.78, 0.96, 0.98),
         LampKind::Flame => LinearRgba::rgb(1.45, 0.55, 0.14),
+        LampKind::Signal => LinearRgba::rgb(1.7, 0.1, 0.06),
     }
 }
 
-/// The reference moment: the hazy late afternoon the city is baked for.
+/// The reference moment: the hazy late afternoon the lamps' colours were chosen for.
 pub(crate) const ATMOSPHERE: Atmosphere = Atmosphere {
     sky_zenith: Color::srgb(0.24, 0.34, 0.56),
     sky_middle: Color::srgb(0.58, 0.58, 0.64),
@@ -247,10 +219,10 @@ pub(crate) const ATMOSPHERE: Atmosphere = Atmosphere {
     sun: LinearRgba::rgb(0.95, 0.72, 0.48),
     ambient: LinearRgba::rgb(0.34, 0.33, 0.40),
     lamp: LinearRgba::rgb(1.1, 0.62, 0.26),
-    colour_filter: LinearRgba::new(1.0, 0.78, 0.58, 0.22),
     cloud_tint: Color::srgb(1.0, 0.92, 0.84),
     cloud_cover: 0.0,
     snow_cover: 0.0,
+    rain: 0.0,
 };
 
 impl Default for Atmosphere {
@@ -268,7 +240,7 @@ const fn linear(c: [f32; 3]) -> LinearRgba {
 }
 
 /// A moment of the day: sky (zenith, middle, horizon), haze, sun (or moon), ambient light, lamps,
-/// colour filter, clouds, and how far one sees. The direction of the sun is computed.
+/// clouds, and how far one sees. The direction of the sun is computed.
 const fn key(
     sky: [[f32; 3]; 3],
     fog: [f32; 3],
@@ -276,7 +248,6 @@ const fn key(
     sun: [f32; 3],
     ambient: [f32; 3],
     lamp: [f32; 3],
-    filter: [f32; 4],
     clouds: [f32; 3],
 ) -> Atmosphere {
     Atmosphere {
@@ -288,7 +259,6 @@ const fn key(
         sun: linear(sun),
         ambient: linear(ambient),
         lamp: linear(lamp),
-        colour_filter: LinearRgba::new(filter[0], filter[1], filter[2], filter[3]),
         cloud_tint: srgb(clouds),
         ..ATMOSPHERE
     }
@@ -307,7 +277,6 @@ const KEYS: [(f32, Atmosphere); 11] = [
             [0.10, 0.14, 0.26],
             [0.10, 0.11, 0.20],
             [1.38, 0.78, 0.33],
-            [0.45, 0.55, 0.9, 0.18],
             [0.20, 0.24, 0.40],
         ),
     ),
@@ -321,7 +290,6 @@ const KEYS: [(f32, Atmosphere); 11] = [
             [0.10, 0.14, 0.26],
             [0.12, 0.12, 0.22],
             [1.38, 0.78, 0.33],
-            [0.7, 0.6, 0.8, 0.2],
             [0.35, 0.30, 0.45],
         ),
     ),
@@ -335,7 +303,6 @@ const KEYS: [(f32, Atmosphere); 11] = [
             [0.14, 0.13, 0.24],
             [0.20, 0.19, 0.30],
             [1.2, 0.68, 0.28],
-            [1.0, 0.7, 0.5, 0.24],
             [0.95, 0.65, 0.55],
         ),
     ),
@@ -349,7 +316,6 @@ const KEYS: [(f32, Atmosphere); 11] = [
             [0.90, 0.50, 0.28],
             [0.30, 0.28, 0.36],
             [0.9, 0.5, 0.2],
-            [1.0, 0.72, 0.5, 0.24],
             [1.0, 0.78, 0.65],
         ),
     ),
@@ -363,7 +329,6 @@ const KEYS: [(f32, Atmosphere); 11] = [
             [1.0, 0.88, 0.70],
             [0.38, 0.40, 0.50],
             [0.25, 0.14, 0.06],
-            [1.0, 0.92, 0.8, 0.16],
             [1.0, 0.97, 0.92],
         ),
     ),
@@ -377,7 +342,6 @@ const KEYS: [(f32, Atmosphere); 11] = [
             [1.15, 1.05, 0.90],
             [0.42, 0.44, 0.54],
             [0.12, 0.07, 0.03],
-            [1.0, 0.95, 0.85, 0.14],
             [1.0, 1.0, 1.0],
         ),
     ),
@@ -393,7 +357,6 @@ const KEYS: [(f32, Atmosphere); 11] = [
             [0.75, 0.36, 0.20],
             [0.30, 0.28, 0.36],
             [1.2, 0.68, 0.28],
-            [1.0, 0.72, 0.52, 0.24],
             [1.0, 0.75, 0.62],
         ),
     ),
@@ -407,7 +370,6 @@ const KEYS: [(f32, Atmosphere); 11] = [
             [0.14, 0.13, 0.24],
             [0.20, 0.19, 0.30],
             [1.3, 0.74, 0.31],
-            [0.9, 0.62, 0.55, 0.22],
             [0.80, 0.50, 0.50],
         ),
     ),
@@ -421,7 +383,6 @@ const KEYS: [(f32, Atmosphere); 11] = [
             [0.10, 0.14, 0.26],
             [0.12, 0.12, 0.22],
             [1.38, 0.78, 0.33],
-            [0.6, 0.55, 0.85, 0.2],
             [0.32, 0.28, 0.45],
         ),
     ),
@@ -435,7 +396,6 @@ const KEYS: [(f32, Atmosphere); 11] = [
             [0.10, 0.14, 0.26],
             [0.10, 0.11, 0.20],
             [1.38, 0.78, 0.33],
-            [0.45, 0.55, 0.9, 0.18],
             [0.20, 0.24, 0.40],
         ),
     ),
@@ -672,16 +632,6 @@ fn run_sky_clock(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn underground_there_is_no_sun_and_the_haze_is_close() {
-        let open = Atmosphere::at(0.5);
-        assert_eq!(open.seen_from(Depth(0.0)), open);
-        let below = open.seen_from(Depth(1.0));
-        assert_eq!(below.sun, LinearRgba::BLACK);
-        assert!(below.fog_end < 50.0);
-        assert_eq!(below.lamp, open.lamp);
-    }
 
     #[test]
     fn depth_eases_then_settles() {

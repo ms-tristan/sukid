@@ -50,8 +50,8 @@ pub(super) fn spawn(
     }
     let mut look = |name: &str| -> Handle<RetroMaterial> {
         let (tint, texture, _) =
-            material_look(name).unwrap_or((Color::WHITE, None, Lighting::Dynamic));
-        maker.make(tint, texture, Lighting::Dynamic).material
+            material_look(name).unwrap_or((Color::WHITE, None, Lighting::Moving));
+        maker.make(tint, texture, Lighting::Moving).material
     };
     let (planks, chains) = (look("planks"), look("metal_grey"));
     for &swing in swings {

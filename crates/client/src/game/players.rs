@@ -12,9 +12,8 @@
 //! for a passenger.
 
 use super::PresentationSystems;
-use super::blob_shadows::BlobShadow;
 use super::draw_distance::DrawDistance;
-use super::render::{Lighting, RetroMaterial, RetroWorld};
+use super::render::{Lighting, RetroMaterial, RetroWorld, Stands};
 use super::trains::ridden;
 use bevy::ecs::system::SystemParam;
 use bevy::gltf::GltfMaterialName;
@@ -450,8 +449,10 @@ fn spawn_visuals(
             PlayerVisuals,
             LeavesABody,
             DrawDistance::of_size(player::HEIGHT),
-            BlobShadow {
-                radius: 0.45 * player::SIZE,
+            Stands {
+                radius: 0.32 * player::SIZE,
+                height: player::HEIGHT,
+                middle: 0.0,
             },
             BodyHeight(player::HEIGHT),
             Motion::default(),
@@ -620,11 +621,11 @@ impl Wardrobe<'_, '_> {
             let drawing = LinearRgba::from(face.map_or(Color::WHITE, |face| face.base_color));
             let tint = LinearRgba::from(outfit.face()).to_vec4() * drawing.to_vec4();
             self.world
-                .material(LinearRgba::from_vec4(tint).into(), Lighting::Dynamic)
+                .material(LinearRgba::from_vec4(tint).into(), Lighting::Moving)
                 .with_texture(face.and_then(|face| face.base_color_texture.clone()))
                 .with_alpha_mode(AlphaMode::Mask(0.5))
         } else {
-            self.world.material(outfit.color(zone), Lighting::Dynamic)
+            self.world.material(outfit.color(zone), Lighting::Moving)
         }
     }
 }

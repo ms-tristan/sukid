@@ -90,6 +90,7 @@ fn carry_lamps(carriers: Query<(Entity, Carrier)>, mut carried: ResMut<CarriedLa
             let power = f32::from(u8::from(is_lit(place.rotation, kind, off)));
             lamps.iter().map(move |lamp| Lamp {
                 position: place.transform_point(lamp.position),
+                aim: place.rotation * lamp.aim,
                 brightness: lamp.brightness * power,
                 ..*lamp
             })

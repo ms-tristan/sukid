@@ -1,7 +1,7 @@
 //! Shows the doors where the server swings them (interpolated, like props), and plays their
 //! sounds: opening, shutting, and the rattle of a locked one, heard from how they move.
 //!
-//! A door's leaf is a Blender model (`models/fixtures/door_<style>.glb`), lit per vertex as it
+//! A door's leaf is a Blender model (`models/fixtures/door_<style>.glb`), lit as it
 //! moves, hung at its doorway (see [`sukid_shared::doors`]).
 
 use super::city::surface_uv;
@@ -45,8 +45,7 @@ fn load_models(assets: Res<AssetServer>, mut commands: Commands) {
     commands.insert_resource(DoorModels { files, parts: None });
 }
 
-/// Once the files are loaded: each part of each leaf, with its texture projected by position and
-/// its material lit per vertex.
+/// Once the files are loaded: each part of each leaf, with its texture projected by position.
 #[allow(clippy::too_many_arguments)]
 fn prepare_models(
     mut models: ResMut<DoorModels>,
@@ -97,21 +96,22 @@ fn prepare_models(
             let (tint, texture, lighting) = material_look(&name).unwrap_or((
                 Color::srgb(0.5, 0.5, 0.5),
                 None,
-                Lighting::Dynamic,
+                Lighting::Moving,
             ));
             let material = looks
                 .entry(name.clone())
                 .or_insert_with(|| {
                     let lighting = match lighting {
-                        Lighting::Prelit => Lighting::Dynamic,
+                        Lighting::Still => Lighting::Moving,
                         other => other,
                     };
                     let mut material = world
                         .material(tint, lighting)
-                        .with_texture(texture.map(|texture| textures.get(texture)));
+                        .with_texture(texture.map(|texture| textures.get(texture)))
+                        .with_finish_of(texture);
                     if name == "glass_clear" {
                         material = world
-                            .material(Color::srgba(0.5, 0.6, 0.72, 0.32), Lighting::Dynamic)
+                            .material(Color::srgba(0.5, 0.6, 0.72, 0.32), Lighting::Moving)
                             .with_alpha_mode(AlphaMode::Blend);
                     }
                     materials.add(material)

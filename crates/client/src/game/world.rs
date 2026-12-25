@@ -5,6 +5,7 @@
 use super::atmosphere::Atmosphere;
 use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
+use bevy::light::NotShadowCaster;
 use bevy::math::Affine2;
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
@@ -115,6 +116,7 @@ fn spawn_sky(
     commands.spawn((
         Name::new("Sky"),
         SkyDome,
+        NotShadowCaster,
         DespawnOnExit(AppState::InGame),
         Mesh3d(meshes.add(dome(SKY_RADIUS, |h| {
             sky_color(&atmosphere, h).to_f32_array()
@@ -130,6 +132,7 @@ fn spawn_sky(
     commands.spawn((
         Name::new("Clouds"),
         Clouds,
+        NotShadowCaster,
         DespawnOnExit(AppState::InGame),
         Mesh3d(meshes.add(dome(CLOUD_RADIUS, |h| {
             cloud_cover(atmosphere.cloud_cover, h)

@@ -136,7 +136,50 @@ pub fn shell(stretch: &Stretch, lining: Material) -> Shell {
             shell.faces.push((Material::Concrete, facing(quad, out)));
         }
     }
+    shell.faces.extend(ribs(stretch, lining));
     shell
+}
+
+/// How deep a rib stands out of the lining, and half its width along the tunnel.
+const RIB: f32 = 0.16;
+const HALF_RIB: f32 = 0.24;
+
+/// The arches that hold the lining, five meters or so apart, halfway between the lamps the modules
+/// hang every ten: a bare shell says nothing of how fast one goes. Drawn only, thinner than what
+/// the wall lamps and the cables stand out by.
+fn ribs(stretch: &Stretch, lining: Material) -> Vec<(Material, [Vec3; 4])> {
+    let material = match lining {
+        Material::ConcreteDark => Material::Concrete,
+        _ => Material::ConcreteDark,
+    };
+    let count = 2 * (stretch.length / 10.0).round() as usize;
+    let apart = stretch.length / count.max(1) as f32;
+    // The profile moved in by the rib's depth, the slanted sides along their own normal.
+    let slant = RIB * (core::f32::consts::FRAC_PI_8).tan();
+    let inner = PROFILE.map(|p| match (p.y == 0.0, p.y == HEIGHT) {
+        (true, _) => Vec2::new(p.x - RIB * p.x.signum(), 0.0),
+        (_, true) => Vec2::new(p.x - slant * p.x.signum(), HEIGHT - RIB),
+        _ => Vec2::new(p.x - RIB * p.x.signum(), p.y - slant),
+    });
+    let mut faces = Vec::new();
+    for i in 0..count {
+        let middle = apart * (i as f32 + 0.5);
+        let (s0, s1) = (middle - HALF_RIB, middle + HALF_RIB);
+        let at = |s: f32, p: Vec2| stretch.beside(s, p.x, p.y);
+        let axis = stretch.beside(middle, 0.0, HEIGHT / 2.0);
+        let ahead = heading(stretch.yaw_at(middle));
+        for k in 0..PROFILE.len() - 1 {
+            let (a, b) = (inner[k], inner[k + 1]);
+            let front = [at(s0, a), at(s1, a), at(s1, b), at(s0, b)];
+            let mid = front.iter().copied().sum::<Vec3>() / 4.0;
+            faces.push((material, facing(front, axis - mid)));
+            for (s, out) in [(s0, -ahead), (s1, ahead)] {
+                let side = [at(s, a), at(s, b), at(s, PROFILE[k + 1]), at(s, PROFILE[k])];
+                faces.push((material, facing(side, out)));
+            }
+        }
+    }
+    faces
 }
 
 /// The boxes of the piece of shell from `s0` to `s1`: both walls, the floor and the ceiling.

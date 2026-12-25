@@ -6,8 +6,8 @@ Texture photographs and scans from [Poly Haven](https://polyhaven.com) and
 attribution required, credited here all the same). `tools/generate_textures.py` grades each to the
 colour of the texture it replaces and limits it to 256 colours.
 
-Each was made once from the asset's 1k diffuse map, shrunk to the size of the game's texture (the
-small tiles laid 2 by 2 first, to keep their size):
+Each was made once from the asset's 1k diffuse map, shrunk to the size of the game's texture (256 px, 128 for
+what covers little and for Kedrovy's ground; the small tiles laid 2 by 2 first, to keep their size):
 
 ```sh
 magick <name>_diff_1k.jpg -filter Box -resize <size>x<size>! -unsharp 0x0.6 -strip -define png:color-type=2 <name>.png
@@ -40,9 +40,11 @@ Add a photograph only if it is public domain, and list it here.
 | `flagstones.png` | [Large Square Pattern 01](https://polyhaven.com/a/large_square_pattern_01) | Rob Tuytel |
 | `foliage.png` | [Forest Leaves 02](https://polyhaven.com/a/forest_leaves_02) | Rob Tuytel |
 | `forest_snow.png` | [Asphalt Snow](https://polyhaven.com/a/asphalt_snow) | eye-candy.xyz |
+| `glazed_tiles.png` | [Long White Tiles](https://polyhaven.com/a/long_white_tiles) | Jenelle van Heerden, Sergej Majboroda |
 | `ice.png` | [Snow Field Aerial](https://polyhaven.com/a/snow_field_aerial) | Rob Tuytel |
 | `iron.png` | [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) | Rob Tuytel |
 | `linoleum.png` | [Old Linoleum Flooring 01](https://polyhaven.com/a/old_linoleum_flooring_01) | Charlotte Baglioni |
+| `marble.png` | [Marble 01](https://polyhaven.com/a/marble_01) | Rob Tuytel |
 | `needles.png` | [Forest Floor](https://polyhaven.com/a/forest_floor) | eye-candy.xyz |
 | `packed_snow.png` | [Snow Floor](https://polyhaven.com/a/snow_floor) | eye-candy.xyz |
 | `paint.png` | [Rusty Painted Metal](https://polyhaven.com/a/rusty_painted_metal) | Amal Kumar |

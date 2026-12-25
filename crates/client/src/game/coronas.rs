@@ -55,7 +55,8 @@ impl Corona {
                 flicker: lamp.flicker_seed(),
                 is_out: false,
             },
-            size: 1.4 * lamp.brightness.sqrt().clamp(0.5, 2.0),
+            // The air glows by itself around it (see retro.wesl): this is only its glint.
+            size: 0.4 * lamp.brightness.sqrt().clamp(0.5, 1.5),
         })
     }
 

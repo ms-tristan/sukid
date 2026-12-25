@@ -1,5 +1,5 @@
 //! The vehicles' looks (see [`sukid_shared::vehicles`]): their Blender models
-//! (`models/fixtures/vehicle_<name>.glb`), lit per vertex as they move, and what is left of one
+//! (`models/fixtures/vehicle_<name>.glb`), lit as they move, and what is left of one
 //! that went off: burnt black, its glass gone, burning a while.
 
 use super::doors::with_projected_uvs;
@@ -79,8 +79,8 @@ fn load_models(assets: Res<AssetServer>, mut commands: Commands) {
     commands.insert_resource(VehicleModels { files, parts: None });
 }
 
-/// Once the files are loaded: each part with its texture projected by position, its material lit
-/// per vertex, and its burnt one.
+/// Once the files are loaded: each part with its texture projected by position, its material
+/// and its burnt one.
 #[allow(clippy::too_many_arguments)]
 fn prepare_models(
     mut models: ResMut<VehicleModels>,
@@ -128,31 +128,34 @@ fn prepare_models(
                 let (tint, texture, lighting) = material_look(&name).unwrap_or((
                     Color::srgb(0.5, 0.5, 0.55),
                     None,
-                    Lighting::Dynamic,
+                    Lighting::Moving,
                 ));
                 let glass = name.starts_with("glass");
                 let (material, wreck) = looks
                     .entry(name.clone())
                     .or_insert_with(|| {
                         let lighting = match lighting {
-                            Lighting::Prelit => Lighting::Dynamic,
+                            Lighting::Still => Lighting::Moving,
                             other => other,
                         };
-                        let texture = texture.map(|texture| textures.get(texture));
+                        let image = texture.map(|texture| textures.get(texture));
                         let new = if glass {
                             world
-                                .material(Color::srgb(0.32, 0.38, 0.44), Lighting::Dynamic)
+                                .material(Color::srgb(0.32, 0.38, 0.44), Lighting::Moving)
                                 .with_texture(None)
                         } else {
-                            world.material(tint, lighting).with_texture(texture.clone())
+                            world
+                                .material(tint, lighting)
+                                .with_texture(image.clone())
+                                .with_finish_of(texture)
                         };
                         // Glass is gone from a wreck; what glowed is out; the rest is burnt.
                         let burnt = (!glass).then(|| {
                             let charred = Color::from(tint.to_linear() * CHARRED).with_alpha(1.0);
                             materials.add(
                                 world
-                                    .material(charred, Lighting::Dynamic)
-                                    .with_texture(texture),
+                                    .material(charred, Lighting::Moving)
+                                    .with_texture(image),
                             )
                         });
                         (materials.add(new), burnt)

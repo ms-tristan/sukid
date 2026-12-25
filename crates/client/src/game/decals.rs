@@ -11,7 +11,7 @@ use sukid_shared::arena::Arena;
 const MAX_DECALS: usize = 64;
 /// How long a mark takes to shrink away at the end of its life, in seconds.
 const FADE: f32 = 3.0;
-/// Marks are drawn this far above the ground, below blob shadows, against z-fighting.
+/// Marks are drawn this far above the ground, against z-fighting.
 const LIFT: f32 = 0.02;
 
 pub(super) fn plugin(app: &mut App) {

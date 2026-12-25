@@ -142,7 +142,7 @@ cats and zombies live in the city.
   appear, sculpt the terrain with brushes, and choose the time of day and the weather the map starts
   with. Buildings break apart into their parts (each wall, door, lamp, collider), moved, turned and
   sized one by one or by group. It saves the map the server loads. See [Map editor](#map-editor).
-- **PS2-era look and sound.** 448-line picture, per-vertex lighting, small palettized textures,
+- **PS2-era look and sound.** 448-line picture, small palettized textures, a film's light and colours,
   low-poly models, ADPCM-crunched sounds and a chunky console-style interface.
   See [Look and sound](#look-and-sound).
 - **Gamepad support.** PlayStation, Xbox and Nintendo pads, shown with their own buttons: a
@@ -677,8 +677,7 @@ Its doors slide, two leaves per doorway riding outside the side, and a side's do
 of an item, a door of the city and a car's door wins). The server slides them in 1.5 s, never
 shutting them on a body in the doorway, whether the train stands or moves, and a train moves with
 them open. Its lamps ride with
-it, one of them failing: the client puts them in the light every material reads, the prelit city
-included (they aren't baked), with their coronas. Nothing reaches through its walls: no shot, no
+it, one of them failing: the client puts them in the light every material reads. Nothing reaches through its walls: no shot, no
 hand picking up or dragging what lies in a shut car.
 
 Each end wall has a gangway onto the next car: an opening 1.3 m wide, a floor plate and bellows out
@@ -816,48 +815,51 @@ in the past: the server's word corrects it then, a small jump.
 
 ## Look and sound
 
-The game imitates a PS2-era open-world game, with the techniques of the time:
+The game keeps the frame of a PS2-era open-world game (448 lines, small textures, low-poly models) and
+lights it like a film: one rule of light for everything, shadows that agree with each other, and a
+palette of its own for every zone.
 
 - **Resolution.** The world and the interface are drawn 448 lines high (the console's usual
-  output), then stretched smoothly over the window (`screen.rs`): the world through a colour filter
-  (the frame plus itself tinted, for the warm, washed-out haze), the interface over it, and both
-  through an optional composite-video filter. *Video → Resolution* can draw them at the window's
+  output), then stretched smoothly over the window (`screen.rs`), through an optional composite-video
+  filter. *Video → Resolution* can draw them at the window's
   resolution instead.
 - **Interface.** It's laid out on a 448-line canvas, so it's as big as on a TV, in the style of
   the games of the time: raised, bevelled boxes with gradients, hard shadows, framed panels, a bold
   display font (`ui/style.rs`). It isn't drawn in the window, so the mouse reaches it through a virtual
   pointer.
-- **Light per vertex.** One material draws the world (`game/render.rs`, `retro.wesl`). The static
-  city is prelit: sun, ambient light and lamps are baked into its vertex colors when it's built,
-  after big triangles are cut so light and haze can vary across a street. Players and props get
-  Gouraud shading from the same sun and lamps. The haze is computed per vertex too. No shadow maps:
-  players and props cast blob shadows; lamps and the sun glow with coronas.
-- **Levels of detail.** The city is merged into one mesh per material and 80 m zone, which the
-  GPU skips off screen. Each zone is drawn twice as coarse past 120 m from its middle: out of the
-  lamps' reach its triangles are only cut to 12 m, where the sun lights a flat face the same all
-  over (half the triangles: 660 k against 1.4 M on the town square). The levels dither into each
-  other, as the consoles' screen-door transparency did. What moves is drawn up to a distance set
-  by its size (`game/draw_distance.rs`): past it, it would cover under two lines even through the
-  narrowest aim, or stand beyond the haze. Draws are batched on the CPU (`NoIndirectDrawing`):
-  Bevy's GPU-driven path cost more than it saved for a scene this small.
-- **Atmosphere.** Sky, haze, sun, ambient, lamps and the colour filter are one table of values
+- **One light for everything.** One material draws the world, still or moving (`game/render.rs`,
+  `retro.wesl`), lit per pixel by the same rule: the sky's light, the sun or the moon with its shadow
+  map (Bevy's cascades, 70 m), and the lamps, each shaped by its kind (a cone, a tube's wide one, a
+  lantern's all around). A lamp's shadows are rays cast once when the map loads, kept in a 48-pixel tile of
+  one atlas (`game/lamp_shadows.rs`, about 0.6 ms a lamp): any number of them casts shadows. Who moves
+  stops every light as a soft capsule (`render::Stands`), so a player's shadow stretches away from
+  each lamp and there is no blob under it. The ground is divided in cells of 6 m that list the twelve
+  lamps that light them most. Surfaces shine as their texture says (`Texture::finish`: gloss, relief), the
+  years dirty them, the rain wets the ground and leaves puddles, and the air glows around the lamps.
+- **The zones' inks** (`game/print.rs`, `print.wesl`). The world is drawn in HDR, its bulbs bloom, then it is
+  printed like a lithograph: polished floors and puddles mirror what stands over them, corners darken, a film's
+  curve, the zone's three inks (for its dark, its middle and its light), bands of light with a grain
+  between two, a dark line around things. Every zone has a `Mood`: its inks, its air, and the colours of its
+  lamps, two of them set against each other: petrol and sodium in the tunnels, indigo and candles in the
+  brick ones, cyan and magenta in the abandoned station, ultramarine and pink in Kedrovy's night. The mood
+  eases from one to the next as the camera goes (`print::Zone`).
+- **Stations have a line** (`shared/src/city/tunnel/dressing/hall.rs`): Malachite, Ruby, Cobalt or Amber, in
+  turn along the map. Its stone's name is on the walls and on the signs, its colour on the panels, in the
+  lamps hidden behind the cornices and in the mood. The hall's beams, pillars, marble floor, signals and clocks are drawn, never
+  collided.
+- **Atmosphere.** The sky, the haze, the sun, the ambient light and the lamps are one table of values
   per moment of the day (`game/atmosphere.rs`), mixed with the weather: the sun goes down, the
-  moon lights the night from the same place, lamps come on, clouds, rain, fog and snow thicken the haze (fog shrinks the view to a few dozen meters). The
-  city's baked light is the late afternoon's: the shader scales it by how much the sun and
-  ambient light (and, apart, the lamps: their share of each vertex's light is baked in its alpha)
-  differ from it, so a facade doesn't change sides with the sun. Lamps are of a kind: lanterns,
-  sodium street lamps, bulbs, fluorescent tubes, flames, each its colour. A failing lamp isn't
-  baked: the shader adds its light, which stutters now and then (`render::flicker`, its corona
-  with it). Underground (what a tunnel module builds under the ground; a station's entrance is
-  the surface's), the sun and the sky hardly get in, and neither the time of day nor its lamps'
-  hours change the baked light (marked in the alpha). Underground (`Arena::is_underground`), the
-  camera sees the tunnels' own air (`atmosphere::Depth`, easing down a station's stairs): a close, dark, cold haze, no sun on what moves and a faint ambient, while the city
-  outside keeps the sky's light. Rain is streaks and snow is flakes in a box around the
-  camera (`game/rain.rs`, one mesh each, rewritten every frame), each falling where it is in the
-  world (walking doesn't carry them along), each with a loop whose volume follows it; none falls under a roof. The snow on the ground is a
-  value of the atmosphere that the shader reads (in the fog's entry): it whitens the prelit city's
-  surfaces facing up in the open (what's under a roof is marked in the baked alpha), slowly settling and melting (`SkyClock::cover`), or staying for good on a map
-  that keeps its snow, like Kedrovy's winter night.
+  moon lights the night from the same place, lamps come on, clouds, rain, fog and snow thicken the haze (fog
+  shrinks the view to a few dozen meters). Lamps are of a kind: lanterns, sodium street lamps, bulbs,
+  fluorescent tubes, flames, signals, each its colour. A failing one stutters now and then
+  (`render::flicker`). What a tunnel module builds under the ground is marked in its vertices' alpha (0 in the
+  open, 1 under a roof, 2 underground): there, the light and the air are the zone's, whatever the hour. The camera
+  passes from one to the other as it goes down (`atmosphere::Depth`). Rain is streaks and snow is flakes in
+  a box around the camera (`game/rain.rs`, one mesh each, rewritten every frame), each falling where it is in the
+  world (walking doesn't carry them along), each with a loop whose volume follows it; none falls under a roof.
+  The snow on the ground is a value of the atmosphere that the shader reads: it whitens the surfaces facing up
+  in the open, slowly settling and melting (`SkyClock::cover`), or staying for good on a map that keeps its
+  snow, like Kedrovy's winter night.
 - **Textures** are small, tiling and limited to 256 colors, filtered bilinearly with the nearest mip
   level. The city's are projected on its surfaces by position, so its models need no UVs. Every
   surface a material covers (concrete, tiles, bricks, plaster, stone, asphalt, planks, wood,
@@ -866,7 +868,7 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   (`tools/textures/sources/`), shrunk and graded to the colour of the drawn texture each replaces,
   so that the materials tinting them keep their look. Only what has no such photograph is drawn:
   water and rapids, clouds, fur, feathers, the lit windows, and the effects' sprites (glow,
-  shadow, smoke, flash, fire, blood, scorch, the hand).
+  smoke, flash, fire, blood, scorch, the hand).
 - **Models** are low-poly: about 2,500 triangles for the character, which zombies wear in rags,
   and for the Listener (`tools/blender/listener.py`), a few hundred for the players' robot
   (`tools/blender/robot.py`).
@@ -1346,7 +1348,7 @@ crates/
     ├── microphone.rs records the chosen microphone, lists the devices
     ├── ui.rs         the interface (Bevy's headless widgets), with ui/: style (palette, bevels,
     │                 fonts), widgets, gamepad symbols in text, navigation, feedback (looks, sounds)
-    ├── screen.rs     the 448-line picture, colour filter, composite-video pass, death and hurt
+    ├── screen.rs     the 448-line picture, composite-video pass, death and hurt
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
     │                 creatures, thumbnails of them
     ├── game/         city (and the fixtures' materials), doors, rain and snow, the spray of
@@ -1357,8 +1359,8 @@ crates/
     │                 paint in the eyes), death screen, camera, own body
     │                 seen in first person (first_person), aiming,
     │                 input, HUD, ammunition counter, player list, item wheel, vibrations, hands
-    │                 holding ledges (grips), rendering (render, textures, atmosphere, rain, coronas, carried_lamps,
-    │                 blob shadows, draw distances), impact sounds, name tags, chat, emotes and gestures, voice
+    │                 holding ledges (grips), rendering (render, lamp_shadows, print, textures, atmosphere, rain, coronas, carried_lamps,
+    │                 draw distances), impact sounds, name tags, chat, emotes and gestures, voice
     │                 (microphone, playback)
     └── assets/
         ├── textures/   world textures, fur and feathers, the petting hand, blood, smoke, flashes,

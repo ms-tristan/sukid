@@ -97,7 +97,7 @@ impl FromWorld for SplatMaterials {
             .map(|paint| {
                 world
                     .resource::<RetroWorld>()
-                    .material(color(paint), Lighting::Dynamic)
+                    .material(color(paint), Lighting::Moving)
                     .with_texture(Some(texture.clone()))
                     .with_alpha_mode(AlphaMode::Mask(0.25))
             })

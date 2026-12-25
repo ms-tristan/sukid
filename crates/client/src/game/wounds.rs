@@ -62,12 +62,12 @@ impl FromWorld for WoundAssets {
             textures.get(Texture::Blood),
         );
         let retro = world.resource::<RetroWorld>();
-        let blood = retro.material(Color::srgb(0.45, 0.02, 0.02), Lighting::Dynamic);
+        let blood = retro.material(Color::srgb(0.45, 0.02, 0.02), Lighting::Moving);
         let plumage = retro
-            .material(Color::srgb(0.75, 0.75, 0.78), Lighting::Dynamic)
+            .material(Color::srgb(0.75, 0.75, 0.78), Lighting::Moving)
             .with_texture(Some(feathers));
         let pool = retro
-            .material(Color::WHITE, Lighting::Dynamic)
+            .material(Color::WHITE, Lighting::Moving)
             .with_texture(Some(splash))
             .with_alpha_mode(AlphaMode::Mask(0.5));
         let mut meshes = world.resource_mut::<Assets<Mesh>>();

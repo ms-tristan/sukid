@@ -1,5 +1,5 @@
 //! The trains' looks (see [`sukid_shared::train`]): each car where the server puts it
-//! (interpolated, like a door), its Blender model (`models/fixtures/train_car.glb`) lit per vertex
+//! (interpolated, like a door), its Blender model (`models/fixtures/train_car.glb`) lit
 //! as it moves, its doors' leaves (`train_door.glb`) sliding as far open as the server says, and
 //! its lamps, which light it and what is around it wherever it goes.
 //!
@@ -257,8 +257,8 @@ fn load_models(assets: Res<AssetServer>, mut commands: Commands) {
     });
 }
 
-/// Once the files are loaded: each part with its texture projected by position and its material
-/// lit per vertex; and the glass, see-through.
+/// Once the files are loaded: each part with its texture projected by position; and the glass,
+/// see-through.
 #[allow(clippy::too_many_arguments)]
 fn prepare_models(
     mut models: ResMut<TrainModels>,
@@ -305,17 +305,16 @@ fn prepare_models(
             let (tint, texture, lighting) = material_look(&name).unwrap_or((
                 Color::srgb(0.5, 0.5, 0.55),
                 None,
-                Lighting::Dynamic,
+                Lighting::Moving,
             ));
             let material = looks
                 .entry(name.clone())
                 .or_insert_with(|| {
-                    // What moves is lit as it goes: nothing of a car is baked.
                     let lighting = match lighting {
-                        Lighting::Prelit => Lighting::Dynamic,
+                        Lighting::Still => Lighting::Moving,
                         other => other,
                     };
-                    let material = world.material(tint, lighting);
+                    let material = world.material(tint, lighting).with_finish_of(texture);
                     materials
                         .add(material.with_texture(texture.map(|texture| textures.get(texture))))
                 })
@@ -328,7 +327,7 @@ fn prepare_models(
     let car = parts_of(&models.car);
     let leaf = parts_of(&models.leaf);
     let glass = world
-        .material(Color::srgba(0.32, 0.4, 0.46, 0.45), Lighting::Dynamic)
+        .material(Color::srgba(0.32, 0.4, 0.46, 0.45), Lighting::Moving)
         .with_alpha_mode(AlphaMode::Blend);
     let mut pane = |pane: &Block| meshes.add(Cuboid::from_size(pane.size));
     models.parts = Some(TrainParts {
@@ -761,14 +760,18 @@ fn brake(
     }
 }
 
+/// The light in a car: warm, whatever the zone outside is lit with.
+const HOME: Vec3 = Vec3::new(1.35, 0.92, 0.52);
+
 /// The lamps of a car, in its frame: they flicker the same wherever it goes.
 fn car_lamps(car: &Car) -> Carries {
     let lamps = layout().lamps.iter().enumerate().map(|(index, lamp)| {
         let key = (u32::from(car.train) << 16) | (u32::from(car.index) << 8) | index as u32;
         Lamp {
             flicker: lamp.flicker,
-            // Its own light, day and night.
+            // Its own light, day and night, the colour of home.
             underground: true,
+            color: HOME,
             key: Some(hash(key)),
             ..Lamp::new(
                 &Transform::from_translation(lamp.at),

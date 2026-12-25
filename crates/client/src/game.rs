@@ -4,7 +4,6 @@
 mod aiming;
 mod ammo_counter;
 pub(crate) mod atmosphere;
-mod blob_shadows;
 mod camera;
 mod carried_lamps;
 mod chat;
@@ -34,6 +33,7 @@ mod input;
 mod introduction;
 mod item_icons;
 mod item_wheel;
+mod lamp_shadows;
 mod materials;
 mod melee;
 mod models;
@@ -43,6 +43,7 @@ mod paint;
 mod player_list;
 mod player_sounds;
 mod players;
+pub(crate) mod print;
 mod props;
 mod rain;
 mod render;
@@ -111,7 +112,12 @@ pub(crate) fn plugin(app: &mut App) {
             .before(TransformSystems::Propagate),
     );
     // First: the others' materials need the world's light and textures.
-    app.add_plugins((render::plugin, textures::plugin, atmosphere::plugin));
+    app.add_plugins((
+        print::plugin,
+        render::plugin,
+        textures::plugin,
+        atmosphere::plugin,
+    ));
     app.add_plugins((
         city::plugin,
         world::plugin,
@@ -137,7 +143,6 @@ pub(crate) fn plugin(app: &mut App) {
     .add_plugins((
         (coronas::plugin, carried_lamps::plugin),
         rain::plugin,
-        blob_shadows::plugin,
         decals::plugin,
         effects::plugin,
         flames::plugin,

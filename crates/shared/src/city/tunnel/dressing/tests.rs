@@ -1,6 +1,6 @@
 use super::*;
 use crate::arena::Arena;
-use crate::city::tunnel::PLATFORM_EDGE;
+use crate::city::tunnel::{PLATFORM_EDGE, RAIL_TOP, car};
 use crate::obstacles::Obstacle;
 use crate::player::{self, REACH};
 use crate::protocol::Stance;
@@ -44,18 +44,23 @@ fn stations_are_dressed_on_their_platform_clear_of_the_track_and_of_the_module()
             for part in &parts {
                 assert!(part.is_sound(), "{kind:?} {seed}: {part:?}");
                 let (low, high) = around(core::slice::from_ref(part));
-                let lit = matches!(part.shape, PartShape::Lamp { .. } | PartShape::Sound(_));
-                assert!(
-                    lit || (low.z > PLATFORM_EDGE + 3.0
+                let solid = matches!(part.shape, PartShape::Box { solid: true, .. });
+                // What stops bodies stands on the platform. What is only drawn may be all over the
+                // hall, but where a train goes by.
+                let clear = if solid {
+                    low.z > PLATFORM_EDGE + 3.0
                         && high.z < BACK + 0.05
                         && low.x > 10.5
                         && high.x < 69.5
                         && low.y > PLATFORM_HEIGHT - 0.05
-                        && high.y < 6.4),
-                    "{kind:?} {seed}: {part:?} from {low} to {high}"
-                );
+                        && high.y < 6.4
+                } else {
+                    let by = low.z.max(-high.z) > car::WIDTH / 2.0 + 0.05;
+                    let over = low.y > RAIL_TOP + car::HEIGHT + 0.05;
+                    (by || over) && low.x > 5.9 && high.x < 74.1 && high.y < 6.6
+                };
+                assert!(clear, "{kind:?} {seed}: {part:?} from {low} to {high}");
                 // The benches stay free to sit on, the rubble in sight.
-                let solid = matches!(part.shape, PartShape::Box { solid: true, .. });
                 for other in kind.parts().filter(|_| solid) {
                     let (a, b) = around(core::slice::from_ref(other));
                     let inside = low.max(a) + 0.02;

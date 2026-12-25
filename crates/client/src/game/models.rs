@@ -223,12 +223,13 @@ impl Part {
 
     fn material(&self, world: &RetroWorld, textures: &TextureLibrary) -> RetroMaterial {
         let lighting = match self.finish {
-            Finish::Matte => Lighting::Dynamic,
+            Finish::Matte => Lighting::Moving,
             Finish::Glowing => Lighting::Fullbright,
         };
         world
             .material(self.look.color, lighting)
             .with_texture(self.look.texture.map(|texture| textures.get(texture)))
+            .with_finish_of(self.look.texture)
     }
 }
 

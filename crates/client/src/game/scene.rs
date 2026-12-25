@@ -14,8 +14,11 @@ use super::doors;
 use super::item_icons;
 use super::models::{self, Look, ModelStyle, Models, Part, PartAssets, PartShape};
 use super::npcs::CreatureModels;
-use super::render;
+use super::print;
+pub use super::print::{Zone, press};
+use super::props::standing;
 pub use super::render::Air;
+use super::render::{self, Stands};
 use super::textures;
 use super::world;
 use super::{
@@ -52,6 +55,7 @@ impl Plugin for ScenePlugin {
         // The city and the sky are drawn "in game": there's no other state here.
         app.insert_state(AppState::InGame);
         app.add_plugins((
+            print::plugin,
             render::plugin,
             textures::plugin,
             city::plugin,
@@ -186,6 +190,7 @@ pub struct Looks<'w> {
 impl Looks<'_> {
     /// Adds the model of a prop to `parent`, which needs a `Transform` and a `Visibility`.
     pub fn prop(&self, commands: &mut Commands, parent: Entity, kind: PropKind) {
+        commands.entity(parent).insert(standing(kind, 1.0));
         if let PropKind::Vehicle(vehicle) = kind {
             commands
                 .entity(parent)
@@ -199,6 +204,12 @@ impl Looks<'_> {
     /// Adds the model of a creature to `parent`, which needs a `Transform` and a `Visibility`:
     /// feet at its origin, facing `-Z`, like the creatures of the game.
     pub fn creature(&self, commands: &mut Commands, parent: Entity, npc: Npc) {
+        let body = npc.kind.definition().body;
+        commands.entity(parent).insert(Stands {
+            radius: body.radius,
+            height: body.height,
+            middle: 0.0,
+        });
         self.creature_styled(commands, parent, npc, &ModelStyle::default());
     }
 

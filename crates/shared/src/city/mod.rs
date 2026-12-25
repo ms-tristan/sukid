@@ -167,16 +167,19 @@ pub enum LampKind {
     Tube,
     /// A flame, red and orange.
     Flame,
+    /// A signal or a sign, red.
+    Signal,
 }
 
 impl LampKind {
     /// Every kind, in the order of their declaration.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Lantern,
         Self::Sodium,
         Self::Bulb,
         Self::Tube,
         Self::Flame,
+        Self::Signal,
     ];
 }
 
@@ -252,7 +255,7 @@ pub trait Canvas {
     /// A lamp of some kind (its color), as bright as `intensity` (a street lamp gives 350,000) and
     /// lighting what is within `range` meters.
     fn light(&mut self, _transform: Transform, _intensity: f32, _range: f32, _kind: LampKind) {}
-    /// A failing lamp, whose light comes and goes: it can't be baked with the rest. It is a lamp
+    /// A failing lamp, whose light comes and goes. It is a lamp
     /// like the others for a canvas that doesn't tell them apart.
     fn flickering_light(
         &mut self,

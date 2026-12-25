@@ -37,8 +37,6 @@ pub(super) enum Texture {
     Clouds,
     /// A light's corona.
     Glow,
-    /// A blob shadow.
-    Blob,
     /// A cat's coat.
     Fur,
     /// A pigeon's plumage.
@@ -75,8 +73,12 @@ pub(super) enum Texture {
     WallpaperAlt,
     /// A carpet hung on a wall, or on the floor.
     Carpet,
-    /// Small square tiles: tinted white or terracotta.
+    /// Small square tiles: tinted terracotta.
     SmallTiles,
+    /// Long tiles standing on end, glazed: the metro's walls, a kitchen's.
+    GlazedTiles,
+    /// Blocks of polished stone.
+    Marble,
     Fabric,
     Coal,
     /// The needles of a pine.
@@ -90,7 +92,7 @@ pub(super) enum Texture {
 }
 
 impl Texture {
-    const ALL: [Self; 47] = [
+    const ALL: [Self; 48] = [
         Self::Stone,
         Self::Plaster,
         Self::Wood,
@@ -109,7 +111,6 @@ impl Texture {
         Self::Water,
         Self::Clouds,
         Self::Glow,
-        Self::Blob,
         Self::Fur,
         Self::Feathers,
         Self::Hand,
@@ -132,6 +133,8 @@ impl Texture {
         Self::WallpaperAlt,
         Self::Carpet,
         Self::SmallTiles,
+        Self::GlazedTiles,
+        Self::Marble,
         Self::Fabric,
         Self::Coal,
         Self::Needles,
@@ -161,7 +164,6 @@ impl Texture {
             Self::Water => "textures/water.png",
             Self::Clouds => "textures/clouds.png",
             Self::Glow => "textures/glow.png",
-            Self::Blob => "textures/blob.png",
             Self::Fur => "textures/fur.png",
             Self::Feathers => "textures/feathers.png",
             Self::Hand => "textures/hand.png",
@@ -184,12 +186,39 @@ impl Texture {
             Self::WallpaperAlt => "textures/wallpaper_alt.png",
             Self::Carpet => "textures/carpet.png",
             Self::SmallTiles => "textures/small_tiles.png",
+            Self::GlazedTiles => "textures/glazed_tiles.png",
+            Self::Marble => "textures/marble.png",
             Self::Fabric => "textures/fabric.png",
             Self::Coal => "textures/coal.png",
             Self::Needles => "textures/needles.png",
             Self::Birch => "textures/birch.png",
             Self::Curtain => "textures/curtain.png",
             Self::Rapids => "textures/rapids.png",
+        }
+    }
+
+    /// How polished what it pictures is, from 0 to 1 (over 0.45, a floor mirrors), and how much its
+    /// light parts stand out over its dark ones.
+    pub const fn finish(self) -> (f32, f32) {
+        match self {
+            Self::Flagstones => (0.45, 0.9),
+            Self::SmallTiles => (0.7, 1.0),
+            Self::GlazedTiles => (0.8, 1.2),
+            Self::Marble => (0.6, 0.6),
+            Self::Linoleum => (0.62, 0.4),
+            Self::Parquet => (0.6, 0.5),
+            Self::Paint => (0.42, 0.5),
+            Self::Iron | Self::Corrugated => (0.5, 0.8),
+            Self::Window | Self::Water | Self::Rapids => (0.8, 0.3),
+            Self::Asphalt | Self::Cobbles | Self::Slate | Self::Tile => (0.35, 1.1),
+            Self::Stone | Self::Bricks | Self::Concrete => (0.2, 1.3),
+            Self::Rust | Self::Coal => (0.3, 1.4),
+            Self::Wood | Self::Planks => (0.25, 0.9),
+            Self::Snow => (0.4, 0.8),
+            Self::Plaster | Self::Dirt | Self::Sand | Self::Bark | Self::Birch => (0.05, 1.2),
+            Self::Fabric | Self::Carpet | Self::Canvas | Self::Curtain => (0.0, 0.8),
+            Self::Wallpaper | Self::WallpaperAlt => (0.1, 0.3),
+            _ => (0.0, 0.0),
         }
     }
 
@@ -210,7 +239,6 @@ impl Texture {
             Self::Rapids => 4.0,
             Self::Clouds
             | Self::Glow
-            | Self::Blob
             | Self::Hand
             | Self::Blood
             | Self::Smoke
@@ -224,6 +252,8 @@ impl Texture {
             | Self::Paint
             | Self::Rust
             | Self::Linoleum
+            | Self::GlazedTiles
+            | Self::Marble
             | Self::Carpet
             | Self::Coal
             | Self::Needles => 2.0,
@@ -235,7 +265,7 @@ impl Texture {
 }
 
 impl Texture {
-    /// Whether the texture gets mip levels. Coronas and blob shadows are soft gradients that don't
+    /// Whether the texture gets mip levels. Coronas are soft gradients that don't
     /// shimmer; they were drawn blank with generated mip levels, and so are the other sprites
     /// (smoke, flashes). The hand, the blood and the scorch marks are cut out along their
     /// transparency, which averaged mip levels would blur.
@@ -243,7 +273,6 @@ impl Texture {
         !matches!(
             self,
             Self::Glow
-                | Self::Blob
                 | Self::Hand
                 | Self::Blood
                 | Self::Smoke

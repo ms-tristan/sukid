@@ -53,6 +53,7 @@ materials! {
     BrickWhite: "brick_white",
     Stone: "stone",
     Rock: "rock",
+    Marble: "marble",
     Snow: "snow",
     Ice: "ice",
     Asphalt: "asphalt",
