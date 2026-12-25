@@ -23,12 +23,20 @@ pub(crate) fn plugin(app: &mut App) {
 }
 
 #[derive(Resource)]
-struct Clock {
-    sky: Sky,
+pub(crate) struct Clock {
+    pub(crate) sky: Sky,
     /// Until the weather changes, in seconds.
     weather_left: f32,
     /// Until clients are told the time again, in seconds.
     resync_left: f32,
+}
+
+impl Clock {
+    /// Changes the sky, which clients are told at once.
+    pub(crate) fn change(&mut self, change: impl FnOnce(&mut Sky)) {
+        change(&mut self.sky);
+        self.resync_left = 0.0;
+    }
 }
 
 impl FromWorld for Clock {

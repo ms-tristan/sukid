@@ -10,6 +10,8 @@ mod harness;
 mod assets;
 #[path = "end_to_end/combat.rs"]
 mod combat;
+#[path = "end_to_end/console.rs"]
+mod console;
 #[path = "end_to_end/creatures.rs"]
 mod creatures;
 #[path = "end_to_end/doors.rs"]

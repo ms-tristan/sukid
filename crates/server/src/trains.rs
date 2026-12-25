@@ -385,6 +385,11 @@ fn spawn_train(
     (block, cars)
 }
 
+/// On a player who starts over as if it had just joined, its save forgotten (see
+/// [`crate::console`]): it wakes again, and the train it had goes.
+#[derive(Component)]
+pub(crate) struct Anew;
+
 /// The car of a player's own train where it wakes, and comes back after a death.
 #[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct OwnTrain(pub(crate) Car);
@@ -560,7 +565,7 @@ fn wake_in_trains(
     saves: Option<Res<Saves>>,
     mut players: Query<(
         Entity,
-        (Ref<PlayerId>, &PlayerName),
+        (Ref<PlayerId>, &PlayerName, Has<Anew>),
         &mut Position,
         &mut FramePosition,
         &mut Motion,
@@ -586,12 +591,23 @@ fn wake_in_trains(
     }));
     // One arrives at a time: the next would meet it on the way.
     let mut arrived = false;
-    for (player, (id, name), mut position, mut frame, mut motion, mut momentum, mut traversal) in
-        &mut players
+    for (
+        player,
+        (id, name, anew),
+        mut position,
+        mut frame,
+        mut motion,
+        mut momentum,
+        mut traversal,
+    ) in &mut players
     {
+        let joined = id.is_added() || anew;
         // Those who just joined; everyone when the map changed, which took their trains away.
-        if !id.is_added() && !arena.is_changed() {
+        if !joined && !arena.is_changed() {
             continue;
+        }
+        if anew {
+            commands.entity(player).remove::<Anew>();
         }
         let is_new = !saves.as_ref().is_some_and(|saves| saves.knows(name));
         if let Some(cradle) = is_new.then(|| introduction.cradle(&arena)).flatten() {
@@ -622,7 +638,6 @@ fn wake_in_trains(
         if let Some(((run, left), block)) = arrival.zip(players_block(&blocks)) {
             set_the_way(&mut line, block, run, left);
         }
-        let joined = id.is_added();
         let id = named.next();
         let train = Train {
             id,
@@ -757,16 +772,21 @@ fn get_up(mut players: Query<(&FramePosition, &mut Traversal)>, cars: Query<(&Ca
     }
 }
 
-/// Takes away, with their cars, the trains of the players who left: the trains coupled on either
+/// Takes away, with their cars, the trains of the players who left (or started over, see [`Anew`]): the trains coupled on either
 /// side of one stay where they are, apart.
 fn scrap_trains(
     line: Res<Line>,
     blocks: Query<(Entity, &Block)>,
     cars: Query<(Entity, &Car)>,
-    players: Query<(), With<PlayerId>>,
+    players: Query<&OwnTrain, With<PlayerId>>,
     mut commands: Commands,
 ) {
-    let gone = |train: &Train| train.owner.is_some_and(|owner| !players.contains(owner));
+    let gone = |train: &Train| {
+        train.owner.is_some_and(|owner| {
+            let own = players.get(owner);
+            !own.is_ok_and(|own| own.0.train == train.id)
+        })
+    };
     for (entity, block) in &blocks {
         if !block.trains.iter().any(gone) {
             continue;

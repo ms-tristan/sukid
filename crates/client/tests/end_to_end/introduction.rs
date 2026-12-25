@@ -26,7 +26,7 @@ use crate::harness::{Harness, HoldingButtons};
 use crate::train::long_line;
 
 /// The long line, its station's near end led to by the introduction.
-fn line() -> Map {
+pub(crate) fn line() -> Map {
     let mut map = long_line();
     let station = map.elements.iter().find_map(|element| match element {
         Element::Module(module) => Some(*module),
@@ -38,7 +38,7 @@ fn line() -> Map {
     map
 }
 
-fn site(harness: &Harness) -> Site {
+pub(crate) fn site(harness: &Harness) -> Site {
     harness.arena().introduction().expect("an introduction")
 }
 

@@ -11,6 +11,7 @@ mod allowance;
 mod auth;
 mod chat;
 mod combat;
+pub mod console;
 mod discovery;
 mod doors;
 mod emotes;

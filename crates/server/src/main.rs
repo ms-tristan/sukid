@@ -5,6 +5,7 @@ use bevy::state::app::StatesPlugin;
 use clap::Parser;
 use core::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
+use sukid_server::console::ConsolePlugin;
 use sukid_server::{PRIVATE_KEY_ENV, Population, ServerPlugin, ServerSettings};
 use sukid_shared::city::tunnel::network::{NetworkParams, generate_under};
 use sukid_shared::config::{DEFAULT_PORT, DISCOVERY_PORT, TICK_DURATION};
@@ -134,5 +135,6 @@ fn main() -> AppExit {
                 saves: Some(cli.saves),
             },
         })
+        .add_plugins(ConsolePlugin)
         .run()
 }
