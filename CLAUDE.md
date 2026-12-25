@@ -294,7 +294,7 @@ and sound" in the README.
   map's `permanent_snow` keeps the snow for good. Rain and snow don't fall under a roof (`Arena::is_open_sky`).
 - **Lamps go through `Canvas::light`**: their shadows are rays cast from there when the map loads
   (`game/lamp_shadows.rs`), so a lamp inside a solid lights nothing (but the post it stands on). A lamp's
-  light comes from in front of its bulb, and points away from it (`Lamp::aim`); its glow is on the nearest thing that shines
+  light comes from its bulb (`render::city_lamps`), and shines towards where the fixture puts its light (`Lamp::aim`); its glow is on the nearest thing that shines
   (`Canvas::glow`, `Material::shines`, `FixtureKind::shining_model`) within 2 m, and without one it has none: a
   lamp needs its bulb, which a test of `render.rs` checks for every fixture, tunnel module and map. What moves
   carries its lamps (`game/carried_lamps.rs`: a train's cars, a standing lamp, a samovar).

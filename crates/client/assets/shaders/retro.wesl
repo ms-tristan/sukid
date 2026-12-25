@@ -205,6 +205,12 @@ fn unshadowed(lamp: Lamp, p: vec3<f32>) -> f32 {
     return lit / 9.0;
 }
 
+// How much a body `near` meters away stands in the light: what moves isn't in its own way, nor is what it
+// holds at arm's length.
+fn apart(near: f32, radius: f32, itself: bool) -> f32 {
+    return select(1.0, smoothstep(radius * 1.5, radius * 1.5 + 0.7, near), itself);
+}
+
 // How much light coming to `p` along `to_light` (a unit vector), from `distance` away, passes who stands
 // there: each body is an upright capsule, whose shadow softens with the distance.
 fn past_bodies(p: vec3<f32>, to_light: vec3<f32>, distance: f32, itself: bool) -> f32 {
@@ -222,19 +228,15 @@ fn past_bodies(p: vec3<f32>, to_light: vec3<f32>, distance: f32, itself: bool) -
         let up = clamp((b * d - low.y) / flat, 0.0, height);
         let along = clamp(d + b * up, 0.0, distance);
         let gap = length(low + vec3<f32>(0.0, up, 0.0) - to_light * along);
-        // What moves doesn't stand in its own way.
         let near = length(low + vec3<f32>(0.0, clamp(-low.y, 0.0, height), 0.0));
-        if itself && near < radius * 1.5 {
-            continue;
-        }
         let soft = radius * 0.35 + along * 0.09;
-        lit *= smoothstep(radius - soft, radius + soft, gap);
+        lit *= mix(1.0, smoothstep(radius - soft, radius + soft, gap), apart(near, radius, itself));
     }
     return lit;
 }
 
 // How much of the light of all around a body hides from a point at its foot.
-fn near_bodies(p: vec3<f32>, normal: vec3<f32>) -> f32 {
+fn near_bodies(p: vec3<f32>, normal: vec3<f32>, itself: bool) -> f32 {
     var open = 1.0;
     let bodies = u32(world.counts.z);
     for (var i = 0u; i < bodies; i++) {
@@ -244,7 +246,8 @@ fn near_bodies(p: vec3<f32>, normal: vec3<f32>) -> f32 {
         let low = foot.xyz + vec3<f32>(0.0, radius, 0.0) - p;
         let to = low + vec3<f32>(0.0, clamp(-low.y, 0.0, height), 0.0);
         let d2 = max(dot(to, to), 1e-4);
-        open *= 1.0 - 0.85 * clamp(max(dot(normal, to), 0.0) / sqrt(d2) * radius * radius / d2, 0.0, 1.0);
+        let hidden = clamp(max(dot(normal, to), 0.0) / sqrt(d2) * radius * radius / d2, 0.0, 1.0);
+        open *= 1.0 - 0.85 * hidden * apart(sqrt(d2), radius, itself);
     }
     return open;
 }
@@ -488,7 +491,7 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
         } else if sheltered {
             ambient *= 0.4;
         }
-        var light = ambient * in.tint * near_bodies(p, normal);
+        var light = ambient * in.tint * near_bodies(p, normal, itself);
         if lights.n_directional_lights > 0u && !underground {
             let facing = max(dot(normal, world.sun_direction.xyz), 0.0);
             if facing > 0.0 {

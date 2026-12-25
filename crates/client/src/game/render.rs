@@ -376,6 +376,9 @@ impl Default for LampPower {
 /// mouth light it from nearly two.
 const GLOW_REACH: f32 = 2.0;
 
+/// How far from the middle of its bulb a lamp's light comes from, in meters: just out of it.
+const OUT_OF_THE_BULB: f32 = 0.08;
+
 /// The lamps of the city of `map` (where they are depends on nothing else).
 pub(super) fn city_lamps(map: &Map) -> Vec<Lamp> {
     let mut canvas = LampCanvas::default();
@@ -390,6 +393,10 @@ pub(super) fn city_lamps(map: &Map) -> Vec<Lamp> {
         lamp.aim = forward
             .and_then(|way| way.try_normalize())
             .unwrap_or(Vec3::NEG_Y);
+        // What the fixture gives only says which way it shines: the light comes from the bulb.
+        if let Some(glow) = lamp.glow {
+            lamp.position = glow + lamp.aim * glow.distance(lamp.position).min(OUT_OF_THE_BULB);
+        }
     }
     canvas.lamps
 }
@@ -807,6 +814,12 @@ mod tests {
         let lamps = city_lamps(&Map::town_square());
         assert!(!lamps.is_empty() && lamps.len() < lamp_shadows::MOST);
         assert!(lamps.iter().all(|lamp| lamp.aim.is_normalized()));
+        for (name, map) in everything_with_lamps() {
+            for lamp in city_lamps(&map) {
+                let away = lamp.glow.map_or(0.0, |bulb| bulb.distance(lamp.position));
+                assert!(away < OUT_OF_THE_BULB + 1e-3, "{name}: {away} m from its bulb");
+            }
+        }
     }
 
     #[test]
