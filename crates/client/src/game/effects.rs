@@ -541,6 +541,21 @@ impl Effects<'_, '_> {
         }
     }
 
+    /// A spark carried up out of a fire burning at `at`, swaying as it cools.
+    pub fn ember(&mut self, at: Vec3) {
+        let velocity = self.scatter(Vec3::Y, 0.35) * self.rng().range(0.5, 1.1);
+        let lifetime = self.rng().range(0.7, 1.4);
+        self.spawn_sprite(
+            at,
+            Sprite {
+                velocity,
+                acceleration: Vec3::Y * 0.4,
+                drag: 0.5,
+                ..Sprite::new(Look::Spark, (0.035, 0.015), lifetime)
+            },
+        );
+    }
+
     /// A pane breaking: shards falling from all over it, glinting. `half` is half its size along
     /// its sides, turned by `yaw`.
     pub fn shatter(&mut self, center: Vec3, half: Vec3, yaw: f32) {

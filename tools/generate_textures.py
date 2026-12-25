@@ -404,6 +404,24 @@ def flash(u, v):
     return (value, value, value, 1.0)
 
 
+def fire(u, v):
+    # A fire burning, in eight frames that loop (four a row, as `flames.rs` shows them): tongues
+    # rising in a noise that scrolls up by one tile over the loop, white-hot at their foot, red at
+    # their tips. Black (no effect when added) around.
+    column, row = min(3, int(u * 4)), min(1, int(v * 2))
+    x, h = u * 4 - column - 0.5, 1 - (v * 2 - row)
+    turn = (row * 4 + column) / 8
+    rising = (1 - h * 0.75 + turn) % 1.0
+    sway = (fbm(221, 0.5, rising, 3, octaves=2) - 0.5) * 0.5 * h
+    x += sway + (fbm(223, x + 0.5, rising, 5, octaves=2) - 0.5) * 0.34 * h ** 0.7
+    half = 0.36 * (1 - h) ** 0.75 * (0.55 + 0.45 * min(1.0, h * 6))
+    tongues = 0.2 + 1.25 * fbm(227, x + 0.5, rising, 4, octaves=3)
+    heat = max(0.0, 1 - (abs(x) / max(half, 1e-3)) ** 2) * tongues * min(1.0, (1 - h) * 2.2)
+    heat = min(1.0, heat * min(1.0, 0.25 + h * 9))
+    return (min(1.0, heat * 2.3), min(1.0, max(0.0, heat * 1.5 - 0.36)) ** 1.15,
+            min(1.0, max(0.0, heat * 1.6 - 0.95)), 1.0)
+
+
 def scorch(u, v):
     # The mark a blast leaves on the ground: soot, darkest in the middle, ragged and streaked
     # outwards. Transparent around: it's cut out along its edge.
@@ -742,6 +760,7 @@ TEXTURES = [
     ("blood", blood, 64, 64),
     ("smoke", smoke, 64, 64),
     ("flash", flash, 64, 64),
+    ("fire", fire, 256, 256),
     ("scorch", scorch, 64, 64),
     ("spray", spray(), 64, 64),
     ("concrete", photo("concrete", concrete, saturation=0.3, contrast=0.55), 128, 128),

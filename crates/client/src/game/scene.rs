@@ -18,7 +18,7 @@ use super::render;
 pub use super::render::Air;
 use super::textures;
 use super::world;
-use super::{coronas, decals, effects, spray, swings, switches, trains, vehicles};
+use super::{coronas, decals, effects, flames, spray, swings, switches, trains, vehicles};
 use crate::AppState;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{RenderTarget, ScalingMode};
@@ -59,6 +59,7 @@ impl Plugin for ScenePlugin {
             // The spray of falling water: sprites of the effects, on marks of their own.
             decals::plugin,
             effects::sprites,
+            flames::plugin,
             spray::plugin,
             swings::plugin,
             vehicles::plugin,

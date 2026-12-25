@@ -11,6 +11,7 @@ use std::collections::HashMap;
 
 use super::atmosphere::ATMOSPHERE;
 use super::coronas::Corona;
+use super::flames::Fires;
 use super::glass::PaneVisual;
 use super::imported::{Imports, mesh_of};
 use super::materials::named_surfaces;
@@ -297,6 +298,7 @@ fn build_city(
         panes: Vec::new(),
         swings: Vec::new(),
         underground: false,
+        fires: Fires::default(),
     };
     let mut bringer = Bringer {
         assets: &assets,
@@ -319,6 +321,7 @@ fn build_city(
         &mut meshes,
         &mut commands,
     );
+    canvas.fires.light(&mut commands);
     canvas.finish(&mut commands, &mut meshes, &arena, *marks);
     commands.insert_resource(CityBuilt);
 }
@@ -960,6 +963,8 @@ struct CityCanvas {
     swings: Vec<Swing>,
     /// Whether what is drawn now is underground (see [`Canvas::underground`]).
     underground: bool,
+    /// Where fires burn: what is of the flames' material isn't drawn itself.
+    fires: Fires,
 }
 
 impl CityCanvas {
@@ -1136,6 +1141,10 @@ impl Canvas for CityCanvas {
             Model::Imported { .. } => None,
         };
         for (name, mesh) in parts.cloned().unwrap_or_default() {
+            if name == Material::Flame.name() {
+                self.fires.add_mesh(&mesh, &transform);
+                continue;
+            }
             let surface = self.palette.by_name(&name).clone();
             self.add(surface, &mesh, &transform);
         }
@@ -1167,6 +1176,10 @@ impl Canvas for CityCanvas {
     }
 
     fn quad(&mut self, material: Material, corners: [Vec3; 4]) {
+        if material == Material::Flame {
+            self.fires.add(&corners);
+            return;
+        }
         let surface = self.palette.by_name(material.name()).clone();
         self.add_quad(surface, corners);
     }

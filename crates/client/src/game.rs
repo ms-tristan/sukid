@@ -18,6 +18,7 @@ mod draw_distance;
 mod effects;
 mod emotes;
 mod first_person;
+mod flames;
 mod gestures;
 mod glass;
 mod grips;
@@ -137,6 +138,7 @@ pub(crate) fn plugin(app: &mut App) {
         blob_shadows::plugin,
         decals::plugin,
         effects::plugin,
+        flames::plugin,
         impact_sounds::plugin,
         corpses::plugin,
         draw_distance::plugin,
