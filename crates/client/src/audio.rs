@@ -25,6 +25,7 @@ use bevy::window::PrimaryWindow;
 use core::time::Duration;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::AmbientSound;
+use sukid_shared::samovar::is_upright;
 
 /// At most this many sounds play at once: extra requests are dropped, so that a burst of events
 /// can't pile up hundreds of audio entities. Down a tunnel, their echoes keep them longer.
@@ -613,6 +614,9 @@ fn update_emitter_volumes(
         global_volume.volume.to_linear() * AudioSettings::gain(settings.audio.ambience_volume);
     for (emitter, at, mut world_loop) in &mut emitters {
         let distance = listener.translation().distance(at.translation());
+        // A samovar spilt is out: it doesn't simmer.
+        let is_out = emitter.0 == AmbientSound::Samovar && !is_upright(at.rotation());
+        let gain = if is_out { 0.0 } else { gain };
         world_loop.set(gain * emitter_volume(emitter.0, distance), 1.0);
     }
 }
