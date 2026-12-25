@@ -29,6 +29,14 @@ macro_rules! materials {
                 matches!(self, Self::Glass | Self::GlassClear | Self::LitWindow)
             }
 
+            /// Whether it is what shines in a lamp, a fire or a sign (see [`crate::city::Canvas::glow`]).
+            pub const fn shines(self) -> bool {
+                matches!(
+                    self,
+                    Self::Sodium | Self::Bulb | Self::Tube | Self::RedLight | Self::NeonRed | Self::Flame
+                )
+            }
+
             /// The material carrying this name, if there is one.
             pub fn named(name: &str) -> Option<Self> {
                 Self::ALL.iter().copied().find(|material| material.name() == name)

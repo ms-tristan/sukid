@@ -263,6 +263,9 @@ pub trait Canvas {
     ) {
         self.light(transform, intensity, range, kind);
     }
+    /// The middle of something that shines, a bulb or a flame: a lamp's light comes from in front
+    /// of it, for the wall behind to be lit, but its glow is seen there.
+    fn glow(&mut self, _at: Vec3) {}
     /// A sound looping at `at`, heard around it.
     fn sound(&mut self, _at: Vec3, _sound: AmbientSound) {}
     /// A face of a part, of `material`, through its four `corners` (counter-clockwise seen from

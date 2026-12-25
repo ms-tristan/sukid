@@ -287,7 +287,10 @@ and sound" in the README.
   the open; a map's `permanent_snow` keeps it for good. Rain and snow don't fall under a roof
   (`Arena::is_open_sky`).
 - **Shadows are blobs** (`BlobShadow` on whatever moves), lamps and the sun get coronas
-  (`Corona`). New lamps go through `Canvas::light`: they're baked and lit from there.
+  (`Corona`). New lamps go through `Canvas::light`: they're baked and lit from there. A lamp's light comes from
+  in front of its bulb, for the wall behind to be lit; its corona is drawn on the nearest thing that shines
+  (`Canvas::glow`, `Material::shines`, `FixtureKind::shining_model`) within 2 m, and without one it has none: a
+  lamp needs its bulb, which a test of `render.rs` checks for every fixture, tunnel module and map.
 - **Levels of detail.** City zones are drawn twice (`city::Detail`): cut finely near, coarsely past
   120 m except within a lamp's reach, dithered into each other by `retro.wesl`
   (`VISIBILITY_RANGE_DITHER`: keep it in a new world shader). A new kind of thing that moves gets

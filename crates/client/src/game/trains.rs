@@ -383,12 +383,11 @@ fn dress(
     };
     for (entity, car, place, doors) in &cars {
         // The glows of its lamps stand in the world, apart from it: they follow it.
-        for (lamp, _) in layout().lamps.iter().enumerate() {
-            commands.spawn((
-                Name::new("Car lamp's corona"),
-                CarCorona { car: entity, lamp },
-                Corona::lamp(&carried_lamp(car, place, lamp)),
-            ));
+        for lamp in 0..layout().lamps.len() {
+            if let Some(corona) = Corona::lamp(&carried_lamp(car, place, lamp)) {
+                let name = Name::new("Car lamp's corona");
+                commands.spawn((name, CarCorona { car: entity, lamp }, corona));
+            }
         }
         commands
             .entity(entity)

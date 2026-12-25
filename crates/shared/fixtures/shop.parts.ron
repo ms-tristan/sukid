@@ -508,6 +508,8 @@
         (group: 10, at: (1.725, 0.2875, -14.49), yaw: 0.2, shape: Box(size: (0.69, 0.575, 0.5175), material: planks)),
         (group: 10, at: (1.725, 0.8625, -14.49), yaw: 0.3, shape: Box(size: (0.69, 0.575, 0.5175), material: planks)),
         (group: 10, at: (1.725, 0.575, -14.49), yaw: 0.2, shape: Collider(size: (0.713, 1.15, 0.575))),
+        (group: 0, at: (7.475, 3.3925, -13.938), yaw: 0.0, shape: Box(size: (0.345, 0.138, 0.2875), material: metal_grey)),
+        (group: 0, at: (7.475, 3.312, -14.03), yaw: 0.0, shape: Box(size: (0.138, 0.046, 0.138), material: bulb)),
         (group: 0, at: (7.475, 3.105, -14.49), yaw: 0.0, shape: Lamp(kind: Bulb, intensity: 120000.0, range: 8.05)),
         (group: 0, at: (7.475, 3.1625, -14.0875), yaw: 0.0, shape: Box(size: (0.138, 0.092, 0.138), material: bulb)),
         (group: 0, at: (0.0, 4.83, 0.0), yaw: 0.0, shape: Perch),

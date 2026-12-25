@@ -165,7 +165,10 @@ impl Material for RetroMaterial {
 /// A lamp of the city.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Lamp {
+    /// Where its light comes from.
     pub position: Vec3,
+    /// Where it is seen to shine, its bulb (see [`Canvas::glow`]), if it is.
+    pub glow: Option<Vec3>,
     /// Beyond this distance, it lights nothing.
     pub range: f32,
     /// Compared to a street lamp.
@@ -184,6 +187,7 @@ impl Lamp {
     pub fn new(transform: &Transform, intensity: f32, range: f32, kind: LampKind) -> Self {
         Self {
             position: transform.translation,
+            glow: Some(transform.translation),
             range,
             brightness: intensity / STREET_LAMP_INTENSITY,
             kind,
@@ -268,6 +272,7 @@ pub(super) fn flicker(seed: u32, time: f32) -> f32 {
 #[derive(Default)]
 struct LampCanvas {
     lamps: Vec<Lamp>,
+    glows: Vec<Vec3>,
     underground: bool,
 }
 
@@ -293,6 +298,10 @@ impl Canvas for LampCanvas {
         });
     }
 
+    fn glow(&mut self, at: Vec3) {
+        self.glows.push(at);
+    }
+
     fn underground(&mut self, below: bool) {
         self.underground = below;
     }
@@ -313,10 +322,20 @@ impl Default for LampPower {
     }
 }
 
+/// How far from its bulb a lamp's light may come from, in meters: the great lamps over the tunnel's
+/// mouth light it from nearly two.
+const GLOW_REACH: f32 = 2.0;
+
 /// The lamps of the city of `map` (where they are depends on nothing else).
 pub(super) fn city_lamps(map: &Map) -> Vec<Lamp> {
     let mut canvas = LampCanvas::default();
     city::build(map, &mut canvas);
+    for lamp in &mut canvas.lamps {
+        let distance = |glow: &Vec3| glow.distance_squared(lamp.position);
+        lamp.glow = (canvas.glows.iter().copied())
+            .filter(|glow| distance(glow) < GLOW_REACH * GLOW_REACH)
+            .min_by(|a, b| distance(a).total_cmp(&distance(b)));
+    }
     canvas.lamps
 }
 
@@ -497,9 +516,14 @@ pub(super) fn shelter(light: Vec4, open_sky: bool) -> Vec4 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
+    use sukid_shared::city::tunnel::ModuleKind;
+    use sukid_shared::city::{Element, Fixture, FixtureKind, Material, Module};
+    use sukid_shared::pack::MapPack;
 
     fn lamp_at(position: Vec3) -> Lamp {
         Lamp {
+            glow: None,
             position,
             range: 10.0,
             brightness: 1.0,
@@ -629,6 +653,83 @@ mod tests {
         let foot = bake_light(&ATMOSPHERE, Vec3::ZERO, wall, []).truncate();
         let top = bake_light(&ATMOSPHERE, Vec3::Y * 5.0, wall, []).truncate();
         assert!(foot.element_sum() < top.element_sum());
+    }
+
+    /// Every fixture and tunnel module alone, and the maps of the game.
+    fn everything_with_lamps() -> Vec<(String, Map)> {
+        let maps = Path::new(env!("CARGO_MANIFEST_DIR")).join("../shared/maps");
+        let with = |element| {
+            let mut map = Map::empty(Vec2::splat(200.0));
+            map.elements.push(element);
+            map
+        };
+        let (at, yaw, height) = (Vec2::ZERO, 0.0, 0.0);
+        let fixtures = FixtureKind::ALL.iter().map(|&kind| {
+            let map = with(Element::Fixture(Fixture {
+                kind,
+                at,
+                yaw,
+                height,
+            }));
+            (kind.name().to_owned(), map)
+        });
+        let modules = ModuleKind::ALL.iter().map(|&kind| {
+            let map = with(Element::Module(Module {
+                kind,
+                at,
+                yaw,
+                height,
+            }));
+            (format!("{kind:?}"), map)
+        });
+        let kedrovy = MapPack::load(&maps.join("kedrovy.sukmap")).unwrap().map;
+        let outpost = Map::load(&maps.join("outpost.ron")).unwrap();
+        fixtures
+            .chain(modules)
+            .chain([
+                ("kedrovy".to_owned(), kedrovy),
+                ("outpost".to_owned(), outpost),
+                ("town square".to_owned(), Map::town_square()),
+            ])
+            .collect()
+    }
+
+    #[test]
+    fn every_lamp_glows_at_a_bulb() {
+        let mut dark = Vec::new();
+        for (name, map) in everything_with_lamps() {
+            let lamps = city_lamps(&map);
+            dark.extend(
+                (lamps.iter().filter(|lamp| lamp.glow.is_none()))
+                    .map(|lamp| (name.clone(), lamp.kind)),
+            );
+        }
+        // The shop's fridge, there and in Kedrovy, and the day through the hole over the grave.
+        let expected =
+            ["shop", "Introduction", "kedrovy"].map(|name| (name.to_owned(), LampKind::Tube));
+        assert_eq!(dark, expected);
+    }
+
+    #[test]
+    fn what_shines_in_the_models_of_parts_is_known() {
+        let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/models/fixtures");
+        for &kind in FixtureKind::ALL {
+            let Ok(file) = std::fs::read(models.join(format!("{}.parts.glb", kind.name()))) else {
+                continue;
+            };
+            let gltf = bevy::gltf::gltf::Gltf::from_slice(&file).unwrap();
+            let shining: Vec<u16> = (gltf.meshes())
+                .filter(|mesh| {
+                    mesh.primitives().any(|primitive| {
+                        let name = primitive.material().name().unwrap_or_default();
+                        Material::named(name).is_some_and(Material::shines)
+                    })
+                })
+                .filter_map(|mesh| mesh.name()?.strip_prefix("part")?.parse().ok())
+                .collect();
+            let known: Vec<u16> = kind.shining_model().into_iter().collect();
+            assert_eq!(shining, known, "{kind:?}");
+        }
     }
 
     #[test]

@@ -42,18 +42,19 @@ enum CoronaKind {
 }
 
 impl Corona {
-    /// The glow of `lamp`, as big as it is bright.
-    pub fn lamp(lamp: &Lamp) -> Self {
-        Self {
+    /// The glow of `lamp` where it shines, as big as it is bright. Light that comes from nothing to
+    /// be seen (the day, through a hole) has none.
+    pub fn lamp(lamp: &Lamp) -> Option<Self> {
+        Some(Self {
             kind: CoronaKind::Lamp {
-                position: lamp.position,
+                position: lamp.glow?,
                 kind: lamp.kind,
                 underground: lamp.underground,
                 powered: lamp.key.is_none(),
                 flicker: lamp.flicker_seed(),
             },
             size: 1.4 * lamp.brightness.sqrt().clamp(0.5, 2.0),
-        }
+        })
     }
 
     /// Moves a lamp's glow with its lamp, which something carries (a train's car).

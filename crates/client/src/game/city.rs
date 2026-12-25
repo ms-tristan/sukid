@@ -27,8 +27,8 @@ use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::{
-    self, AmbientSound, Canvas, Element, FixtureKind, HouseKind, LampKind, Mark, Material, Model,
-    PLASTERS, Paint, Shape, Swing, Water,
+    self, AmbientSound, Canvas, Element, FixtureKind, HouseKind, Mark, Material, Model, PLASTERS,
+    Paint, Shape, Swing, Water,
 };
 use sukid_shared::map::Map;
 use sukid_shared::pack::{AssetKind, MapAssets};
@@ -263,6 +263,7 @@ fn build_city(
     marks: Res<ShowMarks>,
 ) {
     let assets = assets.as_deref().cloned().unwrap_or_default();
+    let lamps = city_lamps(&map);
     let mut canvas = CityCanvas {
         houses: models.houses.iter().map(|(kind, _)| *kind).collect(),
         house_parts: models
@@ -290,8 +291,8 @@ fn build_city(
         custom_ground: HashMap::new(),
         shapes: HashMap::new(),
         batches: HashMap::new(),
-        lamps: Vec::new(),
-        lamp_grid: LampGrid::new(&city_lamps(&map)),
+        lamp_grid: LampGrid::new(&lamps),
+        lamps,
         sounds: Vec::new(),
         marks: Vec::new(),
         waters: Vec::new(),
@@ -948,9 +949,9 @@ struct CityCanvas {
     /// Each shape is meshed once per size.
     shapes: HashMap<String, Mesh>,
     batches: HashMap<BatchKey, (Surface, Lods)>,
+    /// The map's lamps, known before the city is drawn.
     lamps: Vec<Lamp>,
-    /// The map's lamps, known before the city is drawn: where they light, the far level of detail
-    /// keeps its vertices (see [`far_edge`]).
+    /// Where they light, the far level of detail keeps its vertices (see [`far_edge`]).
     lamp_grid: LampGrid,
     sounds: Vec<(Vec3, AmbientSound)>,
     /// What the game doesn't draw, to show it when asked.
@@ -1087,12 +1088,8 @@ impl CityCanvas {
                 ));
             }
         }
-        for lamp in &self.lamps {
-            commands.spawn((
-                CityPart,
-                DespawnOnExit(AppState::InGame),
-                Corona::lamp(lamp),
-            ));
+        for corona in self.lamps.iter().filter_map(Corona::lamp) {
+            commands.spawn((CityPart, DespawnOnExit(AppState::InGame), corona));
         }
         for (at, sound) in self.sounds {
             commands.spawn((
@@ -1148,27 +1145,6 @@ impl Canvas for CityCanvas {
             let surface = self.palette.by_name(&name).clone();
             self.add(surface, &mesh, &transform);
         }
-    }
-
-    fn light(&mut self, transform: Transform, intensity: f32, range: f32, kind: LampKind) {
-        self.lamps.push(Lamp {
-            underground: self.underground,
-            ..Lamp::new(&transform, intensity, range, kind)
-        });
-    }
-
-    fn flickering_light(
-        &mut self,
-        transform: Transform,
-        intensity: f32,
-        range: f32,
-        kind: LampKind,
-    ) {
-        self.lamps.push(Lamp {
-            underground: self.underground,
-            flicker: true,
-            ..Lamp::new(&transform, intensity, range, kind)
-        });
     }
 
     fn sound(&mut self, at: Vec3, sound: AmbientSound) {
@@ -1485,6 +1461,7 @@ impl Bringer<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sukid_shared::city::LampKind;
 
     #[test]
     fn long_edges_are_cut_until_short_enough() {
@@ -1645,6 +1622,7 @@ mod tests {
     #[test]
     fn the_grid_finds_the_lamps_in_range() {
         let lamp = Lamp {
+            glow: None,
             position: Vec3::new(30.0, 4.0, 30.0),
             range: 14.0,
             brightness: 1.0,

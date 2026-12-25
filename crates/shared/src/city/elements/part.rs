@@ -473,6 +473,15 @@ impl Part {
         )
     }
 
+    /// Whether it is what shines in a lamp, a fire or a sign.
+    pub fn shines(&self) -> bool {
+        match self.shape {
+            PartShape::Box { material, .. } => material.shines(),
+            PartShape::Model { fixture, index, .. } => fixture.shining_model() == Some(index),
+            _ => false,
+        }
+    }
+
     /// The part moved by `by` and turned by `yaw` around `pivot` on the ground plane: how a
     /// fixture's parts stand where the fixture does.
     pub fn placed(&self, pivot: Vec3, yaw: f32) -> Self {
@@ -488,6 +497,9 @@ impl Part {
 impl Build for Part {
     fn build(&self, b: &mut CityBuilder) {
         let w = Group::WORLD;
+        if self.shines() {
+            b.glow(w, self.at);
+        }
         let turned = Quat::from_rotation_y(self.yaw);
         match self.shape {
             PartShape::Box {
