@@ -15,17 +15,21 @@ use sukid_shared::paint::{Paint, Splat};
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{FramePosition, Position};
 use sukid_shared::train::{self, Car, CarPlace, layout};
+use sukid_shared::uses::SwitchedOff;
 
 use crate::harness::{Harness, slot};
 use crate::train::long_line;
 
 const GNOME: PropKind = PropKind::Decoration(DecorationKind::Gnome);
+const LAMP: PropKind = PropKind::Decoration(DecorationKind::StandingLamp);
 
-/// The long line, a gnome on its platform: its station has an engine of its own.
+/// The long line, a gnome and a lamp on its platform: its station has an engine of its own.
 fn line_with_a_gnome() -> Map {
     let mut map = long_line();
     let at = Vec3::new(30.0, PLATFORM_HEIGHT + 0.25, 4.0);
     map.props.push(Placement::new(GNOME, at, 0.0));
+    let at = at + Vec3::new(2.0, 0.6, 0.0);
+    map.props.push(Placement::new(LAMP, at, 0.0));
     map
 }
 
@@ -68,7 +72,7 @@ fn paint_on(h: &mut Harness, client: Option<usize>, on: Entity) -> Vec<(Vec3, Pa
 }
 
 /// Waits for a client to see the train it left: an engine on its mount, one painted gnome at
-/// `gnome`, the paint on its car, and the bat it carried.
+/// `gnome`, a lamp switched off, the paint on its car, and the bat it carried.
 fn finds_its_train(h: &mut Harness, client: usize, peer: PeerId, gnome: Vec3) {
     h.run_until("the player to find its train as it left it", |h| {
         let world = Some(client);
@@ -77,11 +81,14 @@ fn finds_its_train(h: &mut Harness, client: usize, peer: PeerId, gnome: Vec3) {
         };
         let engines = aboard(h, world, peer, PropKind::Engine);
         let gnomes = aboard(h, world, peer, GNOME);
-        let ([(_, engine)], [(painted, at)]) = (&engines[..], &gnomes[..]) else {
+        let lamps = aboard(h, world, peer, LAMP);
+        let ([(_, engine)], [(painted, at)], [(lamp, _)]) = (&engines[..], &gnomes[..], &lamps[..])
+        else {
             return false;
         };
         train::on_engine_mount(&place, place.to_world(*engine))
             && at.distance(gnome) < 0.05
+            && h.world_mut(world).get::<SwitchedOff>(*lamp).is_some()
             && paint_on(h, world, *painted) == [(Vec3::Y * 0.2, Paint::Blue)]
             && paint_on(h, world, car) == [(Vec3::new(1.0, 2.0, 1.4), Paint::Red)]
             && h.held_item(world, peer) == Some(ItemKind::Bat)
@@ -105,6 +112,7 @@ fn a_player_finds_its_train_as_it_left_it() {
     for (kind, at) in [
         (PropKind::Engine, train::engine_seat().unwrap()),
         (GNOME, floor),
+        (LAMP, floor + Vec3::new(1.5, 0.55, 0.0)),
     ] {
         let (prop, _) = harness.props(None, kind)[0];
         let world = harness.server.world_mut();
@@ -114,6 +122,9 @@ fn a_player_finds_its_train_as_it_left_it() {
             LinearVelocity::ZERO,
         ));
     }
+    let (lamp, _) = harness.props(None, LAMP)[0];
+    let world = harness.server.world_mut();
+    world.entity_mut(lamp).insert(SwitchedOff);
     let (gnome, _) = harness.props(None, GNOME)[0];
     for (on, at, paint) in [
         (car, Vec3::new(1.0, 2.0, 1.4), Paint::Red),

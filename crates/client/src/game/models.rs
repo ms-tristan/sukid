@@ -9,7 +9,7 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::math::Isometry3d;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use core::f32::consts::{FRAC_PI_2, PI};
+use core::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 use sukid_shared::decorations::DecorationKind;
 use sukid_shared::items::ItemKind;
 use sukid_shared::pickups::PickupKind;
@@ -484,7 +484,8 @@ fn samovar() -> Vec<Part> {
     };
     let mut parts = vec![
         Part::cuboid(Vec3::new(0.36, 0.05, 0.36), Vec3::Y * -0.47, BRASS),
-        Part::cylinder(0.11, 0.08, Vec3::Y * -0.41, BRASS),
+        // The fire in its stem, behind the bars that hold the urn.
+        Part::cylinder(0.1, 0.08, Vec3::Y * -0.41, AMBER).finish(Finish::Glowing),
         Part::cylinder(0.17, 0.02, Vec3::Y * -0.365, DARK_STEEL),
         frustum(0.17, 0.3, 0.42, -0.145, BRASS),
         Part::cylinder(0.305, 0.03, Vec3::Y * 0.075, STEEL),
@@ -509,6 +510,11 @@ fn samovar() -> Vec<Part> {
             DARK_WOOD,
         ),
     ];
+    for bar in 0..8 {
+        let around = Quat::from_rotation_y(bar as f32 * FRAC_PI_4);
+        let at = around * Vec3::new(0.115, -0.41, 0.0);
+        parts.push(Part::cuboid(Vec3::new(0.025, 0.08, 0.04), at, BRASS).rotated(around));
+    }
     for side in [-1.0, 1.0] {
         let x = 0.32 * side;
         parts.push(Part::cuboid(
@@ -587,10 +593,19 @@ fn vehicle_stand_in(vehicle: VehicleKind) -> Vec<Part> {
     parts
 }
 
+/// What a part that shines is made of, and once its lamp is out (see `super::carried_lamps`).
+#[derive(Component, Clone)]
+pub(super) struct Shining {
+    pub on: Handle<RetroMaterial>,
+    pub off: Handle<RetroMaterial>,
+}
+
 /// A part of a model, ready to be drawn.
 pub(super) struct PartAssets {
     mesh: Handle<Mesh>,
     material: Handle<RetroMaterial>,
+    /// If it shines.
+    shining: Option<Shining>,
     center: Vec3,
     rotation: Quat,
 }
@@ -774,15 +789,26 @@ pub(super) fn prepare(parts: Vec<Part>, world: &mut World) -> Vec<PartAssets> {
     parts
         .into_iter()
         .map(|part| {
-            let material = part.material(
-                world.resource::<RetroWorld>(),
-                world.resource::<TextureLibrary>(),
-            );
+            let mut material = |part: &Part| {
+                let material = part.material(
+                    world.resource::<RetroWorld>(),
+                    world.resource::<TextureLibrary>(),
+                );
+                world.resource_mut::<Assets<RetroMaterial>>().add(material)
+            };
+            let (center, rotation) = (part.center, part.rotation);
+            let mesh = part.mesh();
+            let on = material(&part);
+            let shining = matches!(part.finish, Finish::Glowing).then(|| Shining {
+                on: on.clone(),
+                off: material(&part.finish(Finish::Matte)),
+            });
             PartAssets {
-                mesh: world.resource_mut::<Assets<Mesh>>().add(part.mesh()),
-                material: world.resource_mut::<Assets<RetroMaterial>>().add(material),
-                center: part.center,
-                rotation: part.rotation,
+                mesh: world.resource_mut::<Assets<Mesh>>().add(mesh),
+                material: on,
+                shining,
+                center,
+                rotation,
             }
         })
         .collect()
@@ -796,13 +822,16 @@ pub(super) fn attach(
     style: &ModelStyle,
 ) {
     for part in parts {
-        commands.spawn((
+        let mut drawn = commands.spawn((
             ChildOf(parent),
             Mesh3d(part.mesh.clone()),
             MeshMaterial3d(part.material.clone()),
             Transform::from_translation(part.center).with_rotation(part.rotation),
             style.layers.clone(),
         ));
+        if let Some(shining) = &part.shining {
+            drawn.insert(shining.clone());
+        }
     }
 }
 

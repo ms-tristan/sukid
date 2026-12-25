@@ -182,6 +182,18 @@ impl FixtureKind {
         &LAYOUTS[self as usize]
     }
 
+    /// Which of the models of its parts is what shines in it, if it isn't a box: the client's tests
+    /// check it against their materials.
+    pub const fn shining_model(self) -> Option<u16> {
+        match self {
+            Self::Shop => Some(0),
+            Self::TunnelLamp => Some(3),
+            Self::BufferStop => Some(4),
+            Self::TrackSignal => Some(6),
+            _ => None,
+        }
+    }
+
     /// The fixture piece by piece, in its own coordinates (see [`Part`]).
     pub fn pieces(self) -> &'static Pieces {
         static PIECES: LazyLock<Vec<Pieces>> = LazyLock::new(|| {

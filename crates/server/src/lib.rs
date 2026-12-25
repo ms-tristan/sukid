@@ -37,6 +37,7 @@ mod settings;
 mod sky;
 mod surprises;
 mod trains;
+mod uses;
 mod voice;
 
 pub use discovery::DiscoveryAddr;
@@ -95,6 +96,7 @@ impl Plugin for ServerPlugin {
             voice::plugin,
             trains::plugin,
             saves::plugin,
+            uses::plugin,
             mission::plugin,
             introduction::plugin,
             samovar::plugin,

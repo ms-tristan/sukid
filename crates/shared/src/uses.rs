@@ -1,0 +1,36 @@
+//! What props do when a player uses them, with the press that picks up what can be. The server does it
+//! (its `uses.rs`), and clients show what can be used and how: both ask [`PropKind::usage`].
+//!
+//! Giving a prop a use is adding it there. A new kind of use is a [`Usage`], what the server does for
+//! it, and the words of the client's prompt.
+
+use crate::decorations::DecorationKind;
+use crate::props::PropKind;
+use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Usage {
+    /// An engine's lever, a notch towards the end of it aimed at, once it is on a car's mount (see
+    /// [`crate::train::Lever`]).
+    Lever,
+    /// A switch, which turns it off, then on again (see [`SwitchedOff`]).
+    Switch,
+}
+
+/// On a prop its switch turned off: one without it is on, as every new one.
+#[derive(
+    Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect,
+)]
+pub struct SwitchedOff;
+
+impl PropKind {
+    /// What using it does, if it can be.
+    pub const fn usage(self) -> Option<Usage> {
+        match self {
+            Self::Engine => Some(Usage::Lever),
+            Self::Decoration(DecorationKind::StandingLamp) => Some(Usage::Switch),
+            _ => None,
+        }
+    }
+}

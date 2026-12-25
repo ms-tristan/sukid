@@ -37,29 +37,36 @@ enum CoronaKind {
         powered: bool,
         /// A failing lamp's: it comes and goes with its light (see [`flicker`]).
         flicker: Option<u32>,
+        is_out: bool,
     },
     Sun,
 }
 
 impl Corona {
-    /// The glow of `lamp`, as big as it is bright.
-    pub fn lamp(lamp: &Lamp) -> Self {
-        Self {
+    /// The glow of `lamp` where it shines, as big as it is bright. Light that comes from nothing to
+    /// be seen (the day, through a hole) has none.
+    pub fn lamp(lamp: &Lamp) -> Option<Self> {
+        Some(Self {
             kind: CoronaKind::Lamp {
-                position: lamp.position,
+                position: lamp.glow?,
                 kind: lamp.kind,
                 underground: lamp.underground,
                 powered: lamp.key.is_none(),
                 flicker: lamp.flicker_seed(),
+                is_out: false,
             },
             size: 1.4 * lamp.brightness.sqrt().clamp(0.5, 2.0),
-        }
+        })
     }
 
-    /// Moves a lamp's glow with its lamp, which something carries (a train's car).
-    pub fn follow(&mut self, lamp: Vec3) {
-        if let CoronaKind::Lamp { position, .. } = &mut self.kind {
-            *position = lamp;
+    /// Moves a lamp's glow with its lamp, which something carries (a train's car), or puts it out.
+    pub fn follow(&mut self, lamp: Option<Vec3>) {
+        if let CoronaKind::Lamp {
+            position, is_out, ..
+        } = &mut self.kind
+        {
+            *is_out = lamp.is_none();
+            *position = lamp.unwrap_or(*position);
         }
     }
 
@@ -177,6 +184,7 @@ fn face_camera(
     let eye = camera.translation;
     for (corona, mut transform, mut visibility) in &mut coronas {
         let (position, scale) = match corona.kind {
+            CoronaKind::Lamp { is_out: true, .. } => (Vec3::ZERO, 0.0),
             CoronaKind::Lamp {
                 position,
                 underground,

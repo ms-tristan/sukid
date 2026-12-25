@@ -37,6 +37,14 @@ struct Stats;
 #[derive(Component)]
 struct HealthBar;
 
+/// What the health bar is in, lit while the player gets its health back.
+#[derive(Component)]
+struct HealthFrame;
+
+/// How long the bar stays lit once the health stops rising, in seconds: longer than between two sips
+/// of a samovar's warmth.
+const MENDING: f32 = 1.3;
+
 fn spawn_hud(mut commands: Commands) {
     commands.spawn((
         DespawnOnExit(AppState::InGame),
@@ -60,6 +68,7 @@ fn spawn_hud(mut commands: Commands) {
                 ui::sunken(palette::FIELD),
                 Outline::new(px(1), px(0), Color::BLACK),
                 ui::hard_shadow(2.0),
+                HealthFrame,
                 children![(
                     Node {
                         width: percent(100),
@@ -109,8 +118,12 @@ fn format_stats(hud: &HudSettings, fps: Option<f64>, players: usize, rtt: Durati
 }
 
 fn update_health_bar(
+    time: Res<Time>,
     player: Query<&Health, (With<PlayerId>, With<Controlled>)>,
     mut bar: Query<&mut Node, With<HealthBar>>,
+    mut frame: Single<&mut Outline, With<HealthFrame>>,
+    mut last: Local<f32>,
+    mut mending: Local<f32>,
 ) {
     let Ok(health) = player.single() else {
         return;
@@ -118,6 +131,19 @@ fn update_health_bar(
     let Ok(mut bar) = bar.single_mut() else {
         return;
     };
+    let was = core::mem::replace(&mut *last, health.fraction());
+    *mending = match *last > was && was > 0.0 {
+        true => MENDING,
+        false => *mending - time.delta_secs(),
+    };
+    let color = if *mending > 0.0 {
+        palette::FOCUS_RING
+    } else {
+        Color::BLACK
+    };
+    if frame.color != color {
+        frame.color = color;
+    }
     // Writing the node every frame would lay the interface out again every frame.
     let width = percent(health.fraction().clamp(0.0, 1.0) * 100.0);
     if bar.width != width {

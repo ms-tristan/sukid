@@ -197,6 +197,7 @@
         Part(at: (36.5, 9.65, 24.3), yaw: 0.0, shape: Box(size: (0.15, 3.2, 0.15), material: metal_dark, solid: true)),
         Part(at: (36.5, 11.0, 24.3), yaw: 0.0, shape: Box(size: (0.9, 0.9, 0.12), material: metal_red)),
         Part(at: (36.5, 11.0, 24.37), yaw: 0.0, shape: Box(size: (0.6, 0.12, 0.02), material: paint_white)),
+        Part(at: (36.5, 11.5, 24.3), yaw: 0.0, shape: Box(size: (0.7, 0.08, 0.1), material: bulb)),
         Part(at: (36.5, 11.6, 24.3), yaw: 0.0, shape: Lamp(kind: Bulb, intensity: 120000.0, range: 9.0)),
         Part(at: (40.0, 4.0, 13.0), yaw: 0.0, shape: Sound(Draught)),
         Part(at: (40.0, 7.7484, 20.0), yaw: -1.5708, shape: Opening(size: (5.6, 6.5031, 4.0))),

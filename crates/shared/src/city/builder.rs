@@ -600,7 +600,14 @@ impl<'a> CityBuilder<'a> {
 
     /// A lamp of the town square's warm kind.
     pub fn light(&mut self, group: Group, intensity: f32, range: f32, t: Transform) {
+        self.glow(group, t.translation);
         self.lamp(group, intensity, range, t, LampKind::Lantern);
+    }
+
+    /// Something that shines, `at` its middle (see [`Canvas::glow`]).
+    pub fn glow(&mut self, group: Group, at: Vec3) {
+        let world = self.world(group, Transform::from_translation(at));
+        self.canvas.glow(world.translation);
     }
 
     /// A failing lamp, in the world, whose light comes and goes (see

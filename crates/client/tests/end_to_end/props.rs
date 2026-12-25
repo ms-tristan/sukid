@@ -6,9 +6,11 @@ use core::time::Duration;
 use std::time::Instant;
 use sukid_client::connection::LeaveServer;
 use sukid_shared::aim::Aim;
+use sukid_shared::decorations::DecorationKind;
 use sukid_shared::player::{RADIUS, eye_position};
 use sukid_shared::props::{Grabbed, PropKind};
 use sukid_shared::protocol::{Actions, Orientation, PlayerInput, Position, Stance};
+use sukid_shared::uses::SwitchedOff;
 
 use crate::harness::{Harness, HoldingButtons};
 
@@ -44,6 +46,35 @@ fn props_settle_and_are_replicated() {
     let before = changes(&mut harness);
     harness.run_for(Duration::from_millis(500));
     assert_eq!(changes(&mut harness), before, "props still move");
+}
+
+#[test]
+fn a_lamp_is_switched_off_and_on_again_for_everyone() {
+    let kind = PropKind::Decoration(DecorationKind::StandingLamp);
+    let mut harness = Harness::new();
+    let (a, peer) = harness.join();
+    let (b, _) = harness.join();
+    let (lamp, at) = harness.props(None, kind)[0];
+    harness.teleport(a, peer, at.with_y(0.2) + Vec3::X * 1.3);
+    let is_off = |h: &mut Harness, client: Option<usize>| {
+        let world = h.world_mut(client);
+        let mut lamps = world.query::<(&PropKind, Has<SwitchedOff>)>();
+        let mut lamps = lamps.iter(world).filter(|(other, _)| **other == kind);
+        lamps.next().is_some_and(|(_, is_off)| is_off)
+    };
+    for off in [true, false, true] {
+        let at = harness.server_prop(lamp);
+        let aim = harness.aiming_at(a, peer, at);
+        harness.press(a, aim, Actions::PICK_UP);
+        harness.run_until("both to see it switched", |h| {
+            is_off(h, None) == off && is_off(h, Some(a)) == off && is_off(h, Some(b)) == off
+        });
+    }
+    assert_eq!(harness.props(None, kind).len(), 1, "it isn't taken");
+    // What has no switch isn't switched.
+    let world = harness.server.world_mut();
+    let mut switched = world.query::<&SwitchedOff>();
+    assert_eq!(switched.iter(world).count(), 1);
 }
 
 #[test]

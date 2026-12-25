@@ -20,28 +20,27 @@
 //!
 //! An engine's lever leans the further ahead it stands, and clunks as it moves.
 
+use super::PresentationSystems;
 use super::camera::{CameraShake, PlayerCamera};
-use super::coronas::Corona;
+use super::carried_lamps::Carries;
 use super::doors::with_projected_uvs;
 use super::draw_distance::DrawDistance;
 use super::effects::Effects;
 use super::materials::material_look;
 use super::models::{self, LEVER_PIVOT, ModelStyle, PartAssets};
 use super::players::LocalPlayer;
-use super::render::{CarriedLamps, Lamp, Lighting, RetroMaterial, RetroWorld, hash};
+use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld, hash};
 use super::rumble::Rumble;
 use super::textures::TextureLibrary;
 use crate::audio::{
-    PlaySound, SPATIAL_SCALE, SoundEffect, TRAIN_MOTOR, TRAIN_ROLLING, distance_volume, play_loop,
+    PlaySound, SoundEffect, TRAIN_MOTOR, TRAIN_ROLLING, WorldLoop, distance_volume,
 };
 use crate::screen::ScreenEffects;
 use crate::settings::{AudioSettings, Settings};
-use bevy::audio::{SpatialScale, Volume};
 use bevy::ecs::system::SystemParam;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
 use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
-use bevy::transform::TransformSystems;
 use lightyear::prelude::{Client, MessageReceiver};
 use std::collections::HashMap;
 use sukid_shared::arena::Arena;
@@ -136,13 +135,6 @@ struct Rolling;
 #[derive(Component, Default)]
 struct Motor(f32);
 
-/// The glow of a car's lamp, which follows it: the car, and the lamp of its layout.
-#[derive(Component, Clone, Copy)]
-struct CarCorona {
-    car: Entity,
-    lamp: usize,
-}
-
 /// A leaf of a car's doors: the doorway of the car's layout, and which of its two leaves.
 #[derive(Component, Clone, Copy)]
 struct Leaf {
@@ -187,15 +179,16 @@ pub(super) fn plugin(app: &mut App) {
             // Only the game plays loops: an editor's scene has no sound settings.
             (start_rolling, roll, hum_engines)
                 .run_if(resource_exists::<Arena>.and_then(resource_exists::<Settings>)),
-            carry_lamps,
-            carry_coronas,
             turn_with_car,
             // Only the game wakes: an editor's scene has no screen to fade.
             wake_up.run_if(resource_exists::<ScreenEffects>),
         )
             .chain(),
     );
-    app.add_systems(PostUpdate, place_cars.before(TransformSystems::Propagate));
+    app.add_systems(
+        PostUpdate,
+        place_cars.in_set(PresentationSystems::SyncTransforms),
+    );
     app.init_resource::<LeverModel>();
     app.add_systems(Update, (draw_levers, lean_levers).chain());
 }
@@ -383,14 +376,6 @@ fn dress(
         )
     };
     for (entity, car, place, doors) in &cars {
-        // The glows of its lamps stand in the world, apart from it: they follow it.
-        for (lamp, _) in layout().lamps.iter().enumerate() {
-            commands.spawn((
-                Name::new("Car lamp's corona"),
-                CarCorona { car: entity, lamp },
-                Corona::lamp(&carried_lamp(car, place, lamp)),
-            ));
-        }
         commands
             .entity(entity)
             .insert((
@@ -402,6 +387,7 @@ fn dress(
                     fast: false,
                     braking: None,
                 },
+                car_lamps(car),
                 place.transform(),
                 Visibility::default(),
                 DrawDistance::of_size(car::LENGTH),
@@ -629,28 +615,24 @@ fn start_rolling(
             Name::new("Rolling"),
             Rolling,
             Transform::default(),
-            AudioPlayer::<AudioSource>(assets.load(TRAIN_ROLLING)),
-            PlaybackSettings::LOOP
-                .with_volume(Volume::Linear(0.0))
-                .with_spatial(true)
-                .with_spatial_scale(SpatialScale::new(SPATIAL_SCALE)),
+            WorldLoop::new(assets.load(TRAIN_ROLLING)),
         ));
     }
 }
 
-/// A car's wheels roll louder and higher the faster it goes, paused when it stands.
+/// A car's wheels roll louder and higher the faster it goes.
 fn roll(
     settings: Res<Settings>,
     global: Res<GlobalVolume>,
     listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
     cars: Query<(&Dressed, &CarPlace)>,
-    mut sinks: Query<(&ChildOf, &mut AudioSink), With<Rolling>>,
+    mut loops: Query<(&ChildOf, &mut WorldLoop), With<Rolling>>,
 ) {
     let Some(listener) = listener else {
         return;
     };
     let gain = effects_gain(&settings, &global);
-    for (parent, mut sink) in &mut sinks {
+    for (parent, mut world_loop) in &mut loops {
         let Ok((dressed, place)) = cars.get(parent.parent()) else {
             continue;
         };
@@ -659,7 +641,7 @@ fn roll(
         let moving = (dressed.speed / CLACKING_SPEED).min(1.0);
         let loudness = ROLLING * moving * (0.45 + 0.55 * ratio.sqrt());
         let volume = gain * train_volume(listener.translation(), place.position) * loudness;
-        play_loop(&mut sink, volume, 0.75 + 0.35 * ratio);
+        world_loop.set(volume, 0.75 + 0.35 * ratio);
     }
 }
 
@@ -673,25 +655,20 @@ fn hum_engines(
     global: Res<GlobalVolume>,
     listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
     new: Query<Entity, (With<Lever>, Without<Motor>)>,
-    mut engines: Query<(&Lever, &GlobalTransform, &mut Motor, &mut AudioSink)>,
+    mut engines: Query<(&Lever, &GlobalTransform, &mut Motor, &mut WorldLoop)>,
     mut commands: Commands,
 ) {
     for engine in &new {
-        commands.entity(engine).insert((
-            Motor::default(),
-            AudioPlayer::<AudioSource>(assets.load(TRAIN_MOTOR)),
-            PlaybackSettings::LOOP
-                .with_volume(Volume::Linear(0.0))
-                .with_spatial(true)
-                .with_spatial_scale(SpatialScale::new(SPATIAL_SCALE)),
-        ));
+        commands
+            .entity(engine)
+            .insert((Motor::default(), WorldLoop::new(assets.load(TRAIN_MOTOR))));
     }
     let Some(listener) = listener else {
         return;
     };
     let gain = effects_gain(&settings, &global);
     let ease = 1.0 - (-time.delta_secs() / MOTOR_EASING).exp();
-    for (lever, at, mut motor, mut sink) in &mut engines {
+    for (lever, at, mut motor, mut world_loop) in &mut engines {
         let on = f32::from(u8::from(lever.0 != 0));
         motor.0 += (on - motor.0) * ease;
         if (on - motor.0).abs() < 0.01 {
@@ -699,7 +676,7 @@ fn hum_engines(
         }
         let volume = gain * motor.0 * train_volume(listener.translation(), at.translation()) * 1.3;
         let notch = f32::from(lever.0.unsigned_abs());
-        play_loop(&mut sink, volume, 0.8 + 0.15 * notch + 0.1 * motor.0);
+        world_loop.set(volume, 0.8 + 0.15 * notch + 0.1 * motor.0);
     }
 }
 
@@ -784,48 +761,24 @@ fn brake(
     }
 }
 
-/// The `index`th lamp of a car, where the car is: it flickers the same wherever it goes.
-fn carried_lamp(car: &Car, place: &CarPlace, index: usize) -> Lamp {
-    let lamp = &layout().lamps[index];
-    let transform = Transform::from_translation(place.to_world(lamp.at));
-    let key = (u32::from(car.train) << 16) | (u32::from(car.index) << 8) | index as u32;
-    Lamp {
-        flicker: lamp.flicker,
-        // Its own light, day and night.
-        underground: true,
-        key: Some(hash(key)),
-        ..Lamp::new(&transform, lamp.intensity, lamp.range, lamp.kind)
-    }
-}
-
-/// The lamps of every car where it is now, for the light every material reads.
-fn carry_lamps(cars: Query<(&Car, &CarPlace)>, mut carried: ResMut<CarriedLamps>) {
-    let mut cars: Vec<_> = cars.iter().collect();
-    // In the same order on every frame, whatever the order of the entities.
-    cars.sort_by_key(|(car, _)| (car.train, car.index));
-    let lamps: Vec<Lamp> = cars
-        .into_iter()
-        .flat_map(|(car, place)| {
-            (0..layout().lamps.len()).map(move |index| carried_lamp(car, place, index))
-        })
-        .collect();
-    if carried.0 != lamps {
-        carried.0 = lamps;
-    }
-}
-
-/// Moves the glows of the cars' lamps with them, and puts out those of cars gone.
-fn carry_coronas(
-    cars: Query<&CarPlace>,
-    mut coronas: Query<(Entity, &CarCorona, &mut Corona)>,
-    mut commands: Commands,
-) {
-    for (entity, corona, mut glow) in &mut coronas {
-        match cars.get(corona.car) {
-            Ok(place) => glow.follow(place.to_world(layout().lamps[corona.lamp].at)),
-            Err(_) => commands.entity(entity).despawn(),
+/// The lamps of a car, in its frame: they flicker the same wherever it goes.
+fn car_lamps(car: &Car) -> Carries {
+    let lamps = layout().lamps.iter().enumerate().map(|(index, lamp)| {
+        let key = (u32::from(car.train) << 16) | (u32::from(car.index) << 8) | index as u32;
+        Lamp {
+            flicker: lamp.flicker,
+            // Its own light, day and night.
+            underground: true,
+            key: Some(hash(key)),
+            ..Lamp::new(
+                &Transform::from_translation(lamp.at),
+                lamp.intensity,
+                lamp.range,
+                lamp.kind,
+            )
         }
-    }
+    });
+    Carries(lamps.collect())
 }
 
 /// Where the car a player rides is, as this client sees it now, if it rides one.

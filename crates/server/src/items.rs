@@ -2,8 +2,8 @@
 //! they aim at. What using items does is in [`crate::combat`].
 //!
 //! Picking up is also how players use what they aim at: a door nearer than any prop opens or
-//! closes instead (see [`crate::doors`]), a junction's lever sets its switch the other way, and an
-//! engine on a car's mount moves its lever a notch.
+//! closes instead (see [`crate::doors`]), a junction's lever sets its switch the other way, and a prop
+//! that has a use does what it does (see [`crate::uses`]).
 //!
 //! None of it is predicted by clients, as it depends on props, which only the server simulates.
 //! A gun keeps the rounds left in it when it's put back in the world ([`Loaded`]).
@@ -15,6 +15,7 @@ use crate::props::PropSpawn;
 use crate::ragdolls::Bodies;
 use crate::saves::{Kept, is_carried_away};
 use crate::trains::{DoorTargets, Switches, use_car_doors};
+use crate::uses::Used;
 use bevy::math::ops;
 use bevy::prelude::*;
 use core::f32::consts::TAU;
@@ -28,9 +29,9 @@ use sukid_shared::pickups::Supply;
 use sukid_shared::player;
 use sukid_shared::props::{Grabbed, PropCaster, PropKind};
 use sukid_shared::protocol::{
-    Actions, FramePosition, Health, Orientation, PlayerId, PlayerInput, Position, Stance,
+    Actions, FramePosition, Health, PlayerId, PlayerInput, Position, Stance,
 };
-use sukid_shared::train::{self, CarDoors, CarPlace, Lever};
+use sukid_shared::train::{self, CarDoors, CarPlace};
 
 /// How fast items are thrown, in meters per second, besides the player's own speed.
 const THROW_SPEED: f32 = 7.0;
@@ -61,7 +62,7 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_observer(drop_items_of_leaving_players);
 }
 
-fn pick_up_items(
+pub(crate) fn pick_up_items(
     mut players: Query<(
         Entity,
         &PlayerId,
@@ -77,13 +78,13 @@ fn pick_up_items(
     caster: PropCaster,
     grabbed: Query<&Grabbed>,
     loaded: Query<&Loaded>,
-    engines: Query<(&Position, &Orientation, Option<&Lever>)>,
     arena: Res<Arena>,
     mut doors: Query<(Entity, &Door, &DoorSwing, &mut Opening, &mut DoorKnocks)>,
     mut cars: Query<(Entity, &CarPlace, &CarDoors, &mut DoorTargets)>,
     mut switches: Switches,
     mut levers: Query<&mut Levers>,
     mut heals: MessageWriter<Heal>,
+    mut uses: MessageWriter<Used>,
     mut commands: Commands,
 ) {
     // Despawning is deferred: two players must not pick up the same item on the same tick.
@@ -157,18 +158,12 @@ fn pick_up_items(
         if held_by_another || taken.contains(&hit.entity) {
             continue;
         }
-        if hit.kind == PropKind::Engine {
-            // On a car's mount, its lever goes a notch towards the end of it aimed at.
-            if let Ok((position, orientation, lever)) = engines.get(hit.entity)
-                && cars
-                    .iter()
-                    .any(|(_, place, ..)| train::on_engine_mount(place, position.0))
-            {
-                let aimed = eye + direction * hit.distance;
-                let ahead = (orientation.0.inverse() * (aimed - position.0)).x > 0.0;
-                let lever = lever.copied().unwrap_or_default().moved(ahead);
-                commands.entity(hit.entity).insert(lever);
-            }
+        if let Some(usage) = hit.kind.usage() {
+            uses.write(Used {
+                prop: hit.entity,
+                usage,
+                at: eye + direction * hit.distance,
+            });
             continue;
         }
         // A full inventory isn't accessed mutably: it would count as changed, and be re-sent.
