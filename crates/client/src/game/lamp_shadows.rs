@@ -72,7 +72,7 @@ pub(super) fn atlas(lamps: &[Lamp], arena: &Arena) -> Image {
     let mut texels = vec![0.0; width * height];
     for (index, tile) in tiles.iter().enumerate() {
         let corner = (index / TILES) * TILE * width + (index % TILES) * TILE;
-        for (row, line) in tile.chunks_exact(TILE).enumerate() {
+        for (row, line) in tile.as_chunks::<TILE>().0.iter().enumerate() {
             let start = corner + row * width;
             texels[start..start + TILE].copy_from_slice(line);
         }
