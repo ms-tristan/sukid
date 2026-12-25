@@ -1,6 +1,6 @@
 # Graphics rework: the plan
 
-Status: phase 0 is built, on its branch. The rest waits for a go-ahead.
+Status: phase 0 is built and tested on its branch, not yet played. The rest waits for a go-ahead.
 
 ## Where it goes
 
@@ -25,19 +25,39 @@ of light for everything, so that shadows agree.
 Order: what players look at the most, first. Each phase ends with pictures before and after, the tests, and frame
 times on a release build.
 
-1. **Hands, players, creatures.** The robot (728 triangles), the zombie (2,788), the Listener (2,266), the cat and the
-   pigeon, the held items (bat, hammer, pistol, rifle, spray can) and the arms seen in first person. Same skeletons and
-   clips: only the meshes and their materials change.
-2. **The tunnels and what furnishes them.** The bench (36 triangles), the tunnel lamp, the kiosk, bins, signals, switches,
-   buffer stops, cables; printed posters; one lit scene per module (a workers' camp, a flooded niche, a shrine),
-   so that no two stretches feel the same.
-3. **Props.** The seventeen kinds: crates (72 triangles), barrels (144), the engine, the lamp, the samovar. Bevels, labels, wear, and
-   a light in each that can have one.
-4. **Kedrovy.** The panel block, the shop, the garages, the boiler house, the trees (about 250 triangles each), the vehicles.
-   Shop windows, a cinema's neon, chimney smoke lit from below.
-5. **The town square.** Fifteen houses, the trees, the stalls: strings of bulbs over the market, lit shop windows.
-6. **The sky, the effects, the interface.** Stars, a moon, an aurora over Kedrovy; fire, smoke, water and rain in the same light;
-   menus and HUD in the zone's inks.
+1. **Hands, players, creatures.** The robot, the zombie, the Listener, the cat and the pigeon, the held items (bat, hammer,
+   pistol, rifle, spray can) and the arms seen in first person. Same skeletons and clips: only the meshes and their
+   materials change.
+2. **The tunnels and what furnishes them.** First the lamps that are there, module by module: moved to where something
+   holds them, or taken away, so that light and dark alternate. Then the bench, the tunnel lamp, the kiosk, bins,
+   signals, switches, buffer stops, cables; printed posters; one lit scene per module (a workers' camp, a flooded
+   niche, a shrine), so that no two stretches feel the same. Trains stop the lamps' light.
+3. **Props.** The seventeen kinds: crates, barrels, the engine, the lamp, the samovar, and a light in each that can have one.
+4. **Kedrovy.** First its 116 lamps, gone over in the editor: a pool where something happens (a door, a stop, a bench), dark
+   between them. Then the panel block, the shop, the garages, the boiler house, the trees, the vehicles; shop windows, a
+   cinema's neon, chimney smoke lit from below. The snowfield over a grown network is bare: drifts, pylons, tracks.
+5. **The town square.** First its 25 lamps, too few for its size at night. Then the fifteen houses, the trees, the stalls;
+   strings of bulbs over the market, lit shop windows.
+6. **The sky, the effects, the interface.** Stars, a moon, an aurora over Kedrovy, and the seam in the clouds closed; fire,
+   smoke, water and rain in the same light; menus and HUD in the zone's inks.
+
+## What a remade model must be
+
+The train's car sets the standard: edges cut so that they catch the light, parts that hold other parts (frames, hinges,
+bolts, brackets), one worn place that says how it is used, two finishes at least (dull and shining). Nothing is a bare box.
+
+| Family | Triangles now | Aimed at | What must be there | Made with |
+|---|---|---|---|---|
+| Characters | robot 728, zombie 2,788, Listener 2,266 | 2,500 to 3,000 | Hands with fingers, a face that reads at 10 m, painted metal and cloth that shine differently | Blender scripts, on the same skeleton |
+| Held items | | 400 to 800 | They fill the screen: grips, screws, engraved marks, worn edges, real gloss | Sculta, then the kit |
+| Station and tunnel furniture | bench 36, bins 138, kiosk 445, signal 248 | 300 to 1,000 | Cast feet, slats, glass, lettering | The fixtures' kit |
+| Props | crate 72, barrel 144 | 200 to 600 | Planks and nails, hoops and dents, stencilled labels | The kit; Sculta for the engine and the samovar |
+| Trees | birch 272, pine 210, fir 248 | 400 to 700 | Trunks that taper, branches in layers, snow lying on them | Blender script |
+| Buildings | house 1,128 to 2,876, shop 5,344, block 25,231 | houses 3,000 to 4,000, the others no more than now | Depth in windows, sills, gutters, doorsteps; glass that mirrors | The fixtures' kit |
+| Vehicles | car 1,458, lorry 1,592 | 2,500 | Wheel arches, lamps, mirrors, seats behind the glass | Sculta, then the kit |
+
+Textures stay photographs of 256 px and 256 colours, each with its gloss and relief; a model that needs lettering gets a
+small sheet of its own.
 
 ## What it takes
 
@@ -54,7 +74,8 @@ What phase 0 costs, on an Iris Xe (GPU time of a frame, off screen, development 
 | Town | 7.0 to 10.8 ms | |
 | All of them | 5.5 to 11.7 ms | 19 to 49 ms, most of it the world's pass |
 
-Lamps' shadows are cast when a map loads: 20 ms for the town's 25 lamps, up to 150 ms for the tunnels' 240. The train's car went
+Lamps' shadows are cast when a map loads: 20 ms for the town's 25 lamps, up to 150 ms for the tunnels' 240, 0.5 s for a grown network's
+421 (four seeds hold 403 to 440; there is room for 1,024, and past that a lamp doesn't light). The train's car went
 from 2,716 triangles to 12,092.
 
 Still to measure: frame times of a release build in a window, with other players and a horde.
