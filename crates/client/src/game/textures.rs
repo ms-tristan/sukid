@@ -265,7 +265,7 @@ impl Texture {
 }
 
 impl Texture {
-    /// Whether the texture gets mip levels. Coronas and blob shadows are soft gradients that don't
+    /// Whether the texture gets mip levels. Coronas are soft gradients that don't
     /// shimmer; they were drawn blank with generated mip levels, and so are the other sprites
     /// (smoke, flashes). The hand, the blood and the scorch marks are cut out along their
     /// transparency, which averaged mip levels would blur.

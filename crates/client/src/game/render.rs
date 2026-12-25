@@ -89,10 +89,10 @@ impl Air {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub(super) enum Lighting {
-    /// Computed per vertex, from the sun, the ambient light and the lamps.
-    Dynamic = 0,
-    /// Baked in the vertex colors.
-    Prelit = 1,
+    /// What moves: it doesn't stand in its own light (see [`Stands`]).
+    Moving = 0,
+    /// The scenery, which the years have dirtied and which the weather covers.
+    Still = 1,
     /// A light source: always at full brightness.
     Fullbright = 2,
     /// A glow (corona): at full brightness, and out of the haze.
@@ -221,12 +221,12 @@ pub(super) struct Lamp {
     pub kind: LampKind,
     /// Its kind's, or what its zone makes of it (see [`Mood::gel`](super::print::Mood::gel)).
     pub color: Vec3,
-    /// Failing: its light comes and goes (see [`flicker`]), so it isn't baked.
+    /// Failing: its light comes and goes (see [`flicker`]).
     pub flicker: bool,
     /// In a tunnel: lit whatever the time of day.
     pub underground: bool,
     /// What its flicker comes from, if not from where it is: a lamp a train's car carries
-    /// flickers the same wherever the car goes. Such a lamp moves: it isn't baked.
+    /// flickers the same wherever the car goes. Such a lamp moves: it has no shadow map.
     pub key: Option<u32>,
 }
 

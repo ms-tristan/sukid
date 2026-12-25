@@ -223,7 +223,7 @@ impl Part {
 
     fn material(&self, world: &RetroWorld, textures: &TextureLibrary) -> RetroMaterial {
         let lighting = match self.finish {
-            Finish::Matte => Lighting::Dynamic,
+            Finish::Matte => Lighting::Moving,
             Finish::Glowing => Lighting::Fullbright,
         };
         world

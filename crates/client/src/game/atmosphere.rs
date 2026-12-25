@@ -205,7 +205,7 @@ pub(crate) fn lamp_color(kind: LampKind) -> LinearRgba {
     }
 }
 
-/// The reference moment: the hazy late afternoon the city is baked for.
+/// The reference moment: the hazy late afternoon the lamps' colours were chosen for.
 pub(crate) const ATMOSPHERE: Atmosphere = Atmosphere {
     sky_zenith: Color::srgb(0.24, 0.34, 0.56),
     sky_middle: Color::srgb(0.58, 0.58, 0.64),

@@ -138,8 +138,8 @@ README).
   its snowfield (`network::SURFACE` up, as high as the stairs rise); it lies under a map listed in
   `tests/stations.rs` (which walks it and checks the ground over it, a grown network's too), and
   adding one follows "Stations" in the README.
-- **Stations are dressed from the seed** (`city/tunnel/dressing.rs`): rooms, bins and what hangs on
-  the walls are parts built after the map's elements on both sides, so nothing there may depend on
+- **Stations are dressed from the seed** (`city/tunnel/dressing.rs`): the hall of their line
+  (`dressing/hall.rs`), rooms, bins and what hangs on the walls are parts built after the map's elements on both sides, so nothing there may depend on
   anything but the map. Props in them are `dressing::finds`, few and where they make sense, spawned
   by the server. A change to it changes the city: bump `PROTOCOL_REVISION`.
 - **Networks grow from a seed** (`city/tunnel/network`), deterministically on every machine: no
@@ -263,49 +263,51 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   `add_behavior`, sharing senses, locomotion and population. Clients only show them. The end-to-end
   harness starts with `Population::none()`: tests that need creatures ask for them.
 
-## Look and feel: a PS2-era game
+## Look and feel: a PS2-era frame, lit like a film
 
-The game looks, sounds and handles like a PS2-era open-world game (San Andreas is the reference
-for the feel, not for assets). Every visual, audio or UI change must keep that style. See "Look
+The game keeps a PS2-era open-world game's frame (448 lines, small textures, low-poly models; San Andreas is
+the reference for the feel, not for assets) and has a look of its own in it: a lithograph, each zone printed
+with its own inks, under a film's lamps. Every visual, audio or UI change must keep that style. See "Look
 and sound" in the README.
 
-- **One world material.** Everything in the world is drawn with `RetroMaterial`
-  (`game/render.rs`, `retro.wesl`): light per vertex, haze per vertex, no PBR. Static scenery is
-  `Lighting::Prelit` (light baked in `city.rs`), what moves is `Lighting::Dynamic`, light sources
-  `Fullbright`, glows `Glow`. Don't add `StandardMaterial` lighting, Bevy lights, shadow maps,
-  SSAO, bloom, HDR, anti-aliasing, outlines or post effects beyond `screen.wesl`.
+- **One world material, one light.** Everything in the world is drawn with `RetroMaterial`
+  (`game/render.rs`, `retro.wesl`), lit per pixel by one rule: ambient, the sun's shadow map, lamps with
+  their own shadows. Nothing bakes light nor fakes a shadow on the side: what moves gets `Stands`, what can be
+  seen through casts none. Light sources are `Fullbright` (near a lamp, they take its colour and go out with
+  it), glows `Glow`. Don't add `StandardMaterial` lighting, Bevy lights, nor a second kind of shadow.
+- **The look is `print.rs`.** A zone's inks, air, exposure and lamps' colours are its `Mood`, two colours set
+  against each other: tune them there, not in materials. What the picture does after the world is drawn
+  (mirrors, corners, inks, bands, lines) is `print.wesl`, one pass; the picture's alpha says how far each pixel is
+  (`retro.wesl`'s `FILM`), which a new opaque world shader must write. Red signals and flames keep their colour in
+  every zone: they mean something.
+- **Light a place as a film would.** A lamp has a reason to be there (a bulb, a sign, a machine, a tube
+  hidden behind a ledge), a cone, and dark between it and the next. A station gets its line's colours
+  (`dressing/hall.rs`), drawn only: what bodies meet stays the module's.
 - **Effects are sprites** of `game/effects.rs` (smoke, flashes, fire, sparks, tracers), fading in
   steps through a few `RetroMaterial`s, and marks on the ground are `game/decals.rs`: no particle
   systems nor alpha animation per entity.
-- **Time of day:** the static city is baked once for `ATMOSPHERE` (the late afternoon, `START_TIME`).
-  Other moments scale that light in the shader (`prelit_scale`): the vertex alpha holds the lamps'
-  share of it, plus 2 under a roof (`render::shelter`), plus 4 more underground
-  (`render::below_ground`: what a tunnel module builds under the ground, which the time of day doesn't change and
-  the sky hardly lights), so keep all three when changing `bake_light`. Failing lamps (`flicker`)
-  aren't baked: the shader adds them, flickering as their coronas do (`render::flicker`).
-  Underground the camera sees the tunnels' air (`atmosphere::Depth`,
-  `Atmosphere::seen_from`): fog, sun, ambient and colour filter change, the prelit scales keep the
-  sky's. The weather is the server's (`Sky` message). Snow on the ground is `Atmosphere::snow_cover`,
-  which the shader reads (in the fog's entry of `world`) to whiten the prelit surfaces facing up in
-  the open; a map's `permanent_snow` keeps it for good. Rain and snow don't fall under a roof
-  (`Arena::is_open_sky`).
-- **Shadows are blobs** (`BlobShadow` on whatever moves), lamps and the sun get coronas
-  (`Corona`). New lamps go through `Canvas::light`: they're baked and lit from there. A lamp's light comes from
-  in front of its bulb, for the wall behind to be lit; its corona is drawn on the nearest thing that shines
+- **Time of day:** `Atmosphere` gives the sun, the sky, the haze and the lamps' hours; nothing is baked for a
+  moment. A vertex's alpha says where it is: 0 in the open, 1 under a roof (`render::shelter`), 2 underground
+  (`render::below_ground`: what a tunnel module builds under the ground, which the time of day doesn't change).
+  Underground the camera sees its zone's air (`atmosphere::Depth`). The weather is the server's (`Sky` message). Snow on the ground is
+  `Atmosphere::snow_cover`, rain on it `Atmosphere::rain`: the shader whitens or wets what faces up in the open; a
+  map's `permanent_snow` keeps the snow for good. Rain and snow don't fall under a roof (`Arena::is_open_sky`).
+- **Lamps go through `Canvas::light`**: their shadows are rays cast from there when the map loads
+  (`game/lamp_shadows.rs`), so a lamp inside a solid lights nothing (but the post it stands on). A lamp's
+  light comes from in front of its bulb, and points away from it (`Lamp::aim`); its glow is on the nearest thing that shines
   (`Canvas::glow`, `Material::shines`, `FixtureKind::shining_model`) within 2 m, and without one it has none: a
   lamp needs its bulb, which a test of `render.rs` checks for every fixture, tunnel module and map. What moves
   carries its lamps (`game/carried_lamps.rs`: a train's cars, a standing lamp, a samovar).
-- **Levels of detail.** City zones are drawn twice (`city::Detail`): cut finely near, coarsely past
-  120 m except within a lamp's reach, dithered into each other by `retro.wesl`
-  (`VISIBILITY_RANGE_DITHER`: keep it in a new world shader). A new kind of thing that moves gets
-  a `DrawDistance` of its size on the entity its meshes are spawned under.
-- **Colors and light come from `game/atmosphere.rs`.** Tune the sky, haze, sun, ambient, lamps
-  and colour filter there, not in individual materials.
-- **Textures:** small (64 to 256 px), tiling, at most 256 colors, made by
+- **Draw distances.** A new kind of thing that moves gets a `DrawDistance` of its size on the entity its
+  meshes are spawned under (`VISIBILITY_RANGE_DITHER`: keep it in a new world shader).
+- **The sky's colors and light come from `game/atmosphere.rs`**, not from individual materials.
+- **Textures:** small (64 to 256 px), tiling, at most 256 colors, each with its gloss and relief
+  (`Texture::finish`), made by
   `tools/generate_textures.py` (deterministic, standard library only; every material's surface
   from a photograph, graded to its drawn version's colour; drawn only what has none: water,
   clouds, fur, feathers, lit windows, effects' sprites) and loaded through `TextureLibrary`. The city's are projected by position: its models need no UVs.
-- **Models are low-poly:** about 2,500 triangles for a character, a few thousand for a building.
+- **Models are low-poly:** about 2,500 triangles for a character, a few thousand for a building, twelve
+  for the train's car, where players live.
   Lighten heavy models with a script in `tools/blender/`, not by hand.
 - **The picture is 448 lines** (`screen.rs`), world and interface alike, stretched smoothly with
   an optional composite filter. Keep the authentic resolution the default.

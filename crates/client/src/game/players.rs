@@ -621,11 +621,11 @@ impl Wardrobe<'_, '_> {
             let drawing = LinearRgba::from(face.map_or(Color::WHITE, |face| face.base_color));
             let tint = LinearRgba::from(outfit.face()).to_vec4() * drawing.to_vec4();
             self.world
-                .material(LinearRgba::from_vec4(tint).into(), Lighting::Dynamic)
+                .material(LinearRgba::from_vec4(tint).into(), Lighting::Moving)
                 .with_texture(face.and_then(|face| face.base_color_texture.clone()))
                 .with_alpha_mode(AlphaMode::Mask(0.5))
         } else {
-            self.world.material(outfit.color(zone), Lighting::Dynamic)
+            self.world.material(outfit.color(zone), Lighting::Moving)
         }
     }
 }

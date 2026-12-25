@@ -191,13 +191,13 @@ impl FromWorld for EffectAssets {
         let looks: Vec<_> = Look::all().map(painted).collect();
         let world_materials = world.resource::<RetroWorld>();
         let wood = world_materials
-            .material(Color::srgb(0.9, 0.36, 0.28), Lighting::Dynamic)
+            .material(Color::srgb(0.9, 0.36, 0.28), Lighting::Moving)
             .with_texture(texture(Some(Texture::Planks)));
         let iron = world_materials
-            .material(Color::srgb(0.5, 0.5, 0.54), Lighting::Dynamic)
+            .material(Color::srgb(0.5, 0.5, 0.54), Lighting::Moving)
             .with_texture(texture(Some(Texture::Iron)));
         let scorch = world_materials
-            .material(Color::WHITE, Lighting::Dynamic)
+            .material(Color::WHITE, Lighting::Moving)
             .with_texture(texture(Some(Texture::Scorch)))
             .with_alpha_mode(AlphaMode::Mask(0.5));
         let mut materials = world.resource_mut::<Assets<RetroMaterial>>();

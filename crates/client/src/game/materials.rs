@@ -1,6 +1,5 @@
 //! The materials the fixtures are made of, by the name Blender gives them (see
-//! `tools/blender/fixtures/kit.py`): a tint, a texture, and how they are lit. The city draws them
-//! prelit; the doors, which move, lit per vertex.
+//! `tools/blender/fixtures/kit.py`): a tint, a texture, and how they are lit.
 
 use super::city::{Surface, SurfaceMaker};
 use super::render::Lighting;
@@ -11,49 +10,49 @@ use std::collections::HashMap;
 /// Every material a fixture may use, but clear glass (see [`named_surfaces`]).
 #[rustfmt::skip]
 const MATERIALS: &[(&str, [f32; 3], Option<Texture>, Lighting)] = &[
-    ("concrete", [0.84, 0.84, 0.82], Some(Texture::Concrete), Lighting::Prelit),
-    ("concrete_dark", [0.56, 0.56, 0.57], Some(Texture::Concrete), Lighting::Prelit),
-    ("concrete_warm", [0.88, 0.8, 0.7], Some(Texture::Concrete), Lighting::Prelit),
-    ("brick", [0.9, 0.5, 0.4], Some(Texture::Bricks), Lighting::Prelit),
-    ("brick_white", [1.0, 0.98, 0.93], Some(Texture::Bricks), Lighting::Prelit),
-    ("snow", [0.96, 0.98, 1.0], Some(Texture::Snow), Lighting::Prelit),
-    ("ice", [0.58, 0.7, 0.84], Some(Texture::Snow), Lighting::Prelit),
-    ("asphalt", [1.0, 1.0, 1.0], Some(Texture::Asphalt), Lighting::Prelit),
-    ("metal_grey", [0.64, 0.66, 0.68], Some(Texture::Paint), Lighting::Prelit),
-    ("metal_dark", [0.3, 0.31, 0.33], Some(Texture::Paint), Lighting::Prelit),
-    ("metal_green", [0.33, 0.52, 0.36], Some(Texture::Paint), Lighting::Prelit),
-    ("metal_blue", [0.3, 0.43, 0.62], Some(Texture::Paint), Lighting::Prelit),
-    ("metal_red", [0.72, 0.2, 0.16], Some(Texture::Paint), Lighting::Prelit),
-    ("metal_yellow", [0.9, 0.72, 0.18], Some(Texture::Paint), Lighting::Prelit),
-    ("rust", [1.0, 1.0, 1.0], Some(Texture::Rust), Lighting::Prelit),
-    ("corrugated", [0.72, 0.74, 0.76], Some(Texture::Corrugated), Lighting::Prelit),
-    ("paint_white", [0.93, 0.93, 0.9], Some(Texture::Paint), Lighting::Prelit),
-    ("paint_green", [0.46, 0.64, 0.52], Some(Texture::Paint), Lighting::Prelit),
-    ("paint_blue", [0.46, 0.6, 0.74], Some(Texture::Paint), Lighting::Prelit),
-    ("paint_cream", [0.9, 0.84, 0.68], Some(Texture::Paint), Lighting::Prelit),
-    ("paint_brown", [0.5, 0.32, 0.22], Some(Texture::Paint), Lighting::Prelit),
-    ("whitewash", [0.92, 0.92, 0.88], Some(Texture::Plaster), Lighting::Prelit),
-    ("linoleum", [1.0, 1.0, 1.0], Some(Texture::Linoleum), Lighting::Prelit),
-    ("parquet", [1.0, 1.0, 1.0], Some(Texture::Parquet), Lighting::Prelit),
-    ("wallpaper_a", [1.0, 1.0, 1.0], Some(Texture::Wallpaper), Lighting::Prelit),
-    ("wallpaper_b", [1.0, 1.0, 1.0], Some(Texture::WallpaperAlt), Lighting::Prelit),
-    ("carpet", [1.0, 1.0, 1.0], Some(Texture::Carpet), Lighting::Prelit),
-    ("tile_white", [0.96, 0.96, 0.96], Some(Texture::GlazedTiles), Lighting::Prelit),
-    ("tile_floor", [0.82, 0.6, 0.48], Some(Texture::SmallTiles), Lighting::Prelit),
-    ("wood_dark", [0.6, 0.44, 0.34], Some(Texture::Wood), Lighting::Prelit),
-    ("planks", [1.0, 1.0, 1.0], Some(Texture::Planks), Lighting::Prelit),
-    ("planks_grey", [0.66, 0.66, 0.66], Some(Texture::Planks), Lighting::Prelit),
-    ("rubber", [0.13, 0.13, 0.14], None, Lighting::Prelit),
-    ("fabric", [0.62, 0.46, 0.36], Some(Texture::Fabric), Lighting::Prelit),
-    ("fabric_green", [0.4, 0.55, 0.42], Some(Texture::Fabric), Lighting::Prelit),
-    ("coal", [1.0, 1.0, 1.0], Some(Texture::Coal), Lighting::Prelit),
-    ("soot", [0.18, 0.17, 0.17], Some(Texture::Concrete), Lighting::Prelit),
-    ("marble", [0.92, 0.9, 0.88], Some(Texture::Marble), Lighting::Prelit),
-    ("rock", [0.6, 0.6, 0.63], Some(Texture::Stone), Lighting::Prelit),
-    ("needles", [1.0, 1.0, 1.0], Some(Texture::Needles), Lighting::Prelit),
-    ("birch", [1.0, 1.0, 1.0], Some(Texture::Birch), Lighting::Prelit),
-    ("paper", [0.92, 0.9, 0.82], Some(Texture::Plaster), Lighting::Prelit),
-    ("curtain_dark", [0.36, 0.3, 0.3], Some(Texture::Curtain), Lighting::Prelit),
+    ("concrete", [0.84, 0.84, 0.82], Some(Texture::Concrete), Lighting::Still),
+    ("concrete_dark", [0.56, 0.56, 0.57], Some(Texture::Concrete), Lighting::Still),
+    ("concrete_warm", [0.88, 0.8, 0.7], Some(Texture::Concrete), Lighting::Still),
+    ("brick", [0.9, 0.5, 0.4], Some(Texture::Bricks), Lighting::Still),
+    ("brick_white", [1.0, 0.98, 0.93], Some(Texture::Bricks), Lighting::Still),
+    ("snow", [0.96, 0.98, 1.0], Some(Texture::Snow), Lighting::Still),
+    ("ice", [0.58, 0.7, 0.84], Some(Texture::Snow), Lighting::Still),
+    ("asphalt", [1.0, 1.0, 1.0], Some(Texture::Asphalt), Lighting::Still),
+    ("metal_grey", [0.64, 0.66, 0.68], Some(Texture::Paint), Lighting::Still),
+    ("metal_dark", [0.3, 0.31, 0.33], Some(Texture::Paint), Lighting::Still),
+    ("metal_green", [0.33, 0.52, 0.36], Some(Texture::Paint), Lighting::Still),
+    ("metal_blue", [0.3, 0.43, 0.62], Some(Texture::Paint), Lighting::Still),
+    ("metal_red", [0.72, 0.2, 0.16], Some(Texture::Paint), Lighting::Still),
+    ("metal_yellow", [0.9, 0.72, 0.18], Some(Texture::Paint), Lighting::Still),
+    ("rust", [1.0, 1.0, 1.0], Some(Texture::Rust), Lighting::Still),
+    ("corrugated", [0.72, 0.74, 0.76], Some(Texture::Corrugated), Lighting::Still),
+    ("paint_white", [0.93, 0.93, 0.9], Some(Texture::Paint), Lighting::Still),
+    ("paint_green", [0.46, 0.64, 0.52], Some(Texture::Paint), Lighting::Still),
+    ("paint_blue", [0.46, 0.6, 0.74], Some(Texture::Paint), Lighting::Still),
+    ("paint_cream", [0.9, 0.84, 0.68], Some(Texture::Paint), Lighting::Still),
+    ("paint_brown", [0.5, 0.32, 0.22], Some(Texture::Paint), Lighting::Still),
+    ("whitewash", [0.92, 0.92, 0.88], Some(Texture::Plaster), Lighting::Still),
+    ("linoleum", [1.0, 1.0, 1.0], Some(Texture::Linoleum), Lighting::Still),
+    ("parquet", [1.0, 1.0, 1.0], Some(Texture::Parquet), Lighting::Still),
+    ("wallpaper_a", [1.0, 1.0, 1.0], Some(Texture::Wallpaper), Lighting::Still),
+    ("wallpaper_b", [1.0, 1.0, 1.0], Some(Texture::WallpaperAlt), Lighting::Still),
+    ("carpet", [1.0, 1.0, 1.0], Some(Texture::Carpet), Lighting::Still),
+    ("tile_white", [0.96, 0.96, 0.96], Some(Texture::GlazedTiles), Lighting::Still),
+    ("tile_floor", [0.82, 0.6, 0.48], Some(Texture::SmallTiles), Lighting::Still),
+    ("wood_dark", [0.6, 0.44, 0.34], Some(Texture::Wood), Lighting::Still),
+    ("planks", [1.0, 1.0, 1.0], Some(Texture::Planks), Lighting::Still),
+    ("planks_grey", [0.66, 0.66, 0.66], Some(Texture::Planks), Lighting::Still),
+    ("rubber", [0.13, 0.13, 0.14], None, Lighting::Still),
+    ("fabric", [0.62, 0.46, 0.36], Some(Texture::Fabric), Lighting::Still),
+    ("fabric_green", [0.4, 0.55, 0.42], Some(Texture::Fabric), Lighting::Still),
+    ("coal", [1.0, 1.0, 1.0], Some(Texture::Coal), Lighting::Still),
+    ("soot", [0.18, 0.17, 0.17], Some(Texture::Concrete), Lighting::Still),
+    ("marble", [0.92, 0.9, 0.88], Some(Texture::Marble), Lighting::Still),
+    ("rock", [0.6, 0.6, 0.63], Some(Texture::Stone), Lighting::Still),
+    ("needles", [1.0, 1.0, 1.0], Some(Texture::Needles), Lighting::Still),
+    ("birch", [1.0, 1.0, 1.0], Some(Texture::Birch), Lighting::Still),
+    ("paper", [0.92, 0.9, 0.82], Some(Texture::Plaster), Lighting::Still),
+    ("curtain_dark", [0.36, 0.3, 0.3], Some(Texture::Curtain), Lighting::Still),
     ("curtain_lit", [1.0, 0.76, 0.42], Some(Texture::Curtain), Lighting::Fullbright),
     ("curtain_lit_green", [0.72, 0.9, 0.5], Some(Texture::Curtain), Lighting::Fullbright),
     ("curtain_lit_red", [1.0, 0.5, 0.36], Some(Texture::Curtain), Lighting::Fullbright),
@@ -64,8 +63,8 @@ const MATERIALS: &[(&str, [f32; 3], Option<Texture>, Lighting)] = &[
     ("flame", [1.0, 0.62, 0.2], None, Lighting::Fullbright),
     ("neon_red", [1.0, 0.24, 0.2], None, Lighting::Fullbright),
     ("screen", [0.58, 0.72, 0.92], None, Lighting::Fullbright),
-    ("leather", [0.44, 0.2, 0.17], Some(Texture::Fabric), Lighting::Prelit),
-    ("brass", [0.86, 0.68, 0.3], Some(Texture::Paint), Lighting::Prelit),
+    ("leather", [0.44, 0.2, 0.17], Some(Texture::Fabric), Lighting::Still),
+    ("brass", [0.86, 0.68, 0.3], Some(Texture::Paint), Lighting::Still),
 ];
 
 /// How a material of the fixtures looks: its tint, its texture and how it is lit; `None` for a
@@ -109,9 +108,9 @@ pub(super) fn named_surfaces(s: &mut SurfaceMaker) -> HashMap<&'static str, Surf
         .collect();
     let clear = s
         .world
-        .material(Color::srgba(0.5, 0.6, 0.72, 0.32), Lighting::Prelit)
+        .material(Color::srgba(0.5, 0.6, 0.72, 0.32), Lighting::Still)
         .with_alpha_mode(AlphaMode::Blend);
-    named.insert("glass_clear", s.add(clear, Lighting::Prelit, None));
+    named.insert("glass_clear", s.add(clear, Lighting::Still, None));
     named
 }
 

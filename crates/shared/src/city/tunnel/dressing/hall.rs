@@ -106,7 +106,7 @@ impl Dressing {
             self.signal(Vec3::new(x, 3.6, ACROSS + 0.35), facing);
         }
         for (x, facing) in [(6.6, 1.0), (73.4, -1.0)] {
-            self.interval_clock(Vec3::new(x, 4.1, 0.6), facing);
+            self.interval_clock(Vec3::new(x, 5.6, 0.6), facing);
         }
         // The module's own board, blank until the station has a name.
         for board in kind.parts() {
@@ -286,7 +286,7 @@ impl Dressing {
         let face = at + Vec3::X * facing * 0.075;
         self.boxed(face, Vec3::new(0.01, 0.74, 2.18), Material::Soot);
         let digits = face + Vec3::X * facing * 0.01;
-        self.written_along_z(digits, 0.07, facing, "99:59", Material::RedLight);
+        self.written_along_z(digits, 0.07, -facing, "99:59", Material::RedLight);
     }
 
     /// `text` in dots `dot` wide, raised on a wall facing `facing` along `z`, its middle at `at`.

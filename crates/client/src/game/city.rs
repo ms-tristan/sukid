@@ -378,9 +378,9 @@ impl SurfaceMaker<'_> {
         self.add(material, lighting, texture)
     }
 
-    /// A prelit, textured surface.
-    fn prelit(&mut self, tint: Color, texture: Texture) -> Surface {
-        self.make(tint, Some(texture), Lighting::Prelit)
+    /// A textured surface of the scenery.
+    fn still(&mut self, tint: Color, texture: Texture) -> Surface {
+        self.make(tint, Some(texture), Lighting::Still)
     }
 
     pub(super) fn add(
@@ -419,48 +419,48 @@ impl Palette {
         ];
         debug_assert_eq!(plasters.len(), PLASTERS);
         let water = world
-            .material(Color::srgba(1.0, 1.0, 1.0, 0.78), Lighting::Prelit)
+            .material(Color::srgba(1.0, 1.0, 1.0, 0.78), Lighting::Still)
             .with_texture(Some(textures.get(Texture::Water)))
             .with_alpha_mode(AlphaMode::Blend)
             .with_scroll(Vec2::new(0.03, 0.017));
         Self {
-            stone: s.prelit(Color::WHITE, Texture::Stone),
-            dark_stone: s.prelit(srgb(0.62, 0.60, 0.62), Texture::Stone),
-            light_stone: s.prelit(Color::linear_rgb(1.25, 1.2, 1.12), Texture::Stone),
+            stone: s.still(Color::WHITE, Texture::Stone),
+            dark_stone: s.still(srgb(0.62, 0.60, 0.62), Texture::Stone),
+            light_stone: s.still(Color::linear_rgb(1.25, 1.2, 1.12), Texture::Stone),
             plasters: plasters
-                .map(|tint| s.prelit(tint, Texture::Plaster))
+                .map(|tint| s.still(tint, Texture::Plaster))
                 .to_vec(),
-            wood: s.prelit(Color::WHITE, Texture::Wood),
-            slate: s.prelit(Color::WHITE, Texture::Slate),
-            tile: s.prelit(Color::WHITE, Texture::Tile),
-            square: s.prelit(Color::WHITE, Texture::Cobbles),
-            ground_inlay: s.prelit(srgb(0.55, 0.55, 0.58), Texture::Flagstones),
+            wood: s.still(Color::WHITE, Texture::Wood),
+            slate: s.still(Color::WHITE, Texture::Slate),
+            tile: s.still(Color::WHITE, Texture::Tile),
+            square: s.still(Color::WHITE, Texture::Cobbles),
+            ground_inlay: s.still(srgb(0.55, 0.55, 0.58), Texture::Flagstones),
             // Under the snow for good on a map made for it.
             road: if snowy {
-                s.prelit(srgb(0.9, 0.92, 0.98), Texture::Snow)
+                s.still(srgb(0.9, 0.92, 0.98), Texture::Snow)
             } else {
-                s.prelit(Color::WHITE, Texture::Flagstones)
+                s.still(Color::WHITE, Texture::Flagstones)
             },
             ground: terrain::Surface::BUILT_IN
                 .map(|surface| match surface {
-                    terrain::Surface::Grass => s.prelit(srgb(0.62, 0.74, 0.5), Texture::Foliage),
-                    terrain::Surface::Dirt => s.prelit(Color::WHITE, Texture::Dirt),
-                    terrain::Surface::Sand => s.prelit(Color::WHITE, Texture::Sand),
-                    terrain::Surface::Rock => s.prelit(srgb(0.78, 0.76, 0.74), Texture::Stone),
-                    terrain::Surface::Cobbles => s.prelit(Color::WHITE, Texture::Cobbles),
-                    terrain::Surface::Flagstones => s.prelit(Color::WHITE, Texture::Flagstones),
-                    terrain::Surface::Custom(_) => s.prelit(Color::WHITE, Texture::Foliage),
+                    terrain::Surface::Grass => s.still(srgb(0.62, 0.74, 0.5), Texture::Foliage),
+                    terrain::Surface::Dirt => s.still(Color::WHITE, Texture::Dirt),
+                    terrain::Surface::Sand => s.still(Color::WHITE, Texture::Sand),
+                    terrain::Surface::Rock => s.still(srgb(0.78, 0.76, 0.74), Texture::Stone),
+                    terrain::Surface::Cobbles => s.still(Color::WHITE, Texture::Cobbles),
+                    terrain::Surface::Flagstones => s.still(Color::WHITE, Texture::Flagstones),
+                    terrain::Surface::Custom(_) => s.still(Color::WHITE, Texture::Foliage),
                 })
                 .to_vec(),
-            foliage: s.prelit(Color::WHITE, Texture::Foliage),
-            bark: s.prelit(Color::WHITE, Texture::Bark),
-            iron: s.prelit(Color::WHITE, Texture::Iron),
-            red: s.prelit(srgb(0.86, 0.22, 0.16), Texture::Canvas),
-            ochre: s.prelit(srgb(0.92, 0.70, 0.32), Texture::Canvas),
-            produce: s.make(srgb(0.55, 0.38, 0.18), None, Lighting::Prelit),
-            water: s.add(water, Lighting::Prelit, Some(Texture::Water)),
-            bronze: s.prelit(srgb(0.48, 0.66, 0.58), Texture::Iron),
-            glass: s.prelit(srgb(0.30, 0.33, 0.38), Texture::Window),
+            foliage: s.still(Color::WHITE, Texture::Foliage),
+            bark: s.still(Color::WHITE, Texture::Bark),
+            iron: s.still(Color::WHITE, Texture::Iron),
+            red: s.still(srgb(0.86, 0.22, 0.16), Texture::Canvas),
+            ochre: s.still(srgb(0.92, 0.70, 0.32), Texture::Canvas),
+            produce: s.make(srgb(0.55, 0.38, 0.18), None, Lighting::Still),
+            water: s.add(water, Lighting::Still, Some(Texture::Water)),
+            bronze: s.still(srgb(0.48, 0.66, 0.58), Texture::Iron),
+            glass: s.still(srgb(0.30, 0.33, 0.38), Texture::Window),
             lit_window: s.make(
                 srgb(1.0, 0.80, 0.48),
                 Some(Texture::Window),
@@ -577,7 +577,7 @@ fn zone_middle(zone: (i32, i32)) -> Vec3 {
 
 /// Whether the scenery of `surface` is lit, not a light itself.
 fn is_lit(surface: &Surface) -> bool {
-    surface.lighting == Lighting::Prelit
+    surface.lighting == Lighting::Still
 }
 
 /// What is over each vertex of `batch`, for its material: white, and in the alpha 0 in the open, 1
@@ -833,10 +833,10 @@ impl CityCanvas {
             let scroll = -surface_uv(water.current(), normal) / metres;
             let material = maker
                 .world
-                .material(Color::WHITE, Lighting::Prelit)
+                .material(Color::WHITE, Lighting::Still)
                 .with_texture(Some(maker.textures.get(Texture::Rapids)))
                 .with_scroll(scroll);
-            let surface = maker.add(material, Lighting::Prelit, Some(Texture::Rapids));
+            let surface = maker.add(material, Lighting::Still, Some(Texture::Rapids));
             self.add_quad(surface, corners);
         }
     }
@@ -1265,11 +1265,11 @@ impl Bringer<'_> {
         let image = self.imports.image(bytes, self.images)?;
         let material = self
             .world
-            .material(Color::WHITE, Lighting::Prelit)
+            .material(Color::WHITE, Lighting::Still)
             .with_texture(Some(image));
         Some(Surface {
             material: self.materials.add(material),
-            lighting: Lighting::Prelit,
+            lighting: Lighting::Still,
             metres,
         })
     }
@@ -1291,8 +1291,8 @@ impl Bringer<'_> {
                     Surface {
                         material: self
                             .materials
-                            .add(self.world.material(color, Lighting::Prelit)),
-                        lighting: Lighting::Prelit,
+                            .add(self.world.material(color, Lighting::Still)),
+                        lighting: Lighting::Still,
                         metres: 1.0,
                     }
                 });
