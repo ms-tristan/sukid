@@ -282,7 +282,7 @@ impl Dressing {
         // The front, around its door and its window.
         let leaf = door.size();
         let mut from = -half;
-        let mut openings = vec![(hinge - 0.02, hinge + leaf.x + 0.02, 0.0, leaf.y + 0.02)];
+        let mut openings = vec![(hinge - 0.008, hinge + leaf.x + 0.008, 0.0, leaf.y + 0.008)];
         openings.extend(window.map(|(a, b)| (a, b, 1.0, 2.2)));
         openings.sort_by(|a, b| a.0.total_cmp(&b.0));
         let middle = FRONT + WALL / 2.0;

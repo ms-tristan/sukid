@@ -8,7 +8,7 @@ Origin: the middle of the building, on the ground. 36 x 11 m, the roof at 13.2 m
 import math
 import random
 
-from arch import Opening, doorway, railing, slab, stairs, wall, window
+from arch import Opening, doorway, hang, railing, slab, stairs, wall, window
 from kit import Fixture
 from models import furniture as fur
 
@@ -326,9 +326,10 @@ def stairwell(f):
     # Under the first landing it's solid; under the first flight, a locked closet.
     f.block("concrete_dark", (-9.0, 0.5, (LANDING[0] + LANDING[1]) / 2), (2.6, 0.9, 1.5))
     f.solid((-9.7, 0.7, (MID_Z[1] + LANDING[0]) / 2), (1.2, 1.1, LANDING[0] - MID_Z[1]))
-    wall(f, (SX0, MID_Z[1]), (-9.1, MID_Z[1]), VEST, MIDS[0] - SLAB, 0.1,
-         [Opening(0.08, 1.18, VEST + 0.01, VEST + 1.97, True)], outer="paint_green", inner="planks_grey")
-    f.door((SX0 + 0.11, VEST + 0.02, MID_Z[1]), 0.0, "Plank", True)
+    closet = Opening(0.08, 1.18, VEST + 0.01, VEST + 1.985, True)
+    wall(f, (SX0, MID_Z[1]), (-9.1, MID_Z[1]), VEST, MIDS[0] - SLAB, 0.1, [closet], outer="paint_green",
+         inner="planks_grey")
+    hang(f, (SX0, MID_Z[1]), (-9.1, MID_Z[1]), closet, "Plank", locked=True, frame="wood_dark")
     # Mailboxes, radiators, the electricity cabinets, lamps.
     with f.at(SX0 + 0.06, 0, -4.6, math.pi / 2):
         for row in range(3):

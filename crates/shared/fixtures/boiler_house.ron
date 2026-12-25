@@ -35,7 +35,7 @@
         (center: (1.1212, 2.8175, -4.6), size: (1.0925, 0.69, 0.138), yaw: 0.0),
         (center: (2.3287, 1.6675, -4.6), size: (1.3225, 2.99, 0.138), yaw: 0.0),
         (center: (1.495, 3.2487, -2.53), size: (2.99, 0.1725, 4.14), yaw: 0.0),
-        (center: (2.07, 0.6038, -0.8625), size: (1.61, 0.8625, 0.69), yaw: 3.1416),
+        (center: (0.437, 0.6038, -1.955), size: (1.61, 0.8625, 0.69), yaw: 1.5708),
         (center: (12.65, 2.1562, -5.75), size: (11.5, 4.3125, 0.345), yaw: 1.5708),
         (center: (8.05, 2.1562, -11.3275), size: (9.2, 4.3125, 0.345), yaw: -3.1416),
         (center: (6.44, 2.1562, -0.23), size: (0.4025, 4.3125, 0.4025), yaw: 0.0),
@@ -78,10 +78,10 @@
         (at: (1.495, 2.99, -2.3), kind: Bulb, intensity: 110000.0, range: 5.75),
     ],
     doors: [
-        (hinge: (-4.5195, 0.184, -0.23), yaw: 0.0, style: Garage, locked: true, reverse: true),
-        (hinge: (-1.2305, 0.184, -0.23), yaw: 3.1416, style: Garage, locked: true, reverse: false),
-        (hinge: (1.104, 0.1955, -0.23), yaw: 0.0, style: Entrance, locked: false, reverse: false),
-        (hinge: (0.598, 0.184, -4.6), yaw: 0.0, style: Plank, locked: false, reverse: false),
+        (hinge: (-4.3723, 0.184, -0.23), yaw: 0.0, style: Garage, locked: true, reverse: true),
+        (hinge: (-1.3777, 0.184, -0.23), yaw: 3.1416, style: Garage, locked: true, reverse: false),
+        (hinge: (1.15, 0.1955, -0.23), yaw: 0.0, style: Entrance, locked: false, reverse: false),
+        (hinge: (0.6037, 0.184, -4.6), yaw: 0.0, style: Plank, locked: false, reverse: false),
     ],
     perches: [
         (-10.35, 9.89, -0.23),

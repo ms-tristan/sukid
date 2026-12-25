@@ -4,7 +4,7 @@ Each is drawn from the foot of its hinged edge (the origin), running along +x, i
 along z: the game swings it around the origin. The handles are on the free edge, on both sides.
 """
 
-from kit import Fixture
+from kit import LEAVES, Fixture
 
 
 def handles(f, x, y, z, mat="metal_grey", lever=True):
@@ -18,7 +18,7 @@ def handles(f, x, y, z, mat="metal_grey", lever=True):
 def door_flat():
     """A flat's door, padded with leatherette held by rows of studs, its number on a brass plate."""
     f = Fixture("door_flat")
-    w, h, t = 0.9, 2.05, 0.06
+    w, h, t = LEAVES["Flat"]
     f.box("leather", (w / 2.0, h / 2.0, 0.0), (w, h, t))
     # The rows of studs drawing diamonds on both faces, a little proud of the padding.
     for side in (1.0, -1.0):
@@ -39,7 +39,7 @@ def door_flat():
 def door_entrance():
     """The steel door of a stairwell: a painted sheet in a frame, a grip, a kick plate."""
     f = Fixture("door_entrance")
-    w, h, t = 1.0, 2.1, 0.06
+    w, h, t = LEAVES["Entrance"]
     f.box("metal_blue", (w / 2.0, h / 2.0, 0.0), (w, h, t))
     for side in (1.0, -1.0):
         z = side * (t / 2.0 + 0.008)
@@ -60,7 +60,7 @@ def door_entrance():
 def door_glazed():
     """A shop's door: glass in an aluminium frame, a push bar across."""
     f = Fixture("door_glazed")
-    w, h, t = 1.0, 2.1, 0.05
+    w, h, t = LEAVES["Glazed"]
     for x in (0.04, w - 0.04):
         f.box("metal_grey", (x, h / 2.0, 0.0), (0.08, h, t))
     for y in (0.15, h - 0.05, 1.0):
@@ -77,7 +77,7 @@ def door_glazed():
 def door_plank():
     """A door of planks nailed on a Z of boards, a forged handle."""
     f = Fixture("door_plank")
-    w, h, t = 0.9, 1.95, 0.05
+    w, h, t = LEAVES["Plank"]
     planks = 6
     for i in range(planks):
         x = (i + 0.5) * w / planks
@@ -93,7 +93,7 @@ def door_plank():
 def door_garage():
     """One leaf of a garage's gate: a steel sheet on a frame of angles, a hasp for the padlock."""
     f = Fixture("door_garage")
-    w, h, t = 1.3, 2.3, 0.05
+    w, h, t = LEAVES["Garage"]
     f.box("metal_green", (w / 2.0, h / 2.0, 0.0), (w, h, t))
     for side in (1.0, -1.0):
         z = side * (t / 2.0 + 0.012)
@@ -111,7 +111,7 @@ def door_garage():
 def door_hatch():
     """A low steel door, its edges riveted, a lever across it."""
     f = Fixture("door_hatch")
-    w, h, t = 0.9, 1.25, 0.06
+    w, h, t = LEAVES["Hatch"]
     f.box("metal_dark", (w / 2.0, h / 2.0, 0.0), (w, h, t))
     for side in (1.0, -1.0):
         z = side * (t / 2.0 + 0.006)
@@ -125,7 +125,7 @@ def door_blast():
     """A shelter's armoured door: a thick steel leaf in grey-green paint, two lever bolts and the
     stencilled number of the shelter."""
     f = Fixture("door_blast")
-    w, h, t = 1.1, 2.0, 0.22
+    w, h, t = LEAVES["Blast"]
     f.box("metal_green", (w / 2.0, h / 2.0, 0.0), (w, h, t))
     for side in (1.0, -1.0):
         z = side * (t / 2.0 + 0.015)

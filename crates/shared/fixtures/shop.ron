@@ -23,7 +23,7 @@
         (center: (-4.3412, 2.99, -8.395), size: (1.0925, 0.92, 0.1725), yaw: 0.0),
         (center: (0.4025, 1.8112, -8.395), size: (8.395, 3.2775, 0.1725), yaw: 0.0),
         (center: (4.6, 1.8112, -2.76), size: (4.83, 3.2775, 0.1725), yaw: 1.5708),
-        (center: (4.6, 2.99, -5.7213), size: (1.0925, 0.92, 0.1725), yaw: 1.5708),
+        (center: (4.6, 3.0015, -5.7213), size: (1.0925, 0.897, 0.1725), yaw: 1.5708),
         (center: (4.6, 1.8112, -7.3312), size: (2.1275, 3.2775, 0.1725), yaw: 1.5708),
         (center: (7.3025, 1.8112, -8.395), size: (5.405, 3.2775, 0.1725), yaw: 0.0),
         (center: (-7.13, 0.7475, -5.75), size: (4.6, 1.15, 0.92), yaw: 0.0),
@@ -66,10 +66,10 @@
         (at: (7.475, 3.105, -14.49), kind: Bulb, intensity: 120000.0, range: 8.05),
     ],
     doors: [
-        (hinge: (-6.6585, 0.1955, -0.1725), yaw: 0.0, style: Glazed, locked: false, reverse: false),
-        (hinge: (8.096, 0.1955, -13.6275), yaw: -3.1416, style: Entrance, locked: false, reverse: false),
-        (hinge: (-4.8645, 0.184, -8.395), yaw: 0.0, style: Plank, locked: false, reverse: false),
-        (hinge: (4.6, 0.184, -5.198), yaw: -1.5708, style: Flat, locked: false, reverse: false),
+        (hinge: (-6.624, 0.1955, -0.1725), yaw: 0.0, style: Glazed, locked: false, reverse: false),
+        (hinge: (8.05, 0.1955, -13.6275), yaw: -3.1416, style: Entrance, locked: false, reverse: false),
+        (hinge: (-4.8587, 0.184, -8.395), yaw: 0.0, style: Plank, locked: false, reverse: false),
+        (hinge: (4.6, 0.184, -5.2038), yaw: 1.5708, style: Flat, locked: false, reverse: false),
     ],
     perches: [
         (0.0, 4.83, 0.0),

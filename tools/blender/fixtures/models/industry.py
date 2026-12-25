@@ -3,7 +3,7 @@
 import math
 import random
 
-from arch import Opening, doorway, railing, slab, stairs, wall, window
+from arch import Opening, doorway, gate as hang_gate, hang, railing, slab, stairs, wall, window
 from kit import Fixture
 from models import furniture as fur
 
@@ -71,8 +71,7 @@ def hall(f, rng):
                     f.box("soot", (u, y, -t * 0.1 + 0.008), (0.35, 0.3, 0.004), hide=("north",))
     # The gate's two leaves (locked: the coal comes in the morning), the men's door; a lintel, a
     # sign, a lamp over the door.
-    f.door((-3.93, H_FLOOR + 0.01, HZ1 - t / 2), 0.0, "Garage", True, reverse=True)
-    f.door((-1.07, H_FLOOR + 0.01, HZ1 - t / 2), math.pi, "Garage", True)
+    hang_gate(f, (HX0, HZ1 - t / 2), (HX1, HZ1 - t / 2), gate, locked=True)
     doorway(f, (HX0, HZ1 - t / 2), (HX1, HZ1 - t / 2), door, t, "Entrance", casing=None)
     f.block("concrete", (-2.5, H_FLOOR + 2.65, HZ1 + 0.05), (3.4, 0.3, 0.12))
     f.box("metal_blue", (-6.0, 2.9, HZ1 + 0.02), (3.4, 0.5, 0.03))
@@ -116,6 +115,8 @@ def boilers(f):
                       (0.92, 0.1, 6.0), tilt=(0, angle + math.pi / 2))
             f.solid((0, 2.35, 0), (2.2, 2.3, 6.0))
             f.box("metal_red", (0, 2.35, 3.05), (1.8, 1.8, 0.1))
+            # The stoke hole, and the fire in it.
+            f.box("soot", (0, 2.02, 3.105), (0.5, 0.42, 0.01))
             f.box("flame", (0, 2.0, 3.11), (0.4, 0.3, 0.01))
             f.box("metal_dark", (0.6, 2.8, 3.12), (0.25, 0.25, 0.04))
             f.tube("metal_dark", (0, 3.5, -2.0), (0, 6.5, -2.0), 0.25, sides=8)
@@ -163,17 +164,19 @@ def booth(f):
          inner="paint_cream", ends=True)
     window(f, (x0, z1), (x0, z0), glass, 0.12, frame="paint_cream", pane="glass_clear", sill=None,
            inner_sill=None, mullions=2)
-    wall(f, (x0, z0), (x1, z0), H_FLOOR, H_FLOOR + 2.6, 0.12, [Opening(0.5, 1.45, H_FLOOR, H_FLOOR + 2.0,
-                                                                     True)],
-         outer="paint_cream", inner="paint_cream", ends=True)
-    f.door((x0 + 0.52, H_FLOOR + 0.01, z0), 0.0, "Plank")
+    door = Opening(0.5, 1.45, H_FLOOR, H_FLOOR + 2.0, True)
+    wall(f, (x0, z0), (x1, z0), H_FLOOR, H_FLOOR + 2.6, 0.12, [door], outer="paint_cream",
+         inner="paint_cream", ends=True)
+    hang(f, (x0, z0), (x1, z0), door, "Plank", frame="paint_cream")
     slab(f, x0, x1, z0, z1, H_FLOOR + 2.75, 0.15, top="concrete_dark", bottom="whitewash")
+    # Along the glass: the way out of the hall goes through here, from one door to the other, and
+    # what is hauled out of it has to pass.
     with f.at(0, H_FLOOR, 0):
-        fur.table(f, 1.8, -0.75, math.pi, w=1.4, d=0.6, top="paint_brown")
-        fur.chair(f, 1.8, -1.4, 0.0)
+        fur.table(f, 0.38, -1.7, math.pi / 2, w=1.4, d=0.6, top="paint_brown")
+        fur.chair(f, 0.55, -1.7, -math.pi / 2)
         fur.cupboard(f, 2.2, 1.4, -3.85, 0.0, w=1.0)
-    f.box("metal_grey", (1.4, H_FLOOR + 0.82, -0.75), (0.16, 0.2, 0.16))  # the kettle
-    f.box("paper", (2.0, H_FLOOR + 0.76, -0.8), (0.3, 0.02, 0.4))  # the logbook
+    f.box("metal_grey", (0.35, H_FLOOR + 0.82, -2.2), (0.16, 0.2, 0.16))  # the kettle
+    f.box("paper", (0.42, H_FLOOR + 0.76, -1.5), (0.3, 0.02, 0.4))  # the logbook
     f.box("paper", (x1 - 0.01, H_FLOOR + 1.7, -2.0), (0.01, 0.6, 0.45))  # a calendar
     fur.bare_bulb(f, 1.3, H_FLOOR + 2.5, -2.0, intensity=110_000.0, range_=5.0)
 

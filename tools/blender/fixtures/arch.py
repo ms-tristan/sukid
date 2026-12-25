@@ -8,6 +8,8 @@ it counter-clockwise seen from above (west to east along its south side).
 
 import math
 
+from kit import LEAVES
+
 # Movement rules the geometry is sized for (see crates/shared/src/player.rs).
 RISE = 0.17
 RUN = 0.3
@@ -136,7 +138,7 @@ def window(f, a, b, opening, thickness, frame="paint_white", pane="glass", sill=
 def doorway(f, a, b, opening, thickness, style, hinge="left", locked=False, casing="paint_white",
             threshold="concrete_dark", depth=0.0):
     """A door in an opening of the wall from `a` to `b`: its casing, and the door itself, hinged on
-    the `hinge` side of the opening ("left" is the start of the wall)."""
+    the `hinge` side of the opening ("left" is the start of the wall). See `hang`."""
     length, yaw = wall_frame(a, b)
     o = opening
     w, h = o.x1 - o.x0, o.y1 - o.y0
@@ -148,10 +150,49 @@ def doorway(f, a, b, opening, thickness, style, hinge="left", locked=False, casi
             f.box(casing, (cx, o.y1 + 0.04, 0.0), (w + 0.16, 0.08, thickness + 0.04))
         if threshold:
             f.box(threshold, (cx, o.y0 + 0.01, 0.0), (w, 0.02, thickness + 0.02), hide=("bottom",))
+    hang(f, a, b, o, style, hinge, locked, depth=depth, frame=casing or "metal_dark", up=0.02)
+
+
+def hang(f, a, b, opening, style, hinge="left", locked=False, reverse=False, depth=0.0, frame="metal_dark",
+         up=0.01):
+    """Hangs a door in the middle of an opening of the wall from `a` to `b`. A leaf has its style's
+    size, whatever the opening's: a frame closes what it leaves open, or it is seen through. It hangs `up`
+    over the opening's foot (over the threshold a doorway has there)."""
+    w = LEAVES[style][0]
+    middle = (opening.x0 + opening.x1) / 2.0
+    _frame(f, a, b, opening, style, w, depth, frame, up)
+    with f.at(a[0], 0.0, a[1], wall_frame(a, b)[1]):
         if hinge == "left":
-            f.door((o.x0 + 0.01, o.y0 + 0.02, depth), 0.0, style, locked)
+            f.door((middle - w / 2.0, opening.y0 + up, depth), 0.0, style, locked, reverse)
         else:
-            f.door((o.x1 - 0.01, o.y0 + 0.02, depth), math.pi, style, locked)
+            f.door((middle + w / 2.0, opening.y0 + up, depth), math.pi, style, locked, reverse)
+
+
+def gate(f, a, b, opening, locked=False, depth=0.0, frame="metal_dark", up=0.01):
+    """The two leaves of a gate meeting in the middle of an opening of the wall from `a` to `b`, in
+    their frame: they open to local -z."""
+    w = LEAVES["Garage"][0] + 0.002
+    middle = (opening.x0 + opening.x1) / 2.0
+    _frame(f, a, b, opening, "Garage", 2.0 * w, depth, frame, up)
+    with f.at(a[0], 0.0, a[1], wall_frame(a, b)[1]):
+        f.door((middle - w, opening.y0 + up, depth), 0.0, "Garage", locked, reverse=True)
+        f.door((middle + w, opening.y0 + up, depth), math.pi, "Garage", locked)
+
+
+def _frame(f, a, b, o, style, width, depth, mat, up):
+    """What closes an opening of the wall from `a` to `b` on either side of leaves `width` wide, and
+    over them: as thin as they are, which turn in it. It reaches a little into the wall."""
+    _, height, thickness = LEAVES[style]
+    clear, into = 0.004, 0.01
+    side = (o.x1 - o.x0 - width) / 2.0
+    top = o.y0 + up + height + clear
+    with f.at(a[0], 0.0, a[1], wall_frame(a, b)[1]):
+        if side > 2.0 * clear:
+            for x0, x1 in ((o.x0 - into, o.x0 + side - clear), (o.x1 - side + clear, o.x1 + into)):
+                f.box(mat, ((x0 + x1) / 2.0, (o.y0 + o.y1) / 2.0, depth), (x1 - x0, o.y1 - o.y0, thickness))
+        if o.y1 > top + clear:
+            f.box(mat, ((o.x0 + o.x1) / 2.0, (top + o.y1 + into) / 2.0, depth),
+                  (o.x1 - o.x0 - 2.0 * max(side - clear, 0.0), o.y1 + into - top, thickness))
 
 
 def stairs(f, start, yaw, width, steps, mat="concrete", rise=RISE, run=RUN, soffit="whitewash",
