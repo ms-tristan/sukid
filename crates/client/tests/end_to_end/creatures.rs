@@ -9,7 +9,7 @@ use sukid_shared::items::ItemKind;
 use sukid_shared::life::Life;
 use sukid_shared::npc::{Activity, NpcKind, Pats};
 use sukid_shared::player::{self, MAX_HEALTH};
-use sukid_shared::protocol::{Actions, Health, Position};
+use sukid_shared::protocol::{Actions, Health, Position, Traversal};
 use sukid_shared::ragdoll::Skeleton;
 
 use crate::harness::{Harness, slot};
@@ -49,9 +49,18 @@ fn creatures_are_petted_strike_die_and_leave_bodies() {
             .all(|world| h.creature::<Pats>(world, NpcKind::Cat) == Some(Pats(1)))
     });
 
-    // A zombie reaches B: it strikes, and B sees itself hurt.
+    // A zombie reaches B, who still gets up: it leaves it alone.
     let (zombie, _) = harness.creatures(None, NpcKind::Zombie)[0];
-    let (_, at_b) = harness.server_player(peer_b).unwrap();
+    let (entity_b, at_b) = harness.server_player(peer_b).unwrap();
+    harness.place(zombie, at_b + Vec3::X * 0.8);
+    for _ in 0..25 {
+        let mut waking = harness.server.world_mut().entity_mut(entity_b);
+        waking.insert(Traversal::Waking(0));
+        harness.run_for(Duration::from_millis(100));
+    }
+    assert_eq!(harness.server_health(peer_b), Some(MAX_HEALTH));
+
+    // Once B is up, it strikes, and B sees itself hurt.
     harness.place(zombie, at_b + Vec3::X * 0.8);
     harness.run_until("B to be struck, and to see it", |h| {
         h.server_health(peer_b)

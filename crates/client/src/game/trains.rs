@@ -46,15 +46,22 @@ use lightyear::prelude::{Client, MessageReceiver};
 use std::collections::HashMap;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::car;
+use sukid_shared::config::TICK_DURATION;
+use sukid_shared::player::GET_UP_TICKS;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{FramePosition, Position, Traversal};
 use sukid_shared::train::motion::{ARRIVAL_SPEED, COUPLING_SPEED, FULL_SPEED, PUSH_SPEED};
 use sukid_shared::train::{self, Block, Car, CarDoors, CarPlace, Crash, Lever, SHUT, Side, layout};
 
-/// How long the world takes to come out of the grey as a player gets up in its train, in seconds...
-const WAKING: f32 = 3.75;
+/// How long a player takes to get up, in seconds: then the mouse has the view again...
+const WAKING: f32 = GET_UP_TICKS as f32 * TICK_DURATION.as_secs_f32();
+/// ...after lying there this long.
+const LYING: f32 = 0.35;
+/// How long the world takes to come out of the grey as a player gets up, in seconds, well after it
+/// is on its feet...
+const OUT_OF_THE_GREY: f32 = 4.6;
 /// ...and out of the black, sooner.
-const OPENING_EYES: f32 = 2.4;
+const OUT_OF_THE_BLACK: f32 = 3.2;
 /// How far up a player waking on its back looks, in radians: at the car's roof...
 const WAKING_PITCH: f32 = 1.4;
 /// ...until it gets up, looking ahead then.
@@ -881,7 +888,7 @@ fn wake_up(
         );
     }
     // Joined awake: nothing to wake from.
-    let since = since.unwrap_or(WAKING);
+    let since = since.unwrap_or(OUT_OF_THE_GREY);
     if let (Some(mut camera), Some(pitch)) = (camera, waking_pitch(since)) {
         camera.pitch = pitch;
         // On a cradle of the introduction, towards the room.
@@ -892,21 +899,21 @@ fn wake_up(
             camera.yaw = site.yaw(core::f32::consts::FRAC_PI_2);
         }
     }
-    let grey = (1.0 - since / WAKING).max(0.0).powi(2);
+    let grey = (1.0 - since / OUT_OF_THE_GREY).max(0.0).powi(2);
     if grey > effects.death {
         effects.death = grey;
     }
-    let dark = (1.0 - since / OPENING_EYES).max(0.0).powi(2);
+    let dark = (1.0 - since / OUT_OF_THE_BLACK).max(0.0).powi(2);
     if effects.dark != dark {
         effects.dark = dark;
     }
 }
 
-/// Where a player getting up looks, `since` seconds after it started: up at the roof while its eyes
-/// open, then down to ahead as it stands; `None` once up, when the mouse has the view again.
+/// Where a player getting up looks, `since` seconds after it started: up at the roof for a
+/// moment, then down to ahead as it stands; `None` once up, when the mouse has the view again.
 fn waking_pitch(since: f32) -> Option<f32> {
     (since < WAKING).then(|| {
-        let t = ((since - OPENING_EYES) / (WAKING - OPENING_EYES)).clamp(0.0, 1.0);
+        let t = ((since - LYING) / (WAKING - LYING)).clamp(0.0, 1.0);
         WAKING_PITCH.lerp(AWAKE_PITCH, t * t * (3.0 - 2.0 * t))
     })
 }
@@ -930,8 +937,8 @@ mod tests {
     #[test]
     fn a_player_wakes_looking_at_the_roof_then_ahead() {
         assert_eq!(waking_pitch(0.0), Some(WAKING_PITCH));
-        assert_eq!(waking_pitch(OPENING_EYES), Some(WAKING_PITCH));
-        let rising = waking_pitch((OPENING_EYES + WAKING) / 2.0).unwrap();
+        assert_eq!(waking_pitch(LYING), Some(WAKING_PITCH));
+        let rising = waking_pitch((LYING + WAKING) / 2.0).unwrap();
         assert!(AWAKE_PITCH < rising && rising < WAKING_PITCH);
         assert_eq!(waking_pitch(WAKING), None);
     }

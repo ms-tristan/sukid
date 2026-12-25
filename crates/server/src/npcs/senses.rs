@@ -11,7 +11,7 @@ use sukid_shared::life::Life;
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::player;
 use sukid_shared::props::PropKind;
-use sukid_shared::protocol::{PlayerId, Position};
+use sukid_shared::protocol::{PlayerId, Position, Traversal};
 
 /// A prop moving faster than this is something to watch out for, in meters per second: thrown,
 /// kicked or falling.
@@ -106,7 +106,7 @@ pub(super) fn sense(
     mut crowd: ResMut<Crowd>,
     arena: Res<Arena>,
     mut noises: MessageReader<Noise>,
-    players: Query<(Entity, &Position, &Motion, &Life), With<PlayerId>>,
+    players: Query<(Entity, &Position, &Motion, &Life, &Traversal), With<PlayerId>>,
     creatures: Query<(Entity, &Npc, &Position, &Motion, &Life)>,
     props: Query<(Entity, &Position, &LinearVelocity), With<PropKind>>,
 ) {
@@ -114,16 +114,16 @@ pub(super) fn sense(
     crowd.noises.clear();
     (crowd.noises).extend(heard.map(|&noise| (noise, arena.is_underground(noise.at))));
     crowd.creatures.clear();
-    let players =
-        players
-            .iter()
-            .filter(|(.., life)| life.is_alive())
-            .map(|(entity, feet, motion, _)| Creature {
-                entity,
-                feet: feet.0,
-                velocity: motion.velocity,
-                what: What::Player,
-            });
+    let players = players
+        .iter()
+        // Who wakes can't defend itself yet.
+        .filter(|(.., life, traversal)| life.is_alive() && !traversal.is_waking())
+        .map(|(entity, feet, motion, ..)| Creature {
+            entity,
+            feet: feet.0,
+            velocity: motion.velocity,
+            what: What::Player,
+        });
     let creatures = creatures.iter().filter(|(.., life)| life.is_alive()).map(
         |(entity, npc, feet, motion, _)| Creature {
             entity,

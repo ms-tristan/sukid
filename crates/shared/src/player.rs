@@ -65,9 +65,9 @@ pub const REACH: f32 = 3.5;
 /// can lift up to 50 kg, the slower the heavier, and drag somewhat heavier props on the floor.
 pub const STRENGTH: f32 = 1200.0;
 
-/// How long a player takes to get up from the floor it woke on, in ticks: 3.75 s, as long as its
-/// eyes take to open and the world to come out of the grey.
-pub const GET_UP_TICKS: u8 = 240;
+/// How long a player takes to get up from the floor it woke on, in ticks: a second and a
+/// half. The world comes out of the dark after that, as it walks already.
+pub const GET_UP_TICKS: u8 = 104;
 
 /// The system set moving players, to order gameplay systems relative to it.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]

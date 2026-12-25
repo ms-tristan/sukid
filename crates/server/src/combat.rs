@@ -75,7 +75,8 @@ const IMPACT_COOLDOWN: u32 = 32;
 pub(crate) fn plugin(app: &mut App) {
     app.add_message::<Strike>()
         .add_message::<Blast>()
-        .add_message::<Heal>();
+        .add_message::<Heal>()
+        .add_message::<Slay>();
     app.add_systems(
         FixedUpdate,
         (
@@ -92,6 +93,7 @@ pub(crate) fn plugin(app: &mut App) {
             run_over,
             hurt_by_props,
             drown,
+            slay,
             kill,
             downed::tend,
             downed::raise_or_lose,
@@ -127,6 +129,10 @@ pub(crate) struct Heal {
     pub target: Entity,
     pub amount: f32,
 }
+
+/// The death of a player, as the console orders it (see [`crate::console`]).
+#[derive(Message, Clone, Copy, Debug)]
+pub(crate) struct Slay(pub Entity);
 
 /// The server-side state of a player's or a creature's wounds.
 #[derive(Component, Default, Debug)]
@@ -453,17 +459,30 @@ fn hit_with_items(
 fn hit_by_creatures(
     mut strikes: MessageReader<Strike>,
     attackers: Query<(&Npc, &Position, &Life)>,
-    mut victims: Query<(&Position, Option<&Stance>, &Life, &mut Health, &mut Vitals)>,
+    mut victims: Query<(
+        &Position,
+        Option<&Stance>,
+        Option<&Traversal>,
+        &Life,
+        &mut Health,
+        &mut Vitals,
+    )>,
 ) {
     for strike in strikes.read() {
         let Ok((npc, from, attacker_life)) = attackers.get(strike.attacker) else {
             continue;
         };
-        let Ok((feet, stance, life, mut health, mut vitals)) = victims.get_mut(strike.target)
+        let Ok((feet, stance, traversal, life, mut health, mut vitals)) =
+            victims.get_mut(strike.target)
         else {
             continue;
         };
-        if !attacker_life.is_alive() || !life.is_alive() || from.distance(feet.0) > strike.reach {
+        let waking = traversal.is_some_and(|traversal| traversal.is_waking());
+        if !attacker_life.is_alive()
+            || !life.is_alive()
+            || waking
+            || from.distance(feet.0) > strike.reach
+        {
             continue;
         }
         health.damage(strike.damage);
@@ -531,6 +550,29 @@ fn heal(mut heals: MessageReader<Heal>, mut bodies: Query<(&Life, &mut Health)>)
             && life.is_alive()
         {
             health.heal(heal.amount);
+        }
+    }
+}
+
+/// Who the console kills has no health left, or no time, if it was down already.
+fn slay(
+    timeline: Res<LocalTimeline>,
+    mut slain: MessageReader<Slay>,
+    mut players: Query<(&mut Life, &mut Health, &mut Vitals)>,
+) {
+    for &Slay(player) in slain.read() {
+        let Ok((mut life, mut health, mut vitals)) = players.get_mut(player) else {
+            continue;
+        };
+        if let Some(&down) = life.down() {
+            *life = Life::Downed(Down {
+                until: timeline.tick(),
+                revival: None,
+                ..down
+            });
+        } else if life.is_alive() {
+            health.damage(player::MAX_HEALTH);
+            vitals.last_hit = None;
         }
     }
 }
