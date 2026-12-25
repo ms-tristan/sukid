@@ -702,9 +702,10 @@ is free (under a town first: `trains::wake_place`), else the farthest from them 
 places (`trains::free_place`). On a line too
 short to arrive from 120 m, it arrives from 60 or 30. The newcomer sleeps on its car's floor, seeing nothing and
 going nowhere whatever it presses (`Traversal::Asleep`), until the car stands still, which the
-server alone knows (`trains::get_up`); then it gets up, 3.75 s in which it doesn't move either
-(`Traversal::Waking`), playing the get-up clip everyone sees, as the world comes out of the black,
-then out of the grey, and the car creaks. A car rolls louder and higher the faster it goes, its
+server alone knows (`trains::get_up`); then it gets up, 1.6 s in which it doesn't move either
+(`Traversal::Waking`), playing the get-up clip everyone sees, and the car creaks. The world comes
+out of the black, then out of the grey, a few seconds longer than that. Until it is up, creatures
+neither notice it nor hurt it. A car rolls louder and higher the faster it goes, its
 wheels clacking over each joint of the rails, an engine whose lever is set hums, and side doors
 hiss open and slide shut. A braking arrival squeals and
 throws sparks under its wheels (a client sees it by how fast the car goes, faster than hands push
@@ -856,7 +857,7 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   (`tools/textures/sources/`), shrunk and graded to the colour of the drawn texture each replaces,
   so that the materials tinting them keep their look. Only what has no such photograph is drawn:
   water and rapids, clouds, fur, feathers, the lit windows, and the effects' sprites (glow,
-  shadow, smoke, flash, blood, scorch, the hand).
+  shadow, smoke, flash, fire, blood, scorch, the hand).
 - **Models** are low-poly: about 2,500 triangles for the character, which zombies wear in rags,
   and for the Listener (`tools/blender/listener.py`), a few hundred for the players' robot
   (`tools/blender/robot.py`).
@@ -884,6 +885,9 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   camera that fade in steps (muzzle flashes, smoke out of the barrel, fire, sparks), a pale trail
   racing from the muzzle to what was hit, a puff of dust there, debris and a scorch mark. Guns are
   recorded shots with the slapback of the street; a blast shakes the camera.
+- **Fires.** A barrel's, the memorial's, a boiler's: fixtures say where with boxes of the `flame`
+  material, which `game/flames.rs` draws as a looping sprite standing up to the camera (flat, in a
+  hole), embers flying off it.
 - **Interface in game.** The ammunition counter bounces when a shot or a reload changes it, blinks
   red when the gun is empty, and counts picked-up rounds into the total; the list of players is a
   framed panel like the menus'.
@@ -930,7 +934,8 @@ sounds, the clips its stairs need and the slopes bodies walk its stairs on (step
 body is wide would catch it). Its materials are named after the client's palette
 (`game/materials.rs`, and `Material` in `shared/city/material.rs`), and a test checks every name.
 The scripts keep the numbers things were designed with; the kit builds them `SCALE` (1.15) times
-bigger, models and layouts alike, and the doors' leaves follow (`FIXTURE_SCALE`). Shapes the kit
+bigger, models and layouts alike, and the doors' leaves follow (`FIXTURE_SCALE`). A door is hung
+by `arch.hang` (`doorway`, `gate`), which frames what its leaf leaves open. Shapes the kit
 can't make well are modelled in Sculta (a modeller driven by short programs) and kept as meshes
 (`tools/blender/fixtures/meshes/<name>.obj`, beside the `.sculta` program that made them), which
 a fixture script draws with the kit and gives its colliders: the tunnels' lamps, signals and
@@ -1061,6 +1066,24 @@ Things worth knowing:
 | — | `SUKID_PRIVATE_KEY` | random per process | 64 hex characters, shared with a token backend |
 
 The server needs **UDP and TCP on the same port**: TCP is only used to hand out connect tokens.
+
+**The console.** The server obeys what is typed in its terminal (nothing of it goes through the
+network). `help` lists the commands, `help give` explains one:
+
+| Command | What it does |
+| --- | --- |
+| `players` | List who plays (state, health, place, latency), and who is saved |
+| `info ada` | Everything about a player: where it is, its health, its train, what it carries |
+| `reset ada`, `reset all` | Forget a save, whether its player is there or not: it starts over, in [the introduction](#the-introduction) if the map has one. The old save stays beside it (`.reset`) |
+| `kill ada`, `heal ada` | Kill a player (with others standing it goes down first: again finishes it), or give it its health back |
+| `give ada rifle`, `give ada engine` | Put an item in its hands, or a prop in front of it, up to 20 at once (`give ada crate 5`); `give` alone lists them |
+| `tp ada bob`, `tp ada 10 4 -20` | Move a player to another, or to a place |
+| `set time 22`, `set weather fog`, `set zombie 0` | Change the hour, the weather, the length of a day, when the horde and the next blackout come, how many of each creature live there; `set` alone lists them with their values |
+| `stop` | Save everyone and stop |
+
+A player goes by the beginning of its name, in "quotes" if it has spaces. Once a player left the
+introduction with its train, nobody wakes there until the server restarts: reset, then restart. In
+the background of a shell, start the server with `< /dev/null`.
 
 LAN discovery also needs **UDP 7778** (the game's port plus one) open in the firewall. It binds the
 `--bind` IP on that port; if the port is busy (a second server on the same machine, say), the server
@@ -1248,6 +1271,7 @@ crates/
 │   ├── explosions.rs barrels and worn-out vehicles going off, one setting off the next, props
 │   │                 blown away
 │   ├── restock.rs    supplies and barrels used up come back where they were
+│   ├── console.rs    the commands typed in the server's terminal: players, resets, gifts, the sky
 │   ├── sky.rs        the clock and the weather, told to clients when they join and now and then
 │   ├── doors.rs      hangs the map's doors, swings them, never through a body it can't push aside
 │   ├── trains.rs     puts the map's trains' cars on the rails, moves them as players pull them,
@@ -1314,7 +1338,7 @@ crates/
     │                 waterfalls, glass, swings, vehicles, trains, the horde's signs, the streets' surprises, players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
-    │                 wounds, hitmarker, effects (gunfire, explosions), decals, paint (splats,
+    │                 wounds, hitmarker, effects (gunfire, explosions), flames, decals, paint (splats,
     │                 paint in the eyes), death screen, camera, own body
     │                 seen in first person (first_person), aiming,
     │                 input, HUD, ammunition counter, player list, item wheel, vibrations, hands

@@ -114,7 +114,8 @@ README).
   beside it) that a script draws with the kit (`models/metro.py`), its colliders written there.
   The scripts keep design numbers; the kit builds everything `SCALE` (1.15) times bigger, and
   `city::FIXTURE_SCALE` (the doors' leaves, vehicles, Kedrovy's generator) must say the same. A
-  placed fixture doesn't scale. Stairs are walked as a `Solid::Slope` (treads shallower than a
+  placed fixture doesn't scale. Doors are hung by `arch.hang` or `gate`, which close what the leaf leaves
+  open (`tests/kedrovy.rs` looks for gaps); a fire is a box of `flame`, which the client draws as one. Stairs are walked as a `Solid::Slope` (treads shallower than a
   body's radius would catch it); doors, lamps, sounds and clips come from the layout too.
 - **Maps are made of parts.** A fixture broken apart (`Fixture::broken_apart`, the editor's *Break
   apart*, `examples/break_apart.rs`) becomes `Element::Part`s: absolute positions (not lifted to
@@ -200,6 +201,9 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   why `maps/tunnels.ron` has none. Players' trains couple as they meet.
 - **Surprises are quiet without zombies** (`server/surprises.rs`): tests run with `Population::none()`, so
   whatever happens by itself in the streets is gated on zombies, as the horde is. The blackout is `Horde::dark`.
+- **The console is the server's terminal** (`server/console.rs`), never the network: a command goes through
+  what the game has (combat's messages, `Saves`), and `console::run` takes a line for tests to call.
+  A player reset is `Anew`: it wakes as if it had just joined, and its old train goes.
 - **Saves outlive the code** (`server/saves.rs`): what lies in a player's own car, its paint and what
   the player carries aboard, by player name. `Save` holds `PropKind`, `ItemKind`, `AmmoKind` and
   `Paint` by name: renaming or removing one, or a field, needs a new version in `Versioned`; its test's V1 file never changes. New state of
