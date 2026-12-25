@@ -11,13 +11,14 @@
 //!
 //! Shots are seen and heard: the muzzle flashes, a trail races to what was hit, smoke comes out of
 //! the barrel (see [`super::effects`]). A can of paint is held out like a pistol, in one hand, and
-//! hisses a mist of its colour at each splat.
+//! hisses a mist of its colour at each splat. Blows are in [`super::melee`].
 
 use super::GameState;
 use super::aiming::{Bodies, first_body};
-use super::camera::{self, PlayerCamera};
+use super::camera::{self, CameraShake, PlayerCamera};
 use super::effects::Effects;
 use super::grips;
+use super::melee::{Blow, Pose, Striking};
 use super::models::{ModelStyle, Models, NOZZLE};
 use super::players::{ArmBones, GestureBones, Hand, LocalPlayer, PlayerVisuals};
 use super::rumble::Rumble;
@@ -38,18 +39,19 @@ use sukid_shared::player;
 use sukid_shared::props::{PropCaster, PropKind};
 use sukid_shared::protocol::{Health, Position, Stance};
 
-/// How long swings are shown, in seconds.
-const SWING_DURATION: f32 = 0.32;
-/// How high a club is raised before a swing, and where the swing ends, in radians above the aim;
-/// and how high whatever else strikes is: a fist, the butt of a gun, a can.
-const CLUB_SWING: (f32, f32) = (2.2, -0.6);
-const BLOW_SWING: (f32, f32) = (1.1, -0.15);
+/// How much a throat shakes the hand as it screams, in radians, and for how long, in seconds; how
+/// much it shakes the camera, and how far, in meters.
+const SCREAM: (f32, f32) = (0.3, 0.9);
+const SCREAM_SHAKE: f32 = 0.6;
+const SCREAM_FELT: f32 = 14.0;
 /// How high a club is held, ready, while aiming with it, in radians above the horizon.
 const READY: f32 = 0.9;
 /// How much of its length an arm stretches to, at most, to hold a gun up: never quite straight.
 const ARM_STRETCH: f32 = 0.97;
 /// How fast the arm reaches its pose and goes back to the clip's, per second.
 const ARM_SPEED: f32 = 18.0;
+/// The same for a blow, which can't wait.
+const STRIKE_SPEED: f32 = 50.0;
 /// Where a handle is in the hand, from the wrist, in meters, in the space of the hand's bone: its
 /// `Y` axis runs along the fingers, `X` towards the thumb, and `Z` out of the palm.
 const PALM: Vec3 = Vec3::new(0.0, 0.08, 0.03);
@@ -57,6 +59,14 @@ const PALM: Vec3 = Vec3::new(0.0, 0.08, 0.03);
 /// right is `+X`): down and outwards.
 const RIGHT_ELBOW: Vec3 = Vec3::new(1.0, -1.0, 0.3);
 const LEFT_ELBOW: Vec3 = Vec3::new(-0.8, -1.0, 0.2);
+/// How a hand's bone is turned in a view when its fist strikes along it: its fingers ahead, its palm
+/// down.
+const FIST: Quat = Quat::from_xyzw(
+    -core::f32::consts::FRAC_1_SQRT_2,
+    0.0,
+    0.0,
+    core::f32::consts::FRAC_1_SQRT_2,
+);
 /// During a reload, the gun is held before the chest, its muzzle to the left and a little up, and
 /// canted so that its magazine faces the left hand: around its barrel, in radians.
 const RELOAD_DIRECTION: Vec3 = Vec3::new(-0.35, 0.12, -1.0);
@@ -98,13 +108,17 @@ struct ShownItem(Option<ItemKind>);
 
 /// The last use of an item that was shown, and how the arm is posed.
 #[derive(Component)]
-struct ShownUse {
+pub(super) struct ShownUse {
     tick: Option<Tick>,
     animation: Option<UseAnimation>,
     /// How much the arm follows its pose rather than the clip, from 0 to 1.
     weight: f32,
     /// Where the arm last pointed, in the space of the player: it goes back to the clip from there.
     direction: Vec3,
+    /// Where a blow last had a wrist, and how high it looked, in radians: the same.
+    pose: Option<(Pose, f32)>,
+    /// How many blows were shown.
+    struck: u32,
 }
 
 struct UseAnimation {
@@ -116,12 +130,16 @@ struct UseAnimation {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum UseMotion {
-    /// Raised this high, then struck down to there, in radians above the aim.
-    Swing((f32, f32)),
+    Strike(Blow),
     /// A gun kicking up this far, in radians, for this long, in seconds.
-    Recoil { angle: f32, duration: f32 },
+    Recoil {
+        angle: f32,
+        duration: f32,
+    },
     /// A reload, lasting this long, in seconds.
-    Reload { duration: f32 },
+    Reload {
+        duration: f32,
+    },
 }
 
 /// The places of a gun the hands go to, in the space of its model (its barrel along `-Z`): where
@@ -150,7 +168,7 @@ struct Gun {
 
 fn gun(item: Option<ItemKind>) -> Option<Gun> {
     match item? {
-        ItemKind::Bat | ItemKind::Hammer | ItemKind::Spray(_) => None,
+        ItemKind::Bat | ItemKind::Hammer | ItemKind::Spray(_) | ItemKind::Throat => None,
         ItemKind::Pistol => Some(Gun {
             muzzle: Vec3::new(0.0, 0.05, -0.125),
             support: Vec3::new(-0.06, -0.09, 0.09),
@@ -187,8 +205,8 @@ fn carry(item: Option<ItemKind>) -> Quat {
             Quat::from_mat3(&Mat3::from_cols(Vec3::Z, Vec3::X, Vec3::Y))
         }
         // The barrel (`-Z`) along the fingers, the grip (`-Y`) along the thumb: a can's nozzle and
-        // its bottom.
-        Some(ItemKind::Pistol | ItemKind::Rifle | ItemKind::Spray(_)) => {
+        // its bottom, a throat's open end and its underside.
+        Some(ItemKind::Pistol | ItemKind::Rifle | ItemKind::Spray(_) | ItemKind::Throat) => {
             Quat::from_mat3(&Mat3::from_cols(-Vec3::Z, Vec3::X, -Vec3::Y))
         }
         None => Quat::IDENTITY,
@@ -200,15 +218,12 @@ fn carry(item: Option<ItemKind>) -> Quat {
 fn pointing(item: Option<ItemKind>) -> Quat {
     match item {
         // A can upright, its nozzle (`-Z`) where the arm points.
-        Some(ItemKind::Pistol | ItemKind::Rifle | ItemKind::Spray(_)) => Quat::IDENTITY,
+        Some(ItemKind::Pistol | ItemKind::Rifle | ItemKind::Spray(_) | ItemKind::Throat) => {
+            Quat::IDENTITY
+        }
         Some(ItemKind::Bat | ItemKind::Hammer) => Quat::from_rotation_x(-FRAC_PI_2),
         None => Quat::from_rotation_x(-FRAC_PI_2) * carry(None).inverse(),
     }
-}
-
-/// Whether an item is made to be swung.
-fn club(item: Option<ItemKind>) -> bool {
-    item.is_some_and(|item| item.definition().usage.style == UseStyle::Swing)
 }
 
 /// Where the handle of an item is, from its center: the model is put that far from the palm.
@@ -219,6 +234,7 @@ fn handle(item: ItemKind) -> Vec3 {
         ItemKind::Pistol => Vec3::new(0.0, 0.035, -0.075),
         ItemKind::Rifle => Vec3::new(0.0, 0.05, -0.1),
         ItemKind::Spray(_) => Vec3::ZERO,
+        ItemKind::Throat => Vec3::new(0.0, 0.0, -0.06),
     }
 }
 
@@ -247,6 +263,8 @@ fn show_held_items(
                 animation: None,
                 weight: 0.0,
                 direction: Vec3::NEG_Z,
+                pose: None,
+                struck: 0,
             });
             commands.entity(hand.0).insert(ShownItem::default());
         }
@@ -273,7 +291,7 @@ fn show_held_items(
 }
 
 /// Starts showing the uses that players just made. Ours are predicted: they show right away.
-fn show_uses(
+pub(super) fn show_uses(
     mut players: Query<(
         Entity,
         &LastUse,
@@ -287,6 +305,7 @@ fn show_uses(
     camera: Single<&Transform, With<PlayerCamera>>,
     props: PropCaster,
     bodies: Bodies,
+    mut shake: ResMut<CameraShake>,
     mut effects: Effects,
     mut commands: Commands,
 ) {
@@ -334,8 +353,17 @@ fn show_uses(
                 angle: gun.recoil.0,
                 duration: gun.recoil.1,
             },
-            _ if club(item_use.item) => UseMotion::Swing(CLUB_SWING),
-            _ => UseMotion::Swing(BLOW_SWING),
+            _ if usage.style == UseStyle::Scream => UseMotion::Recoil {
+                angle: SCREAM.0,
+                duration: SCREAM.1,
+            },
+            _ => {
+                let blow = Blow::with(item_use.item, shown.struck);
+                shown.struck = shown.struck.wrapping_add(1);
+                let striking = Striking::new(blow, usage, direction);
+                commands.entity(entity).insert(striking);
+                UseMotion::Strike(blow)
+            }
         };
         shown.animation = Some(UseAnimation {
             motion,
@@ -367,7 +395,12 @@ fn show_uses(
                 }
                 PlaySound::new(gun.sound)
             }
-            _ => PlaySound::new(SoundEffect::Swing),
+            (UseMotion::Strike(blow), _) => blow.whoosh(),
+            (UseMotion::Recoil { .. }, None) => {
+                let felt = 1.0 - camera.translation.distance(eye) / SCREAM_FELT;
+                shake.add(SCREAM_SHAKE * felt.max(0.0));
+                PlaySound::new(SoundEffect::ListenerScream)
+            }
         };
         play(&mut commands, sound);
     }
@@ -382,7 +415,7 @@ fn raised(angle: f32) -> Vec3 {
 impl UseAnimation {
     fn duration(&self) -> f32 {
         match self.motion {
-            UseMotion::Swing(_) => SWING_DURATION,
+            UseMotion::Strike(blow) => blow.duration(),
             UseMotion::Recoil { duration, .. } | UseMotion::Reload { duration } => duration,
         }
     }
@@ -392,18 +425,23 @@ impl UseAnimation {
         (progress < 1.0).then_some(progress)
     }
 
-    /// Where the arm points, in the space of the player; `None` once the animation is over.
+    /// Where a blow has its wrist, if one is going on.
+    fn pose(&self) -> Option<Pose> {
+        match self.motion {
+            UseMotion::Strike(blow) => Some(blow.pose(self.progress()?)),
+            _ => None,
+        }
+    }
+
+    /// Where the arm points, in the space of the player; `None` once the animation is over, and for
+    /// a blow (see [`Self::pose`]).
     fn direction(&self) -> Option<Vec3> {
         let progress = self.progress()?;
-        Some(match self.motion {
-            // Raised high, then struck down: fast at first, slower at the end.
-            UseMotion::Swing((high, struck)) => {
-                let strike = ops::sqrt(progress);
-                raised(self.pitch + high + (struck - high) * strike)
-            }
-            UseMotion::Recoil { angle, .. } => raised(self.pitch + (1.0 - progress) * angle),
-            UseMotion::Reload { .. } => RELOAD_DIRECTION.normalize(),
-        })
+        match self.motion {
+            UseMotion::Strike(_) => None,
+            UseMotion::Recoil { angle, .. } => Some(raised(self.pitch + (1.0 - progress) * angle)),
+            UseMotion::Reload { .. } => Some(RELOAD_DIRECTION.normalize()),
+        }
     }
 
     /// How far a reload went, if one is going on.
@@ -454,8 +492,9 @@ fn arm_target(shown: &ShownUse, item: Option<ItemKind>, aim: Option<Vec3>) -> Op
     match item.map(|item| item.definition().usage.style) {
         // A club is held up, ready to strike.
         Some(UseStyle::Swing) => Some(raised(READY + ops::asin(aim.y.clamp(-1.0, 1.0)) * 0.5)),
-        // A gun or a can points where the player aims, an empty hand reaches out for what it grabs.
-        Some(UseStyle::Shot | UseStyle::Spray) | None => Some(aim),
+        // A gun, a can or a throat points where the player aims, an empty hand reaches out for what
+        // it grabs.
+        Some(UseStyle::Shot | UseStyle::Spray | UseStyle::Scream) | None => Some(aim),
     }
 }
 
@@ -577,27 +616,61 @@ fn pose_arms(
             _ => aim.direction(),
         });
         let aim = aim.map(|aim| facing.inverse() * aim);
-        let target = arm_target(&shown, item, aim);
-        let wanted = if target.is_some() { 1.0 } else { 0.0 };
-        shown.weight += (wanted - shown.weight) * (1.0 - ops::exp(-ARM_SPEED * dt));
-        if let Some(direction) = target {
+        let blow = (shown.animation.as_ref())
+            .and_then(|animation| animation.pose().map(|pose| (pose, animation.pitch)));
+        let (wanted, speed) = if let Some((pose, pitch)) = blow {
+            // Ours follows the view, where the camera looks now.
+            let pitch = match &camera {
+                Some(camera) if is_local => camera.pitch,
+                _ => pitch,
+            };
+            shown.pose = Some((pose, pitch));
+            (1.0, STRIKE_SPEED)
+        } else if let Some(direction) = arm_target(&shown, item, aim) {
+            if shown.pose.take().is_some() {
+                // From where the clip has the arm, low, rather than a jump from the blow's end.
+                shown.weight = 0.0;
+            }
             shown.direction = direction;
-        }
+            (1.0, ARM_SPEED)
+        } else {
+            (0.0, ARM_SPEED)
+        };
+        shown.weight += (wanted - shown.weight) * (1.0 - ops::exp(-speed * dt));
         let (weight, direction) = (shown.weight, shown.direction.normalize_or(Vec3::NEG_Z));
         let gun = gun(item);
         let reload = shown.animation.as_ref().and_then(UseAnimation::reload);
         let mut arm = Arm {
             transforms: &mut transforms,
         };
-        if let Some(gun) = gun {
+        let head = gesture_bones.and_then(|bones| {
+            let chain = [bones.neck.bone, bones.head];
+            arm.compose(&[bones.neck.parents.as_slice(), &chain].concat())
+        });
+        // A blow, or where it left the arm: from the eyes.
+        let struck = shown.pose.zip(head).map(|((pose, pitch), head)| {
+            let view = Quat::from_rotation_x(pitch);
+            let eye = head.translation + camera::eye_offset(pitch);
+            let look = view * Quat::from_rotation_arc(Vec3::NEG_Z, pose.points);
+            (pose.left, eye + view * pose.wrist, look)
+        });
+        // The left fist's leaves the right arm to its clip.
+        let left_fist = struck.is_some_and(|(left, ..)| left);
+        if let (Some((true, wrist, look)), Some(left)) = (struck, gesture_bones) {
+            let bones = &left.left_arm;
+            grips::reach(&mut arm, bones, wrist, LEFT_ELBOW, weight);
+            if let Some([_, _, forearm]) = arm.joints(bones) {
+                arm.turn(&forearm, bones.hand, |_| look * FIST, weight);
+            }
+        }
+        let weight = if left_fist { 0.0 } else { weight };
+        if let Some((false, wrist, _)) = struck {
+            grips::reach(&mut arm, bones, wrist, RIGHT_ELBOW, weight);
+        } else if let Some(gun) = gun {
             // The wrist comes up to the eyes, the elbow bent; during a reload, before the chest.
             let Some([_, upper_arm, forearm]) = arm.joints(bones) else {
                 continue;
             };
-            let head = gesture_bones.and_then(|bones| {
-                let chain = [bones.neck.bone, bones.head];
-                arm.compose(&[bones.neck.parents.as_slice(), &chain].concat())
-            });
             let hand = arm
                 .transforms
                 .get(bones.hand)
@@ -632,8 +705,14 @@ fn pose_arms(
             continue;
         };
         let cant = reload.map_or(Quat::IDENTITY, |_| Quat::from_rotation_z(RELOAD_CANT));
-        let look = Transform::IDENTITY.looking_to(direction, Vec3::Y).rotation * cant;
-        let held = look * pointing(item) * carry(item).inverse();
+        let look = match struck {
+            Some((_, _, look)) => look,
+            None => Transform::IDENTITY.looking_to(direction, Vec3::Y).rotation * cant,
+        };
+        let held = match (struck, item) {
+            (Some(_), None) => look * FIST,
+            _ => look * pointing(item) * carry(item).inverse(),
+        };
         let Some(wrist) = arm.turn(&forearm, bones.hand, |_| held, weight) else {
             continue;
         };
@@ -764,26 +843,18 @@ mod tests {
 
     #[test]
     fn animations_end() {
-        for (motion, duration) in [
-            (UseMotion::Swing(CLUB_SWING), SWING_DURATION),
-            (RECOIL, 0.16),
-            (UseMotion::Reload { duration: 1.5 }, 1.5),
-        ] {
+        for (motion, duration) in [(RECOIL, 0.16), (UseMotion::Reload { duration: 1.5 }, 1.5)] {
             assert!(animation(motion, duration * 0.99).direction().is_some());
             assert!(animation(motion, duration).direction().is_none());
         }
     }
 
     #[test]
-    fn swings_come_down_from_high_and_shots_kick_up() {
-        let start = animation(UseMotion::Swing(CLUB_SWING), 0.0)
-            .direction()
-            .unwrap();
-        let end = animation(UseMotion::Swing(CLUB_SWING), SWING_DURATION * 0.99)
-            .direction()
-            .unwrap();
-        assert!(start.y > 0.5, "{start}");
-        assert!(end.y < -0.4 && end.z < 0.0, "{end}");
+    fn blows_have_a_pose_until_they_end_and_shots_kick_up() {
+        let blow = Blow::Slash { back: false };
+        let at = |elapsed| animation(UseMotion::Strike(blow), elapsed);
+        assert!(at(0.1).pose().is_some() && at(0.1).direction().is_none());
+        assert!(at(blow.duration()).pose().is_none());
         let shot = animation(RECOIL, 0.02).direction().unwrap();
         assert!(shot.y > 0.1 && shot.z < 0.0, "{shot}");
     }
@@ -793,7 +864,9 @@ mod tests {
         for item in ItemKind::ALL {
             // In the hand, a club's length runs along the thumb, a gun's barrel along the fingers.
             let (axis, hand_axis) = match item {
-                ItemKind::Pistol | ItemKind::Rifle | ItemKind::Spray(_) => (Vec3::NEG_Z, Vec3::Y),
+                ItemKind::Pistol | ItemKind::Rifle | ItemKind::Spray(_) | ItemKind::Throat => {
+                    (Vec3::NEG_Z, Vec3::Y)
+                }
                 ItemKind::Bat | ItemKind::Hammer => (Vec3::Y, Vec3::X),
             };
             assert!(
@@ -819,6 +892,8 @@ mod tests {
             animation: None,
             weight: 0.0,
             direction: Vec3::NEG_Z,
+            pose: None,
+            struck: 0,
         };
         let aim = Vec3::new(0.0, -0.2, -1.0).normalize();
         assert_eq!(

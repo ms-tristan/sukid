@@ -68,6 +68,9 @@ const BLUE: Look = Look::flat(Color::srgb(0.25, 0.35, 0.75));
 const BRASS: Look = Look::textured(Color::linear_rgb(1.5, 1.02, 0.38), Texture::Iron);
 const SAFE: Look = Look::textured(Color::srgb(0.36, 0.44, 0.38), Texture::Iron);
 const AMBER: Look = Look::flat(Color::srgb(1.0, 0.62, 0.15));
+const FLESH: Look = Look::textured(Color::srgb(0.5, 0.24, 0.23), Texture::Fur);
+const GRISTLE: Look = Look::flat(Color::srgb(0.68, 0.6, 0.48));
+const GULLET: Look = Look::flat(Color::srgb(0.2, 0.05, 0.06));
 const SKIN: Look = Look::flat(Color::srgb(0.95, 0.75, 0.62));
 
 /// A shape of a model, centered on `center` and turned by `rotation`, in the local space of the
@@ -343,6 +346,43 @@ fn parts(kind: PropKind) -> Vec<Part> {
                 ),
                 Part::cylinder(0.02, 0.03, Vec3::Y * 0.09, paint),
                 Part::cuboid(Vec3::new(0.012, 0.012, 0.016), NOZZLE, WHITE),
+            ]
+        }
+        // Lying, its open end along `-Z`: rings of gristle round a windpipe.
+        PropKind::Item(ItemKind::Throat) => {
+            let along = Quat::from_rotation_x(FRAC_PI_2);
+            let ring = |z: f32, radius: f32| {
+                Part::cylinder(radius, 0.022, Vec3::Z * z, GRISTLE).rotated(along)
+            };
+            vec![
+                Part::cylinder(0.034, 0.26, Vec3::Z * 0.04, FLESH).rotated(along),
+                Part::new(
+                    PartShape::Frustum {
+                        bottom: 0.074,
+                        top: 0.034,
+                        height: 0.09,
+                    },
+                    Vec3::Z * -0.133,
+                    FLESH,
+                )
+                .rotated(along),
+                Part::cylinder(0.058, 0.004, Vec3::Z * -0.178, GULLET).rotated(along),
+                ring(-0.075, 0.046),
+                ring(-0.03, 0.042),
+                ring(0.015, 0.042),
+                ring(0.06, 0.042),
+                ring(0.105, 0.042),
+                // Torn off there.
+                Part::cuboid(
+                    Vec3::new(0.03, 0.05, 0.05),
+                    Vec3::new(0.018, -0.02, 0.15),
+                    FLESH,
+                ),
+                Part::cuboid(
+                    Vec3::new(0.02, 0.03, 0.04),
+                    Vec3::new(-0.022, 0.01, 0.155),
+                    GULLET,
+                ),
             ]
         }
         PropKind::Item(ItemKind::Hammer) => vec![

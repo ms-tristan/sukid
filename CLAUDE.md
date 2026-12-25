@@ -192,7 +192,8 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
 - **Noise is a message** (`npcs/noise.rs`): what is loud writes a `Noise` (where, how far it carries), which
   creatures hear through `Crowd::heard`, on their side of the ground. It gives a place, never a player: a zombie
   that goes and looks isn't a `hunter`. A new loud thing writes one. The Listener (`npcs/listener.rs`) knows of
-  players only what they do aloud (`NpcDefinition::toughness` and `size` are its own).
+  players only what they do aloud (`NpcDefinition::toughness` and `size` are its own). Its throat's `Scream` is
+  the one sound that is fled (`Crowd::frightened`), by hunters too: a behavior that can be frightened asks first.
 - **The introduction tells nothing in words** (`shared/src/introduction.rs`: its places, in its module's frame;
   `server/introduction.rs`: its rules): no text, no prompt but a key, paint and light instead. Its level is built by
   `examples/tunnel_modules/introduction.rs`, not in the editor: rebuild it after moving a place, and keep

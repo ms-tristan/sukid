@@ -108,6 +108,8 @@ pub(crate) enum SoundEffect {
     /// Another slot of the hotbar was selected.
     Select,
     Swing,
+    /// A blow on a wall.
+    HitWall,
     PistolShot,
     RifleShot,
     /// A gun was reloaded.
@@ -181,7 +183,7 @@ pub(crate) enum SoundEffect {
 }
 
 impl SoundEffect {
-    const ALL: [Self; 54] = [
+    const ALL: [Self; 55] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -198,6 +200,7 @@ impl SoundEffect {
         Self::Throw,
         Self::Select,
         Self::Swing,
+        Self::HitWall,
         Self::PistolShot,
         Self::RifleShot,
         Self::Reload,
@@ -257,6 +260,7 @@ impl SoundEffect {
             Self::Throw => "sounds/item_throw.wav",
             Self::Select => "sounds/item_select.wav",
             Self::Swing => "sounds/item_swing.wav",
+            Self::HitWall => "sounds/hit_wall.wav",
             Self::PistolShot => "sounds/pistol_shot.wav",
             Self::RifleShot => "sounds/rifle_shot.wav",
             Self::Reload => "sounds/gun_reload.wav",
@@ -321,6 +325,7 @@ impl SoundEffect {
             | Self::Throw
             | Self::Select
             | Self::Swing
+            | Self::HitWall
             | Self::Spray
             | Self::SprayRattle
             | Self::PistolShot

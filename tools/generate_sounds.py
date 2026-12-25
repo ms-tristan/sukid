@@ -267,7 +267,10 @@ def main():
     write("item_pick_up.wav", faded(recorded("keys"), 0.0, 0.15), peak=0.4)
     write("item_throw.wav", reverb(faded(recorded("throw"), 0.0, 0.08), 0.15), peak=0.4)
     write("item_select.wav", faded(recorded("unholster"), 0.0, 0.15), peak=0.25)
-    write("item_swing.wav", reverb(faded(recorded("stick_swing"), 0.0, 0.1), 0.15), peak=0.5)
+    # A blow: the air it cuts at once (the recording waits a tenth of a second), and a wall it meets,
+    # the first knock of a brick's fall.
+    write("item_swing.wav", reverb(faded(recorded("stick_swing")[int(0.085 * SAMPLE_RATE) :], 0.01, 0.1), 0.15), peak=0.75)
+    write("hit_wall.wav", reverb(faded(recorded("brick")[: int(0.17 * SAMPLE_RATE)], 0.0, 0.08), 0.12), peak=0.6)
     # A can of paint: a short hiss at each splat, and its ball rattling when it's taken in hand.
     write("spray.wav", reverb(faded(recorded("spray"), 0.01, 0.08), 0.08), peak=0.35)
     write("spray_rattle.wav", reverb(faded(recorded("spray_rattle"), 0.0, 0.08), 0.06), peak=0.35)

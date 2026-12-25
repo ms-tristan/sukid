@@ -123,6 +123,7 @@ fn describe(cause: DeathCause) -> String {
             Some(ItemKind::Pistol) => "Shot down".into(),
             Some(ItemKind::Rifle) => "Gunned down".into(),
             Some(ItemKind::Spray(_)) => "Beaten down with a can".into(),
+            Some(ItemKind::Throat) => "Beaten down with a throat".into(),
         },
         DeathCause::Exploded => "Blown to pieces".into(),
         DeathCause::Drowned => "Swept away by the river".into(),

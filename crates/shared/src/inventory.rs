@@ -1,7 +1,7 @@
 //! What players carry: a hotbar of a few slots, one of which is in their hands, and the rounds
 //! for their guns.
 
-use crate::items::{AmmoKind, ItemKind};
+use crate::items::{AmmoKind, BREATH, ItemKind};
 use crate::protocol::PlayerInput;
 use bevy::prelude::*;
 use lightyear::prelude::input::native::ActionState;
@@ -82,7 +82,8 @@ pub struct Inventory {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Reflect)]
 pub struct Carried {
     pub item: ItemKind,
-    /// The rounds in its magazine, or the paint left in a can: always 0 for what has neither.
+    /// The rounds in its magazine, the paint left in a can, a throat's breath: always 0 for what
+    /// has none.
     pub loaded: u16,
 }
 
@@ -168,10 +169,24 @@ impl Inventory {
         added
     }
 
-    /// Spends a round of the gun in a slot (or a splat of a can), if it has one.
+    /// Spends what a use of the item in a slot takes: a round, a splat, all of its breath.
     pub(crate) fn fire(&mut self, slot: HotbarSlot) {
         if let Some(Some(carried)) = self.slots.get_mut(slot.index()) {
-            carried.loaded = carried.loaded.saturating_sub(1);
+            carried.loaded = carried.loaded.saturating_sub(carried.item.spends());
+        }
+    }
+
+    /// Whether a throat in it hasn't all its breath.
+    pub(crate) fn is_out_of_breath(&self) -> bool {
+        (self.items()).any(|carried| carried.item == ItemKind::Throat && carried.loaded < BREATH)
+    }
+
+    /// Gives a point of breath to the throats in it.
+    pub(crate) fn catch_breath(&mut self) {
+        for carried in self.slots.iter_mut().flatten() {
+            if carried.item == ItemKind::Throat {
+                *carried = Carried::new(carried.item, carried.loaded + 1);
+            }
         }
     }
 

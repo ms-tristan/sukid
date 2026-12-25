@@ -435,18 +435,8 @@ impl Effects<'_, '_> {
     /// A bullet hitting something at `at`, coming along `direction`: a puff of dust and sparks
     /// thrown back.
     pub fn impact(&mut self, at: Vec3, direction: Vec3) {
+        self.dust(at, direction);
         let back = -direction;
-        let lifetime = self.rng().range(0.5, 0.8);
-        let velocity = self.scatter(back, 0.4) * 1.2;
-        self.spawn_sprite(
-            at + back * 0.05,
-            Sprite {
-                velocity,
-                acceleration: Vec3::Y * 0.3,
-                drag: 2.5,
-                ..Sprite::new(Look::Dust, (0.1, 0.55), lifetime)
-            },
-        );
         for _ in 0..4 {
             let velocity = self.scatter(back, 0.8) * self.rng().range(3.0, 7.0);
             let lifetime = self.rng().range(0.1, 0.22);
@@ -459,6 +449,22 @@ impl Effects<'_, '_> {
                 },
             );
         }
+    }
+
+    /// A puff of dust off what is struck at `at` along `direction`.
+    pub fn dust(&mut self, at: Vec3, direction: Vec3) {
+        let back = -direction;
+        let lifetime = self.rng().range(0.5, 0.8);
+        let velocity = self.scatter(back, 0.4) * 1.2;
+        self.spawn_sprite(
+            at + back * 0.05,
+            Sprite {
+                velocity,
+                acceleration: Vec3::Y * 0.3,
+                drag: 2.5,
+                ..Sprite::new(Look::Dust, (0.1, 0.55), lifetime)
+            },
+        );
     }
 
     /// A puff of `paint` out of the nozzle of a can at `at`, spraying along `direction`: it

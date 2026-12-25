@@ -393,13 +393,16 @@ station without a way out: nothing comes from the tunnels.
 
 ## Noise and surprises
 
-Whatever is loud is heard (`server/npcs/noise.rs`): a shot 60 m away, a blast 90, a crash of trains 60, a
+Whatever is loud is heard (`server/npcs/noise.rs`): a shot 60 m away, the Listener's throat 70, a blast 90, a crash of trains 60, a
 broken pane, a rolling train 30, a prop that falls 16, a voice 14, never from the streets to the tunnels nor
 back. A zombie that hears one goes and looks around there, half a minute at most: a bottle thrown leads it away.
 
 - **The Listener** (`server/npcs/listener.rs`) waits in Kedrovy's boiler house. Blind, it hears who runs 18 m
   away and who walks 6 m away, not who crouches or stands still, and every noise half as far again as zombies.
   It charges there at 8 m/s, slower than who runs, strikes for 45, listens a while, and goes back. It takes five times what a zombie does.
+  Killed, it leaves its **throat** (`NpcDefinition::drops`), an item that still screams: every zombie within 18 m,
+  the hunters of a pack or of the horde too, runs away for 6 s, and those further off, up to 70 m, come and see.
+  It screams with all its breath, which it takes 25 s to catch again while someone carries it.
 - **The samovar** it stands by is Kedrovy's other haul: 60 kg of brass, which draws a pack midway as an engine
   does. Standing upright, on the ground or in a train, it gives 2 health points a second to
   who is within 3 m (`server/samovar.rs`).
@@ -885,6 +888,10 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   camera that fade in steps (muzzle flashes, smoke out of the barrel, fire, sparks), a pale trail
   racing from the muzzle to what was hit, a puff of dust there, debris and a scorch mark. Guns are
   recorded shots with the slapback of the street; a blast shakes the camera.
+- **Blows** (`game/melee.rs`). Clubs swing across and back, a hammer comes down, fists take turns, a gun's
+  butt goes forward: the wrists follow a few places seen from the eyes, by inverse kinematics. The air
+  whistles, lower for what is heavy; where the blow lands, wood knocks, metal clangs, a wall gives dust,
+  and the camera and the gamepad shake a little.
 - **Fires.** A barrel's, the memorial's, a boiler's: fixtures say where with boxes of the `flame`
   material, which `game/flames.rs` draws as a looping sprite standing up to the camera (flat, in a
   hole), embers flying off it.
@@ -1338,7 +1345,7 @@ crates/
     │                 waterfalls, glass, swings, vehicles, trains, the horde's signs, the streets' surprises, players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
-    │                 wounds, hitmarker, effects (gunfire, explosions), flames, decals, paint (splats,
+    │                 wounds, hitmarker, effects (gunfire, explosions), flames, blows (melee), decals, paint (splats,
     │                 paint in the eyes), death screen, camera, own body
     │                 seen in first person (first_person), aiming,
     │                 input, HUD, ammunition counter, player list, item wheel, vibrations, hands
@@ -1550,7 +1557,8 @@ Before going to production:
   register it with `add_behavior`, then give it a look on the client: shapes in
   `game/npcs/looks.rs` and a posture in `game/npcs/motion.rs`, or an `Outfit` of the character.
 - **New items:** likewise, with an `ItemKind` and its `ItemDefinition` in `items.rs` (a gun has a
-  `Magazine`, and its places for the hands and its muzzle in `game/held_items.rs`). Its icon is
+  `Magazine`, and its places for the hands and its muzzle in `game/held_items.rs`), and how one
+  strikes with it in `game/melee.rs`. Its icon is
   rendered from its model: only choose how it's turned, in `game/item_icons.rs`.
 - **New supplies:** a `PickupKind` and what it gives in `pickups.rs`, its model, and its place in
   the map: it comes back after being taken (`restock.rs`).

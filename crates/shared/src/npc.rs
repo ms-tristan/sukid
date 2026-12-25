@@ -9,6 +9,7 @@
 
 use crate::aim::Aim;
 use crate::arena::Arena;
+use crate::items::ItemKind;
 use crate::life::Life;
 use crate::obstacles;
 use crate::player;
@@ -59,6 +60,8 @@ pub struct NpcDefinition {
     pub pettable: bool,
     /// How many live in the city, unless the server says otherwise.
     pub population: usize,
+    /// What it leaves when it dies, besides its body.
+    pub drops: Option<ItemKind>,
 }
 
 /// A body standing on its feet, as an upright capsule.
@@ -98,6 +101,7 @@ impl NpcKind {
                 variants: 3,
                 pettable: false,
                 population: 18,
+                drops: None,
             },
             Self::Cat => NpcDefinition {
                 label: "Cat",
@@ -112,6 +116,7 @@ impl NpcKind {
                 variants: 4,
                 pettable: true,
                 population: 6,
+                drops: None,
             },
             Self::Zombie => NpcDefinition {
                 label: "Zombie",
@@ -126,6 +131,7 @@ impl NpcKind {
                 variants: 3,
                 pettable: false,
                 population: 30,
+                drops: None,
             },
             Self::Listener => NpcDefinition {
                 label: "Listener",
@@ -141,6 +147,7 @@ impl NpcKind {
                 pettable: false,
                 // One of a kind: only where a map puts it.
                 population: 0,
+                drops: Some(ItemKind::Throat),
             },
         }
     }

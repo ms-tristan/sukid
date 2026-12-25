@@ -39,6 +39,11 @@ const LOST: f32 = 60.0;
 /// How close it gets to where it heard something, in meters, and how long it tries, in seconds.
 const INVESTIGATED: f32 = 3.0;
 const CURIOSITY: f32 = 30.0;
+/// How long it flees a scream, in seconds, how fast, in meters per second, and how far ahead of it it
+/// looks for a way.
+const FRIGHT: f32 = 6.0;
+const FLIGHT_SPEED: f32 = 5.0;
+const FLIGHT: f32 = 10.0;
 /// On the stairs up from the track, how close a player must be for it to leave them, and how close to
 /// a point of its way it is there, in meters.
 const STRAYING: f32 = 8.0;
@@ -58,6 +63,8 @@ pub(crate) struct Zombie {
     detour: Detour,
     /// Where it heard something, and for how long it still goes there, in seconds.
     heard: Option<(Vec3, f32)>,
+    /// What it flees, and for how long still, in seconds.
+    fled: Option<(Vec3, f32)>,
     /// With nobody to go after: where it wanders, or how long it stands still.
     wander: Option<Vec3>,
     idle: f32,
@@ -83,6 +90,9 @@ impl Behavior for Zombie {
     }
 
     fn think(&mut self, me: &Me<'_>, crowd: &Crowd, rng: &mut Rng) -> Intent {
+        if let Some(flight) = self.flee(me, crowd, rng) {
+            return flight;
+        }
         let prey = crowd.closest(me.entity, me.feet, |creature| {
             creature.what == What::Player && self.notices(me, creature.feet)
         });
@@ -148,6 +158,26 @@ impl Zombie {
             to: self.detour.towards(me, target, rng),
             speed: SPEED,
         }
+    }
+
+    /// Away from the Listener's voice, a hunter too: it forgets whoever it was after meanwhile.
+    fn flee(&mut self, me: &Me, crowd: &Crowd, rng: &mut Rng) -> Option<Intent> {
+        if let Some(scream) = crowd.frightened(me) {
+            *self = Self {
+                hunter: self.hunter,
+                fled: Some((scream, FRIGHT)),
+                ..default()
+            };
+        }
+        let (scream, left) = self.fled.as_mut()?;
+        *left -= me.dt;
+        let away = (me.feet - *scream).with_y(0.0).normalize_or(Vec3::X);
+        if *left <= 0.0 {
+            self.fled = None;
+        }
+        let to = self.detour.towards(me, me.feet + away * FLIGHT, rng);
+        let speed = FLIGHT_SPEED;
+        Some(Intent::new(Activity::Walk, Goal::Walk { to, speed }))
     }
 
     /// Nobody around: it goes and sees what it heard, and stays around there.
@@ -407,6 +437,33 @@ mod tests {
         assert!(goes(&mut zombie, AVENUE, &silence, &mut rng));
         assert!(!goes(&mut zombie, shot, &silence, &mut rng));
         assert!(!goes(&mut zombie, AVENUE, &silence, &mut rng));
+    }
+
+    #[test]
+    fn even_a_hunter_flees_a_scream_then_comes_back() {
+        let mut rng = Rng::new(1);
+        let mut zombie = Zombie::hunter();
+        let prey = AVENUE + Vec3::NEG_Z * 5.0;
+        let mut away = |zombie: &mut Zombie, crowd: &Crowd| {
+            let Goal::Walk { to, .. } = zombie.think(&me(AVENUE), crowd, &mut rng).goal else {
+                panic!("it doesn't walk");
+            };
+            to.distance(prey) > AVENUE.distance(prey)
+        };
+        let calm = Crowd::of([player(2, prey)]);
+        assert!(!away(&mut zombie, &calm));
+        assert!(!away(
+            &mut zombie,
+            &Crowd::of([player(2, prey)]).with_scream(prey + Vec3::NEG_Z * 20.0)
+        ));
+        assert!(away(
+            &mut zombie,
+            &Crowd::of([player(2, prey)]).with_scream(prey)
+        ));
+        let flight = (0..64 * 20)
+            .take_while(|_| away(&mut zombie, &calm))
+            .count();
+        assert!((flight as f32 / 64.0 - FRIGHT).abs() < 0.1, "{flight}");
     }
 
     #[test]

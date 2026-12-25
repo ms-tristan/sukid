@@ -18,6 +18,8 @@ pub(super) enum Rumble {
     Wound(f32),
     Death,
     Shot,
+    /// A blow of the player landing.
+    Blow,
     /// A blast nearby, from 0 (far) to 1 (right there).
     Blast(f32),
 }
@@ -33,6 +35,7 @@ impl Rumble {
             }
             Self::Death => (600, 1.0, 0.8),
             Self::Shot => (70, 0.0, 0.4),
+            Self::Blow => (90, 0.45, 0.3),
             Self::Blast(closeness) => {
                 let closeness = closeness.clamp(0.0, 1.0);
                 (350, closeness, 0.3 + 0.5 * closeness)
@@ -84,6 +87,7 @@ mod tests {
             Rumble::Wound(0.5),
             Rumble::Death,
             Rumble::Shot,
+            Rumble::Blow,
             Rumble::Blast(0.4),
         ] {
             assert!(felt.motors(0.0).is_none(), "{felt:?}");

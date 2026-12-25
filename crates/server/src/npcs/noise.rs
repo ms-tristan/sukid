@@ -18,6 +18,7 @@ use sukid_shared::train::{CarPlace, Crash};
 
 /// How far each noise is heard, in meters.
 const SHOT: f32 = 60.0;
+const SCREAM: f32 = 70.0;
 const BLAST: f32 = 90.0;
 const CRASH: f32 = 60.0;
 const GLASS: f32 = 30.0;
@@ -35,27 +36,39 @@ pub(crate) struct Noise {
     pub reach: f32,
 }
 
+/// The Listener's throat screaming at a place: what is near flees it (see
+/// [`Crowd::frightened`](super::senses::Crowd::frightened)). It's a [`Noise`] too.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub(super) struct Scream(pub Vec3);
+
 pub(super) fn plugin(app: &mut App) {
     app.add_message::<Noise>();
+    app.add_message::<Scream>();
     app.add_systems(
         FixedUpdate,
-        (shots, breaks, trains, falls)
+        (uses, breaks, trains, falls)
             .in_set(NpcStep::Sense)
             .before(sense),
     );
 }
 
-fn shots(uses: Query<(&LastUse, &Position), Changed<LastUse>>, mut noises: MessageWriter<Noise>) {
+/// Shots, and a throat's screams.
+fn uses(
+    uses: Query<(&LastUse, &Position), Changed<LastUse>>,
+    mut noises: MessageWriter<Noise>,
+    mut screams: MessageWriter<Scream>,
+) {
     for (last, at) in &uses {
-        let shot = last.0.is_some_and(|last| {
-            last.kind != UseKind::Reload && last.usage().style == UseStyle::Shot
-        });
-        if shot {
-            noises.write(Noise {
-                at: at.0,
-                reach: SHOT,
-            });
-        }
+        let used = last.0.filter(|last| last.kind != UseKind::Reload);
+        let reach = match used.map(|used| used.usage().style) {
+            Some(UseStyle::Shot) => SHOT,
+            Some(UseStyle::Scream) => {
+                screams.write(Scream(at.0));
+                SCREAM
+            }
+            _ => continue,
+        };
+        noises.write(Noise { at: at.0, reach });
     }
 }
 

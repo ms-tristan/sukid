@@ -34,6 +34,7 @@ mod introduction;
 mod item_icons;
 mod item_wheel;
 mod materials;
+mod melee;
 mod models;
 mod name_tags;
 mod npcs;
@@ -115,7 +116,7 @@ pub(crate) fn plugin(app: &mut App) {
         world::plugin,
         players::plugin,
         props::plugin,
-        held_items::plugin,
+        (held_items::plugin, melee::plugin),
         camera::plugin,
         aiming::plugin,
         input::plugin,

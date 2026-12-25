@@ -36,6 +36,7 @@ use avian3d::prelude::{
 };
 use bevy::ecs::query::QueryData;
 use bevy::prelude::*;
+use core::mem;
 use lightyear::prelude::input::native::ActionState;
 use lightyear::prelude::server::ClientOf;
 use lightyear::prelude::{
@@ -47,7 +48,7 @@ use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::explosions::{BLAST_IMPULSE, EventChannel, blast_damage, blast_falloff};
 use sukid_shared::glass::{BEHIND_SURFACE, BrokenPanes};
 use sukid_shared::hits::{HitConfirmed, Outcome};
-use sukid_shared::inventory::Inventory;
+use sukid_shared::inventory::{HotbarSlot, Inventory};
 use sukid_shared::items::{ItemKind, LastUse, UseKind, UseStyle};
 use sukid_shared::life::{
     BLEED_OUT, Death, DeathCause, Down, Life, fall_damage, impact_damage, smash_damage,
@@ -316,6 +317,9 @@ fn hit_with_items(
             continue;
         }
         let usage = item_use.usage();
+        if usage.style == UseStyle::Scream {
+            continue; // Only heard: see `npcs::noise`.
+        }
         let eye = player::eye_position(feet.0, *stance);
         let direction = item_use.aim.direction();
         // Where the shooter saw the others: never further back than allowed.
@@ -812,12 +816,11 @@ fn kill(
             info!("{peer} went down: {:?}", hit.cause);
             continue;
         }
-        if let Some(mut inventory) = inventory
-            && inventory.items().next().is_some()
-        {
-            scatter_items(&mut commands, &arena, &inventory, feet.0);
-            *inventory = Inventory::default();
+        let mut left = inventory.map_or_else(default, |mut inventory| mem::take(&mut *inventory));
+        if let Some(drop) = npc.and_then(|npc| npc.kind.definition().drops) {
+            left.insert(drop, HotbarSlot::default());
         }
+        scatter_items(&mut commands, &arena, &left, feet.0);
         *life = Life::Dead(Death {
             cause: hit.cause,
             tick: timeline.tick(),

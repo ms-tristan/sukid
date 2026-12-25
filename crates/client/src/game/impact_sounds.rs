@@ -115,7 +115,7 @@ fn impact_strength(before: Vec3, after: Vec3) -> Option<f32> {
 }
 
 /// The sound a prop makes when it hits something, and its playback speed (heavier is lower).
-fn sound_of(kind: PropKind) -> (SoundEffect, f32) {
+pub(super) fn sound_of(kind: PropKind) -> (SoundEffect, f32) {
     match kind {
         PropKind::Crate | PropKind::Plank | PropKind::Item(ItemKind::Bat) => {
             (SoundEffect::ImpactWood, 1.0)
@@ -125,6 +125,7 @@ fn sound_of(kind: PropKind) -> (SoundEffect, f32) {
             (SoundEffect::ImpactMetal, 1.1)
         }
         PropKind::Item(ItemKind::Spray(_)) => (SoundEffect::ImpactMetal, 1.4),
+        PropKind::Item(ItemKind::Throat) => (SoundEffect::ImpactSoft, 1.3),
         PropKind::Pickup(PickupKind::Ammo) => (SoundEffect::ImpactMetal, 0.9),
         PropKind::Pickup(PickupKind::FirstAid) => (SoundEffect::ImpactSoft, 1.2),
         PropKind::SteelBlock => (SoundEffect::ImpactMetal, 0.75),
