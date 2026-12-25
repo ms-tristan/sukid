@@ -12,6 +12,8 @@ struct Screen {
     death: f32,
     hurt: f32,
     dark: f32,
+    // How painted the world is, underground.
+    painted: f32,
 }
 
 @group(1) @binding(0) var<uniform> screen: Screen;
@@ -29,6 +31,17 @@ fn decode(c: vec3<f32>) -> vec3<f32> {
     return pow(max(c, vec3<f32>(0.0)), vec3<f32>(2.2));
 }
 
+// The colours of an illustration, underground: more contrast and more colour, a violet blue in the shade against amber
+// in the light, and the corners closing in. All of it multiplies: what is black stays black.
+fn graded(c: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+    let tone = dot(c, vec3<f32>(0.299, 0.587, 0.114));
+    let vivid = max(mix(vec3<f32>(tone), c, 1.35), vec3<f32>(0.0));
+    let split = mix(vec3<f32>(0.90, 0.88, 1.28), vec3<f32>(1.14, 1.02, 0.84), smoothstep(0.12, 0.6, tone));
+    let contrast = mix(1.05, 1.25, smoothstep(0.05, 0.5, tone));
+    let corner = length((uv - vec2<f32>(0.5)) * vec2<f32>(1.0, 0.85));
+    return vivid * split * contrast * (1.0 - 0.45 * smoothstep(0.35, 0.75, corner));
+}
+
 // The frame at `uv`, `dx` picture pixels sideways, gamma-encoded: the filtered world under the interface.
 fn frame(uv: vec2<f32>, dx: f32) -> vec3<f32> {
     let at = uv + vec2<f32>(dx / screen.source_size.x, 0.0);
@@ -36,6 +49,7 @@ fn frame(uv: vec2<f32>, dx: f32) -> vec3<f32> {
     if screen.show_world != 0u {
         let c = encode(textureSample(world_picture, world_sampler, at).rgb);
         var filtered = c + c * screen.colour_filter.rgb * screen.colour_filter.a;
+        filtered = mix(filtered, graded(filtered, uv), screen.painted);
         // Death: a washed-out, dimmed sepia, as the console's games faded to their game over.
         let grey = dot(filtered, vec3<f32>(0.299, 0.587, 0.114));
         let sepia = grey * vec3<f32>(1.0, 0.86, 0.72) * 0.7;

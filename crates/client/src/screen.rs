@@ -9,6 +9,9 @@
 //! - the world, in game, drained of its colors when the player dies, and flushed red when it's
 //!   hurt (see [`ScreenEffects`]).
 //!
+//! Underground, the picture of the world is painted over first, by a pass of its own (brush.wesl,
+//! see [`Easel`]): it works on the 448 lines, not on the window's pixels, which are many more.
+//!
 //! The interface is laid out on a canvas of [`INTERFACE_LINES`] logical pixels in height,
 //! whatever the window's size: it's as big on screen as it was on a TV. As it isn't drawn in the
 //! window, the mouse reaches it through a virtual pointer (see [`drive_interface_pointer`]).
@@ -41,9 +44,12 @@ const INTERFACE_POINTER: PointerId = PointerId::Mouse;
 
 pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<ScreenEffects>();
-    app.add_plugins(UiMaterialPlugin::<ScreenMaterial>::default());
+    app.add_plugins((
+        UiMaterialPlugin::<ScreenMaterial>::default(),
+        UiMaterialPlugin::<BrushMaterial>::default(),
+    ));
     app.add_systems(Startup, spawn_screen);
-    app.add_systems(PostUpdate, fit_pictures);
+    app.add_systems(PostUpdate, (fit_pictures, grade_the_world).chain());
     app.add_systems(First, drive_interface_pointer.in_set(PickingSystems::Input));
     // Bevy would drive the mouse pointer from the window, where it sees nothing but the window
     // itself: each click would take the focus away from the field just clicked.
@@ -68,6 +74,8 @@ pub(crate) struct ScreenEffects {
 #[derive(Resource, Debug)]
 pub(crate) struct Pictures {
     pub world: Handle<Image>,
+    /// The world's, painted over (see [`Easel`]).
+    painted: Handle<Image>,
     interface: Handle<Image>,
     size: UVec2,
 }
@@ -109,6 +117,9 @@ struct ScreenMaterial {
     hurt: f32,
     #[uniform(0)]
     dark: f32,
+    /// How painted the world is, from 0 to 1.
+    #[uniform(0)]
+    painted: f32,
     #[texture(1)]
     #[sampler(2)]
     world: Handle<Image>,
@@ -117,11 +128,51 @@ struct ScreenMaterial {
     interface: Handle<Image>,
 }
 
+impl ScreenMaterial {
+    fn new(world: Handle<Image>, interface: Handle<Image>, size: UVec2) -> Self {
+        Self {
+            colour_filter: ATMOSPHERE.colour_filter,
+            source_size: size.as_vec2(),
+            composite: 0,
+            show_world: 0,
+            death: 0.0,
+            hurt: 0.0,
+            dark: 0.0,
+            painted: 0.0,
+            world,
+            interface,
+        }
+    }
+}
+
 impl UiMaterial for ScreenMaterial {
     fn fragment_shader() -> ShaderRef {
         "shaders/screen.wesl".into()
     }
 }
+
+/// Paints the picture of the world over (brush.wesl).
+#[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
+struct BrushMaterial {
+    #[uniform(0)]
+    source_size: Vec2,
+    #[uniform(0)]
+    strength: f32,
+    #[texture(1)]
+    #[sampler(2)]
+    world: Handle<Image>,
+}
+
+impl UiMaterial for BrushMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/brush.wesl".into()
+    }
+}
+
+/// The camera of the pass that paints the world over: it works only while the camera of the game
+/// is underground, and costs nothing elsewhere.
+#[derive(Component)]
+struct Easel;
 
 /// Draws the interface.
 #[derive(Component)]
@@ -149,15 +200,63 @@ fn picture(size: UVec2) -> Image {
     Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None)
 }
 
+/// A camera that shows a full-screen pass, drawn after the cameras of a lower `order`.
+fn picture_camera(order: isize) -> impl Bundle {
+    (
+        Camera2d,
+        Camera {
+            order,
+            clear_color: ClearColorConfig::Custom(Color::BLACK),
+            ..default()
+        },
+        Tonemapping::None,
+        Msaa::Off,
+    )
+}
+
+/// A node over all of what `camera` draws.
+fn whole_picture(camera: Entity) -> impl Bundle {
+    (
+        UiTargetCamera(camera),
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            ..default()
+        },
+        Pickable::IGNORE,
+    )
+}
+
+fn spawn_easel(
+    commands: &mut Commands,
+    brushes: &mut Assets<BrushMaterial>,
+    world: &Handle<Image>,
+    painted: &Handle<Image>,
+    size: UVec2,
+) -> Entity {
+    let (camera, target) = (picture_camera(1), Pictures::target(painted, size));
+    let easel = commands.spawn((Name::new("Easel"), camera, target)).id();
+    let brush = brushes.add(BrushMaterial {
+        source_size: size.as_vec2(),
+        strength: 0.0,
+        world: world.clone(),
+    });
+    commands.spawn((MaterialNode(brush), whole_picture(easel)));
+    easel
+}
+
 fn spawn_screen(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<ScreenMaterial>>,
+    mut brushes: ResMut<Assets<BrushMaterial>>,
 ) {
     // Replaced by `fit_pictures` once the window's size is known.
     let size = UVec2::ONE;
     let pictures = Pictures {
         world: images.add(picture(size)),
+        painted: images.add(picture(size)),
         interface: images.add(picture(size)),
         size,
     };
@@ -177,41 +276,21 @@ fn spawn_screen(
         Msaa::Off,
     ));
     let window_camera = commands
-        .spawn((
-            Name::new("Window camera"),
-            Camera2d,
-            Camera {
-                order: 2,
-                clear_color: ClearColorConfig::Custom(Color::BLACK),
-                ..default()
-            },
-            Tonemapping::None,
-            Msaa::Off,
-        ))
+        .spawn((Name::new("Window camera"), picture_camera(2)))
         .id();
     commands.spawn((
         Name::new("Screen"),
         Screen,
-        UiTargetCamera(window_camera),
-        MaterialNode(materials.add(ScreenMaterial {
-            colour_filter: ATMOSPHERE.colour_filter,
-            source_size: size.as_vec2(),
-            composite: 0,
-            show_world: 0,
-            death: 0.0,
-            hurt: 0.0,
-            dark: 0.0,
-            world: pictures.world.clone(),
-            interface: pictures.interface.clone(),
-        })),
-        Node {
-            position_type: PositionType::Absolute,
-            width: percent(100),
-            height: percent(100),
-            ..default()
-        },
-        Pickable::IGNORE,
+        MaterialNode(materials.add(ScreenMaterial::new(
+            pictures.world.clone(),
+            pictures.interface.clone(),
+            size,
+        ))),
+        whole_picture(window_camera),
     ));
+    let (world, painted) = (&pictures.world, &pictures.painted);
+    let easel = spawn_easel(&mut commands, &mut brushes, world, painted, size);
+    commands.entity(easel).insert(Easel);
     commands.insert_resource(pictures);
 }
 
@@ -219,14 +298,16 @@ fn spawn_screen(
 fn fit_pictures(
     settings: Res<Settings>,
     effects: Res<ScreenEffects>,
-    atmosphere: Res<Atmosphere>,
-    depth: Res<Depth>,
     window: Single<&Window, With<PrimaryWindow>>,
     mut pictures: ResMut<Pictures>,
     mut interface_camera: Single<&mut RenderTarget, With<InterfaceCamera>>,
-    world_cameras: Query<&RenderTarget, (With<Camera3d>, Without<InterfaceCamera>)>,
+    mut easel: Single<&mut RenderTarget, (With<Easel>, Without<InterfaceCamera>)>,
+    world_cameras: Query<&RenderTarget, (With<Camera3d>, Without<InterfaceCamera>, Without<Easel>)>,
     screen: Single<&MaterialNode<ScreenMaterial>, With<Screen>>,
+    brush: Single<&MaterialNode<BrushMaterial>>,
+    depth: Res<Depth>,
     mut materials: ResMut<Assets<ScreenMaterial>>,
+    mut brushes: ResMut<Assets<BrushMaterial>>,
     mut images: ResMut<Assets<Image>>,
 ) {
     let video = &settings.video;
@@ -234,17 +315,30 @@ fn fit_pictures(
     if pictures.size != size {
         pictures.size = size;
         pictures.world = images.add(picture(size));
+        // The brush always works on the console's lines, whatever the resolution: its strokes are
+        // counted in them, and it reads some 70 pixels for each it paints.
+        let lines = picture_size(window.physical_size(), Resolution::Authentic);
+        pictures.painted = images.add(picture(lines));
         pictures.interface = images.add(picture(size));
+        **easel = Pictures::target(&pictures.painted, lines);
         **interface_camera = Pictures::target(&pictures.interface, size);
+        if let Some(mut brush) = brushes.get_mut(&brush.0) {
+            brush.world = pictures.world.clone();
+            brush.source_size = lines.as_vec2();
+        }
     }
+    let shown = if depth.0 > 0.0 {
+        &pictures.painted
+    } else {
+        &pictures.world
+    };
     let show_world = world_cameras
         .iter()
         .any(|target| target.as_image() == Some(&pictures.world));
     let composite = u32::from(video.screen_filter == ScreenFilter::Composite);
     let source_size = size.as_vec2();
-    let colour_filter = atmosphere.seen_from(*depth).colour_filter;
     let changed = materials.get(&screen.0).is_some_and(|material| {
-        material.world != pictures.world
+        material.world != *shown
             || material.interface != pictures.interface
             || material.source_size != source_size
             || material.composite != composite
@@ -252,11 +346,10 @@ fn fit_pictures(
             || material.death != effects.death
             || material.hurt != effects.hurt
             || material.dark != effects.dark
-            || material.colour_filter != colour_filter
     });
     // Only touched when it changes: a modified material is sent to the GPU again.
     if changed && let Some(mut material) = materials.get_mut(&screen.0) {
-        material.world = pictures.world.clone();
+        material.world = shown.clone();
         material.interface = pictures.interface.clone();
         material.source_size = source_size;
         material.composite = composite;
@@ -264,7 +357,91 @@ fn fit_pictures(
         material.death = effects.death;
         material.hurt = effects.hurt;
         material.dark = effects.dark;
-        material.colour_filter = colour_filter;
+    }
+}
+
+/// Gives the picture of the world the colours of the air the camera is in, and paints it over as
+/// much as it is underground.
+fn grade_the_world(
+    atmosphere: Res<Atmosphere>,
+    depth: Res<Depth>,
+    screens: Query<&MaterialNode<ScreenMaterial>>,
+    brushes: Query<&MaterialNode<BrushMaterial>>,
+    mut easels: Query<&mut Camera, With<Easel>>,
+    mut materials: ResMut<Assets<ScreenMaterial>>,
+    mut brush_materials: ResMut<Assets<BrushMaterial>>,
+) {
+    for mut easel in &mut easels {
+        let works = depth.0 > 0.0;
+        if easel.is_active != works {
+            easel.is_active = works;
+        }
+    }
+    for brush in &brushes {
+        let changed = brush_materials
+            .get(&brush.0)
+            .is_some_and(|material| material.strength != depth.0);
+        if changed && let Some(mut material) = brush_materials.get_mut(&brush.0) {
+            material.strength = depth.0;
+        }
+    }
+    let colour_filter = atmosphere.seen_from(*depth).colour_filter;
+    for screen in &screens {
+        let changed = materials.get(&screen.0).is_some_and(|material| {
+            material.colour_filter != colour_filter || material.painted != depth.0
+        });
+        if changed && let Some(mut material) = materials.get_mut(&screen.0) {
+            material.colour_filter = colour_filter;
+            material.painted = depth.0;
+        }
+    }
+}
+
+/// The pictures of a tool without a window: a camera draws the world in `world`, and what a player
+/// would have on screen is in `developed`.
+#[derive(Resource, Debug)]
+pub struct Film {
+    pub world: Handle<Image>,
+    pub developed: Handle<Image>,
+}
+
+/// Makes a [`Film`] of this size, in pixels, put through the screen pass at each frame.
+#[derive(Clone, Copy, Debug)]
+pub struct FilmPlugin(pub UVec2);
+
+impl Plugin for FilmPlugin {
+    fn build(&self, app: &mut App) {
+        let size = self.0;
+        app.add_plugins((
+            UiMaterialPlugin::<ScreenMaterial>::default(),
+            UiMaterialPlugin::<BrushMaterial>::default(),
+        ));
+        app.add_systems(PostUpdate, grade_the_world);
+        app.add_systems(
+            PreStartup,
+            move |mut commands: Commands,
+                  mut images: ResMut<Assets<Image>>,
+                  mut materials: ResMut<Assets<ScreenMaterial>>,
+                  mut brushes: ResMut<Assets<BrushMaterial>>| {
+                let film = Film {
+                    world: images.add(picture(size)),
+                    developed: images.add(picture(size)),
+                };
+                // Not an `Easel`: its pass always works, and leaves the picture as it is above ground.
+                let painted = images.add(picture(size));
+                spawn_easel(&mut commands, &mut brushes, &film.world, &painted, size);
+                let screen = materials.add(ScreenMaterial {
+                    show_world: 1,
+                    // As the settings have it at first.
+                    composite: 1,
+                    ..ScreenMaterial::new(painted, images.add(picture(UVec2::ONE)), size)
+                });
+                let target = Pictures::target(&film.developed, size);
+                let camera = commands.spawn((picture_camera(2), target)).id();
+                commands.spawn((MaterialNode(screen), whole_picture(camera)));
+                commands.insert_resource(film);
+            },
+        );
     }
 }
 
@@ -384,13 +561,14 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Assets<Image>>()
             .init_resource::<Assets<ScreenMaterial>>()
+            .init_resource::<Assets<BrushMaterial>>()
             .init_resource::<Settings>()
             .init_resource::<ScreenEffects>()
             .init_resource::<Atmosphere>()
             .init_resource::<Depth>()
             .init_resource::<bevy::picking::pointer::PointerMap>()
             .add_systems(Startup, spawn_screen)
-            .add_systems(Update, fit_pictures);
+            .add_systems(Update, (fit_pictures, grade_the_world).chain());
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         let window = Window::default().physical_size();
         let mut state_with = |resolution: Resolution, filter: ScreenFilter| {
@@ -416,6 +594,17 @@ mod tests {
                 .unwrap();
             assert_eq!(material.world, world_picture);
             assert_eq!(material.source_size, size.as_vec2());
+            // The brush keeps to the console's lines.
+            let painted = world.resource::<Pictures>().painted.clone();
+            let painted = world.resource::<Assets<Image>>().get(&painted).unwrap();
+            let lines = picture_size(window, Resolution::Authentic);
+            assert_eq!(painted.size(), lines);
+            let brushes = world.resource::<Assets<BrushMaterial>>();
+            assert!(
+                brushes
+                    .iter()
+                    .all(|(_, brush)| brush.source_size == lines.as_vec2())
+            );
             (size, material.composite)
         };
         let authentic = picture_size(window, Resolution::Authentic);
@@ -431,5 +620,22 @@ mod tests {
             state_with(Resolution::Authentic, ScreenFilter::Off),
             (authentic, 0)
         );
+
+        // Underground, the painted picture is shown, and only there is it painted.
+        for (depth, underground) in [(1.0, true), (0.0, false)] {
+            app.insert_resource(Depth(depth));
+            app.update();
+            let world = app.world_mut();
+            let pictures = world.resource::<Pictures>();
+            let shown = if underground {
+                pictures.painted.clone()
+            } else {
+                pictures.world.clone()
+            };
+            let materials = world.resource::<Assets<ScreenMaterial>>();
+            assert!(materials.iter().all(|(_, screen)| screen.world == shown));
+            let mut easel = world.query_filtered::<&Camera, With<Easel>>();
+            assert_eq!(easel.single(world).unwrap().is_active, underground);
+        }
     }
 }

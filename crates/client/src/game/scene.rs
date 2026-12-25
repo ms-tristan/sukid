@@ -20,6 +20,7 @@ use super::textures;
 use super::world;
 use super::{coronas, decals, effects, flames, spray, swings, switches, trains, vehicles};
 use crate::AppState;
+pub use crate::screen::{Film, FilmPlugin};
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{RenderTarget, ScalingMode};
 use bevy::ecs::system::SystemParam;

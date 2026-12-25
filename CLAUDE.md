@@ -271,6 +271,11 @@ and sound" in the README.
   `Lighting::Prelit` (light baked in `city.rs`), what moves is `Lighting::Dynamic`, light sources
   `Fullbright`, glows `Glow`. Don't add `StandardMaterial` lighting, Bevy lights, shadow maps,
   SSAO, bloom, HDR, anti-aliasing, outlines or post effects beyond `screen.wesl`.
+- **The underground is painted** (an experiment, the one exception to the rules above): brush strokes
+  per pixel and characters' coloured edges in `retro.wesl`, the pass of `brush.wesl` (at the picture's size, never
+  the window's), the grade of `screen.wesl`, all as strong as `atmosphere::Depth`: the surface keeps the PS2's look.
+  It only multiplies light (a blackout stays black). Strokes are laid in the frame of what they're on, or they'd
+  swim over what moves. Look at it with the `photo` example, which goes through the same passes (`screen::Film`).
 - **Effects are sprites** of `game/effects.rs` (smoke, flashes, fire, sparks, tracers), fading in
   steps through a few `RetroMaterial`s, and marks on the ground are `game/decals.rs`: no particle
   systems nor alpha animation per entity.

@@ -826,6 +826,13 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   after big triangles are cut so light and haze can vary across a street. Players and props get
   Gouraud shading from the same sun and lamps. The haze is computed per vertex too. No shadow maps:
   players and props cast blob shadows; lamps and the sun glow with coronas.
+- **A painted underground** (an experiment). In the tunnels, the stations and the introduction, the
+  picture is an illustration rather than a console's: `retro.wesl` lays the light on in brush
+  strokes (bands of tone, a violet and teal shade, lamps' colours stronger, a coloured edge on
+  characters), a pass of its own paints the picture over (`brush.wesl`, a Kuwahara filter that
+  follows the shapes, on the 448 lines even at the window's resolution), and `screen.wesl` grades it. All of it follows
+  `atmosphere::Depth`, so the surface is untouched and pays nothing for it, and all of it
+  multiplies the light there is: a blackout stays black.
 - **Levels of detail.** The city is merged into one mesh per material and 80 m zone, which the
   GPU skips off screen. Each zone is drawn twice as coarse past 120 m from its middle: out of the
   lamps' reach its triangles are only cut to 12 m, where the sun lights a flat face the same all
@@ -1338,7 +1345,8 @@ crates/
     ├── microphone.rs records the chosen microphone, lists the devices
     ├── ui.rs         the interface (Bevy's headless widgets), with ui/: style (palette, bevels,
     │                 fonts), widgets, gamepad symbols in text, navigation, feedback (looks, sounds)
-    ├── screen.rs     the 448-line picture, colour filter, composite-video pass, death and hurt
+    ├── screen.rs     the 448-line picture, painted over underground, colour filter, composite-video
+    │                 pass, death and hurt
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
     │                 creatures, thumbnails of them
     ├── game/         city (and the fixtures' materials), doors, rain and snow, the spray of
@@ -1364,7 +1372,8 @@ crates/
         │               climb clips by tools/blender/traversal_clips.py, its get-up clip by
         │               tools/blender/wake_clips.py; the players' robot, on its skeleton, by
         │               tools/blender/robot.py, and the Listener by tools/blender/listener.py)
-        ├── shaders/    the world's material (retro.wesl) and the screen pass (screen.wesl)
+        ├── shaders/    the world's material (retro.wesl), the underground's brush (brush.wesl) and
+        │               the screen pass (screen.wesl)
         └── fonts/      the interface's fonts (SIL Open Font License, see the OFL files), and the
                         gamepad symbols, made by tools/generate_button_font.py
 ```

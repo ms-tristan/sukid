@@ -321,7 +321,7 @@ pub(super) fn city_lamps(map: &Map) -> Vec<Lamp> {
 }
 
 /// The light every material reads, in one storage buffer of `vec4`s (see retro.wesl):
-/// sun direction, sun color, ambient, fog color, `(fog start, fog end, lamp count, fog max)`, how
+/// `(sun direction, how painted the light is: the camera's depth)`, sun color, ambient, fog color, `(fog start, fog end, lamp count, fog max)`, how
 /// much the sun and the ambient light (then the lamps) light the prelit city compared to when it was
 /// baked (see [`prelit_scale`]) with how many lamps aren't baked, then two per lamp:
 /// `(position, range)` and `(color, flicker seed or 0)`, those that aren't baked first, failing or
@@ -406,7 +406,7 @@ fn world_data(atmosphere: &Atmosphere, depth: Depth, lamps: &[Lamp]) -> Vec<[f32
     let fog = LinearRgba::from(seen.fog);
     let unbaked = lamps.iter().filter(|lamp| !lamp.is_baked()).count();
     let mut data = vec![
-        seen.sun_direction().extend(0.0).to_array(),
+        seen.sun_direction().extend(depth.0).to_array(),
         seen.sun.to_f32_array(),
         seen.ambient.to_f32_array(),
         [fog.red, fog.green, fog.blue, seen.snow_cover],

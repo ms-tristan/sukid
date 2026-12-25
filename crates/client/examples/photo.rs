@@ -7,12 +7,11 @@
 //!
 //! `shots.ron` lists the pictures: `[(name: "square", eye: (0.0, 2.0, 20.0), at: (0.0, 1.5, 0.0))]`.
 //! The world is drawn by the game's own scenery, in its haze and under the sky the map starts with,
-//! at the console's 448 lines, with the props where the map puts them when the server starts.
+//! at the console's 448 lines and through the screen's colours, with the props where the map puts them when the server starts.
 
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::prelude::*;
-use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::render::view::{DebandDither, Tonemapping};
 use bevy::window::ExitCondition;
@@ -22,7 +21,7 @@ use serde::Deserialize;
 use std::path::PathBuf;
 use sukid_client::assets;
 use sukid_client::scene::{
-    Air, CityBuilt, Depth, Looks, ScenePlugin, ShowMarks, SkyPreview, Viewer,
+    Air, CityBuilt, Depth, Film, FilmPlugin, Looks, ScenePlugin, ShowMarks, SkyPreview, Viewer,
 };
 use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::dressing;
@@ -57,10 +56,6 @@ struct Tour {
 const SETTLE: u32 = 4;
 /// The size of the pictures: the console's 448 lines, in 16:9.
 const SIZE: UVec2 = UVec2::new(796, 448);
-
-/// The picture the camera draws in, off screen: no window is opened.
-#[derive(Resource)]
-struct Film(Handle<Image>);
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -100,6 +95,7 @@ fn main() {
     )
     .add_plugins(ScheduleRunnerPlugin::run_loop(Duration::from_millis(16)))
     .add_plugins(ScenePlugin { air: Air::Hazy })
+    .add_plugins(FilmPlugin(SIZE))
     .add_plugins(MapPlugin)
     .insert_resource(ShowMarks(false))
     // The sky the map starts with, as an editor shows it.
@@ -133,18 +129,11 @@ fn place_props(map: Res<Map>, looks: Looks, mut done: Local<bool>, mut commands:
     }
 }
 
-fn spawn_camera(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
-    let film = images.add(Image::new_target_texture(
-        SIZE.x,
-        SIZE.y,
-        TextureFormat::Rgba8UnormSrgb,
-        None,
-    ));
-    commands.insert_resource(Film(film.clone()));
+fn spawn_camera(mut commands: Commands, film: Res<Film>) {
     commands.spawn((
         Camera3d::default(),
         RenderTarget::Image(ImageRenderTarget {
-            handle: film,
+            handle: film.world.clone(),
             scale_factor: 1.0,
         }),
         Viewer,
@@ -189,7 +178,7 @@ fn take_pictures(
     if tour.frames >= wait {
         let path = tour.out.join(format!("{}.png", shot.name));
         commands
-            .spawn(Screenshot::image(film.0.clone()))
+            .spawn(Screenshot::image(film.developed.clone()))
             .observe(save_to_disk(path));
         tour.next += 1;
         tour.frames = 0;
