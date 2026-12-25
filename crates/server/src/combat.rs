@@ -55,7 +55,7 @@ use sukid_shared::life::{
 };
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::obstacles::{self, BodyContact, Obstacle};
-use sukid_shared::player::{self, GRAVITY, STRENGTH};
+use sukid_shared::player::{self, DAZED_TICKS, GRAVITY, STRENGTH};
 use sukid_shared::props::{Grabbed, PropCaster, PropKind, collider_radius};
 use sukid_shared::protocol::{
     Actions, FramePosition, Heading, Health, HorizontalVelocity, JumpTiming, Momentum, Orientation,
@@ -144,6 +144,25 @@ pub(crate) struct Vitals {
     impacts: Vec<(Entity, Tick)>,
     /// What hurt the player last: if it dies, that's what killed it.
     last_hit: Option<Hit>,
+    /// For how many ticks creatures still leave the player be, as it wakes.
+    dazed: u32,
+}
+
+impl Vitals {
+    pub fn is_dazed(&self) -> bool {
+        self.dazed > 0
+    }
+}
+
+/// Counts how long players who wake are left alone: until the world is out of the black for them.
+pub(crate) fn daze(mut players: Query<(&Traversal, &mut Vitals)>) {
+    for (traversal, mut vitals) in &mut players {
+        vitals.dazed = match traversal {
+            Traversal::Asleep => DAZED_TICKS,
+            Traversal::Waking(ticks) => DAZED_TICKS - u32::from(*ticks),
+            _ => vitals.dazed.saturating_sub(1),
+        };
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -463,28 +482,19 @@ fn hit_with_items(
 fn hit_by_creatures(
     mut strikes: MessageReader<Strike>,
     attackers: Query<(&Npc, &Position, &Life)>,
-    mut victims: Query<(
-        &Position,
-        Option<&Stance>,
-        Option<&Traversal>,
-        &Life,
-        &mut Health,
-        &mut Vitals,
-    )>,
+    mut victims: Query<(&Position, Option<&Stance>, &Life, &mut Health, &mut Vitals)>,
 ) {
     for strike in strikes.read() {
         let Ok((npc, from, attacker_life)) = attackers.get(strike.attacker) else {
             continue;
         };
-        let Ok((feet, stance, traversal, life, mut health, mut vitals)) =
-            victims.get_mut(strike.target)
+        let Ok((feet, stance, life, mut health, mut vitals)) = victims.get_mut(strike.target)
         else {
             continue;
         };
-        let waking = traversal.is_some_and(|traversal| traversal.is_waking());
         if !attacker_life.is_alive()
             || !life.is_alive()
-            || waking
+            || vitals.is_dazed()
             || from.distance(feet.0) > strike.reach
         {
             continue;

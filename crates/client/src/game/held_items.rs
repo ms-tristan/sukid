@@ -627,8 +627,9 @@ fn pose_arms(
             shown.pose = Some((pose, pitch));
             (1.0, STRIKE_SPEED)
         } else if let Some(direction) = arm_target(&shown, item, aim) {
-            if shown.pose.take().is_some() {
-                // From where the clip has the arm, low, rather than a jump from the blow's end.
+            if shown.pose.take().is_some() && gun(item).is_none() {
+                // From where the clip has the arm, low, as the blow's end does. A gun's butt ends
+                // where it aims.
                 shown.weight = 0.0;
             }
             shown.direction = direction;

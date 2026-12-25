@@ -707,7 +707,7 @@ short to arrive from 120 m, it arrives from 60 or 30. The newcomer sleeps on its
 going nowhere whatever it presses (`Traversal::Asleep`), until the car stands still, which the
 server alone knows (`trains::get_up`); then it gets up, 1.6 s in which it doesn't move either
 (`Traversal::Waking`), playing the get-up clip everyone sees, and the car creaks. The world comes
-out of the black, then out of the grey, a few seconds longer than that. Until it is up, creatures
+out of the black, then out of the grey, a few seconds longer than that. Until it is out of the black, creatures
 neither notice it nor hurt it. A car rolls louder and higher the faster it goes, its
 wheels clacking over each joint of the rails, an engine whose lever is set hums, and side doors
 hiss open and slide shut. A braking arrival squeals and

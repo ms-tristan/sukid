@@ -59,9 +59,15 @@ fn creatures_are_petted_strike_die_and_leave_bodies() {
         waking.insert(Traversal::Waking(0));
         harness.run_for(Duration::from_millis(100));
     }
+    // Nor as B stands, while the world is still dark for it.
+    harness.run_until("B to be up", |h| {
+        h.player::<Traversal>(None, peer_b) == Some(Traversal::Free)
+    });
+    harness.place(zombie, at_b + Vec3::X * 0.8);
+    harness.run_for(Duration::from_millis(1100));
     assert_eq!(harness.server_health(peer_b), Some(MAX_HEALTH));
 
-    // Once B is up, it strikes, and B sees itself hurt.
+    // Then it strikes, and B sees itself hurt.
     harness.place(zombie, at_b + Vec3::X * 0.8);
     harness.run_until("B to be struck, and to see it", |h| {
         h.server_health(peer_b)

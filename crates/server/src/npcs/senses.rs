@@ -3,6 +3,7 @@
 
 use super::noise::{Noise, Scream};
 use super::{Me, NpcStep};
+use crate::combat::{Vitals, daze};
 use crate::players::Motion;
 use avian3d::prelude::LinearVelocity;
 use bevy::prelude::*;
@@ -11,7 +12,7 @@ use sukid_shared::life::Life;
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::player;
 use sukid_shared::props::PropKind;
-use sukid_shared::protocol::{PlayerId, Position, Traversal};
+use sukid_shared::protocol::{PlayerId, Position};
 
 /// A prop moving faster than this is something to watch out for, in meters per second: thrown,
 /// kicked or falling.
@@ -25,7 +26,7 @@ const FRIGHTENING: f32 = 18.0;
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Crowd>();
-    app.add_systems(FixedUpdate, sense.in_set(NpcStep::Sense));
+    app.add_systems(FixedUpdate, (daze, sense).chain().in_set(NpcStep::Sense));
 }
 
 /// Everything alive or moving in the city, as of this tick.
@@ -120,7 +121,7 @@ pub(super) fn sense(
     arena: Res<Arena>,
     mut noises: MessageReader<Noise>,
     mut screams: MessageReader<Scream>,
-    players: Query<(Entity, &Position, &Motion, &Life, &Traversal), With<PlayerId>>,
+    players: Query<(Entity, &Position, &Motion, &Life, &Vitals), With<PlayerId>>,
     creatures: Query<(Entity, &Npc, &Position, &Motion, &Life)>,
     props: Query<(Entity, &Position, &LinearVelocity), With<PropKind>>,
 ) {
@@ -134,7 +135,7 @@ pub(super) fn sense(
     let players = players
         .iter()
         // Who wakes can't defend itself yet.
-        .filter(|(.., life, traversal)| life.is_alive() && !traversal.is_waking())
+        .filter(|(.., life, vitals)| life.is_alive() && !vitals.is_dazed())
         .map(|(entity, feet, motion, ..)| Creature {
             entity,
             feet: feet.0,

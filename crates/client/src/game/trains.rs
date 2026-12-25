@@ -47,7 +47,7 @@ use std::collections::HashMap;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::car;
 use sukid_shared::config::TICK_DURATION;
-use sukid_shared::player::GET_UP_TICKS;
+use sukid_shared::player::{DAZED_TICKS, GET_UP_TICKS};
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{FramePosition, Position, Traversal};
 use sukid_shared::train::motion::{ARRIVAL_SPEED, COUPLING_SPEED, FULL_SPEED, PUSH_SPEED};
@@ -61,7 +61,7 @@ const LYING: f32 = 0.35;
 /// is on its feet...
 const OUT_OF_THE_GREY: f32 = 4.6;
 /// ...and out of the black, sooner.
-const OUT_OF_THE_BLACK: f32 = 3.2;
+const OUT_OF_THE_BLACK: f32 = DAZED_TICKS as f32 * TICK_DURATION.as_secs_f32();
 /// How far up a player waking on its back looks, in radians: at the car's roof...
 const WAKING_PITCH: f32 = 1.4;
 /// ...until it gets up, looking ahead then.

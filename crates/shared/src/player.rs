@@ -68,6 +68,9 @@ pub const STRENGTH: f32 = 1200.0;
 /// How long a player takes to get up from the floor it woke on, in ticks: a second and a
 /// half. The world comes out of the dark after that, as it walks already.
 pub const GET_UP_TICKS: u8 = 104;
+/// How long it takes from there to be out of the black, in ticks: it can't see well enough to
+/// defend itself, so creatures leave it be until then.
+pub const DAZED_TICKS: u32 = 205;
 
 /// The system set moving players, to order gameplay systems relative to it.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]

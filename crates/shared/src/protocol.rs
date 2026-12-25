@@ -667,11 +667,6 @@ pub struct Climb {
 }
 
 impl Traversal {
-    /// Whether the player still lies where it woke, or gets up from there: creatures leave it be.
-    pub fn is_waking(self) -> bool {
-        matches!(self, Self::Asleep | Self::Waking(_))
-    }
-
     /// Paths computed from positions that agree within their tolerance agree as well.
     fn should_rollback(confirmed: &Self, predicted: &Self) -> bool {
         match (confirmed, predicted) {
