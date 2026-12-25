@@ -34,6 +34,7 @@ use sukid_shared::pose::SCALES;
 use sukid_shared::props::{Grabbed, PropKind, PropScale};
 use sukid_shared::protocol::{FramePosition, Orientation, PlayerId, Position};
 use sukid_shared::train::{self, Car, CarPlace};
+use sukid_shared::uses::SwitchedOff;
 
 /// How often what changed is saved: what a crash of the server loses at most.
 const SAVE_EVERY: Duration = Duration::from_secs(10);
@@ -91,6 +92,8 @@ struct Aboard {
     /// The rounds or the paint left in an item.
     loaded: Option<u16>,
     paint: Vec<Dab>,
+    #[serde(default)]
+    switched_off: bool,
 }
 
 /// What the save of a player in the game says. A player without it isn't saved: its save couldn't be
@@ -230,6 +233,9 @@ impl Saves {
             if let Some(loaded) = prop.loaded {
                 entity.insert(Loaded(loaded));
             }
+            if prop.switched_off {
+                entity.insert(SwitchedOff);
+            }
             let entity = entity.id();
             paint(commands, entity, &prop.paint);
         }
@@ -314,6 +320,7 @@ pub(crate) struct Kits<'w, 's> {
             (&'static Position, &'static Orientation),
             Option<&'static Loaded>,
             Option<&'static Grabbed>,
+            Has<SwitchedOff>,
         ),
     >,
     painted: Query<'w, 's, &'static Splats>,
@@ -331,7 +338,7 @@ impl Kits<'_, '_> {
             ..default()
         };
         let mut taken = Vec::new();
-        for (entity, kind, scale, (at, turn), loaded, grabbed) in &self.props {
+        for (entity, kind, scale, (at, turn), loaded, grabbed, switched_off) in &self.props {
             let at = place.to_local(at.0);
             // The gangways of two cars overlap: each car keeps what is on its side.
             let is_aboard = train::inside(at) && at.x.abs() < car::LENGTH / 2.0;
@@ -348,6 +355,7 @@ impl Kits<'_, '_> {
                 scale: scale.0,
                 loaded: loaded.map(|loaded| loaded.0),
                 paint: self.paint_on(entity),
+                switched_off,
             });
         }
         if is_carried_away(frame) {
@@ -551,6 +559,7 @@ mod tests {
             scale,
             loaded: None,
             paint: Vec::new(),
+            switched_off: false,
         };
         let floor = crate::trains::berth() + Vec3::Y * 0.3;
         let dab = Dab {

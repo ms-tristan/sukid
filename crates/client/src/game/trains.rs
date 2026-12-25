@@ -20,15 +20,16 @@
 //!
 //! An engine's lever leans the further ahead it stands, and clunks as it moves.
 
+use super::PresentationSystems;
 use super::camera::{CameraShake, PlayerCamera};
-use super::coronas::Corona;
+use super::carried_lamps::Carries;
 use super::doors::with_projected_uvs;
 use super::draw_distance::DrawDistance;
 use super::effects::Effects;
 use super::materials::material_look;
 use super::models::{self, LEVER_PIVOT, ModelStyle, PartAssets};
 use super::players::LocalPlayer;
-use super::render::{CarriedLamps, Lamp, Lighting, RetroMaterial, RetroWorld, hash};
+use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld, hash};
 use super::rumble::Rumble;
 use super::textures::TextureLibrary;
 use crate::audio::{
@@ -40,7 +41,6 @@ use bevy::ecs::system::SystemParam;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
 use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
-use bevy::transform::TransformSystems;
 use lightyear::prelude::{Client, MessageReceiver};
 use std::collections::HashMap;
 use sukid_shared::arena::Arena;
@@ -135,13 +135,6 @@ struct Rolling;
 #[derive(Component, Default)]
 struct Motor(f32);
 
-/// The glow of a car's lamp, which follows it: the car, and the lamp of its layout.
-#[derive(Component, Clone, Copy)]
-struct CarCorona {
-    car: Entity,
-    lamp: usize,
-}
-
 /// A leaf of a car's doors: the doorway of the car's layout, and which of its two leaves.
 #[derive(Component, Clone, Copy)]
 struct Leaf {
@@ -186,15 +179,16 @@ pub(super) fn plugin(app: &mut App) {
             // Only the game plays loops: an editor's scene has no sound settings.
             (start_rolling, roll, hum_engines)
                 .run_if(resource_exists::<Arena>.and_then(resource_exists::<Settings>)),
-            carry_lamps,
-            carry_coronas,
             turn_with_car,
             // Only the game wakes: an editor's scene has no screen to fade.
             wake_up.run_if(resource_exists::<ScreenEffects>),
         )
             .chain(),
     );
-    app.add_systems(PostUpdate, place_cars.before(TransformSystems::Propagate));
+    app.add_systems(
+        PostUpdate,
+        place_cars.in_set(PresentationSystems::SyncTransforms),
+    );
     app.init_resource::<LeverModel>();
     app.add_systems(Update, (draw_levers, lean_levers).chain());
 }
@@ -382,13 +376,6 @@ fn dress(
         )
     };
     for (entity, car, place, doors) in &cars {
-        // The glows of its lamps stand in the world, apart from it: they follow it.
-        for lamp in 0..layout().lamps.len() {
-            if let Some(corona) = Corona::lamp(&carried_lamp(car, place, lamp)) {
-                let name = Name::new("Car lamp's corona");
-                commands.spawn((name, CarCorona { car: entity, lamp }, corona));
-            }
-        }
         commands
             .entity(entity)
             .insert((
@@ -400,6 +387,7 @@ fn dress(
                     fast: false,
                     braking: None,
                 },
+                car_lamps(car),
                 place.transform(),
                 Visibility::default(),
                 DrawDistance::of_size(car::LENGTH),
@@ -773,48 +761,24 @@ fn brake(
     }
 }
 
-/// The `index`th lamp of a car, where the car is: it flickers the same wherever it goes.
-fn carried_lamp(car: &Car, place: &CarPlace, index: usize) -> Lamp {
-    let lamp = &layout().lamps[index];
-    let transform = Transform::from_translation(place.to_world(lamp.at));
-    let key = (u32::from(car.train) << 16) | (u32::from(car.index) << 8) | index as u32;
-    Lamp {
-        flicker: lamp.flicker,
-        // Its own light, day and night.
-        underground: true,
-        key: Some(hash(key)),
-        ..Lamp::new(&transform, lamp.intensity, lamp.range, lamp.kind)
-    }
-}
-
-/// The lamps of every car where it is now, for the light every material reads.
-fn carry_lamps(cars: Query<(&Car, &CarPlace)>, mut carried: ResMut<CarriedLamps>) {
-    let mut cars: Vec<_> = cars.iter().collect();
-    // In the same order on every frame, whatever the order of the entities.
-    cars.sort_by_key(|(car, _)| (car.train, car.index));
-    let lamps: Vec<Lamp> = cars
-        .into_iter()
-        .flat_map(|(car, place)| {
-            (0..layout().lamps.len()).map(move |index| carried_lamp(car, place, index))
-        })
-        .collect();
-    if carried.0 != lamps {
-        carried.0 = lamps;
-    }
-}
-
-/// Moves the glows of the cars' lamps with them, and puts out those of cars gone.
-fn carry_coronas(
-    cars: Query<&CarPlace>,
-    mut coronas: Query<(Entity, &CarCorona, &mut Corona)>,
-    mut commands: Commands,
-) {
-    for (entity, corona, mut glow) in &mut coronas {
-        match cars.get(corona.car) {
-            Ok(place) => glow.follow(place.to_world(layout().lamps[corona.lamp].at)),
-            Err(_) => commands.entity(entity).despawn(),
+/// The lamps of a car, in its frame: they flicker the same wherever it goes.
+fn car_lamps(car: &Car) -> Carries {
+    let lamps = layout().lamps.iter().enumerate().map(|(index, lamp)| {
+        let key = (u32::from(car.train) << 16) | (u32::from(car.index) << 8) | index as u32;
+        Lamp {
+            flicker: lamp.flicker,
+            // Its own light, day and night.
+            underground: true,
+            key: Some(hash(key)),
+            ..Lamp::new(
+                &Transform::from_translation(lamp.at),
+                lamp.intensity,
+                lamp.range,
+                lamp.kind,
+            )
         }
-    }
+    });
+    Carries(lamps.collect())
 }
 
 /// Where the car a player rides is, as this client sees it now, if it rides one.

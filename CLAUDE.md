@@ -252,6 +252,9 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   that scale (players, zombies, bodies); speeds, jumps and climbs are not.
 - **Bodies stop at ceilings** (`Arena::ceiling`), and a crouching or sliding player stays down
   where a standing body has no room (`player::has_room`). Clips stop bodies only.
+- **What a prop does when used is in `PropKind::usage`** (`shared/uses.rs`), and nowhere else: the pick-up press
+  writes a `Used`, which a system of the server's `uses.rs` answers, and the client's ring and prompt read the
+  same list. No `if kind == ...` in `items.rs`. State that lasts (`SwitchedOff`) goes in `Save`.
 - New replicated state: component in `shared/src/protocol.rs`, registered with `replicate` (and
   `predict` if the client simulates it). New props/items/creatures: see "Extending" in the README.
 - **Creatures placed by the map** (`Map::creatures`) are spawned once by the server at start
@@ -290,7 +293,8 @@ and sound" in the README.
   (`Corona`). New lamps go through `Canvas::light`: they're baked and lit from there. A lamp's light comes from
   in front of its bulb, for the wall behind to be lit; its corona is drawn on the nearest thing that shines
   (`Canvas::glow`, `Material::shines`, `FixtureKind::shining_model`) within 2 m, and without one it has none: a
-  lamp needs its bulb, which a test of `render.rs` checks for every fixture, tunnel module and map.
+  lamp needs its bulb, which a test of `render.rs` checks for every fixture, tunnel module and map. What moves
+  carries its lamps (`game/carried_lamps.rs`: a train's cars, a standing lamp, a samovar).
 - **Levels of detail.** City zones are drawn twice (`city::Detail`): cut finely near, coarsely past
   120 m except within a lamp's reach, dithered into each other by `retro.wesl`
   (`VISIBILITY_RANGE_DITHER`: keep it in a new world shader). A new kind of thing that moves gets
@@ -310,6 +314,9 @@ and sound" in the README.
   square corners, `palette` colors, `DISPLAY_FONT` for titles and big figures, a hard text shadow.
   No rounded "web" widgets, flat fills or blurred shadows. Text stays readable at 448 lines
   (body 14 to 17 px, captions 11 to 12).
+- **Loops of the world are a `WorldLoop`** (`audio.rs`), whose volume is set as it should be heard: it has a
+  player only while it can be. Never a looping `AudioPlayer` by hand: the audio thread mixes silent and paused
+  ones too, and dozens make it late (`Buffer underrun`). A spatial one has a `SpatialAudioSink`, not an `AudioSink`.
 - **Sound:** recordings only (no synthesized sound, but Kedrovy's winter ambience, by the user's
   choice), 22 kHz, through the PS-ADPCM round trip and,
   for world sounds, the short reverb of `tools/generate_sounds.py` (voice: 8 kHz, PS-ADPCM on the wire, the same reverb at playback). World sounds are positioned (`PlaySound::at`) and fade with

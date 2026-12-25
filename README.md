@@ -205,7 +205,7 @@ button.
 | Strike with what is in hand, or bare hands | <kbd>F</kbd> |
 | Drag a prop, with empty hands | Hold left click |
 | Pet a cat, with empty hands | Left click it |
-| Pick up the item aimed at, or open or close the door, or pull the lever aimed at / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
+| Pick up the item aimed at, open or close the door, pull the lever, switch the lamp / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
 | Revive a downed teammate | Hold <kbd>E</kbd> on its body |
 | Select a hotbar slot | <kbd>1</kbd> to <kbd>5</kbd>, or the wheel |
 | Chat: open the line, send it / close it | <kbd>T</kbd>, then <kbd>Enter</kbd> / <kbd>Esc</kbd> |
@@ -405,7 +405,8 @@ back. A zombie that hears one goes and looks around there, half a minute at most
   It screams with all its breath, which it takes 25 s to catch again while someone carries it.
 - **The samovar** it stands by is Kedrovy's other haul: 60 kg of brass, which draws a pack midway as an engine
   does. Standing upright, on the ground or in a train, it gives 2 health points a second to
-  who is within 3 m (`server/samovar.rs`).
+  who is within 3 m (`server/samovar.rs`): as far as the fire in its stem lights. Hauled into a train, it heals the
+  crew between stations; aimed at, it says so, and the health bar is lit while it heals. Spilt, it is out.
 - **In the streets** (`server/surprises.rs`): a parked car pushed or hit sounds its alarm for 20 s, heard 80 m
   away; a field radio left somewhere calls in Morse beside its owner's supplies, until someone moves it; every
   four to seven minutes that players are up there, the power is cut for half a minute, and a few zombies come.
@@ -773,6 +774,11 @@ armchair, a standing lamp, a potted plant, a teddy bear, a garden gnome. One of 
 home in Kedrovy (the flats, the shop's office, beside the snowman) and on the town square; players
 drag them into a car as any
 prop, where they ride its floor and everyone sees them. They give nothing in missions.
+
+**What can be used.** Some props do something, with the pick-up press: an engine's lever, a standing lamp's
+switch (it lights what is around it, and stays off in a save). `PropKind::usage` (`shared/uses.rs`) says which, for
+both sides: the server's `uses.rs` does it, and the client turns the crosshair into a ring over what can be used and
+says what the press would do, as the thing stands.
 
 **Saves.** The server saves each player's train (`server::saves`): the engine on its mount, the
 decorations and whatever else lies in its car, the paint on all of it and on the car, and what the
@@ -1227,6 +1233,7 @@ crates/
 │   ├── glass.rs      panes of glass, which break: which are broken, one component for all
 │   ├── paint.rs      spray cans' colours, splats (an entity each, on what they're painted on),
 │   │                 paint in the eyes
+│   ├── uses.rs       what props do when used: levers, switches
 │   ├── vehicles.rs   kinds of vehicles (size, mass, what they take), wrecks
 │   ├── train/        the trains' cars: their frames, their layout (`trains/car.ron`), their doors,
 │   │                 how they collide and stop shots; `rail.rs` where a car stands on the track,
@@ -1297,6 +1304,7 @@ crates/
 │   ├── surprises.rs  car alarms, a radio calling, blackouts, what a strongbox keeps
 │   ├── introduction.rs  the introduction: its camps, its levers, what the falling car wakes
 │   ├── samovar.rs    the samovars' warmth
+│   ├── uses.rs       what a player uses: an engine's lever, a lamp's switch
 │   ├── chat.rs       relays chat lines, announces arrivals and departures
 │   ├── emotes.rs     starts and ends emotes
 │   ├── voice.rs      forwards voices to the players within earshot
@@ -1349,7 +1357,7 @@ crates/
     │                 paint in the eyes), death screen, camera, own body
     │                 seen in first person (first_person), aiming,
     │                 input, HUD, ammunition counter, player list, item wheel, vibrations, hands
-    │                 holding ledges (grips), rendering (render, textures, atmosphere, rain, coronas,
+    │                 holding ledges (grips), rendering (render, textures, atmosphere, rain, coronas, carried_lamps,
     │                 blob shadows, draw distances), impact sounds, name tags, chat, emotes and gestures, voice
     │                 (microphone, playback)
     └── assets/
@@ -1565,6 +1573,9 @@ Before going to production:
 - **New decorations:** a `DecorationKind` and its definition in `decorations.rs` (small enough for
   a car's doorway), its model in `game/models.rs` (`decoration_parts`), and its place on the square
   (`maps/town_square.ron`) or in Kedrovy.
+- **New uses of props:** the prop in `PropKind::usage` (`uses.rs`). For another kind of use, a `Usage`,
+  a system reading `Used` in the server's `uses.rs`, and what the press does in `game/aiming.rs` (`Use`) and
+  `game/crosshair.rs`. A prop with a lamp has it in `game/carried_lamps.rs`.
 - **New fixtures:** a function in `tools/blender/fixtures/models/` building it with the kit
   (`kit.py`, `arch.py`), registered in its module's `FIXTURES`; then a line in the `fixtures!` list
   of `city/fixture.rs`. Every collider, door, lamp and sound comes from the script; the editor

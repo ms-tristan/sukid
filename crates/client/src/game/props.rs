@@ -5,6 +5,7 @@
 
 use super::PresentationSystems;
 use super::blob_shadows::BlobShadow;
+use super::carried_lamps;
 use super::draw_distance::DrawDistance;
 use super::models::{ModelStyle, Models};
 use super::npcs::CreatureModels;
@@ -72,6 +73,9 @@ fn spawn_visuals(
                 .with_scale(Vec3::splat(scale)),
             Visibility::default(),
         ));
+        if let Some(lamps) = carried_lamps::of_prop(*kind) {
+            commands.entity(entity).insert(lamps);
+        }
         // A body gets one shadow, under its trunk, not one per limb.
         let shadowless = matches!(kind, PropKind::Body(part)
             if *part != part.skeleton().root() && *part != BodyPart::Human(HumanPart::Torso));

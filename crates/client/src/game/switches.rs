@@ -236,7 +236,8 @@ fn heave(
     *heard = *levers;
 }
 
-fn play(
+/// A mechanism heard at `at`.
+pub(super) fn play(
     commands: &mut Commands,
     listener: &Option<Single<&GlobalTransform, With<SpatialListener>>>,
     effect: SoundEffect,

@@ -1,0 +1,61 @@
+//! What props do when a player uses them (see [`sukid_shared::uses`]): the pick-up press tells of it
+//! with a [`Used`], and each usage has its system here.
+
+use crate::items::pick_up_items;
+use crate::players::PlayerActionSystems;
+use bevy::prelude::*;
+use sukid_shared::protocol::{Orientation, Position};
+use sukid_shared::train::{self, CarPlace, Lever};
+use sukid_shared::uses::{SwitchedOff, Usage};
+
+/// A player uses `prop`, aiming at the point `at` of it.
+#[derive(Message, Clone, Copy, Debug)]
+pub(crate) struct Used {
+    pub prop: Entity,
+    pub usage: Usage,
+    pub at: Vec3,
+}
+
+pub(crate) fn plugin(app: &mut App) {
+    app.add_message::<Used>();
+    app.add_systems(
+        FixedUpdate,
+        (move_levers, flip_switches)
+            .in_set(PlayerActionSystems)
+            .after(pick_up_items),
+    );
+}
+
+/// On a car's mount, an engine's lever goes a notch towards the end of it aimed at.
+fn move_levers(
+    mut uses: MessageReader<Used>,
+    engines: Query<(&Position, &Orientation, Option<&Lever>)>,
+    cars: Query<&CarPlace>,
+    mut commands: Commands,
+) {
+    for used in uses.read().filter(|used| used.usage == Usage::Lever) {
+        if let Ok((position, orientation, lever)) = engines.get(used.prop)
+            && cars
+                .iter()
+                .any(|place| train::on_engine_mount(place, position.0))
+        {
+            let ahead = (orientation.0.inverse() * (used.at - position.0)).x > 0.0;
+            let lever = lever.copied().unwrap_or_default().moved(ahead);
+            commands.entity(used.prop).insert(lever);
+        }
+    }
+}
+
+fn flip_switches(
+    mut uses: MessageReader<Used>,
+    off: Query<Has<SwitchedOff>>,
+    mut commands: Commands,
+) {
+    for used in uses.read().filter(|used| used.usage == Usage::Switch) {
+        match off.get(used.prop) {
+            Ok(true) => commands.entity(used.prop).remove::<SwitchedOff>(),
+            Ok(false) => commands.entity(used.prop).insert(SwitchedOff),
+            Err(_) => continue,
+        };
+    }
+}

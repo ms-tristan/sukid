@@ -177,6 +177,7 @@ impl Plugin for ProtocolPlugin {
         app.component::<crate::vehicles::Wrecked>().replicate();
         app.component::<crate::vehicles::Alarm>().replicate();
         app.component::<crate::decorations::Calling>().replicate();
+        app.component::<crate::uses::SwitchedOff>().replicate();
         // Splats of paint never change once made: each is sent once, mapped to what it's on.
         app.component::<crate::paint::Canvas>().replicate_once();
         app.component::<crate::paint::Splat>().replicate_once();

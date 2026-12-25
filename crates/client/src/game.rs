@@ -6,6 +6,7 @@ mod ammo_counter;
 pub(crate) mod atmosphere;
 mod blob_shadows;
 mod camera;
+mod carried_lamps;
 mod chat;
 pub(crate) mod city;
 mod coronas;
@@ -134,7 +135,7 @@ pub(crate) fn plugin(app: &mut App) {
         first_person::plugin,
     ))
     .add_plugins((
-        coronas::plugin,
+        (coronas::plugin, carried_lamps::plugin),
         rain::plugin,
         blob_shadows::plugin,
         decals::plugin,

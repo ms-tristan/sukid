@@ -1,7 +1,7 @@
 //! The crosshair, and what the player can do with what is under it.
 
 use super::GameState;
-use super::aiming::Target;
+use super::aiming::{Target, Use};
 use super::item_wheel::ItemWheel;
 use super::players::LocalPlayer;
 use crate::gamepad::{ActiveGamepad, PadStyle};
@@ -15,10 +15,14 @@ use sukid_shared::items::AmmoKind;
 use sukid_shared::life::Life;
 use sukid_shared::names::PlayerName;
 use sukid_shared::pickups::Supply;
-use sukid_shared::protocol::{Health, PlayerId};
+use sukid_shared::props::PropKind;
+use sukid_shared::protocol::{Health, Orientation, PlayerId};
 use sukid_shared::ragdoll::Corpse;
+use sukid_shared::samovar::is_upright;
 
 const SIZE: f32 = 4.0;
+/// Its size as a ring, over what can be used.
+const RING: f32 = 11.0;
 /// How far on the right of the crosshair the prompt is, in pixels.
 const PROMPT_OFFSET: f32 = 12.0;
 
@@ -55,10 +59,11 @@ fn spawn(mut commands: Commands) {
                         position_type: PositionType::Absolute,
                         width: px(SIZE),
                         height: px(SIZE),
+                        border: px(2).all(),
                         border_radius: BorderRadius::MAX,
                         ..default()
                     },
-                    BackgroundColor(palette::TEXT),
+                    BorderColor::all(palette::TEXT),
                     Outline::new(px(1), px(0), Color::BLACK),
                 ),
                 (
@@ -91,8 +96,9 @@ fn update(
     me: Query<(&PlayerId, &Life), LocalPlayer>,
     players: Query<(&PlayerName, &Life)>,
     bodies: Query<&Corpse>,
+    props: Query<&Orientation, With<PropKind>>,
     timeline: Res<LocalTimeline>,
-    mut crosshair: Single<&mut BackgroundColor, With<Crosshair>>,
+    mut crosshair: Single<(&mut BorderColor, &mut Node), With<Crosshair>>,
     mut prompt: Single<&mut ui::GlyphText, With<Prompt>>,
 ) {
     let hands = player.single().map(Hands::of).unwrap_or_default();
@@ -102,10 +108,20 @@ fn update(
         | Target::Creature(_)
         | Target::Switch(_)
         | Target::Lever
-        | Target::Engine(_) => palette::FOCUS_RING,
+        | Target::Usable(..) => palette::FOCUS_RING,
         Target::Grabbing => palette::ACCENT_HOVERED,
     };
-    crosshair.set_if_neq(BackgroundColor(color));
+    let is_usable = matches!(
+        *target,
+        Target::Usable(..) | Target::Switch(_) | Target::Lever
+    );
+    let size = px(if is_usable { RING } else { SIZE });
+    let (border, node) = &mut *crosshair;
+    border.set_if_neq(BorderColor::all(color));
+    // Writing the node every frame would lay the interface out again every frame.
+    if node.width != size {
+        (node.width, node.height) = (size, size);
+    }
     let fell = me.single().is_ok_and(|(_, life)| !life.is_alive());
     // The wheel opens over the crosshair: no prompt across it. Nor for who can't do anything.
     let text = if wheel.is_open() || fell {
@@ -132,7 +148,16 @@ fn update(
         });
         match downed {
             Some((name, _)) => revive(name, hands, &settings, device.0),
-            None => describe(*target, hands, &settings, device.0),
+            None => {
+                let mut text = describe(*target, hands, &settings, device.0);
+                if let Target::Prop(hit) = *target
+                    && let Ok(turn) = props.get(hit.entity)
+                    && let Some(purpose) = purpose(hit.kind, turn.0)
+                {
+                    text += &format!("\n{purpose}");
+                }
+                text
+            }
         }
     };
     if prompt.0 != text {
@@ -187,9 +212,19 @@ fn revive(
     text
 }
 
+/// What a prop is good for, turned by `turn`, if nothing else tells.
+fn purpose(kind: PropKind, turn: Quat) -> Option<&'static str> {
+    (kind == PropKind::Samovar).then_some(if is_upright(turn) {
+        "Warm: heals who stays by it, in a train too"
+    } else {
+        "Spilt: stand it up for it to warm again"
+    })
+}
+
 fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<PadStyle>) -> String {
-    let hit = match target {
-        Target::Prop(hit) => hit,
+    let (hit, usage) = match target {
+        Target::Prop(hit) => (hit, None),
+        Target::Usable(hit, usage) => (hit, Some(usage)),
         Target::Creature(creature) => {
             let label = creature.npc.kind.definition().label;
             return if hands.are_empty {
@@ -212,11 +247,6 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
         Target::Lever => {
             return format!("[{}]", settings.bindings.label(Action::PickUp, device));
         }
-        Target::Engine(hit) => {
-            let push = settings.bindings.label(Action::PickUp, device);
-            let engine = describe(Target::Prop(hit), hands, settings, device);
-            return format!("{engine}\n[{push}] Move its lever, by the end aimed at");
-        }
         Target::EmptyMount { in_town } => {
             let place = match in_town {
                 true => "up in the town",
@@ -228,6 +258,15 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
     };
     let definition = hit.kind.definition();
     let mut lines = vec![format!("{} ({} kg)", definition.label, definition.mass)];
+    if let Some(usage) = usage {
+        let does = match usage {
+            Use::MoveLever => "Move its lever, by the end aimed at",
+            Use::SwitchOn => "Switch on",
+            Use::SwitchOff => "Switch off",
+        };
+        let press = settings.bindings.label(Action::PickUp, device);
+        lines.push(format!("[{press}] {does}"));
+    }
     let pick_up = || {
         format!(
             "[{}] Pick up",
@@ -260,8 +299,9 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sukid_shared::decorations::DecorationKind;
     use sukid_shared::items::ItemKind;
-    use sukid_shared::props::{PropHit, PropKind};
+    use sukid_shared::props::PropHit;
 
     fn prompt(kind: PropKind, are_empty: bool, inventory_is_full: bool) -> String {
         let hit = PropHit {
@@ -352,8 +392,26 @@ mod tests {
             distance: 1.0,
         };
         assert_eq!(
-            describe(Target::Engine(engine), empty, &Settings::default(), None),
-            "Engine (100 kg)\n[Left click] Hold to drag\n[E] Move its lever, by the end aimed at"
+            describe(
+                Target::Usable(engine, Use::MoveLever),
+                empty,
+                &Settings::default(),
+                None
+            ),
+            "Engine (100 kg)\n[E] Move its lever, by the end aimed at\n[Left click] Hold to drag"
+        );
+        let lamp = PropHit {
+            kind: PropKind::Decoration(DecorationKind::StandingLamp),
+            ..engine
+        };
+        assert_eq!(
+            describe(
+                Target::Usable(lamp, Use::SwitchOff),
+                Hands::default(),
+                &Settings::default(),
+                None
+            ),
+            "Standing lamp (6 kg)\n[E] Switch off"
         );
         let nothing = describe(
             Target::Nothing,

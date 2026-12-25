@@ -24,6 +24,7 @@ use sukid_shared::player;
 use sukid_shared::props::{Grabbed, PropCaster, PropHit, PropKind};
 use sukid_shared::protocol::{PlayerId, Position, Stance};
 use sukid_shared::train::{self, CarDoors, CarPlace, Points, used_switch};
+use sukid_shared::uses::{SwitchedOff, Usage};
 
 /// Where the player aims when there's nothing under the crosshair, in meters.
 const MAX_AIM_DISTANCE: f32 = 100.0;
@@ -42,13 +43,21 @@ pub(super) enum Target {
     Switch(i8),
     /// A lever of the introduction, not pulled yet, within reach.
     Lever,
-    /// The engine on its mount, whose lever drives the train.
-    Engine(PropHit),
+    /// A prop that can be used, within reach.
+    Usable(PropHit, Use),
     /// An engine mount with nothing on it, and whether the engine to find is up in a town (see the
     /// server's `mission.rs`), or down in the stations.
     EmptyMount { in_town: bool },
     /// The player already holds a prop.
     Grabbing,
+}
+
+/// What using a prop would do to it, as it is now (see [`sukid_shared::uses`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Use {
+    MoveLever,
+    SwitchOn,
+    SwitchOff,
 }
 
 pub(super) fn plugin(app: &mut App) {
@@ -121,7 +130,7 @@ pub(super) struct Aiming<'w, 's> {
     cars: Query<'w, 's, (&'static CarPlace, &'static CarDoors)>,
     points: Query<'w, 's, &'static Points>,
     levers: Query<'w, 's, &'static Levers>,
-    positions: Query<'w, 's, &'static Position, With<PropKind>>,
+    states: Query<'w, 's, (&'static Position, Has<SwitchedOff>), With<PropKind>>,
     map: Res<'w, Map>,
 }
 
@@ -158,21 +167,26 @@ impl Aiming<'_, '_> {
             Some(creature) => Target::Creature(creature),
             None => (self.switch(eye, aim, prop.map(|prop| prop.distance)))
                 .or_else(|| self.lever(eye, aim, prop.map(|prop| prop.distance)))
-                .or(prop.map(|prop| match self.is_seated(prop) {
-                    true => Target::Engine(prop),
-                    false => Target::Prop(prop),
+                .or(prop.map(|prop| match self.usage(prop) {
+                    Some(usage) => Target::Usable(prop, usage),
+                    None => Target::Prop(prop),
                 }))
                 .or_else(|| self.empty_mount(eye, aim))
                 .unwrap_or_default(),
         }
     }
 
-    /// Whether a prop is an engine on a car's mount.
-    fn is_seated(&self, prop: PropHit) -> bool {
-        prop.kind == PropKind::Engine
-            && self.positions.get(prop.entity).is_ok_and(|position| {
-                (self.cars.iter()).any(|(place, _)| train::on_engine_mount(place, position.0))
-            })
+    /// What using a prop would do, if it can be used now: an engine, only on a car's mount.
+    fn usage(&self, prop: PropHit) -> Option<Use> {
+        let usage = prop.kind.usage()?;
+        let (position, is_off) = self.states.get(prop.entity).ok()?;
+        match usage {
+            Usage::Lever => (self.cars.iter())
+                .any(|(place, _)| train::on_engine_mount(place, position.0))
+                .then_some(Use::MoveLever),
+            Usage::Switch if is_off => Some(Use::SwitchOn),
+            Usage::Switch => Some(Use::SwitchOff),
+        }
     }
 
     /// The engine mount of the car the player is in, if it looks at it, no prop in front of it.
