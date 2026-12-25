@@ -474,6 +474,7 @@ pub(crate) fn plugin(app: &mut App) {
             despawn_stuck_sounds,
         ),
     );
+    app.add_systems(PostUpdate, play_world_loops);
 }
 
 /// The map's background sound, looping while in game: out in the open, or down in the tunnels.
@@ -512,26 +513,82 @@ fn start_ambience(assets: Res<AssetServer>, mut commands: Commands) {
     }
 }
 
-/// A place's sound, looping.
+/// A loop heard from where its entity is, as loud and as high as what drives it says: silent until
+/// then. It has a player only while it can be heard: the audio thread resamples and mixes all it is
+/// given, even silent or paused, and dozens of loops keep it from being on time.
 #[derive(Component)]
-struct EmitterPlayback;
+pub(crate) struct WorldLoop {
+    source: Handle<AudioSource>,
+    volume: f32,
+    speed: f32,
+}
+
+impl WorldLoop {
+    pub fn new(source: Handle<AudioSource>) -> Self {
+        Self {
+            source,
+            volume: 0.0,
+            speed: 1.0,
+        }
+    }
+
+    pub fn set(&mut self, volume: f32, speed: f32) {
+        self.volume = volume;
+        self.speed = speed;
+    }
+}
+
+/// A loop quieter than this, a thousandth of the full scale, can't be heard.
+const SILENT: f32 = 1e-3;
+
+/// Starts the loops that come to be heard, stops those that no longer are, and tunes the others,
+/// only when they change enough to be heard (the audio thread is told every time).
+fn play_world_loops(
+    mut loops: Query<(
+        Entity,
+        &WorldLoop,
+        Has<AudioPlayer>,
+        Option<&mut SpatialAudioSink>,
+    )>,
+    mut commands: Commands,
+) {
+    for (entity, world_loop, plays, sink) in &mut loops {
+        let is_heard = world_loop.volume > SILENT;
+        if is_heard && !plays {
+            commands.entity(entity).insert((
+                AudioPlayer(world_loop.source.clone()),
+                // As loud as it should be from the next frame on.
+                PlaybackSettings::LOOP
+                    .with_volume(Volume::Linear(0.0))
+                    .with_spatial(true)
+                    .with_spatial_scale(SpatialScale::new(SPATIAL_SCALE)),
+            ));
+        } else if !is_heard && plays {
+            commands
+                .entity(entity)
+                .remove::<(AudioPlayer, PlaybackSettings, SpatialAudioSink)>();
+        } else if let Some(mut sink) = sink {
+            if (sink.volume().to_linear() - world_loop.volume).abs() > SILENT {
+                sink.set_volume(Volume::Linear(world_loop.volume));
+            }
+            if (sink.speed() - world_loop.speed).abs() > 1e-2 {
+                sink.set_speed(world_loop.speed);
+            }
+        }
+    }
+}
 
 /// Starts the loop of each place that makes a sound, silent until it is heard.
 fn start_emitters(
     assets: Res<AssetServer>,
-    emitters: Query<(Entity, &AmbientEmitter), Without<EmitterPlayback>>,
+    emitters: Query<(Entity, &AmbientEmitter), Without<WorldLoop>>,
     mut commands: Commands,
 ) {
     for (entity, emitter) in &emitters {
         let (file, _, _) = ambient_sound(emitter.0);
-        commands.entity(entity).insert((
-            EmitterPlayback,
-            AudioPlayer::<AudioSource>(assets.load(file)),
-            PlaybackSettings::LOOP
-                .with_volume(Volume::Linear(0.0))
-                .with_spatial(true)
-                .with_spatial_scale(SpatialScale::new(SPATIAL_SCALE)),
-        ));
+        commands
+            .entity(entity)
+            .insert(WorldLoop::new(assets.load(file)));
     }
 }
 
@@ -547,32 +604,16 @@ fn update_emitter_volumes(
     settings: Res<Settings>,
     global_volume: Res<GlobalVolume>,
     listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
-    mut emitters: Query<(&AmbientEmitter, &GlobalTransform, &mut AudioSink)>,
+    mut emitters: Query<(&AmbientEmitter, &GlobalTransform, &mut WorldLoop)>,
 ) {
     let Some(listener) = listener else {
         return;
     };
     let gain =
         global_volume.volume.to_linear() * AudioSettings::gain(settings.audio.ambience_volume);
-    for (emitter, at, mut sink) in &mut emitters {
+    for (emitter, at, mut world_loop) in &mut emitters {
         let distance = listener.translation().distance(at.translation());
-        play_loop(&mut sink, gain * emitter_volume(emitter.0, distance), 1.0);
-    }
-}
-
-/// Sets a loop's volume and speed, only when they change enough to be heard (the audio thread is
-/// told every time), and pauses it while silent: a silent sound is still decoded and mixed.
-pub(crate) fn play_loop(sink: &mut AudioSink, volume: f32, speed: f32) {
-    if (sink.volume().to_linear() - volume).abs() > 1e-3 {
-        sink.set_volume(Volume::Linear(volume));
-    }
-    if (sink.speed() - speed).abs() > 1e-2 {
-        sink.set_speed(speed);
-    }
-    if volume <= 0.0 && !sink.is_paused() {
-        sink.pause();
-    } else if volume > 0.0 && sink.is_paused() {
-        sink.play();
+        world_loop.set(gain * emitter_volume(emitter.0, distance), 1.0);
     }
 }
 
@@ -692,6 +733,21 @@ fn despawn_stuck_sounds(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_loop_of_the_world_has_a_player_only_while_it_is_heard() {
+        let mut app = App::new();
+        app.add_systems(Update, play_world_loops);
+        let entity = app.world_mut().spawn(WorldLoop::new(default())).id();
+        for (volume, plays) in [(0.0, false), (0.5, true), (0.0, false), (0.2, true)] {
+            let mut world_loop = app.world_mut().get_mut::<WorldLoop>(entity).unwrap();
+            world_loop.set(volume, 1.0);
+            app.update();
+            let settings = app.world().get::<PlaybackSettings>(entity);
+            assert_eq!(settings.is_some_and(|settings| settings.spatial), plays);
+            assert_eq!(app.world().entity(entity).contains::<AudioPlayer>(), plays);
+        }
+    }
 
     #[test]
     fn effects_are_listed_in_declaration_order() {

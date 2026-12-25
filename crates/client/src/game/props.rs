@@ -9,9 +9,8 @@ use super::draw_distance::DrawDistance;
 use super::models::{ModelStyle, Models};
 use super::npcs::CreatureModels;
 use super::vehicles::VehicleLook;
-use crate::audio::{PROP_SCRAPE, SPATIAL_SCALE, distance_volume, play_loop};
+use crate::audio::{PROP_SCRAPE, WorldLoop, distance_volume};
 use crate::settings::{AudioSettings, Settings};
-use bevy::audio::{SpatialScale, Volume};
 use bevy::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::props::{Grabbed, PropKind, PropScale, PropShape};
@@ -155,11 +154,7 @@ fn start_scraping(
             Name::new("Scraping"),
             Scraping::default(),
             Transform::default(),
-            AudioPlayer::<AudioSource>(assets.load(PROP_SCRAPE)),
-            PlaybackSettings::LOOP
-                .with_volume(Volume::Linear(0.0))
-                .with_spatial(true)
-                .with_spatial_scale(SpatialScale::new(SPATIAL_SCALE)),
+            WorldLoop::new(assets.load(PROP_SCRAPE)),
         ));
     }
 }
@@ -180,11 +175,11 @@ fn scrape(
         Option<&PropScale>,
         Has<Grabbed>,
     )>,
-    mut loops: Query<(Entity, &ChildOf, &mut Scraping, Option<&mut AudioSink>)>,
+    mut loops: Query<(Entity, &ChildOf, &mut Scraping, &mut WorldLoop)>,
     mut commands: Commands,
 ) {
     let dt = time.delta_secs();
-    for (entity, parent, mut scraping, sink) in &mut loops {
+    for (entity, parent, mut scraping, mut world_loop) in &mut loops {
         let Ok((kind, position, orientation, scale, held)) = props.get(parent.parent()) else {
             continue;
         };
@@ -200,7 +195,7 @@ fn scrape(
             scraping.speed += (slid - scraping.speed) * (1.0 - (-dt / SCRAPE_SMOOTHING).exp());
         }
         scraping.last = Some(at);
-        let (Some(listener), Some(mut sink)) = (listener.as_ref(), sink) else {
+        let Some(listener) = listener.as_ref() else {
             continue;
         };
         // Its underside, as it lies, on the ground under it.
@@ -211,6 +206,6 @@ fn scrape(
         let gain = global.volume.to_linear() * AudioSettings::gain(settings.audio.effects_volume);
         let volume = gain * distance_volume(listener.translation(), at) * sliding;
         let volume = if rubbing { volume } else { 0.0 };
-        play_loop(&mut sink, volume, 0.85 + 0.3 * sliding);
+        world_loop.set(volume, 0.85 + 0.3 * sliding);
     }
 }

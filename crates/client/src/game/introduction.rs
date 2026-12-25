@@ -5,9 +5,8 @@ use super::draw_distance::DrawDistance;
 use super::models::{self, ModelStyle, PartAssets};
 use super::trains::effects_gain;
 use crate::AppState;
-use crate::audio::{HOIST, SPATIAL_SCALE, distance_volume, play_loop};
+use crate::audio::{HOIST, WorldLoop, distance_volume};
 use crate::settings::Settings;
-use bevy::audio::{SpatialScale, Volume};
 use bevy::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::{RAIL_TOP, car};
@@ -96,11 +95,7 @@ fn rig(
             at,
             Visibility::default(),
             DrawDistance::of_size(4.0),
-            AudioPlayer::<AudioSource>(assets.load(HOIST)),
-            PlaybackSettings::LOOP
-                .with_volume(Volume::Linear(0.0))
-                .with_spatial(true)
-                .with_spatial_scale(SpatialScale::new(SPATIAL_SCALE)),
+            WorldLoop::new(assets.load(HOIST)),
         ))
         .id();
     for cable in CABLES {
@@ -139,11 +134,12 @@ fn wind(
     global: Res<GlobalVolume>,
     listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
     cars: Query<&CarPlace>,
-    mut hoist: Query<(&mut Hoist, Option<&mut AudioSink>)>,
+    mut hoist: Query<(&mut Hoist, &mut WorldLoop)>,
     mut hooks: Query<&mut Transform, (With<Hook>, Without<Cable>)>,
     mut cables: Query<&mut Transform, With<Cable>>,
 ) {
-    let (Some(site), Ok((mut hoist, sink))) = (arena.introduction(), hoist.single_mut()) else {
+    let (Some(site), Ok((mut hoist, mut world_loop))) = (arena.introduction(), hoist.single_mut())
+    else {
         return;
     };
     let stands = site.at(Vec3::new(CAR, RAIL_TOP, 0.0));
@@ -166,12 +162,12 @@ fn wind(
     for mut cable in &mut cables {
         cable.scale.y = BEAMS - to;
     }
-    if let (Some(mut sink), Some(listener)) = (sink, listener) {
+    if let Some(listener) = listener {
         let heard = match hoist.still < RUN_ON {
             true => distance_volume(listener.translation(), stands),
             false => 0.0,
         };
-        play_loop(&mut sink, effects_gain(&settings, &global) * heard, 1.0);
+        world_loop.set(effects_gain(&settings, &global) * heard, 1.0);
     }
 }
 

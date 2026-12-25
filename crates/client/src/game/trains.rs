@@ -32,11 +32,10 @@ use super::render::{CarriedLamps, Lamp, Lighting, RetroMaterial, RetroWorld, has
 use super::rumble::Rumble;
 use super::textures::TextureLibrary;
 use crate::audio::{
-    PlaySound, SPATIAL_SCALE, SoundEffect, TRAIN_MOTOR, TRAIN_ROLLING, distance_volume, play_loop,
+    PlaySound, SoundEffect, TRAIN_MOTOR, TRAIN_ROLLING, WorldLoop, distance_volume,
 };
 use crate::screen::ScreenEffects;
 use crate::settings::{AudioSettings, Settings};
-use bevy::audio::{SpatialScale, Volume};
 use bevy::ecs::system::SystemParam;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
 use bevy::math::Vec3Swizzles;
@@ -629,28 +628,24 @@ fn start_rolling(
             Name::new("Rolling"),
             Rolling,
             Transform::default(),
-            AudioPlayer::<AudioSource>(assets.load(TRAIN_ROLLING)),
-            PlaybackSettings::LOOP
-                .with_volume(Volume::Linear(0.0))
-                .with_spatial(true)
-                .with_spatial_scale(SpatialScale::new(SPATIAL_SCALE)),
+            WorldLoop::new(assets.load(TRAIN_ROLLING)),
         ));
     }
 }
 
-/// A car's wheels roll louder and higher the faster it goes, paused when it stands.
+/// A car's wheels roll louder and higher the faster it goes.
 fn roll(
     settings: Res<Settings>,
     global: Res<GlobalVolume>,
     listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
     cars: Query<(&Dressed, &CarPlace)>,
-    mut sinks: Query<(&ChildOf, &mut AudioSink), With<Rolling>>,
+    mut loops: Query<(&ChildOf, &mut WorldLoop), With<Rolling>>,
 ) {
     let Some(listener) = listener else {
         return;
     };
     let gain = effects_gain(&settings, &global);
-    for (parent, mut sink) in &mut sinks {
+    for (parent, mut world_loop) in &mut loops {
         let Ok((dressed, place)) = cars.get(parent.parent()) else {
             continue;
         };
@@ -659,7 +654,7 @@ fn roll(
         let moving = (dressed.speed / CLACKING_SPEED).min(1.0);
         let loudness = ROLLING * moving * (0.45 + 0.55 * ratio.sqrt());
         let volume = gain * train_volume(listener.translation(), place.position) * loudness;
-        play_loop(&mut sink, volume, 0.75 + 0.35 * ratio);
+        world_loop.set(volume, 0.75 + 0.35 * ratio);
     }
 }
 
@@ -673,25 +668,20 @@ fn hum_engines(
     global: Res<GlobalVolume>,
     listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
     new: Query<Entity, (With<Lever>, Without<Motor>)>,
-    mut engines: Query<(&Lever, &GlobalTransform, &mut Motor, &mut AudioSink)>,
+    mut engines: Query<(&Lever, &GlobalTransform, &mut Motor, &mut WorldLoop)>,
     mut commands: Commands,
 ) {
     for engine in &new {
-        commands.entity(engine).insert((
-            Motor::default(),
-            AudioPlayer::<AudioSource>(assets.load(TRAIN_MOTOR)),
-            PlaybackSettings::LOOP
-                .with_volume(Volume::Linear(0.0))
-                .with_spatial(true)
-                .with_spatial_scale(SpatialScale::new(SPATIAL_SCALE)),
-        ));
+        commands
+            .entity(engine)
+            .insert((Motor::default(), WorldLoop::new(assets.load(TRAIN_MOTOR))));
     }
     let Some(listener) = listener else {
         return;
     };
     let gain = effects_gain(&settings, &global);
     let ease = 1.0 - (-time.delta_secs() / MOTOR_EASING).exp();
-    for (lever, at, mut motor, mut sink) in &mut engines {
+    for (lever, at, mut motor, mut world_loop) in &mut engines {
         let on = f32::from(u8::from(lever.0 != 0));
         motor.0 += (on - motor.0) * ease;
         if (on - motor.0).abs() < 0.01 {
@@ -699,7 +689,7 @@ fn hum_engines(
         }
         let volume = gain * motor.0 * train_volume(listener.translation(), at.translation()) * 1.3;
         let notch = f32::from(lever.0.unsigned_abs());
-        play_loop(&mut sink, volume, 0.8 + 0.15 * notch + 0.1 * motor.0);
+        world_loop.set(volume, 0.8 + 0.15 * notch + 0.1 * motor.0);
     }
 }
 
