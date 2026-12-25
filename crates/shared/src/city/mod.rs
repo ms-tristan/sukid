@@ -167,16 +167,19 @@ pub enum LampKind {
     Tube,
     /// A flame, red and orange.
     Flame,
+    /// A signal or a sign, red.
+    Signal,
 }
 
 impl LampKind {
     /// Every kind, in the order of their declaration.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Lantern,
         Self::Sodium,
         Self::Bulb,
         Self::Tube,
         Self::Flame,
+        Self::Signal,
     ];
 }
 

@@ -108,7 +108,8 @@ fn prepare_models(
                     };
                     let mut material = world
                         .material(tint, lighting)
-                        .with_texture(texture.map(|texture| textures.get(texture)));
+                        .with_texture(texture.map(|texture| textures.get(texture)))
+                        .with_finish_of(texture);
                     if name == "glass_clear" {
                         material = world
                             .material(Color::srgba(0.5, 0.6, 0.72, 0.32), Lighting::Dynamic)

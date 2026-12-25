@@ -229,6 +229,7 @@ impl Part {
         world
             .material(self.look.color, lighting)
             .with_texture(self.look.texture.map(|texture| textures.get(texture)))
+            .with_finish_of(self.look.texture)
     }
 }
 

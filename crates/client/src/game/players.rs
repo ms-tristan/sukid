@@ -12,9 +12,8 @@
 //! for a passenger.
 
 use super::PresentationSystems;
-use super::blob_shadows::BlobShadow;
 use super::draw_distance::DrawDistance;
-use super::render::{Lighting, RetroMaterial, RetroWorld};
+use super::render::{Lighting, RetroMaterial, RetroWorld, Stands};
 use super::trains::ridden;
 use bevy::ecs::system::SystemParam;
 use bevy::gltf::GltfMaterialName;
@@ -450,8 +449,10 @@ fn spawn_visuals(
             PlayerVisuals,
             LeavesABody,
             DrawDistance::of_size(player::HEIGHT),
-            BlobShadow {
-                radius: 0.45 * player::SIZE,
+            Stands {
+                radius: 0.32 * player::SIZE,
+                height: player::HEIGHT,
+                middle: 0.0,
             },
             BodyHeight(player::HEIGHT),
             Motion::default(),

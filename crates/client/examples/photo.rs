@@ -22,11 +22,12 @@ use serde::Deserialize;
 use std::path::PathBuf;
 use sukid_client::assets;
 use sukid_client::scene::{
-    Air, CityBuilt, Depth, Looks, ScenePlugin, ShowMarks, SkyPreview, Viewer,
+    Air, CityBuilt, Depth, Looks, ScenePlugin, ShowMarks, SkyPreview, Viewer, Zone, press,
 };
 use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::dressing;
 use sukid_shared::map::{LoadMap, Map, MapPlugin};
+use sukid_shared::npc::Npc;
 use sukid_shared::pack::{MapAssets, MapPack};
 
 /// A picture to take: from `eye`, looking at `at`.
@@ -118,7 +119,7 @@ fn main() {
     app.run();
 }
 
-/// The props of the map and of its stations, where they're put, as an editor shows them.
+/// The map's props, those of its stations and its creatures, where they're put, as an editor shows them.
 fn place_props(map: Res<Map>, looks: Looks, mut done: Local<bool>, mut commands: Commands) {
     if *done {
         return;
@@ -130,6 +131,14 @@ fn place_props(map: Res<Map>, looks: Looks, mut done: Local<bool>, mut commands:
             .with_scale(Vec3::splat(prop.pose.scale));
         let entity = commands.spawn((transform, Visibility::default())).id();
         looks.prop(&mut commands, entity, prop.kind);
+    }
+    for (variant, creature) in (0..).zip(&map.creatures) {
+        let kind = creature.kind;
+        let variant = variant % kind.definition().variants.max(1);
+        let transform = Transform::from_translation(creature.pose.position)
+            .with_rotation(Quat::from_rotation_y(creature.pose.yaw));
+        let entity = commands.spawn((transform, Visibility::default())).id();
+        looks.creature(&mut commands, entity, Npc { kind, variant });
     }
 }
 
@@ -155,7 +164,7 @@ fn spawn_camera(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         Tonemapping::None,
         DebandDither::Disabled,
         Msaa::Off,
-        SpatialListener::new(0.3),
+        press(),
     ));
 }
 
@@ -163,14 +172,16 @@ fn take_pictures(
     film: Res<Film>,
     mut tour: ResMut<Tour>,
     mut camera: Single<(&mut Transform, &mut Projection), With<Viewer>>,
-    arena: Res<Arena>,
-    mut depth: ResMut<Depth>,
+    (map, arena): (Res<Map>, Res<Arena>),
+    (mut depth, mut zone): (ResMut<Depth>, ResMut<Zone>),
     mut commands: Commands,
+    developing: Query<(), With<Screenshot>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let tour = &mut *tour;
     let Some(shot) = tour.shots.get(tour.next).cloned() else {
-        if tour.frames > SETTLE * 4 {
+        // The last ones may still be on their way from the GPU.
+        if tour.frames > SETTLE * 4 && developing.is_empty() {
             exit.write(AppExit::Success);
         }
         tour.frames += 1;
@@ -180,6 +191,7 @@ fn take_pictures(
     **transform = Transform::from_translation(shot.eye).looking_at(shot.at, Vec3::Y);
     // Down in a tunnel, the air is the tunnels' (as the game measures it, without the easing).
     depth.set_if_neq(Depth::at(&arena, shot.eye));
+    zone.set_if_neq(Zone::at(&map, &arena, shot.eye));
     if let Projection::Perspective(perspective) = projection.as_mut() {
         perspective.fov = shot.fov.to_radians();
     }

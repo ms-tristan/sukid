@@ -61,6 +61,7 @@ WINDOW_TOP = FLOOR + 1.85
 BODY = "metal_blue"  # outside, below the windows
 BAND = "paint_blue"  # outside, the windows' band and above
 INSIDE = "paint_cream"
+PANEL = "paint_green"  # inside, below the windows
 
 CAR_LAYOUT = LAYOUTS.parent / "trains" / "car.ron"
 
@@ -168,7 +169,7 @@ def side(c, s):
     for a, b in zip(edges[0::2], edges[1::2]):
         length, middle = b - a, (a + b) / 2
         c.block(BODY, (middle, (FLOOR + SILL) / 2, z), (length, SILL - FLOOR, WALL),
-                mats=side_faces(s, BODY, INSIDE))
+                mats=side_faces(s, BODY, PANEL))
         c.block(BAND, (middle, (WINDOW_TOP + CANT) / 2, z), (length, CANT - WINDOW_TOP, WALL),
                 mats=side_faces(s, BAND, INSIDE))
         # The window: posts at its ends and in its middle when it is long, glass between.
@@ -180,13 +181,134 @@ def side(c, s):
             low, high = x0 + w0 / 2, x1 - w1 / 2
             c.panes.append((((low + high) / 2, (SILL + WINDOW_TOP) / 2, z),
                             (high - low, WINDOW_TOP - SILL, 0.02)))
+            window_frame(c, s, low, high)
+        wainscot(c, s, a, b)
     for x in DOORS:
         top = FLOOR + DOOR_HEIGHT
         c.block(BAND, (x, (top + CANT) / 2, z), (DOOR_WIDTH, CANT - top, WALL),
                 mats=side_faces(s, BAND, INSIDE))
+        over_the_door(c, x, s)
         # The threshold, a rubber strip along the floor's edge.
         c.box("rubber", (x, FLOOR - 0.01, z), (DOOR_WIDTH, 0.02, WALL), hide=("bottom",))
         c.door(x, s)
+
+
+def on_wall(c, mat, x, y, s, w, h, proud, hide=()):
+    """A thin box on the inner face of the side `s`, standing `proud` of it."""
+    back = "south" if s > 0 else "north"
+    c.box(mat, (x, y, s * (HALF_WIDTH - WALL - proud / 2)), (w, h, proud), hide=(back, *hide))
+
+
+def window_frame(c, s, low, high):
+    """A wooden frame inside around a window, a steel one outside, flush for the doors' leaves to
+    pass."""
+    middle, wide, tall = (low + high) / 2, high - low, WINDOW_TOP - SILL
+    for y in (SILL - 0.03, WINDOW_TOP + 0.03):
+        on_wall(c, "wood_dark", middle, y, s, wide + 0.12, 0.06, 0.035)
+    for x in (low - 0.03, high + 0.03):
+        on_wall(c, "wood_dark", x, (SILL + WINDOW_TOP) / 2, s, 0.06, tall, 0.03, hide=("top", "bottom"))
+    face = s * (HALF_WIDTH + 0.0015)
+    for y in (SILL - 0.02, WINDOW_TOP + 0.02):
+        c.box("metal_grey", (middle, y, face), (wide + 0.08, 0.04, 0.003))
+    for x in (low - 0.02, high + 0.02):
+        c.box("metal_grey", (x, (SILL + WINDOW_TOP) / 2, face), (0.04, tall, 0.003))
+
+
+def wainscot(c, s, a, b):
+    """What dresses a side between two doors, from `a` to `b`: a skirting and a brass rail inside,
+    its panels' seams, its old advertisements; outside, a cream line and the drip rail."""
+    middle, length = (a + b) / 2, b - a
+    on_wall(c, "metal_dark", middle, FLOOR + 0.07, s, length, 0.14, 0.012)
+    on_wall(c, "brass", middle, SILL - 0.12, s, length, 0.025, 0.02)
+    seams = max(2, round(length / 0.95))
+    for i in range(1, seams):
+        on_wall(c, "metal_grey", a + length * i / seams, (FLOOR + SILL) / 2, s, 0.018, SILL - FLOOR - 0.28, 0.006)
+    # The heaters under the windows, behind their slats.
+    if length > 3.0:
+        for x in (middle - 1.1, middle + 1.1):
+            on_wall(c, "metal_dark", x, FLOOR + 0.3, s, 0.9, 0.22, 0.02)
+            for k in range(4):
+                on_wall(c, "metal_grey", x, FLOOR + 0.225 + 0.05 * k, s, 0.86, 0.018, 0.035)
+    # The advertisements over the windows, one gone here and there.
+    inks = ("metal_red", "paint_blue", "metal_yellow", "paint_brown")
+    count = int(length / 0.72)
+    for i in range(count):
+        if (i * 7 + int(a * 10) + (3 if s > 0 else 0)) % 5 == 0:
+            continue
+        x = a + length * (i + 0.5) / count
+        ink = inks[(i + int(a) + (1 if s > 0 else 0)) % len(inks)]
+        on_wall(c, "paper", x, WINDOW_TOP + 0.18, s, 0.56, 0.2, 0.008)
+        on_wall(c, ink, x - 0.12, WINDOW_TOP + 0.18, s, 0.24, 0.15, 0.011)
+        on_wall(c, "metal_dark", x + 0.13, WINDOW_TOP + 0.21, s, 0.18, 0.025, 0.011)
+        on_wall(c, "metal_dark", x + 0.13, WINDOW_TOP + 0.16, s, 0.14, 0.015, 0.011)
+    face = s * (HALF_WIDTH + 0.0015)
+    c.box("paint_cream", (middle, SILL - 0.13, face), (length, 0.07, 0.003))
+    c.box("metal_red", (middle, SILL - 0.19, face), (length, 0.02, 0.003))
+
+
+def over_the_door(c, x, s):
+    """The line and its stops over a door, inside; a lamp that says it opens; a jamb either side."""
+    y = FLOOR + DOOR_HEIGHT + 0.12
+    on_wall(c, "paint_white", x, y, s, 1.24, 0.16, 0.012)
+    on_wall(c, "metal_red", x, y - 0.02, s, 1.1, 0.018, 0.016)
+    for k in range(7):
+        on_wall(c, "metal_dark", x - 0.48 + 0.16 * k, y - 0.02, s, 0.035, 0.035, 0.02)
+        on_wall(c, "metal_dark", x - 0.48 + 0.16 * k, y + 0.035, s, 0.09, 0.012, 0.014)
+    on_wall(c, "red_light", x + 0.72, y, s, 0.06, 0.06, 0.03)
+    for dx in (-1, 1):
+        on_wall(c, "metal_grey", x + dx * (DOOR_WIDTH / 2 + 0.03), FLOOR + DOOR_HEIGHT / 2, s, 0.06, DOOR_HEIGHT,
+                0.03, hide=("top", "bottom"))
+    # The runner the leaves hang from, outside, and the plate worn by feet inside.
+    c.box("metal_grey", (x, FLOOR + DOOR_HEIGHT + 0.08, s * (HALF_WIDTH + 0.018)), (2 * DOOR_WIDTH + 0.1, 0.07, 0.036))
+    c.box("metal_grey", (x, FLOOR + 0.003, s * (HALF_WIDTH - WALL - 0.14)), (DOOR_WIDTH, 0.006, 0.28), hide=("bottom",))
+
+
+def ceiling(c, length, inner):
+    """What hangs under the ceiling: ducts along its edges, ribs across it, the lamps' milk glass in
+    brass, the straps."""
+    for s in (-1, 1):
+        z = s * (inner - 0.15)
+        c.box(INSIDE, (0.0, CEILING - 0.05, z), (length, 0.1, 0.3), hide=("top",))
+        for x in range(-8, 9, 2):
+            c.box("metal_dark", (x + 0.5, CEILING - 0.101, z), (0.7, 0.004, 0.16), hide=("top",))
+            for k in range(5):
+                c.box("metal_grey", (x + 0.5, CEILING - 0.105, z - 0.064 + 0.032 * k), (0.7, 0.012, 0.01))
+        c.box("brass", (0.0, CEILING - 0.1, s * (inner - 0.305)), (length, 0.02, 0.012))
+    for i in range(-7, 8):
+        c.box("paint_white", (i * 1.24 + 0.05, CEILING - 0.012, 0.0), (0.07, 0.024, 2 * inner - 0.6), hide=("top",))
+
+
+def fittings(c):
+    """The poles by the doors, the rails along the ceiling and what hangs from them."""
+    for z in (-0.62, 0.62):
+        c.tube("metal_grey", (-HALF_LENGTH + 0.3, 2.95, z), (HALF_LENGTH - 0.3, 2.95, z), 0.018, sides=8)
+        for x in range(-9, 10, 3):
+            c.tube("metal_grey", (x + 0.1, 2.95, z), (x + 0.1, CEILING, z), 0.012)
+        for i in range(-13, 14):
+            x = i * 0.66 + 0.2
+            # None by the doors, where people stand holding the poles.
+            if min(abs(x - d) for d in DOORS) < 0.75:
+                continue
+            lean = 0.02 * ((i * 5) % 3 - 1)
+            c.box("leather", (x + lean / 2, 2.84, z), (0.012, 0.24, 0.03))
+            c.box("wood_dark", (x + lean, 2.71, z), (0.024, 0.024, 0.13))
+    for x in DOORS:
+        for dx in (-1.0, 1.0):
+            for z in (-0.95, 0.95):
+                c.tube("metal_grey", (x + dx, FLOOR, z), (x + dx, CEILING, z), 0.02, sides=8)
+                for y in (FLOOR + 0.02, CEILING - 0.14):
+                    c.tube("brass", (x + dx, y, z), (x + dx, y + 0.04, z), 0.045, sides=8)
+
+
+def far_corner(c):
+    """By the rear end: an extinguisher, the driver's telephone, a fuse box left open."""
+    x, z = -HALF_LENGTH + WALL, -1.24
+    c.tube("metal_red", (x + 0.1, FLOOR + 0.35, z), (x + 0.1, FLOOR + 0.8, z), 0.07, sides=10)
+    c.tube("metal_dark", (x + 0.1, FLOOR + 0.8, z), (x + 0.1, FLOOR + 0.88, z), 0.025)
+    c.box("metal_dark", (x + 0.02, FLOOR + 0.6, z), (0.04, 0.3, 0.05))
+    c.box("metal_grey", (x + 0.05, FLOOR + 1.45, z + 0.02), (0.1, 0.34, 0.26))
+    c.box("rubber", (x + 0.12, FLOOR + 1.47, z - 0.04), (0.05, 0.24, 0.06))
+    c.box("red_light", (x + 0.102, FLOOR + 1.57, z + 0.08), (0.01, 0.03, 0.03))
 
 
 def end(c, e):
@@ -211,9 +333,19 @@ def end(c, e):
     c.block("rubber", (middle, top + WALL / 2, 0.0), (reach, WALL, GANGWAY_WIDTH + 2 * WALL))
     # The end of the underframe and the marker lamps either side, red behind, white in front.
     c.box("metal_red", (e * (HALF_LENGTH + 0.015), FLOOR - 0.2, 0.0), (0.03, 0.4, 2 * HALF_WIDTH - 0.1))
+    face = e * HALF_LENGTH
     for z in (-1.1, 1.1):
-        c.box("red_light" if e < 0 else "bulb", (e * (HALF_LENGTH + 0.005), FLOOR + 0.3, z),
-              (0.02, 0.14, 0.14))
+        c.tube("metal_grey", (face, FLOOR + 0.3, z), (face + e * 0.05, FLOOR + 0.3, z), 0.115, sides=12)
+        c.tube("red_light" if e < 0 else "bulb", (face, FLOOR + 0.3, z), (face + e * 0.056, FLOOR + 0.3, z), 0.09,
+               sides=12)
+        # A window blind either side of the gangway, its frame, and the line of the livery.
+        c.box("metal_grey", (face + e * 0.004, (SILL + WINDOW_TOP) / 2, z), (0.008, 0.98, 0.56))
+        c.box("soot", (face + e * 0.007, (SILL + WINDOW_TOP) / 2, z), (0.008, 0.9, 0.48))
+        c.box("paint_cream", (face + e * 0.004, SILL - 0.13, z), (0.008, 0.07, 0.76))
+        c.box("metal_red", (face + e * 0.004, SILL - 0.19, z), (0.008, 0.02, 0.76))
+    # Where it goes, over the gangway: the end of the line.
+    c.box("metal_dark", (face + e * 0.012, 3.31, 0.0), (0.024, 0.24, 1.0))
+    c.f.text("sodium", "ДЕПО", true((face + e * 0.026, 3.25, 0.0)), 0.17 / SCALE, yaw=e * math.pi / 2, depth=0.0)
     with c.f.at(*true((e * COUPLER, 0.0, 0.0)), yaw=0.0 if e > 0 else math.pi):
         sculpted(c.f, "train_coupler", {
             "shank": "metal_dark", "head": "metal_dark", "pin": "metal_grey", "hose": "rubber",
@@ -225,8 +357,9 @@ def end(c, e):
 
 
 def car():
-    """A car of the 1970s' metro, stripped bare: its seats and fittings gone, its lamps and rails
-    left, the places where an engine and what a crew brings back go marked on its floor."""
+    """A car of the 1970s' metro, its seats gone, the rest as the last passengers left it: its lamps
+    in brass, its rails and their straps, its advertisements, the places where an engine and what a crew
+    brings back go marked on its floor."""
     c = Car("train_car")
     inner = HALF_WIDTH - WALL
     length = 2 * (HALF_LENGTH - WALL)
@@ -260,19 +393,20 @@ def car():
     c.solid((0.0, (CEILING + ROOF - 0.25) / 2, 0.0), (2 * HALF_LENGTH, ROOF - 0.25 - CEILING,
             2 * HALF_WIDTH))
     c.box("paint_white", (0.0, CEILING + 0.025, 0.0), (length, 0.05, 2 * inner), hide=("top",))
+    ceiling(c, length, inner)
 
     # The lamps down the middle of the ceiling, one of them failing.
     for i, x in enumerate((-7.0, -2.4, 2.4, 7.0)):
-        c.box("metal_grey", (x, CEILING - 0.03, 0.0), (2.0, 0.06, 0.3), hide=("top",))
-        c.box("tube", (x, CEILING - 0.07, 0.0), (1.8, 0.03, 0.16))
+        for dx in (-0.55, 0.55):
+            c.tube("brass", (x + dx, CEILING - 0.05, 0.0), (x + dx, CEILING, 0.0), 0.2, sides=14)
+            foot = true((x + dx, CEILING - 0.13, 0.0))
+            c.f.cylinder("bulb", foot, 0.1 / SCALE, 0.08 / SCALE, sides=14, top_radius=0.17 / SCALE)
         c.lamp((x, CEILING - 0.15, 0.0), 160_000.0, 7.0, flicker=(i == 2))
-    # The handrails along the ceiling, and the poles by the doors.
-    for z in (-0.62, 0.62):
-        c.tube("metal_grey", (-HALF_LENGTH + 0.3, 2.95, z), (HALF_LENGTH - 0.3, 2.95, z), 0.02)
-    for x in DOORS:
-        for dx in (-1.0, 1.0):
-            for z in (-0.95, 0.95):
-                c.tube("metal_grey", (x + dx, FLOOR, z), (x + dx, CEILING, z), 0.02)
+    fittings(c)
+    far_corner(c)
+    # The floor's sheets, joined by strips of steel.
+    for x in (-7.6, -4.4, -1.6, 1.6, 4.4, 7.6):
+        c.box("metal_dark", (x, FLOOR + 0.002, 0.0), (0.03, 0.004, 2 * inner - 0.02), hide=("bottom",))
 
     # Where parts go later, marked on the floor against the sides, clear of the lane between the
     # gangways: an engine at the rear, its batteries and what the crew brings back at the front.
@@ -310,6 +444,14 @@ def train_door():
     for x in (-w / 2 + post / 2, w / 2 - post / 2):
         f.box(BAND, (x, (sill + top) / 2, 0.0), (post, top - sill, t), hide=("top", "bottom"),
               mats=inner)
+    # Rubber where the leaves meet, a rail to lean on, and the order not to.
+    face = -t / 2 - 0.002
+    for x in (-w / 2 + 0.012, w / 2 - 0.012):
+        f.box("rubber", (x, 0.0, 0.0), (0.024, h, t + 0.004))
+    f.box("metal_dark", (0.0, low + 0.09, face), (w - 0.05, 0.14, 0.004))
+    f.box("brass", (0.0, sill - 0.05, face), (w - 0.05, 0.02, 0.004))
+    f.box("paint_cream", (0.0, sill - 0.13, t / 2 + 0.002), (w - 0.05, 0.06, 0.004))
+    f.text("metal_red", "НЕ ПРИСЛОНЯТЬСЯ", (0.0, top + 0.06, face - 0.003), 0.044, yaw=math.pi, depth=0.0)
     return f
 
 

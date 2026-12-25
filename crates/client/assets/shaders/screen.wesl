@@ -1,11 +1,9 @@
-// The pictures put on screen like a PS2 on a TV (see screen.rs): the world through the colour filter, the
-// interface over it, stretched smoothly, optionally through a composite video signal. In game, the world loses its
+// The pictures put on screen like a PS2 on a TV (see screen.rs): the world, the interface over it, stretched smoothly, optionally through a composite video signal. In game, the world loses its
 // colors when the player dies, flushes red when it's hurt, and is black while its eyes are shut.
 
 import bevy_ui_render::ui_vertex_output::UiVertexOutput;
 
 struct Screen {
-    colour_filter: vec4<f32>,
     source_size: vec2<f32>,
     composite: u32,
     show_world: u32,
@@ -34,8 +32,7 @@ fn frame(uv: vec2<f32>, dx: f32) -> vec3<f32> {
     let at = uv + vec2<f32>(dx / screen.source_size.x, 0.0);
     var world = vec3<f32>(0.0);
     if screen.show_world != 0u {
-        let c = encode(textureSample(world_picture, world_sampler, at).rgb);
-        var filtered = c + c * screen.colour_filter.rgb * screen.colour_filter.a;
+        var filtered = encode(textureSample(world_picture, world_sampler, at).rgb);
         // Death: a washed-out, dimmed sepia, as the console's games faded to their game over.
         let grey = dot(filtered, vec3<f32>(0.299, 0.587, 0.114));
         let sepia = grey * vec3<f32>(1.0, 0.86, 0.72) * 0.7;

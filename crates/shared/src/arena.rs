@@ -775,6 +775,17 @@ impl Arena {
             .or(shell)
     }
 
+    /// How far light from `origin` along `direction` (a unit vector) goes before the city stops it, if
+    /// it does within `range`: through any glass, and out of the post it stands on.
+    pub fn light_stops(&self, origin: Vec3, direction: Vec3, range: f32) -> Option<f32> {
+        let mut from = 0.0;
+        if self.is_solid(origin) {
+            from = self.cast_walls(origin, direction, range)? + 0.01;
+        }
+        self.cast_walls(origin + direction * from, direction, range - from)
+            .map(|distance| from + distance)
+    }
+
     /// How far a shot from `origin` along `direction` (a unit vector) goes before the city stops it,
     /// if it does within `range`: through glass, and through walls thinner than [`PIERCED`].
     pub fn stops_shot(&self, origin: Vec3, direction: Vec3, range: f32) -> Option<f32> {

@@ -20,9 +20,9 @@ mod zombies;
 pub(super) use looks::CreatureModels;
 
 use super::PresentationSystems;
-use super::blob_shadows::BlobShadow;
 use super::draw_distance::DrawDistance;
 use super::players::{Body, CharacterAssets, LeavesABody, Outfit};
+use super::render::Stands;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldAssetRoot;
 use core::f32::consts::PI;
@@ -74,8 +74,10 @@ fn spawn_visuals(
             NpcVisuals,
             LeavesABody,
             DrawDistance::of_size(definition.body.height),
-            BlobShadow {
-                radius: definition.body.radius * 1.2,
+            Stands {
+                radius: definition.body.radius,
+                height: definition.body.height,
+                middle: 0.0,
             },
             Transform::from_translation(position.0).with_rotation(heading.to_quat()),
             Visibility::default(),

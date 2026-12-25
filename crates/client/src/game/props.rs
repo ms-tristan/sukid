@@ -4,11 +4,11 @@
 //! [`super::players`]), slightly in the past.
 
 use super::PresentationSystems;
-use super::blob_shadows::BlobShadow;
 use super::carried_lamps;
 use super::draw_distance::DrawDistance;
 use super::models::{ModelStyle, Models};
 use super::npcs::CreatureModels;
+use super::render::Stands;
 use super::vehicles::VehicleLook;
 use crate::audio::{PROP_SCRAPE, WorldLoop, distance_volume};
 use crate::settings::{AudioSettings, Settings};
@@ -80,9 +80,7 @@ fn spawn_visuals(
         let shadowless = matches!(kind, PropKind::Body(part)
             if *part != part.skeleton().root() && *part != BodyPart::Human(HumanPart::Torso));
         if !shadowless {
-            commands.entity(entity).insert(BlobShadow {
-                radius: shadow_radius(*kind) * scale,
-            });
+            commands.entity(entity).insert(standing(*kind, scale));
         }
         // An animal's body is drawn part by part; a human one with the character's model (see
         // `super::corpses`).
@@ -104,13 +102,20 @@ fn spawn_visuals(
     }
 }
 
-/// About the size of the prop seen from above, whichever way it lies.
-fn shadow_radius(kind: PropKind) -> f32 {
-    match kind.definition().shape {
-        PropShape::Cuboid { size } => size.max_element() * 0.55,
-        PropShape::Sphere { radius } => radius,
-        PropShape::Cylinder { radius, height } => radius.max(height * 0.5),
-        PropShape::Capsule { radius, length } => radius + length * 0.5,
+/// How a prop stands in the light, around its middle: as wide as it is across, whatever its turn.
+pub(super) fn standing(kind: PropKind, scale: f32) -> Stands {
+    let size = match kind.definition().shape {
+        PropShape::Cuboid { size } => size,
+        PropShape::Sphere { radius } => Vec3::splat(radius * 2.0),
+        PropShape::Cylinder { radius, height } => Vec3::new(radius * 2.0, height, radius * 2.0),
+        PropShape::Capsule { radius, length } => {
+            Vec3::new(radius * 2.0, length + radius * 2.0, radius * 2.0)
+        }
+    } * scale;
+    Stands {
+        radius: size.x.min(size.z) * 0.5,
+        height: size.y,
+        middle: size.y / 2.0,
     }
 }
 

@@ -315,7 +315,7 @@ fn prepare_models(
                         Lighting::Prelit => Lighting::Dynamic,
                         other => other,
                     };
-                    let material = world.material(tint, lighting);
+                    let material = world.material(tint, lighting).with_finish_of(texture);
                     materials
                         .add(material.with_texture(texture.map(|texture| textures.get(texture))))
                 })
@@ -761,14 +761,18 @@ fn brake(
     }
 }
 
+/// The light in a car: warm, whatever the zone outside is lit with.
+const HOME: Vec3 = Vec3::new(1.35, 0.92, 0.52);
+
 /// The lamps of a car, in its frame: they flicker the same wherever it goes.
 fn car_lamps(car: &Car) -> Carries {
     let lamps = layout().lamps.iter().enumerate().map(|(index, lamp)| {
         let key = (u32::from(car.train) << 16) | (u32::from(car.index) << 8) | index as u32;
         Lamp {
             flicker: lamp.flicker,
-            // Its own light, day and night.
+            // Its own light, day and night, the colour of home.
             underground: true,
+            color: HOME,
             key: Some(hash(key)),
             ..Lamp::new(
                 &Transform::from_translation(lamp.at),

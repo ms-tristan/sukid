@@ -1,52 +1,99 @@
-// The PS2-era material (see render.rs): a texture times a tint times a light computed per vertex, in a haze
-// computed per vertex. Nothing is lit per pixel: across a triangle, light and haze are interpolated, as the
-// hardware of the time did (Gouraud shading).
+// The world's one material (see render.rs). Everything, still or moving, is lit here by one rule, per pixel:
+// an ambient light, the sun or the moon with its shadow map, and the lamps, each shaped (a cone, soft at its
+// edge) and stopped by the walls (its own small shadow map, drawn once) and by who stands in its light. The
+// air glows around the lamps. The distance to the eye goes in the picture's alpha, for print.wesl.
 
 import bevy_pbr::render::{
     forward_io::{Vertex, decompress_vertex},
     mesh_functions,
     skinning,
+    shadows::fetch_directional_shadow,
     view_transformations::position_world_to_clip,
-    mesh_view_bindings::{view, globals},
+    mesh_view_bindings::{view, globals, lights},
 };
 
 struct Retro {
     tint: vec4<f32>,
-    // 0: dynamic (computed here), 1: prelit (vertex colors), 2: fullbright, 3: glow (fullbright, no haze)
+    // 0: what moves, 1: the scenery, 2: fullbright, 3: glow (fullbright, no haze)
     lighting: u32,
     alpha_cutoff: f32,
     scroll: vec2<f32>,
+    // How polished it is, from 0 (plaster) to 1 (a waxed floor).
+    gloss: f32,
+    // How much a texture's light and dark stand out as relief.
+    relief: f32,
+}
+
+// A lamp: (position, range), (color, flicker seed or 0), (the way it points, the cosine of its edge),
+// (the cosine of its heart, its tile in the shadow atlas or -1, 1 if the city's hours and power rule it, 0).
+struct Lamp {
+    at: vec4<f32>,
+    color: vec4<f32>,
+    aim: vec4<f32>,
+    more: vec4<f32>,
+}
+
+// What changes from frame to frame.
+struct World {
+    // Towards the sun or the moon, and how hard it rains.
+    sun_direction: vec4<f32>,
+    // Its light, and how much of the open the camera sees (0 in a tunnel).
+    sun: vec4<f32>,
+    // The light from above and from below, where the camera is.
+    sky: vec4<f32>,
+    ground: vec4<f32>,
+    // The same underground, whatever the camera sees.
+    below_sky: vec4<f32>,
+    below_ground: vec4<f32>,
+    // The haze's color, and how much snow covers the ground.
+    fog: vec4<f32>,
+    // Where it starts and ends, how thick it gets, and how much the air glows around the lamps.
+    haze: vec4<f32>,
+    // How many lamps move, how many of the list glow in the air, how many bodies stand in the light, how lit
+    // the city's lamps are.
+    counts: vec4<f32>,
+    // Bodies: (foot, radius), (height, 0, 0, 0).
+    bodies: array<vec4<f32>, 32>,
+    // The lamps something carries, then those whose glow is seen.
+    moving: array<Lamp, 24>,
+    glowing: array<Lamp, 16>,
+}
+
+// The map's lamps and, for each cell of the ground, the few that light it: (west, north, the cells' size, how
+// many a row), then (rows, ...), the lamps, and twelve indices per cell.
+struct Lamps {
+    grid: vec4<f32>,
+    size: vec4<f32>,
+    lamps: array<Lamp, 1024>,
+    cells: array<vec4<u32>>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> material: Retro;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var base_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var base_sampler: sampler;
-// sun direction, sun color, ambient, (fog color, how much snow covers the ground), (fog start, fog end, lamp count, fog max),
-// how much the sun and the ambient light (and how many lamps aren't baked), then the lamps, light the prelit city compared to
-// when it was baked, then per lamp: (position, range), (color, flicker seed or 0), those that aren't baked first (failing,
-// or carried by a train's car)
-@group(constants::MATERIAL_BIND_GROUP) @binding(3) var<storage, read> world: array<vec4<f32>>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(3) var<storage, read> world: World;
+@group(constants::MATERIAL_BIND_GROUP) @binding(4) var<storage, read> map: Lamps;
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var lamp_shadows: texture_2d<f32>;
 
-const MAX_LIGHT: f32 = 2.0;
-const FIRST_LAMP: u32 = 7u;
+// The side of a lamp's tile in the shadow atlas (lamp_shadows.rs), and how many a row.
+const TILE: f32 = 48.0;
+const TILES: u32 = 32u;
+const LAMPS_PER_CELL: u32 = 12u;
 
 struct Varyings {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
-    @location(1) light: vec3<f32>,
-    @location(2) fog: f32,
-    // How white the snow makes this vertex: only the prelit city in the open, and the more it faces
-    // up.
-    @location(3) snow: f32,
-    // How far into fading in (negative) or out (positive) between two levels of detail, out of 16
-    // (see `city::Detail`).
+    @location(1) world_position: vec3<f32>,
+    @location(2) normal: vec3<f32>,
+    @location(3) tint: vec3<f32>,
+    // 0 in the open, 1 under a roof, 2 underground.
+    @location(4) shelter: f32,
 @if(VISIBILITY_RANGE_DITHER)
-    @location(4) @interpolate(flat) dither: i32,
+    @location(5) @interpolate(flat) dither: i32,
 }
 
 // Bevy's 4x4 ordered dither between levels of detail (`pbr_functions::visibility_range_dither`,
-// whose module brings the standard material's bindings): a fading level leaves a checkered
-// pattern of pixels out, as the consoles' screen-door transparency did.
+// whose module brings the standard material's bindings).
 @if(VISIBILITY_RANGE_DITHER)
 const DITHER_THRESHOLD_MAP: vec4<u32> = vec4(0x0a020800u, 0x060e040cu, 0x09010b03u, 0x050d070fu);
 
@@ -74,8 +121,8 @@ fn hash(n: u32) -> u32 {
     return x;
 }
 
-// How lit a failing lamp is now (render.rs's `flicker`, from the same integers): steady, but one window of two seconds in
-// three it stutters on and off.
+// How lit a failing lamp is now (render.rs's `flicker`, from the same integers): steady, but one window of
+// two seconds in three it stutters on and off.
 fn flicker(seed: u32) -> f32 {
     let time = globals.time;
     if hash(u32(time * 0.5) ^ seed) % 3u != 0u {
@@ -84,41 +131,228 @@ fn flicker(seed: u32) -> f32 {
     return select(0.1, 1.0, (hash(u32(time * 15.0) ^ (seed * 0x9e3779b9u)) & 1u) == 1u);
 }
 
-// The light of the `i`th lamp at a point facing `normal`, flickering if it fails.
-fn lamp_light(i: u32, position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
-    let lamp = world[FIRST_LAMP + 2u * i];
-    let to_lamp = lamp.xyz - position;
+// How lit a lamp is now, by its flicker, the hours and the city's power.
+fn power(lamp: Lamp) -> f32 {
+    var lit = mix(1.0, world.counts.w, lamp.more.z);
+    if lamp.color.w > 0.0 {
+        lit *= flicker(u32(lamp.color.w));
+    }
+    return lit;
+}
+
+// Two axes across `n` (lamp_shadows.rs has the same).
+fn across(n: vec3<f32>) -> mat3x3<f32> {
+    let helper = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(n.y) > 0.9);
+    let u = normalize(cross(helper, n));
+    return mat3x3<f32>(u, cross(n, u), n);
+}
+
+// Where a lamp's tile has the way `d` (a unit vector, the lamp pointing along z), from 0 to 1: an octahedron
+// unfolded, its seams behind the lamp.
+fn unfold(d: vec3<f32>) -> vec2<f32> {
+    let p = d.xy / (abs(d.x) + abs(d.y) + abs(d.z));
+    let turned = (1.0 - abs(p.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
+    return select(turned, p, d.z >= 0.0) * 0.5 + 0.5;
+}
+
+// The place on the octahedron (its coordinates add up to one) that `at` of a tile (0 to 1) is unfolded from.
+fn folded(at: vec2<f32>) -> vec3<f32> {
+    let p = at * 2.0 - 1.0;
+    let z = 1.0 - abs(p.x) - abs(p.y);
+    let under = max(-z, 0.0);
+    return vec3<f32>(p + select(vec2<f32>(under), vec2<f32>(-under), p >= vec2<f32>(0.0)), z);
+}
+
+// The surface being drawn, without its relief.
+var<private> face: vec3<f32>;
+
+// How much of a lamp's light reaches a point no wall stands before, from its shadow map: nine places around,
+// each blended with its neighbours, for a soft edge. The map holds how near the walls are (one over how far,
+// measured on the octahedron): over a flat face, that is even across the map, so each place is compared with
+// where the face itself would be there, and it never shades itself.
+fn unshadowed(lamp: Lamp, p: vec3<f32>) -> f32 {
+    if lamp.more.y < 0.0 {
+        return 1.0;
+    }
+    let tile = u32(lamp.more.y);
+    let corner = vec2<f32>(f32(tile % TILES), f32(tile / TILES)) * TILE;
+    let axes = across(lamp.aim.xyz);
+    let from_lamp = (p + face * 0.04 - lamp.at.xyz) * axes;
+    let spot = unfold(from_lamp);
+    let at = spot * TILE - 0.5;
+    let base = floor(at);
+    let part = at - base;
+    let normal = face * axes;
+    let here = from_lamp / (abs(from_lamp.x) + abs(from_lamp.y) + abs(from_lamp.z));
+    let scale = lamp.at.w / min(dot(normal, from_lamp), -0.02);
+    let near = scale * dot(normal, here);
+    let step = 1.0 / TILE;
+    let slope = scale * vec2<f32>(dot(normal, folded(spot + vec2<f32>(step, 0.0)) - here),
+        dot(normal, folded(spot + vec2<f32>(0.0, step)) - here));
+    var lit = 0.0;
+    for (var y = -1; y <= 2; y++) {
+        for (var x = -1; x <= 2; x++) {
+            let texel = clamp(base + vec2<f32>(f32(x), f32(y)), vec2<f32>(0.0), vec2<f32>(TILE - 1.0));
+            let wall = textureLoad(lamp_shadows, vec2<i32>(corner + texel), 0).r;
+            let w = vec2<f32>(
+                select(select(1.0, part.x, x == 2), 1.0 - part.x, x == -1),
+                select(select(1.0, part.y, y == 2), 1.0 - part.y, y == -1),
+            );
+            let expected = max(near + dot(slope, texel - at), near * 0.25);
+            lit += select(0.0, w.x * w.y, wall < expected * 1.03);
+        }
+    }
+    return lit / 9.0;
+}
+
+// How much light coming to `p` along `to_light` (a unit vector), from `distance` away, passes who stands
+// there: each body is an upright capsule, whose shadow softens with the distance.
+fn past_bodies(p: vec3<f32>, to_light: vec3<f32>, distance: f32, itself: bool) -> f32 {
+    var lit = 1.0;
+    let bodies = u32(world.counts.z);
+    for (var i = 0u; i < bodies; i++) {
+        let foot = world.bodies[2u * i];
+        let radius = foot.w;
+        let height = max(world.bodies[2u * i + 1u].x - 2.0 * radius, 0.0);
+        let low = foot.xyz + vec3<f32>(0.0, radius, 0.0) - p;
+        // The nearest points of the ray and of the capsule's axis (which is upright).
+        let b = to_light.y;
+        let d = dot(to_light, low);
+        let flat = max(1.0 - b * b, 1e-3);
+        let up = clamp((b * d - low.y) / flat, 0.0, height);
+        let along = clamp(d + b * up, 0.0, distance);
+        let gap = length(low + vec3<f32>(0.0, up, 0.0) - to_light * along);
+        // What moves doesn't stand in its own way.
+        let near = length(low + vec3<f32>(0.0, clamp(-low.y, 0.0, height), 0.0));
+        if itself && near < radius * 1.5 {
+            continue;
+        }
+        let soft = radius * 0.35 + along * 0.09;
+        lit *= smoothstep(radius - soft, radius + soft, gap);
+    }
+    return lit;
+}
+
+// How much of the light of all around a body hides from a point at its foot.
+fn near_bodies(p: vec3<f32>, normal: vec3<f32>) -> f32 {
+    var open = 1.0;
+    let bodies = u32(world.counts.z);
+    for (var i = 0u; i < bodies; i++) {
+        let foot = world.bodies[2u * i];
+        let radius = foot.w;
+        let height = max(world.bodies[2u * i + 1u].x - 2.0 * radius, 0.0);
+        let low = foot.xyz + vec3<f32>(0.0, radius, 0.0) - p;
+        let to = low + vec3<f32>(0.0, clamp(-low.y, 0.0, height), 0.0);
+        let d2 = max(dot(to, to), 1e-4);
+        open *= 1.0 - 0.85 * clamp(max(dot(normal, to), 0.0) / sqrt(d2) * radius * radius / d2, 0.0, 1.0);
+    }
+    return open;
+}
+
+// What a light source at `p` gives: a lamp's bulb is as lit as its lamp, in its colour, too bright for the
+// film (it blooms); anything else is only itself.
+fn bulb(p: vec3<f32>, base: vec3<f32>) -> vec3<f32> {
+    var near = 0.0;
+    var lit = vec3<f32>(0.0);
+    for (var i = 0u; i < u32(world.counts.y); i++) {
+        let lamp = world.glowing[i];
+        let away = distance(p, lamp.at.xyz);
+        if away < 1.2 {
+            let share = pow(1.2 - away, 4.0) + 1e-4;
+            near += share;
+            let color = lamp.color.rgb / max(max(lamp.color.r, max(lamp.color.g, lamp.color.b)), 1e-3);
+            lit += mix(color, vec3<f32>(1.0), 0.25) * ((0.06 + 5.0 * power(lamp)) * share);
+        }
+    }
+    if near == 0.0 {
+        return base * 1.3;
+    }
+    return base * lit / near;
+}
+
+// How polished what is being drawn is: its material, or the rain on it.
+var<private> gloss: f32;
+
+struct Lit {
+    diffuse: vec3<f32>,
+    shine: vec3<f32>,
+}
+
+// How bright a lamp is at `distance` (a hot heart, a long tail, nothing past its range) and at `cosine` from
+// the way it points: its cone, and the little its housing lets out.
+fn reach(lamp: Lamp, distance: f32, cosine: f32) -> f32 {
+    let r = distance / lamp.at.w;
+    let window = max(1.0 - r * r * r * r, 0.0);
+    let cone = mix(0.05, 1.0, smoothstep(lamp.aim.w, lamp.more.x, cosine));
+    return 3.0 * window * window / (1.0 + 20.0 * r * r) * cone;
+}
+
+fn lamp_light(lamp: Lamp, p: vec3<f32>, normal: vec3<f32>, eye: vec3<f32>, itself: bool) -> Lit {
+    var lit = Lit(vec3<f32>(0.0), vec3<f32>(0.0));
+    let to_lamp = lamp.at.xyz - p;
     let distance = length(to_lamp);
-    if distance >= lamp.w {
-        return vec3<f32>(0.0);
+    if distance >= lamp.at.w {
+        return lit;
     }
-    let falloff = 1.0 - distance / lamp.w;
-    let facing = max(dot(normal, to_lamp / max(distance, 1e-4)), 0.0) * 0.6 + 0.4;
-    let color = world[FIRST_LAMP + 2u * i + 1u];
-    var light = color.rgb * (falloff * falloff * facing);
-    if color.w > 0.0 {
-        light *= flicker(u32(color.w));
+    let l = to_lamp / max(distance, 1e-3);
+    let facing = max(dot(normal, l), 0.0);
+    let bright = reach(lamp, distance, dot(-l, lamp.aim.xyz)) * power(lamp);
+    if bright < 0.002 {
+        return lit;
     }
-    return light;
+    // What it lights throws a little back, everywhere around: cheaper than bouncing light for real.
+    let bounce = 0.07 * bright;
+    var direct = 0.0;
+    if facing > 0.0 {
+        direct = bright * unshadowed(lamp, p);
+        if direct > 0.002 {
+            direct *= past_bodies(p, l, distance, itself);
+        }
+    }
+    lit.diffuse = lamp.color.rgb * (direct * facing + bounce);
+    if gloss > 0.0 && direct > 0.0 {
+        let h = normalize(l + eye);
+        let hard = mix(12.0, 220.0, gloss * gloss);
+        let shine = pow(max(dot(normal, h), 0.0), hard) * (hard + 8.0) / 25.0;
+        let grazing = 0.05 + 0.95 * pow(1.0 - max(dot(eye, h), 0.0), 5.0);
+        lit.shine = lamp.color.rgb * (direct * facing * shine * grazing * gloss);
+    }
+    return lit;
 }
 
-fn dynamic_light(position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
-    var light = world[2].rgb + world[1].rgb * max(dot(normal, world[0].xyz), 0.0);
-    let lamps = u32(world[4].z);
+// The glow of the air around the lamps between the eye and a point `reached` away along `ray`: what a point's
+// light scatters along a line has a closed form. A cone's shows where the line passes nearest.
+fn glow_of_the_air(eye: vec3<f32>, ray: vec3<f32>, reached: f32) -> vec3<f32> {
+    var glow = vec3<f32>(0.0);
+    let lamps = u32(world.counts.y);
     for (var i = 0u; i < lamps; i++) {
-        light += lamp_light(i, position, normal);
+        let lamp = world.glowing[i];
+        let from_lamp = eye - lamp.at.xyz;
+        let b = dot(ray, from_lamp);
+        let gap2 = max(dot(from_lamp, from_lamp) - b * b, 1e-4);
+        let reach2 = lamp.at.w * lamp.at.w;
+        if gap2 > reach2 {
+            continue;
+        }
+        let s = 1.0 / sqrt(gap2 + 0.01);
+        let scattered = s * (atan((reached + b) * s) - atan(b * s));
+        let nearest = from_lamp + ray * clamp(-b, 0.0, reached);
+        let cosine = dot(nearest / max(length(nearest), 1e-3), lamp.aim.xyz);
+        let cone = mix(0.12, 1.0, smoothstep(lamp.aim.w - 0.1, lamp.more.x, cosine));
+        let fade = 1.0 - gap2 / reach2;
+        glow += lamp.color.rgb * (scattered * cone * fade * fade * power(lamp));
     }
-    return light;
+    return glow * world.haze.w;
 }
 
-// What the lamps that aren't baked give a point of the prelit city: the failing ones, and those a train's cars carry.
-fn failing_light(position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
-    var light = vec3<f32>(0.0);
-    let failing = u32(world[5].w);
-    for (var i = 0u; i < failing; i++) {
-        light += lamp_light(i, position, normal);
+// `n` made a unit vector, or up where there is none (the tip of a cone).
+fn upright(n: vec3<f32>) -> vec3<f32> {
+    let long = length(n);
+    // Not a number is not over anything either.
+    if long > 1e-4 {
+        return n / long;
     }
-    return light;
+    return vec3<f32>(0.0, 1.0, 0.0);
 }
 
 @vertex
@@ -132,58 +366,67 @@ fn vertex(v: Vertex) -> Varyings {
 
     let position = mesh_functions::mesh_position_local_to_world(world_from_local, vec4<f32>(u.position, 1.0)).xyz;
     out.position = position_world_to_clip(position);
+    out.world_position = position;
 
-    var normal = vec3<f32>(0.0, 1.0, 0.0);
+    out.normal = vec3<f32>(0.0, 1.0, 0.0);
 @if(VERTEX_NORMALS && SKINNED)
-    normal = normalize(skinning::skin_normals(world_from_local, u.normal));
+    out.normal = upright(skinning::skin_normals(world_from_local, u.normal));
 @if(VERTEX_NORMALS && !SKINNED)
-    normal = normalize(mesh_functions::mesh_normal_local_to_world(u.normal, v.instance_index));
+    out.normal = upright(mesh_functions::mesh_normal_local_to_world(u.normal, v.instance_index));
 
-    var vertex_color = vec3<f32>(1.0);
-    // For the prelit city, the share of the baked light that comes from lamps, plus 2 under a roof
-    // (see `render::shelter`), plus 4 more underground (see `render::below_ground`).
-    var lamp_share = 0.0;
-@if(VERTEX_COLORS)
-    vertex_color = u.color.rgb;
-@if(VERTEX_COLORS)
-    lamp_share = u.color.a;
-    let underground = lamp_share > 3.5;
-    lamp_share -= select(0.0, 4.0, underground);
-    let sheltered = lamp_share > 1.5;
-    lamp_share -= select(0.0, 2.0, sheltered);
-
-    var light = vec3<f32>(1.0);
-    if material.lighting == 0u {
-        light = dynamic_light(position, normal) * vertex_color;
-    } else if material.lighting == 1u {
-        // Underground, the time of day changes nothing, only the lamps' power.
-        if underground {
-            light = vertex_color * mix(1.0, world[6].w, lamp_share);
-        } else {
-            light = vertex_color * mix(world[5].rgb, world[6].rgb * world[6].w, lamp_share);
-        }
-        light += failing_light(position, normal);
-    }
-    out.light = min(light, vec3<f32>(MAX_LIGHT));
-    out.snow = 0.0;
-    if material.lighting == 1u && !sheltered {
-        out.snow = world[3].w * smoothstep(0.5, 0.85, normal.y);
-    }
-
+    out.tint = vec3<f32>(1.0);
+    out.shelter = 0.0;
+@if(VERTEX_COLORS) {
+    out.tint = u.color.rgb;
+    out.shelter = u.color.a;
+}
     out.uv = vec2<f32>(0.0);
 @if(VERTEX_UVS_A)
     out.uv = u.uv + material.scroll * globals.time;
-
-    let haze = world[4];
-    let distance = length(position - view.world_position);
-    out.fog = clamp((distance - haze.x) / (haze.y - haze.x), 0.0, 1.0) * haze.w;
-    if material.lighting == 3u {
-        out.fog = 0.0;
-    }
 @if(VISIBILITY_RANGE_DITHER)
     out.dither = mesh_functions::get_visibility_range_dither_level(
         v.instance_index, mesh_functions::get_world_from_local(v.instance_index)[3]);
     return out;
+}
+
+// The normal leaned as if the light parts of the texture stood out over the dark ones: as far apart as a pixel
+// covers, and in the same mip, for the relief to fade away in the distance and not shimmer.
+fn relieved(normal: vec3<f32>, p: vec3<f32>, uv: vec2<f32>, luma: f32) -> vec3<f32> {
+    let weights = vec3<f32>(0.3, 0.59, 0.11);
+    // Which way u and v grow on the surface.
+    let px = dpdx(p);
+    let py = dpdy(p);
+    let ux = dpdx(uv);
+    let uy = dpdy(uv);
+    let texel = 1.0 / vec2<f32>(textureDimensions(base_texture));
+    let step = max(texel, max(abs(ux), abs(uy)));
+    let u = textureSampleGrad(base_texture, base_sampler, uv + vec2<f32>(step.x, 0.0), ux, uy).rgb;
+    let v = textureSampleGrad(base_texture, base_sampler, uv + vec2<f32>(0.0, step.y), ux, uy).rgb;
+    let across_u = (dot(u, weights) - luma) * texel.x / step.x;
+    let across_v = (dot(v, weights) - luma) * texel.y / step.y;
+    let rx = cross(py, normal);
+    let ry = cross(normal, px);
+    let tangent = rx * ux.x + ry * uy.x;
+    let bitangent = rx * ux.y + ry * uy.y;
+    let scale = 1.0 / sqrt(max(max(dot(tangent, tangent), dot(bitangent, bitangent)), 1e-12));
+    return normalize(normal - (tangent * across_u + bitangent * across_v) * scale * material.relief);
+}
+
+// Smooth noise in space, from 0 to 1.
+fn noise(p: vec3<f32>) -> f32 {
+    let i = vec3<i32>(floor(p));
+    let f = fract(p);
+    let w = f * f * (3.0 - 2.0 * f);
+    var sum = 0.0;
+    for (var k = 0; k < 8; k++) {
+        let corner = vec3<i32>(k & 1, (k >> 1) & 1, k >> 2);
+        let at = i + corner;
+        let n = f32(hash(u32(at.x) ^ hash(u32(at.y) ^ hash(u32(at.z)))) & 0xffffu) / 65535.0;
+        let c = vec3<f32>(corner);
+        let share = mix(1.0 - w, w, c);
+        sum += n * share.x * share.y * share.z;
+    }
+    return sum;
 }
 
 @fragment
@@ -192,19 +435,108 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     if is_dithered_out(in.position, in.dither) {
         discard;
     }
-    let colour = textureSample(base_texture, base_sampler, in.uv) * material.tint;
+    let texel = textureSample(base_texture, base_sampler, in.uv);
+    let colour = texel * material.tint;
     if material.alpha_cutoff > 0.0 && colour.a < material.alpha_cutoff {
         discard;
     }
+    let p = in.world_position;
+    let to_eye = view.world_position - p;
+    let distance = length(to_eye);
+    let eye = to_eye / max(distance, 1e-4);
     var base = colour.rgb;
-    if in.snow > 0.0 {
-        // Not flat white: a little of the ground's texture shows through.
-        base = mix(base, vec3<f32>(0.93, 0.95, 1.0) * (0.8 + 0.2 * base.g), in.snow * 0.92);
-    }
-    let lit = base * in.light;
     if material.lighting == 3u {
-        // Added to what's behind (Bevy's additive blending expects a zero alpha).
-        return vec4<f32>(lit * colour.a, 0.0);
+        return vec4<f32>(base * in.tint * colour.a, 0.0);
     }
-    return vec4<f32>(mix(lit, world[3].rgb, in.fog), colour.a);
+
+    gloss = material.gloss;
+    var normal = upright(in.normal);
+    let flat = normal;
+    face = flat;
+    var lit = base * in.tint;
+    var shine = vec3<f32>(0.0);
+    if material.lighting == 2u {
+        lit = bulb(p, lit);
+    } else {
+        let itself = material.lighting == 0u;
+        let sheltered = in.shelter > 0.5;
+        let underground = in.shelter > 1.5;
+        if material.relief > 0.0 {
+            normal = relieved(normal, p, in.uv, dot(texel.rgb, vec3<f32>(0.3, 0.59, 0.11)));
+        }
+        if material.lighting == 1u {
+            // Years of dirt, in the world and not in the texture: it hides how it repeats.
+            let dirt = noise(p * 0.45) * 0.6 + noise(p * 1.9) * 0.4;
+            base *= mix(0.62, 1.12, smoothstep(0.25, 0.75, dirt));
+            if !sheltered {
+                let snow = world.fog.w * smoothstep(0.45, 0.8, flat.y);
+                base = mix(base, vec3<f32>(0.5, 0.55, 0.64) * (0.7 + 0.3 * texel.g), snow * 0.95);
+                // Rain darkens the ground, and stands in puddles where it is low.
+                let wet = world.sun_direction.w * (1.0 - snow) * smoothstep(0.7, 0.95, flat.y);
+                let puddle = wet * smoothstep(0.5, 0.56, noise(p * 0.5) * 0.75 + noise(p * 2.3) * 0.25);
+                base *= 1.0 - 0.4 * wet - 0.25 * puddle;
+                gloss = mix(mix(gloss, 0.45, wet), 0.9, puddle);
+                normal = normalize(mix(normal, flat, puddle));
+                // What is wet shines of the sky, the more the lower one looks at it.
+                shine += world.fog.rgb * (0.5 * wet * pow(1.0 - clamp(eye.y, 0.0, 1.0), 4.0));
+            }
+        }
+        let up = 0.5 + 0.5 * normal.y;
+        var ambient = mix(world.ground.rgb, world.sky.rgb, up);
+        if underground {
+            ambient = mix(world.below_ground.rgb, world.below_sky.rgb, up);
+        } else if sheltered {
+            ambient *= 0.4;
+        }
+        var light = ambient * in.tint * near_bodies(p, normal);
+        if lights.n_directional_lights > 0u && !underground {
+            let facing = max(dot(normal, world.sun_direction.xyz), 0.0);
+            if facing > 0.0 {
+                let view_z = dot(vec4<f32>(view.view_from_world[0].z, view.view_from_world[1].z,
+                    view.view_from_world[2].z, view.view_from_world[3].z), vec4<f32>(p, 1.0));
+                let sun = facing * fetch_directional_shadow(0u, vec4<f32>(p, 1.0), flat, view_z, in.position.xy);
+                light += world.sun.rgb * sun;
+            }
+        }
+        for (var i = 0u; i < u32(world.counts.x); i++) {
+            let one = lamp_light(world.moving[i], p, normal, eye, itself);
+            light += one.diffuse;
+            shine += one.shine;
+        }
+        let cell = vec2<i32>(floor((p.xz - map.grid.xy) / map.grid.z));
+        let row = i32(map.grid.w);
+        if cell.x >= 0 && cell.x < row && cell.y >= 0 && cell.y < i32(map.size.x) {
+            let first = u32(cell.y * row + cell.x) * (LAMPS_PER_CELL / 4u);
+            for (var i = 0u; i < LAMPS_PER_CELL; i++) {
+                let index = map.cells[first + i / 4u][i % 4u];
+                if index == 0u {
+                    break;
+                }
+                let one = lamp_light(map.lamps[index - 1u], p, normal, eye, itself);
+                light += one.diffuse;
+                shine += one.shine;
+            }
+        }
+        lit = base * light + shine;
+    }
+    // Seen through, what is behind has its own haze already.
+    let haze = clamp((distance - world.haze.x) / (world.haze.y - world.haze.x), 0.0, 1.0) * world.haze.z;
+    let sunwards = pow(0.5 - 0.5 * dot(eye, world.sun_direction.xyz), 2.0);
+    let air = world.fog.rgb * mix(vec3<f32>(1.0), mix(vec3<f32>(0.6, 0.74, 1.05), vec3<f32>(1.12, 1.0, 0.86), sunwards), world.sun.w);
+    lit = mix(lit, air, haze);
+    if material.tint.a >= 1.0 {
+        lit += glow_of_the_air(view.world_position, -eye, distance);
+    }
+    if colour.a < 1.0 && material.alpha_cutoff == 0.0 {
+        return vec4<f32>(lit, colour.a);
+    }
+    var alpha = 1.0;
+@if(FILM) {
+    // For print.wesl: how far this is, below zero where the floor is polished.
+    // Its square, which sixteen bits hold twice as finely; one exactly is the sky's.
+    let far = distance * distance / 256.0;
+    alpha = select(far, 1.002, abs(far - 1.0) < 0.002);
+    alpha = select(alpha, -alpha, gloss > 0.55 && flat.y > 0.9);
+}
+    return vec4<f32>(lit, alpha);
 }

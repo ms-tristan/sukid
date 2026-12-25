@@ -1,7 +1,7 @@
 // Written by tools/blender/fixtures/models/train.py: don't edit, run it again.
 (
-    min: (-10.0, 0.0191, -1.502),
-    max: (10.0, 4.0, 1.502),
+    min: (-10.0, 0.0191, -1.536),
+    max: (10.0, 4.0, 1.536),
     inside: ((-9.52, 1.1, -1.42), (9.52, 3.3, 1.42)),
     solids: [
         (center: (0.0, 0.675, 0.0), size: (19.2, 0.85, 3.0)),

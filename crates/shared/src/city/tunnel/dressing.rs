@@ -7,6 +7,8 @@
 //! back wall, in what room the module leaves there: three meters and more stay free along the
 //! track. Most furniture is Kedrovy's, taken out of its fixtures.
 
+mod hall;
+
 use super::{Course, ModuleKind, PLATFORM_HEIGHT};
 use crate::city::rng::Rng;
 use crate::city::{
@@ -22,6 +24,7 @@ use crate::pickups::PickupKind;
 use crate::props::PropKind;
 use bevy::math::{Quat, Vec2, Vec3, Vec3Swizzles};
 use core::f32::consts::{FRAC_PI_2, PI};
+pub use hall::Line;
 
 /// The stations' back wall, along `z` of their module.
 const BACK: f32 = 8.0;
@@ -79,20 +82,24 @@ pub fn finds(map: &Map) -> Vec<Placement> {
 
 fn dressed(map: &Map) -> impl Iterator<Item = (Module, Dressing)> {
     let seed = map.seed;
-    map.elements
-        .iter()
-        .filter_map(|element| match element {
-            Element::Module(module) if module.kind.course() == Course::Station => Some(*module),
-            _ => None,
-        })
-        .enumerate()
-        .map(move |(i, station)| {
-            // By where it stands, not its place in the list, which an editor changes.
-            let at = (station.at * 10.0).round().as_ivec2();
-            let place = (at.x as u32 as u64) << 32 | u64::from(at.y as u32);
-            let seed = (seed ^ place).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-            (station, Dressing::of(station.kind, seed, i == 0))
-        })
+    stations(map).enumerate().map(move |(i, station)| {
+        let seed = (seed ^ place(&station)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let line = Line::of(map, &station);
+        (station, Dressing::of(station.kind, line, seed, i == 0))
+    })
+}
+
+fn stations(map: &Map) -> impl Iterator<Item = Module> {
+    map.elements.iter().filter_map(|element| match element {
+        Element::Module(module) if module.kind.course() == Course::Station => Some(*module),
+        _ => None,
+    })
+}
+
+/// A number for where a station stands, rather than its place in the list, which an editor changes.
+fn place(station: &Module) -> u64 {
+    let at = (station.at * 10.0).round().as_ivec2();
+    (at.x as u32 as u64) << 32 | u64::from(at.y as u32)
 }
 
 /// What dresses a station, in its module's coordinates.
@@ -105,9 +112,9 @@ struct Dressing {
 }
 
 impl Dressing {
-    /// Dresses a station of `kind`. The `first` of a map has a technical room, for the players to
+    /// Dresses a station of `kind`, on `line`. The `first` of a map has a technical room, for the players to
     /// find an engine.
-    fn of(kind: ModuleKind, seed: u64, first: bool) -> Self {
+    fn of(kind: ModuleKind, line: Line, seed: u64, first: bool) -> Self {
         let mut rng = Rng::new(seed);
         // The first numbers of seeds close together are close too.
         rng.unit();
@@ -123,6 +130,7 @@ impl Dressing {
         });
         dressing.rooms(bays.collect(), first);
         dressing.walls(kind);
+        dressing.hall(kind, line);
         dressing
     }
 
@@ -137,6 +145,7 @@ impl Dressing {
             });
             // Some bays stay empty.
             if !must && self.rng.chance(0.3) {
+                self.soda_machine(bay);
                 continue;
             }
             must = false;
@@ -249,13 +258,19 @@ impl Dressing {
         }));
     }
 
-    /// A whole fixture standing at `at`, turned by `yaw`.
+    /// A whole fixture standing at `at`, turned by `yaw`, without the snow it has in the street.
     fn fixture(&mut self, kind: FixtureKind, at: Vec3, yaw: f32) {
-        self.parts
-            .extend(kind.pieces().parts.iter().map(|part| Part {
-                group: 0,
-                ..part.placed(at, yaw)
-            }));
+        let snow = |part: &&Part| {
+            let PartShape::Box { material, .. } = part.shape else {
+                return false;
+            };
+            material == Material::Snow
+        };
+        let pieces = kind.pieces().parts.iter().filter(|part| !snow(part));
+        self.parts.extend(pieces.map(|part| Part {
+            group: 0,
+            ..part.placed(at, yaw)
+        }));
     }
 
     fn find(&mut self, kind: PropKind, foot: Vec3, yaw: f32) {
@@ -594,10 +609,85 @@ impl Dressing {
     fn kiosk(&mut self, x: f32) {
         let foot = Vec3::new(x, PLATFORM_HEIGHT, BACK - 1.4);
         self.fixture(FixtureKind::Kiosk, foot, PI);
+        // Left on for whoever buys the papers: a tube inside, and a neon under its eaves.
+        let tube = foot + Vec3::new(0.0, 2.36, 0.0);
+        self.boxed(tube, Vec3::new(1.6, 0.05, 0.08), Material::Tube);
+        self.lamp(tube - Vec3::Y * 0.4, LampKind::Tube, 60_000.0, 3.5);
+        for side in [-1.0, 1.0] {
+            let along = foot + Vec3::new(side * 1.45, 2.64, 0.0);
+            self.boxed(along, Vec3::new(0.04, 0.05, 2.46), Material::Tube);
+        }
+        let front = foot + Vec3::new(0.0, 2.64, -1.23);
+        self.boxed(front, Vec3::new(2.9, 0.05, 0.04), Material::Tube);
+        let glow = front - Vec3::new(0.0, 0.25, 0.35);
+        self.lamp(glow, LampKind::Sodium, 110_000.0, 5.0);
         let side = self.side();
         let crates = foot + Vec3::new(side * 2.1, 0.0, 0.7);
         let group = self.one_of(&["crate stack 1", "crate stack 5", "crate stack 2"]);
         self.furniture(FixtureKind::Shop, group, crates, PI);
+    }
+
+    /// A machine that sold soda water by the glass, still lit.
+    fn soda_machine(&mut self, x: f32) {
+        let foot = Vec3::new(x, PLATFORM_HEIGHT, BACK - 0.36);
+        let body = Vec3::new(0.95, 1.9, 0.7);
+        self.block(foot + Vec3::Y * 0.95, body, Material::MetalGrey);
+        let at = |dx: f32, up: f32, out: f32| foot + Vec3::new(dx, up, -0.35 - out);
+        self.boxed(
+            at(0.0, 1.98, -0.05),
+            Vec3::new(1.0, 0.16, 0.72),
+            Material::MetalRed,
+        );
+        self.boxed(
+            at(0.0, 0.12, 0.01),
+            Vec3::new(0.97, 0.24, 0.04),
+            Material::MetalDark,
+        );
+        self.boxed(
+            at(0.0, 1.6, 0.01),
+            Vec3::new(0.83, 0.46, 0.03),
+            Material::Screen,
+        );
+        self.written(at(0.0, 1.62, 0.03), 0.034, -1.0, "ВОДА", Material::MetalRed);
+        // Where the glass stands, the coins' slot and the buttons.
+        self.boxed(
+            at(-0.18, 0.95, 0.01),
+            Vec3::new(0.36, 0.44, 0.03),
+            Material::Soot,
+        );
+        self.boxed(
+            at(-0.18, 0.76, 0.05),
+            Vec3::new(0.4, 0.03, 0.12),
+            Material::Brass,
+        );
+        self.boxed(
+            at(-0.18, 0.83, 0.05),
+            Vec3::new(0.07, 0.11, 0.07),
+            Material::GlassClear,
+        );
+        self.boxed(
+            at(0.25, 1.05, 0.01),
+            Vec3::new(0.24, 0.3, 0.03),
+            Material::Brass,
+        );
+        for (i, glow) in [Material::RedLight, Material::Bulb].into_iter().enumerate() {
+            let button = at(0.2 + 0.1 * i as f32, 1.12, 0.03);
+            self.boxed(button, Vec3::new(0.05, 0.05, 0.02), glow);
+        }
+        self.lamp(at(0.0, 1.5, 0.45), LampKind::Bulb, 70_000.0, 4.0);
+        let hum = PartShape::Sound(AmbientSound::Hum);
+        self.part(foot + Vec3::Y, 0.0, hum);
+    }
+
+    fn lamp(&mut self, at: Vec3, kind: LampKind, intensity: f32, range: f32) {
+        let flicker = self.rng.chance(if self.worn { 0.6 } else { 0.1 });
+        let lamp = PartShape::Lamp {
+            kind,
+            intensity,
+            range,
+            flicker,
+        };
+        self.part(at, 0.0, lamp);
     }
 
     /// An open bin, litter in it, and sometimes something someone threw away too soon.

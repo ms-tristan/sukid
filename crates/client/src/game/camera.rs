@@ -12,6 +12,7 @@ use super::atmosphere::Atmosphere;
 use super::held_items::ArmPoseSystems;
 use super::item_wheel::ItemWheel;
 use super::players::{BodyHeight, GestureBones, LocalPlayer};
+use super::print::press;
 use super::{GameState, PresentationSystems};
 use crate::AppState;
 use crate::gamepad;
@@ -248,7 +249,7 @@ fn spawn_camera(pictures: Res<Pictures>, atmosphere: Res<Atmosphere>, mut comman
     // Batched on the CPU rather than driven from the GPU: for a scene this small, Bevy's GPU
     // preprocessing (compute passes, bind groups made every frame, indirect draws) cost more than
     // it saved. On an Iris Xe it drew a quarter more frames. Only when spawning, as Bevy asks.
-    camera.insert(NoIndirectDrawing);
+    camera.insert((NoIndirectDrawing, press()));
 }
 
 pub(super) fn look(

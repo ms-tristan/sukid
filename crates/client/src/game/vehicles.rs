@@ -138,13 +138,16 @@ fn prepare_models(
                             Lighting::Prelit => Lighting::Dynamic,
                             other => other,
                         };
-                        let texture = texture.map(|texture| textures.get(texture));
+                        let image = texture.map(|texture| textures.get(texture));
                         let new = if glass {
                             world
                                 .material(Color::srgb(0.32, 0.38, 0.44), Lighting::Dynamic)
                                 .with_texture(None)
                         } else {
-                            world.material(tint, lighting).with_texture(texture.clone())
+                            world
+                                .material(tint, lighting)
+                                .with_texture(image.clone())
+                                .with_finish_of(texture)
                         };
                         // Glass is gone from a wreck; what glowed is out; the rest is burnt.
                         let burnt = (!glass).then(|| {
@@ -152,7 +155,7 @@ fn prepare_models(
                             materials.add(
                                 world
                                     .material(charred, Lighting::Dynamic)
-                                    .with_texture(texture),
+                                    .with_texture(image),
                             )
                         });
                         (materials.add(new), burnt)

@@ -299,13 +299,6 @@ def glow(u, v):
     return (value, value, value, 1.0)
 
 
-def blob(u, v):
-    # A blob shadow, multiplied with the ground: dark in the middle, white (no effect) at the edge.
-    t = min(1.0, max(0.0, (math.hypot(u - 0.5, v - 0.5) * 2 - 0.35) / 0.6))
-    value = 0.30 + 0.70 * t * t * (3 - 2 * t)
-    return (value, value, value, 1.0)
-
-
 def fur(u, v):
     # A coat seen up close: fine streaks along the body, with faint tabby stripes across them. Light,
     # so that the creature's color tints it.
@@ -617,6 +610,18 @@ def small_tiles(u, v):
     return color
 
 
+def glazed_tiles(u, v):
+    # Long tiles standing on end, glazed, neutral: the metro's walls.
+    tone = 0.86 + 0.06 * fbm(501, u, v, 8, octaves=2)
+    return (tone, tone, tone * 0.98)
+
+
+def marble(u, v):
+    # Blocks of polished stone, neutral: a pillar's facing.
+    tone = 0.74 + 0.14 * fbm(511, u, v, 5)
+    return (tone, tone * 0.98, tone * 0.95)
+
+
 def fabric(u, v):
     weave = 0.5 + 0.25 * math.sin(u * 128 * math.pi) * math.sin(v * 128 * math.pi)
     tone = 0.72 + 0.16 * weave + 0.1 * fbm(431, u, v, 6)
@@ -707,11 +712,13 @@ def photo(name, drawn, saturation=0.5, contrast=1.0):
     hue = [tuple(k / max(luma(c), 1e-3) for k in c) for c in flat]
     mean_hue = [sum(h[k] for h in hue) / len(hue) for k in range(3)]
     target = [0.0, 0.0, 0.0]
-    for y in range(height):
-        for x in range(width):
-            color = drawn((x + 0.5) / width, (y + 0.5) / height)
+    # Drawn at a quarter of the size: a mean needs no more.
+    across, down = width // 4, height // 4
+    for y in range(down):
+        for x in range(across):
+            color = drawn((x + 0.5) / across, (y + 0.5) / down)
             for k in range(3):
-                target[k] += color[k] / (width * height)
+                target[k] += color[k] / (across * down)
 
     def shade(u, v):
         i = min(int(v * height), height - 1) * width + min(int(u * width), width - 1)
@@ -734,26 +741,25 @@ def spray():
 
 
 TEXTURES = [
-    ("stone", photo("stone", stone, saturation=0.4), 128, 128),
-    ("plaster", photo("plaster", plaster, saturation=0.3, contrast=1.8), 128, 128),
-    ("wood", photo("wood", wood, saturation=0.5), 128, 128),
-    ("planks", photo("planks", planks, saturation=0.5), 128, 128),
-    ("slate", photo("slate", slate, saturation=0.4), 128, 128),
-    ("tile", photo("tile", tile, saturation=0.8), 128, 128),
-    ("cobbles", photo("cobbles", cobbles, saturation=0.4), 128, 128),
-    ("flagstones", photo("flagstones", flagstones, saturation=0.3), 128, 128),
-    ("foliage", photo("foliage", foliage, saturation=0.6), 128, 128),
-    ("dirt", photo("dirt", dirt, saturation=0.7), 128, 128),
-    ("sand", photo("sand", sand, saturation=0.6), 128, 128),
-    ("bark", photo("bark", bark, saturation=0.4), 64, 64),
-    ("iron", photo("iron", iron, saturation=0.4), 64, 64),
-    ("canvas", photo("canvas", canvas, saturation=0.15), 64, 64),
+    ("stone", photo("stone", stone, saturation=0.4), 256, 256),
+    ("plaster", photo("plaster", plaster, saturation=0.3, contrast=1.8), 256, 256),
+    ("wood", photo("wood", wood, saturation=0.5), 256, 256),
+    ("planks", photo("planks", planks, saturation=0.5), 256, 256),
+    ("slate", photo("slate", slate, saturation=0.4), 256, 256),
+    ("tile", photo("tile", tile, saturation=0.8), 256, 256),
+    ("cobbles", photo("cobbles", cobbles, saturation=0.4), 256, 256),
+    ("flagstones", photo("flagstones", flagstones, saturation=0.3), 256, 256),
+    ("foliage", photo("foliage", foliage, saturation=0.6), 256, 256),
+    ("dirt", photo("dirt", dirt, saturation=0.7), 256, 256),
+    ("sand", photo("sand", sand, saturation=0.6), 256, 256),
+    ("bark", photo("bark", bark, saturation=0.4), 128, 128),
+    ("iron", photo("iron", iron, saturation=0.4), 128, 128),
+    ("canvas", photo("canvas", canvas, saturation=0.15), 128, 128),
     ("window", window, 64, 64),
     ("water", water, 128, 128),
     ("rapids", rapids, 128, 128),
     ("clouds", clouds, 256, 128),
     ("glow", glow, 64, 64),
-    ("blob", blob, 32, 32),
     ("fur", fur, 64, 64),
     ("feathers", feathers, 64, 64),
     ("hand", hand, 128, 128),
@@ -763,24 +769,26 @@ TEXTURES = [
     ("fire", fire, 256, 256),
     ("scorch", scorch, 64, 64),
     ("spray", spray(), 64, 64),
-    ("concrete", photo("concrete", concrete, saturation=0.3, contrast=0.55), 128, 128),
-    ("bricks", photo("bricks", bricks, saturation=0.25), 128, 128),
-    ("snow", photo("snow", snow, saturation=0.2), 128, 128),
-    ("asphalt", photo("asphalt", asphalt, saturation=0.3, contrast=1.8), 128, 128),
-    ("paint", photo("paint", paint, saturation=0.2, contrast=0.5), 128, 128),
-    ("rust", photo("rust", rust, saturation=0.8), 64, 64),
-    ("corrugated", photo("corrugated", corrugated, saturation=0.2), 64, 64),
-    ("linoleum", photo("linoleum", linoleum, saturation=0.5), 128, 128),
-    ("parquet", photo("parquet", parquet, saturation=0.5), 128, 128),
-    ("wallpaper", photo("wallpaper", wallpaper, saturation=0.5), 128, 128),
-    ("wallpaper_alt", photo("wallpaper_alt", wallpaper_alt, saturation=0.5), 128, 128),
-    ("carpet", photo("carpet", carpet, saturation=0.5), 128, 128),
-    ("small_tiles", photo("small_tiles", small_tiles, saturation=0.15, contrast=0.45), 128, 128),
-    ("fabric", photo("fabric", fabric, saturation=0.3), 64, 64),
-    ("coal", photo("coal", coal, saturation=0.1, contrast=1.5), 64, 64),
-    ("needles", photo("needles", needles, saturation=0.5), 64, 64),
-    ("birch", photo("birch", birch, saturation=0.2), 64, 64),
-    ("curtain", photo("curtain", curtain, saturation=0.3), 64, 64),
+    ("concrete", photo("concrete", concrete, saturation=0.3, contrast=0.55), 256, 256),
+    ("bricks", photo("bricks", bricks, saturation=0.25), 256, 256),
+    ("snow", photo("snow", snow, saturation=0.2), 256, 256),
+    ("asphalt", photo("asphalt", asphalt, saturation=0.3, contrast=1.8), 256, 256),
+    ("paint", photo("paint", paint, saturation=0.2, contrast=0.5), 256, 256),
+    ("rust", photo("rust", rust, saturation=0.8), 128, 128),
+    ("corrugated", photo("corrugated", corrugated, saturation=0.2), 128, 128),
+    ("linoleum", photo("linoleum", linoleum, saturation=0.5), 256, 256),
+    ("parquet", photo("parquet", parquet, saturation=0.5), 256, 256),
+    ("wallpaper", photo("wallpaper", wallpaper, saturation=0.5), 256, 256),
+    ("wallpaper_alt", photo("wallpaper_alt", wallpaper_alt, saturation=0.5), 256, 256),
+    ("carpet", photo("carpet", carpet, saturation=0.5), 256, 256),
+    ("small_tiles", photo("small_tiles", small_tiles, saturation=0.15, contrast=0.45), 256, 256),
+    ("glazed_tiles", photo("glazed_tiles", glazed_tiles, saturation=0.3, contrast=0.8), 256, 256),
+    ("marble", photo("marble", marble, saturation=0.4, contrast=1.3), 256, 256),
+    ("fabric", photo("fabric", fabric, saturation=0.3), 128, 128),
+    ("coal", photo("coal", coal, saturation=0.1, contrast=1.5), 128, 128),
+    ("needles", photo("needles", needles, saturation=0.5), 128, 128),
+    ("birch", photo("birch", birch, saturation=0.2), 128, 128),
+    ("curtain", photo("curtain", curtain, saturation=0.3), 128, 128),
 ]
 
 

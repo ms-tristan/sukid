@@ -3,8 +3,7 @@
 //! The world and the interface are each drawn in a small image, 448 lines high like the console's
 //! usual output (or as big as the window, in the settings). One pass (screen.wesl) then puts them
 //! on the window, stretched smoothly:
-//! - the world through the colour filter (the picture plus itself tinted, for a warm, washed-out
-//!   haze), the interface over it, untouched by the filter, as consoles drew their HUD last;
+//! - the world, already printed in its zone's inks (see `game::print`), the interface over it;
 //! - both, optionally, through the softness of a composite video signal;
 //! - the world, in game, drained of its colors when the player dies, and flushed red when it's
 //!   hurt (see [`ScreenEffects`]).
@@ -13,7 +12,6 @@
 //! whatever the window's size: it's as big on screen as it was on a TV. As it isn't drawn in the
 //! window, the mouse reaches it through a virtual pointer (see [`drive_interface_pointer`]).
 
-use crate::game::atmosphere::{ATMOSPHERE, Atmosphere, Depth};
 use crate::settings::{Resolution, ScreenFilter, Settings};
 use bevy::camera::{ImageRenderTarget, NormalizedRenderTarget, RenderTarget};
 use bevy::input::ButtonState;
@@ -90,9 +88,6 @@ impl Pictures {
 
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
 struct ScreenMaterial {
-    /// The colour filter: color and strength (alpha).
-    #[uniform(0)]
-    colour_filter: LinearRgba,
     /// The size of the pictures, in pixels.
     #[uniform(0)]
     source_size: Vec2,
@@ -194,7 +189,6 @@ fn spawn_screen(
         Screen,
         UiTargetCamera(window_camera),
         MaterialNode(materials.add(ScreenMaterial {
-            colour_filter: ATMOSPHERE.colour_filter,
             source_size: size.as_vec2(),
             composite: 0,
             show_world: 0,
@@ -219,8 +213,6 @@ fn spawn_screen(
 fn fit_pictures(
     settings: Res<Settings>,
     effects: Res<ScreenEffects>,
-    atmosphere: Res<Atmosphere>,
-    depth: Res<Depth>,
     window: Single<&Window, With<PrimaryWindow>>,
     mut pictures: ResMut<Pictures>,
     mut interface_camera: Single<&mut RenderTarget, With<InterfaceCamera>>,
@@ -242,7 +234,6 @@ fn fit_pictures(
         .any(|target| target.as_image() == Some(&pictures.world));
     let composite = u32::from(video.screen_filter == ScreenFilter::Composite);
     let source_size = size.as_vec2();
-    let colour_filter = atmosphere.seen_from(*depth).colour_filter;
     let changed = materials.get(&screen.0).is_some_and(|material| {
         material.world != pictures.world
             || material.interface != pictures.interface
@@ -252,7 +243,6 @@ fn fit_pictures(
             || material.death != effects.death
             || material.hurt != effects.hurt
             || material.dark != effects.dark
-            || material.colour_filter != colour_filter
     });
     // Only touched when it changes: a modified material is sent to the GPU again.
     if changed && let Some(mut material) = materials.get_mut(&screen.0) {
@@ -264,7 +254,6 @@ fn fit_pictures(
         material.death = effects.death;
         material.hurt = effects.hurt;
         material.dark = effects.dark;
-        material.colour_filter = colour_filter;
     }
 }
 
@@ -386,8 +375,6 @@ mod tests {
             .init_resource::<Assets<ScreenMaterial>>()
             .init_resource::<Settings>()
             .init_resource::<ScreenEffects>()
-            .init_resource::<Atmosphere>()
-            .init_resource::<Depth>()
             .init_resource::<bevy::picking::pointer::PointerMap>()
             .add_systems(Startup, spawn_screen)
             .add_systems(Update, fit_pictures);
