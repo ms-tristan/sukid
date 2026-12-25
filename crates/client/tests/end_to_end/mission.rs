@@ -125,3 +125,55 @@ fn a_player_drags_the_engine_down_the_stairs_to_the_platform() {
         engine.y < -4.0 + PLATFORM_HEIGHT + 0.6
     });
 }
+
+/// Out of the boiler house, there is only the operator's booth, from one door to the other: what is
+/// worth going in for has to go through it.
+#[test]
+fn a_player_hauls_the_samovar_out_of_the_boiler_house() {
+    // By the booth's door, in the hall.
+    let hall = Vec3::new(44.2, 4.8, -43.5);
+    let booth = Vec3::new(44.4, 4.25, -40.9);
+    let street = -36.0;
+    let mut pack = kedrovy();
+    pack.map.props = vec![Placement::new(PropKind::Samovar, hall, 0.0)];
+    let mut harness = Harness::with_pack(pack);
+    let (a, peer) = harness.join();
+    harness.run_until("A to see the samovar", |h| {
+        !h.props(Some(a), PropKind::Samovar).is_empty()
+    });
+    let (samovar, _) = harness.props(None, PropKind::Samovar)[0];
+    harness.teleport(a, peer, booth);
+    for door in [Vec3::new(44.3, 5.0, -41.97), Vec3::new(44.8, 5.2, -37.6)] {
+        let input = harness.aiming_at(a, peer, door);
+        harness.press(a, input, Actions::PICK_UP);
+        harness.run_for(Duration::from_millis(900));
+        let input = harness.aiming_at(a, peer, Vec3::new(44.8, 5.2, -37.6));
+        // Nearer the way out, for the second.
+        harness.send(
+            a,
+            PlayerInput::new(Vec2::Y * 0.4, Actions::NONE).with_aim(input.aim()),
+        );
+        harness.run_for(Duration::from_millis(500));
+        harness.send(a, PlayerInput::default());
+    }
+    harness.run_for(Duration::from_millis(500));
+    harness.teleport(a, peer, booth);
+    let at = harness.server_prop(samovar);
+    let aim = harness.aiming_at(a, peer, at).aim();
+    let hold = |walk: Vec2| PlayerInput::new(walk, Actions::USE).with_aim(aim);
+    harness.send(a, PlayerInput::default().with_aim(aim));
+    harness.run_for(Duration::from_millis(100));
+    harness.send(a, hold(Vec2::ZERO));
+    harness.run_until("A to hold the samovar", |h| h.holder(samovar) == Some(peer));
+    harness.run_until_within(Duration::from_secs(40), "the samovar to come out", |h| {
+        let samovar_at = h.server_prop(samovar);
+        let (_, feet) = h.server_player(peer).unwrap();
+        assert_eq!(h.holder(samovar), Some(peer), "it slipped at {samovar_at}");
+        // To the middle of the way out, then through it, waiting for what is behind.
+        let slow = feet.distance(samovar_at) > 2.4;
+        let walk = Vec2::new(44.85 - feet.x, 1.0) * if slow { 0.1 } else { 0.4 };
+        let towing = Aim::from_direction(Vec3::new(0.0, -1.1, -1.5));
+        h.send(a, PlayerInput::new(walk, Actions::USE).with_aim(towing));
+        samovar_at.z > street
+    });
+}

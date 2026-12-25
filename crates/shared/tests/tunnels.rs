@@ -45,7 +45,12 @@ fn main_line(arena: &Arena) -> Vec<Stretch> {
 #[test]
 fn every_module_is_in_the_map() {
     let map = tunnels();
-    for &kind in ModuleKind::ALL {
+    // But the introduction: a map with one wakes its players there, and `tests/introduction.rs`
+    // walks it.
+    let modules = ModuleKind::ALL
+        .iter()
+        .filter(|kind| **kind != ModuleKind::Introduction);
+    for &kind in modules {
         let placed = map
             .elements
             .iter()

@@ -1,5 +1,5 @@
 //! What creatures sound like: pigeons coo and clatter off, cats meow and hiss, zombies groan,
-//! drag their feet and snarl as they strike. Like props' knocks, they're heard from what the
+//! drag their feet and snarl as they strike, the Listener clicks and shrieks once it hears someone. Like props' knocks, they're heard from what the
 //! client sees them do: the server sends nothing more.
 //!
 //! Calls come now and then, at random: each client hears its own, which is all ambience needs.
@@ -17,8 +17,11 @@ use sukid_shared::npc::{Activity, Npc, NpcKind};
 const PIGEON_CALLS: (f32, f32) = (5.0, 14.0);
 const CAT_CALLS: (f32, f32) = (20.0, 45.0);
 const ZOMBIE_CALLS: (f32, f32) = (4.0, 10.0);
-/// A zombie's feet scrape the ground this often, in meters.
+/// Often: it is heard before it is met.
+const LISTENER_CALLS: (f32, f32) = (1.5, 4.5);
+/// A zombie's feet scrape the ground this often, in meters, and the Listener's claws.
 const ZOMBIE_STRIDE: f32 = 0.9;
+const LISTENER_STRIDE: f32 = 1.6;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
@@ -103,17 +106,23 @@ fn speak(
                 NpcKind::Pigeon => PIGEON_CALLS,
                 NpcKind::Cat => CAT_CALLS,
                 NpcKind::Zombie => ZOMBIE_CALLS,
+                NpcKind::Listener => LISTENER_CALLS,
             };
             voice.next_call = voice.rng.range(min, max);
             if let Some(effect) = call(npc.kind, *activity) {
                 play(effect, 0.7, pitch);
             }
         }
-        if npc.kind == NpcKind::Zombie {
+        let stride = match npc.kind {
+            NpcKind::Zombie => Some((ZOMBIE_STRIDE, 0.5)),
+            NpcKind::Listener => Some((LISTENER_STRIDE, 0.9)),
+            NpcKind::Pigeon | NpcKind::Cat => None,
+        };
+        if let Some((stride, loudness)) = stride {
             voice.walked += (at - voice.last).xz().length().min(1.0);
-            if voice.walked > ZOMBIE_STRIDE {
+            if voice.walked > stride {
                 voice.walked = 0.0;
-                play(SoundEffect::Footstep, 0.5, 0.8 * pitch);
+                play(SoundEffect::Footstep, loudness, 0.8 * pitch);
             }
         }
         voice.last = at;
@@ -125,7 +134,8 @@ fn reaction(kind: NpcKind, activity: Activity) -> Option<SoundEffect> {
     match (kind, activity) {
         (NpcKind::Pigeon, Activity::Fly) => Some(SoundEffect::PigeonWings),
         (NpcKind::Cat, Activity::Run) => Some(SoundEffect::CatHiss),
-        (NpcKind::Zombie, Activity::Strike) => Some(SoundEffect::ZombieStrike),
+        (NpcKind::Zombie | NpcKind::Listener, Activity::Strike) => Some(SoundEffect::ZombieStrike),
+        (NpcKind::Listener, Activity::Run) => Some(SoundEffect::ListenerScream),
         _ => None,
     }
 }
@@ -133,10 +143,13 @@ fn reaction(kind: NpcKind, activity: Activity) -> Option<SoundEffect> {
 /// A creature's call, unless what it's doing keeps it quiet.
 fn call(kind: NpcKind, activity: Activity) -> Option<SoundEffect> {
     match (kind, activity) {
-        (NpcKind::Pigeon, Activity::Fly) | (NpcKind::Cat, Activity::Sleep | Activity::Run) => None,
+        (NpcKind::Pigeon, Activity::Fly)
+        | (NpcKind::Cat, Activity::Sleep | Activity::Run)
+        | (NpcKind::Listener, Activity::Run) => None,
         (NpcKind::Pigeon, _) => Some(SoundEffect::PigeonCoo),
         (NpcKind::Cat, _) => Some(SoundEffect::CatMeow),
         (NpcKind::Zombie, _) => Some(SoundEffect::ZombieGroan),
+        (NpcKind::Listener, _) => Some(SoundEffect::ListenerClick),
     }
 }
 
@@ -146,6 +159,7 @@ fn death_cry(kind: NpcKind) -> (SoundEffect, f32) {
         NpcKind::Pigeon => (SoundEffect::PigeonWings, 1.4),
         NpcKind::Cat => (SoundEffect::CatMeow, 0.75),
         NpcKind::Zombie => (SoundEffect::ZombieGroan, 0.7),
+        NpcKind::Listener => (SoundEffect::ListenerScream, 0.6),
     }
 }
 

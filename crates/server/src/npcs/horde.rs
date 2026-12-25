@@ -88,6 +88,7 @@ fn seen(stood: f32) -> Horde {
     Horde {
         dread: ((stood / DREAD_EVERY) as u8).min(Horde::MAX_DREAD),
         coming: waves(stood + WARNING) > waves(stood),
+        dark: false,
     }
 }
 
@@ -111,7 +112,11 @@ fn stir(
         .and_then(|at| Some((at, arena.exit_near(at, NEAR)?)));
     let wave = clock.tick(exit.map(|(at, _)| at), time.delta_secs());
     for mut shown in &mut shown {
-        shown.set_if_neq(seen(clock.stood));
+        let dark = shown.dark;
+        shown.set_if_neq(Horde {
+            dark,
+            ..seen(clock.stood)
+        });
     }
     if let Some((wave, (_, around))) = wave.zip(exit) {
         let living = horde.iter().filter(|life| life.is_alive()).count();

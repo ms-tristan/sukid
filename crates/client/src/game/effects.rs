@@ -435,18 +435,8 @@ impl Effects<'_, '_> {
     /// A bullet hitting something at `at`, coming along `direction`: a puff of dust and sparks
     /// thrown back.
     pub fn impact(&mut self, at: Vec3, direction: Vec3) {
+        self.dust(at, direction);
         let back = -direction;
-        let lifetime = self.rng().range(0.5, 0.8);
-        let velocity = self.scatter(back, 0.4) * 1.2;
-        self.spawn_sprite(
-            at + back * 0.05,
-            Sprite {
-                velocity,
-                acceleration: Vec3::Y * 0.3,
-                drag: 2.5,
-                ..Sprite::new(Look::Dust, (0.1, 0.55), lifetime)
-            },
-        );
         for _ in 0..4 {
             let velocity = self.scatter(back, 0.8) * self.rng().range(3.0, 7.0);
             let lifetime = self.rng().range(0.1, 0.22);
@@ -459,6 +449,22 @@ impl Effects<'_, '_> {
                 },
             );
         }
+    }
+
+    /// A puff of dust off what is struck at `at` along `direction`.
+    pub fn dust(&mut self, at: Vec3, direction: Vec3) {
+        let back = -direction;
+        let lifetime = self.rng().range(0.5, 0.8);
+        let velocity = self.scatter(back, 0.4) * 1.2;
+        self.spawn_sprite(
+            at + back * 0.05,
+            Sprite {
+                velocity,
+                acceleration: Vec3::Y * 0.3,
+                drag: 2.5,
+                ..Sprite::new(Look::Dust, (0.1, 0.55), lifetime)
+            },
+        );
     }
 
     /// A puff of `paint` out of the nozzle of a can at `at`, spraying along `direction`: it
@@ -541,6 +547,21 @@ impl Effects<'_, '_> {
         }
     }
 
+    /// A spark carried up out of a fire burning at `at`, swaying as it cools.
+    pub fn ember(&mut self, at: Vec3) {
+        let velocity = self.scatter(Vec3::Y, 0.35) * self.rng().range(0.5, 1.1);
+        let lifetime = self.rng().range(0.7, 1.4);
+        self.spawn_sprite(
+            at,
+            Sprite {
+                velocity,
+                acceleration: Vec3::Y * 0.4,
+                drag: 0.5,
+                ..Sprite::new(Look::Spark, (0.035, 0.015), lifetime)
+            },
+        );
+    }
+
     /// A pane breaking: shards falling from all over it, glinting. `half` is half its size along
     /// its sides, turned by `yaw`.
     pub fn shatter(&mut self, center: Vec3, half: Vec3, yaw: f32) {
@@ -588,6 +609,28 @@ impl Effects<'_, '_> {
                 spin,
                 spin_speed: 0.3,
                 ..Sprite::new(Look::Mist, (size, size * 2.2), lifetime)
+            },
+        );
+    }
+
+    /// A puff of steam from what boils.
+    pub fn steam(&mut self, at: Vec3) {
+        let rng = self.rng();
+        let (lifetime, size, spin) = (
+            rng.range(1.2, 2.0),
+            rng.range(0.12, 0.2),
+            rng.range(0.0, TAU),
+        );
+        let velocity = self.scatter(Vec3::Y, 0.3) * 0.45;
+        self.spawn_sprite(
+            at,
+            Sprite {
+                velocity,
+                acceleration: Vec3::Y * 0.2,
+                drag: 0.6,
+                spin,
+                spin_speed: 0.4,
+                ..Sprite::new(Look::Mist, (size, size * 3.0), lifetime)
             },
         );
     }

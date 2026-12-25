@@ -227,6 +227,9 @@ fn hear_doors(
             SoundEffect::DoorRattle
         } else if !is_closed && heavy {
             SoundEffect::DoorHeavy
+        } else if !is_closed && doorway.locked {
+            // Nobody opens it but by breaking it down.
+            SoundEffect::WallBreak
         } else if !is_closed {
             SoundEffect::DoorOpen
         } else {

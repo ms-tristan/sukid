@@ -24,6 +24,7 @@ mod downed;
 
 use crate::explosions::{self, Detonate, Wear, in_the_open};
 use crate::glass::{CarBreaks, SHATTERING};
+use crate::introduction::{Introduced, Introduction};
 use crate::items::{hit_impulse, scatter_items};
 use crate::paint::{Painted, Sprayed};
 use crate::players::{Motion, PlayerActionSystems, spawn_point};
@@ -35,6 +36,7 @@ use avian3d::prelude::{
 };
 use bevy::ecs::query::QueryData;
 use bevy::prelude::*;
+use core::mem;
 use lightyear::prelude::input::native::ActionState;
 use lightyear::prelude::server::ClientOf;
 use lightyear::prelude::{
@@ -46,14 +48,14 @@ use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::explosions::{BLAST_IMPULSE, EventChannel, blast_damage, blast_falloff};
 use sukid_shared::glass::{BEHIND_SURFACE, BrokenPanes};
 use sukid_shared::hits::{HitConfirmed, Outcome};
-use sukid_shared::inventory::Inventory;
+use sukid_shared::inventory::{HotbarSlot, Inventory};
 use sukid_shared::items::{ItemKind, LastUse, UseKind, UseStyle};
 use sukid_shared::life::{
     BLEED_OUT, Death, DeathCause, Down, Life, fall_damage, impact_damage, smash_damage,
 };
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::obstacles::{self, BodyContact, Obstacle};
-use sukid_shared::player::{self, GRAVITY, STRENGTH};
+use sukid_shared::player::{self, DAZED_TICKS, GRAVITY, STRENGTH};
 use sukid_shared::props::{Grabbed, PropCaster, PropKind, collider_radius};
 use sukid_shared::protocol::{
     Actions, FramePosition, Heading, Health, HorizontalVelocity, JumpTiming, Momentum, Orientation,
@@ -74,7 +76,8 @@ const IMPACT_COOLDOWN: u32 = 32;
 pub(crate) fn plugin(app: &mut App) {
     app.add_message::<Strike>()
         .add_message::<Blast>()
-        .add_message::<Heal>();
+        .add_message::<Heal>()
+        .add_message::<Slay>();
     app.add_systems(
         FixedUpdate,
         (
@@ -91,6 +94,7 @@ pub(crate) fn plugin(app: &mut App) {
             run_over,
             hurt_by_props,
             drown,
+            slay,
             kill,
             downed::tend,
             downed::raise_or_lose,
@@ -127,6 +131,10 @@ pub(crate) struct Heal {
     pub amount: f32,
 }
 
+/// The death of a player, as the console orders it (see [`crate::console`]).
+#[derive(Message, Clone, Copy, Debug)]
+pub(crate) struct Slay(pub Entity);
+
 /// The server-side state of a player's or a creature's wounds.
 #[derive(Component, Default, Debug)]
 pub(crate) struct Vitals {
@@ -136,6 +144,25 @@ pub(crate) struct Vitals {
     impacts: Vec<(Entity, Tick)>,
     /// What hurt the player last: if it dies, that's what killed it.
     last_hit: Option<Hit>,
+    /// For how many ticks creatures still leave the player be, as it wakes.
+    dazed: u32,
+}
+
+impl Vitals {
+    pub fn is_dazed(&self) -> bool {
+        self.dazed > 0
+    }
+}
+
+/// Counts how long players who wake are left alone: until the world is out of the black for them.
+pub(crate) fn daze(mut players: Query<(&Traversal, &mut Vitals)>) {
+    for (traversal, mut vitals) in &mut players {
+        vitals.dazed = match traversal {
+            Traversal::Asleep => DAZED_TICKS,
+            Traversal::Waking(ticks) => DAZED_TICKS - u32::from(*ticks),
+            _ => vitals.dazed.saturating_sub(1),
+        };
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -194,12 +221,17 @@ impl Hitbox {
     }
 
     /// How much a shot doing `damage` in the body hurts this body, with `health` left, where it
-    /// lands. A shot in the head hurts a player more, and puts a creature down at once.
+    /// lands. A shot in the head hurts a player more, and puts a creature down at once, but the
+    /// toughest.
     fn shot_damage(self, damage: f32, health: f32, headshot: bool) -> f32 {
+        let toughness = match self {
+            Self::Player(_) => 1.0,
+            Self::Npc(kind) => kind.definition().toughness,
+        };
         match (headshot, self) {
-            (false, _) => damage,
-            (true, Self::Player(_)) => damage * HEADSHOT_DAMAGE,
-            (true, Self::Npc(_)) => health,
+            (false, _) => damage / toughness,
+            (true, Self::Npc(_)) if toughness <= 1.0 => health,
+            (true, _) => damage * HEADSHOT_DAMAGE / toughness,
         }
     }
 
@@ -304,6 +336,9 @@ fn hit_with_items(
             continue;
         }
         let usage = item_use.usage();
+        if usage.style == UseStyle::Scream {
+            continue; // Only heard: see `npcs::noise`.
+        }
         let eye = player::eye_position(feet.0, *stance);
         let direction = item_use.aim.direction();
         // Where the shooter saw the others: never further back than allowed.
@@ -420,8 +455,8 @@ fn hit_with_items(
             (_, Some(hit)) if usage.style == UseStyle::Shot && hit.kind.explodes() => {
                 detonations.write(Detonate(hit.entity));
             }
-            (_, Some(hit)) if hit.kind.vehicle().is_some() => {
-                // Worn down by every shot and blow, it goes off past what it takes.
+            (_, Some(hit)) if hit.kind.toughness().is_some() => {
+                // Worn down by every shot and blow, it goes off, or opens, past what it takes.
                 if wear.wear(hit.entity, hit.kind, usage.damage) {
                     detonations.write(Detonate(hit.entity));
                 }
@@ -457,7 +492,11 @@ fn hit_by_creatures(
         else {
             continue;
         };
-        if !attacker_life.is_alive() || !life.is_alive() || from.distance(feet.0) > strike.reach {
+        if !attacker_life.is_alive()
+            || !life.is_alive()
+            || vitals.is_dazed()
+            || from.distance(feet.0) > strike.reach
+        {
             continue;
         }
         health.damage(strike.damage);
@@ -525,6 +564,29 @@ fn heal(mut heals: MessageReader<Heal>, mut bodies: Query<(&Life, &mut Health)>)
             && life.is_alive()
         {
             health.heal(heal.amount);
+        }
+    }
+}
+
+/// Who the console kills has no health left, or no time, if it was down already.
+fn slay(
+    timeline: Res<LocalTimeline>,
+    mut slain: MessageReader<Slay>,
+    mut players: Query<(&mut Life, &mut Health, &mut Vitals)>,
+) {
+    for &Slay(player) in slain.read() {
+        let Ok((mut life, mut health, mut vitals)) = players.get_mut(player) else {
+            continue;
+        };
+        if let Some(&down) = life.down() {
+            *life = Life::Downed(Down {
+                until: timeline.tick(),
+                revival: None,
+                ..down
+            });
+        } else if life.is_alive() {
+            health.damage(player::MAX_HEALTH);
+            vitals.last_hit = None;
         }
     }
 }
@@ -764,12 +826,11 @@ fn kill(
             info!("{peer} went down: {:?}", hit.cause);
             continue;
         }
-        if let Some(mut inventory) = inventory
-            && inventory.items().next().is_some()
-        {
-            scatter_items(&mut commands, &arena, &inventory, feet.0);
-            *inventory = Inventory::default();
+        let mut left = inventory.map_or_else(default, |mut inventory| mem::take(&mut *inventory));
+        if let Some(drop) = npc.and_then(|npc| npc.kind.definition().drops) {
+            left.insert(drop, HotbarSlot::default());
         }
+        scatter_items(&mut commands, &arena, &left, feet.0);
         *life = Life::Dead(Death {
             cause: hit.cause,
             tick: timeline.tick(),
@@ -782,21 +843,23 @@ fn kill(
     }
 }
 
-/// The dead come back, as new, in their own train if it still stands, or else at a spawn point,
+/// The dead come back, as new, in their own train if it still stands, or else at a spawn point (at
+/// a camp of the introduction, for who has no train yet),
 /// once they've waited and pressed Jump: they take their time to see what killed them. On the
 /// button's release, or the press would also jump where they come back (holding it jumps, see
 /// `JumpTiming`).
 fn respawn(
     timeline: Res<LocalTimeline>,
     arena: Res<Arena>,
+    introduction: Res<Introduction>,
     cars: Query<(&Car, &CarPlace)>,
     mut players: Query<(
-        (&PlayerId, Option<&OwnTrain>),
+        (&PlayerId, Option<&OwnTrain>, Has<Introduced>),
         &ActionState<PlayerInput>,
         Standing,
     )>,
 ) {
-    for ((id, own), input, mut player) in &mut players {
+    for ((id, own, introduced), input, mut player) in &mut players {
         let jump = &mut player.jump;
         let Some(death) = player.life.death().copied() else {
             continue;
@@ -822,8 +885,10 @@ fn respawn(
             }
             None => {
                 // Not always the same spawn point; out of the car it died in, if any.
-                let spawn =
-                    spawn_point(&arena, id.0.to_bits().wrapping_add(u64::from(death.corpse)));
+                let camp = introduced.then(|| introduction.camp(&arena)).flatten();
+                let spawn = camp.unwrap_or_else(|| {
+                    spawn_point(&arena, id.0.to_bits().wrapping_add(u64::from(death.corpse)))
+                });
                 (spawn, FramePosition::world(spawn))
             }
         };

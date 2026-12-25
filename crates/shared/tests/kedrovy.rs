@@ -2,11 +2,11 @@
 //! door swings through one, and the ways that matter can be walked with the movement rules: up the
 //! stairwell of the block, and down into the shelter from garage 3's pit.
 
-use bevy::math::{Mat3, Vec2, Vec3, Vec3Swizzles};
+use bevy::math::{Mat3, Quat, Vec2, Vec3, Vec3Swizzles};
 use std::path::Path;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::{self, ModuleKind};
-use sukid_shared::city::{Element, FIXTURE_SCALE, turn_by};
+use sukid_shared::city::{Element, FIXTURE_SCALE, PartShape, turn_by};
 use sukid_shared::doors::{self, DoorStyle, Doorway};
 use sukid_shared::map::Map;
 use sukid_shared::pack::MapPack;
@@ -125,15 +125,77 @@ fn props_rest_on_something_and_in_nothing() {
     }
 }
 
-/// Points along the leaf of a door open by `swing`, at mid height, from near its hinge to its
-/// free edge.
+/// Points along the leaf of a door open by `swing`, at mid height and as low as a table, from near
+/// its hinge to its free edge.
 fn leaf_points(doorway: &Doorway, swing: f32) -> impl Iterator<Item = Vec3> + '_ {
     let size = doorway.style.size();
-    (1..=5).map(move |k| {
-        let along = 0.15 + (size.x - 0.2) * k as f32 / 5.0;
-        let (middle, rotation) = doorway.leaf(swing);
-        middle + rotation * Vec3::new(along - size.x / 2.0, 0.0, 0.0)
-    })
+    (1..=5)
+        .flat_map(move |k| [(k, 0.0), (k, 0.4 - size.y / 2.0)])
+        .map(move |(k, up)| {
+            let along = 0.15 + (size.x - 0.2) * k as f32 / 5.0;
+            let (middle, rotation) = doorway.leaf(swing);
+            middle + rotation * Vec3::new(along - size.x / 2.0, up, 0.0)
+        })
+}
+
+/// A closed door shows nothing of what is behind it: something is drawn within two centimeters of
+/// its leaf, all around it (the other leaf, for a gate's).
+#[test]
+fn no_door_leaves_a_gap_to_see_through() {
+    const GAP: f32 = 0.02;
+    let map = kedrovy();
+    // What is drawn, as a box: its place, its yaw and its size.
+    let mut drawn = Vec::new();
+    for element in &map.elements {
+        let Element::Part(part) = element else {
+            continue;
+        };
+        match part.shape {
+            PartShape::Box { size, tilt, .. } if tilt == Vec2::ZERO => {
+                drawn.push((part.at, part.yaw, size));
+            }
+            PartShape::Door { style, .. } => {
+                let size = style.size();
+                let middle = Vec3::new(size.x, size.y, 0.0) / 2.0;
+                let middle = part.at + Quat::from_rotation_y(part.yaw) * middle;
+                drawn.push((middle, part.yaw, size));
+            }
+            _ => {}
+        }
+    }
+    let arena = Arena::new(&map);
+    let mut gaps = Vec::new();
+    // The town's: its station's rooms are built around their doors (see `tunnel::dressing`).
+    let doors = (arena.doors().iter()).filter(|doorway| doorway.hinge.y > 0.0);
+    assert_eq!(doors.clone().count(), 47);
+    for doorway in doors {
+        let (middle, rotation) = doorway.leaf(0.0);
+        let half = doorway.style.size() / 2.0;
+        // Just past each edge, at several places along it, and anywhere in the wall's thickness.
+        let along = (0..12).map(|k| -0.95 + 1.9 * k as f32 / 11.0);
+        let around = along.flat_map(|u| {
+            [
+                Vec3::new(-half.x - GAP, u * half.y, 0.0),
+                Vec3::new(half.x + GAP, u * half.y, 0.0),
+                Vec3::new(u * half.x, half.y + GAP, 0.0),
+                Vec3::new(u * half.x, -half.y - GAP, 0.0),
+            ]
+        });
+        for point in around {
+            let hidden = drawn.iter().any(|&(at, yaw, size)| {
+                (0..=6).any(|k| {
+                    let depth = Vec3::Z * (k as f32 - 3.0) * 0.05;
+                    let point = middle + rotation * (point + depth);
+                    let inside = Quat::from_rotation_y(-yaw) * (point - at);
+                    inside.abs().cmple(size / 2.0 + 1e-3).all()
+                })
+            });
+            if !hidden {
+                gaps.push((doorway.style, middle, point));
+            }
+        }
+    }
+    assert!(gaps.is_empty(), "{} gaps: {gaps:#?}", gaps.len());
 }
 
 #[test]

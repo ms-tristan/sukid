@@ -1,5 +1,6 @@
 //! How zombies move: the character's clips, slowed to a shamble, with the arms reaching forward,
-//! the head lolling, and a lunge when they strike.
+//! the head lolling, and a lunge when they strike. The Listener walks and runs with the same clips,
+//! its arms hanging but to strike, an ear always turned up.
 
 use super::super::held_items::{Arm, ArmPoseSystems};
 use super::super::players::{ArmBones, CharacterAssets, Clip, GestureBones, Rig};
@@ -25,9 +26,13 @@ const SPEED_SMOOTHING: f32 = 8.0;
 const STRIKE_TIME: f32 = 0.9;
 const STRIKE_RAISED: f32 = 0.35;
 const STRIKE_DOWN: f32 = 0.5;
-/// How far the head lolls to the side, and the back bends forward, in radians.
+/// How far the head lolls to the side, the back bends forward and the neck up again, in radians;
+/// and the back and the neck of the Listener when it doesn't run, whose clip leans enough.
 const LOLL: f32 = 0.3;
 const STOOP: f32 = 0.2;
+const NECK: f32 = 0.15;
+const LISTENER_STOOP: f32 = 0.5;
+const LISTENER_NECK: f32 = 0.35;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(Update, play_clips.run_if(in_state(AppState::InGame)));
@@ -48,6 +53,9 @@ struct Shamble {
     /// How long the strike shown has lasted, in seconds.
     strike: Option<f32>,
     striking: bool,
+    /// Whether its arms reach forward (a zombie's do, always) or hang until it strikes.
+    reaches: bool,
+    running: bool,
 }
 
 /// Walks, or stands, with the character's clips.
@@ -73,11 +81,16 @@ fn play_clips(
         return;
     }
     for (entity, npc, activity, transform, &Rig(rig), shamble) in &mut zombies {
-        if npc.kind != NpcKind::Zombie {
-            continue;
-        }
+        let zombie = match npc.kind {
+            NpcKind::Zombie => true,
+            NpcKind::Listener => false,
+            NpcKind::Pigeon | NpcKind::Cat => continue,
+        };
         let Some(mut shamble) = shamble else {
-            commands.entity(entity).insert(Shamble::default());
+            commands.entity(entity).insert(Shamble {
+                reaches: zombie,
+                ..default()
+            });
             continue;
         };
         let position = transform.translation;
@@ -99,10 +112,13 @@ fn play_clips(
             }
         }
 
-        let clip = if shamble.speed > STANDING {
-            Clip::Walk
-        } else {
+        shamble.running = *activity == Activity::Run;
+        let clip = if shamble.speed <= STANDING {
             Clip::Idle
+        } else if *activity == Activity::Run {
+            Clip::Run
+        } else {
+            Clip::Walk
         };
         let Some(node) = character.node(clip) else {
             continue;
@@ -135,13 +151,21 @@ fn reach_out(
         let mut arm = Arm {
             transforms: &mut transforms,
         };
+        let (stoop, neck) = if shamble.reaches || shamble.running {
+            (STOOP, NECK)
+        } else {
+            (LISTENER_STOOP, LISTENER_NECK)
+        };
         if let Some(parent) = arm.compose(&bones.spine.parents) {
-            let stoop = Quat::from_rotation_x(-STOOP);
+            let stoop = Quat::from_rotation_x(-stoop);
             arm.turn(&parent, bones.spine.bone, |current| stoop * current, 1.0);
         }
         if let Some(parent) = arm.compose(&bones.neck.parents) {
-            let loll = Quat::from_rotation_z(LOLL) * Quat::from_rotation_x(0.15);
+            let loll = Quat::from_rotation_z(LOLL) * Quat::from_rotation_x(neck);
             arm.turn(&parent, bones.neck.bone, |current| loll * current, 1.0);
+        }
+        if !shamble.reaches && shamble.strike.is_none() {
+            continue;
         }
         for (bones, side) in [(right_arm, 1.0), (&bones.left_arm, -1.0)] {
             let (upper, forearm) = arm_directions(side, shamble.strike);

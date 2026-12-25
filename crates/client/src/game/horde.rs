@@ -17,7 +17,12 @@ const THROUGH_THE_STREETS: f32 = 0.3;
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        (falter, groan.run_if(resource_exists::<Arena>)).run_if(in_state(AppState::InGame)),
+        (
+            falter,
+            hear_the_power,
+            groan.run_if(resource_exists::<Arena>),
+        )
+            .run_if(in_state(AppState::InGame)),
     );
     app.add_systems(OnExit(AppState::InGame), |mut power: ResMut<LampPower>| {
         *power = LampPower::default();
@@ -27,6 +32,9 @@ pub(super) fn plugin(app: &mut App) {
 /// How much power the city's lamps get at `time` seconds: in some windows of two seconds, it comes
 /// and goes; in all of them as a wave comes.
 fn power(horde: Horde, time: f32) -> f32 {
+    if horde.dark {
+        return 0.0;
+    }
     let window = (time * 0.5) as u32;
     // The whole picture flashes with them: under three times a second, for photosensitive players.
     let step = (time * 5.0) as u32;
@@ -42,6 +50,16 @@ fn power(horde: Horde, time: f32) -> f32 {
 fn falter(time: Res<Time>, horde: Query<&Horde>, mut lamps: ResMut<LampPower>) {
     let horde = horde.iter().next().copied().unwrap_or_default();
     lamps.set_if_neq(LampPower(power(horde, time.elapsed_secs_wrapped())));
+}
+
+/// The power being cut, heard everywhere at once.
+fn hear_the_power(horde: Query<Ref<Horde>>, mut was: Local<bool>, mut commands: Commands) {
+    for horde in &horde {
+        if horde.dark && !*was && !horde.is_added() {
+            commands.trigger(PlaySound::new(SoundEffect::PowerDown));
+        }
+        *was = horde.dark;
+    }
 }
 
 /// Its groans, each time it stirs more, louder and louder: from the way out of the nearest
@@ -88,7 +106,11 @@ mod tests {
     #[test]
     fn lamps_falter_more_and_more_until_the_wave() {
         let dark = |dread, coming| {
-            let horde = Horde { dread, coming };
+            let horde = Horde {
+                dread,
+                coming,
+                dark: false,
+            };
             (0..6000)
                 .filter(|i| power(horde, *i as f32 / 60.0) < 1.0)
                 .count()

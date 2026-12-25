@@ -28,28 +28,37 @@ const LIFT: f32 = 0.35;
 const WRECK_JUMP: f32 = 3.5;
 
 pub(crate) fn plugin(app: &mut App) {
-    app.add_message::<Detonate>();
+    app.add_message::<Detonate>().add_message::<Burst>();
     app.init_resource::<Fuses>();
     app.init_resource::<Wear>();
 }
+
+/// A strongbox that gave, and where it was: what is in it is there now (see [`crate::surprises`]).
+#[derive(Message, Clone, Copy, Debug)]
+pub(crate) struct Burst(pub Vec3);
 
 /// Sets a barrel off, on this tick.
 #[derive(Message, Clone, Copy, Debug)]
 pub(crate) struct Detonate(pub Entity);
 
-/// How worn down each vehicle is by shots and blasts, in the damage they would do to a player.
+/// How worn down each vehicle or strongbox is by shots and blasts, in the damage they would do to a player.
 #[derive(Resource, Default, Debug)]
 pub(crate) struct Wear(HashMap<Entity, f32>);
 
 impl Wear {
+    /// How worn down it is.
+    pub(crate) fn of(&self, vehicle: Entity) -> f32 {
+        self.0.get(&vehicle).copied().unwrap_or(0.0)
+    }
+
     /// Wears `vehicle` down by `damage`: whether it is now past what it takes.
     pub(crate) fn wear(&mut self, vehicle: Entity, kind: PropKind, damage: f32) -> bool {
-        let Some(vehicle_kind) = kind.vehicle() else {
+        let Some(toughness) = kind.toughness() else {
             return false;
         };
         let worn = self.0.entry(vehicle).or_default();
         *worn += damage.max(0.0);
-        *worn >= vehicle_kind.toughness()
+        *worn >= toughness
     }
 }
 
@@ -75,6 +84,7 @@ pub(crate) fn detonate(
     mut wear: ResMut<Wear>,
     mut senders: Query<&mut MessageSender<Explosion>, (With<ClientOf>, With<Connected>)>,
     mut blasts: MessageWriter<Blast>,
+    mut burst: MessageWriter<Burst>,
     mut commands: Commands,
 ) {
     let now = timeline.tick();
@@ -91,6 +101,13 @@ pub(crate) fn detonate(
         let Ok((_, kind, position, _, _, wrecked)) = props.get(barrel) else {
             continue; // Gone already: set off twice on the same tick, for one.
         };
+        if *kind == PropKind::Strongbox && gone.insert(barrel) {
+            // Its door gives, and nothing blows.
+            commands.entity(barrel).despawn();
+            wear.0.remove(&barrel);
+            burst.write(Burst(position.0));
+            continue;
+        }
         let vehicle = kind.vehicle().is_some() && !wrecked;
         if !(kind.explodes() || vehicle) || !gone.insert(barrel) {
             continue;

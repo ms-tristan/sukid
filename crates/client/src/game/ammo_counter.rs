@@ -16,7 +16,7 @@ use bevy::picking::Pickable;
 use bevy::prelude::*;
 use lightyear::prelude::LocalTimeline;
 use sukid_shared::inventory::{Inventory, SelectedSlot};
-use sukid_shared::items::{LastUse, UseKind};
+use sukid_shared::items::{ItemKind, LastUse, UseKind};
 
 /// How big the figures are, in lines of the picture.
 const LOADED_SIZE: f32 = 30.0;
@@ -157,12 +157,14 @@ fn spawn(mut commands: Commands) {
     ));
 }
 
-/// What the counter shows of a gun.
+/// What the counter shows of a gun, or of a throat's breath.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Reading {
     loaded: u16,
-    capacity: u8,
+    capacity: u16,
     carried: u16,
+    /// Whether it fills up by itself: a breath, not rounds.
+    breath: bool,
     /// How far a reload went, if one is going on.
     reloading: Option<f32>,
 }
@@ -170,6 +172,9 @@ struct Reading {
 impl Reading {
     /// What the player should be told.
     fn warning(&self, reload_key: &str) -> Option<String> {
+        if self.breath {
+            return (self.loaded < self.capacity).then(|| "CATCHING BREATH".to_owned());
+        }
         match (self.reloading, self.loaded, self.carried) {
             (Some(_), ..) => Some("RELOADING".to_owned()),
             (None, 0, 0) => Some("NO AMMO".to_owned()),
@@ -211,6 +216,17 @@ fn update(
         .ok()
         .and_then(|(inventory, selected, last_use)| {
             let gun = inventory.carried(selected.0)?;
+            let capacity = gun.item.capacity();
+            if gun.item == ItemKind::Throat {
+                let reading = Reading {
+                    loaded: gun.loaded,
+                    capacity,
+                    carried: capacity,
+                    breath: true,
+                    reloading: None,
+                };
+                return Some((*selected, reading));
+            }
             let magazine = gun.item.magazine()?;
             let reloading = last_use
                 .0
@@ -224,8 +240,9 @@ fn update(
                 *selected,
                 Reading {
                     loaded: gun.loaded,
-                    capacity: magazine.capacity,
+                    capacity,
                     carried: inventory.ammunition().rounds(magazine.ammo),
+                    breath: false,
                     reloading,
                 },
             ))
@@ -330,6 +347,7 @@ mod tests {
             loaded,
             capacity: 12,
             carried,
+            breath: false,
             reloading,
         }
     }
@@ -344,6 +362,16 @@ mod tests {
         assert_eq!(reading(0, 0, None).warning("R").as_deref(), Some("NO AMMO"));
         let reloading = reading(0, 20, Some(0.3)).warning("R");
         assert_eq!(reloading.as_deref(), Some("RELOADING"));
+        let breath = |loaded| Reading {
+            breath: true,
+            ..reading(loaded, 12, None)
+        };
+        assert!(
+            breath(3)
+                .warning("R")
+                .is_some_and(|told| !told.contains('['))
+        );
+        assert_eq!(breath(12).warning("R"), None);
     }
 
     #[test]

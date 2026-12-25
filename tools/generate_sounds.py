@@ -99,6 +99,17 @@ def resampled(samples, speed):
     return out
 
 
+def winding_down(samples, seconds):
+    """Played slower and slower, down to a quarter of its speed: a machine whose power is cut."""
+    out, x = [], 0.0
+    count = int(seconds * SAMPLE_RATE)
+    for i in range(count):
+        j = int(x)
+        out.append(samples[j] + (samples[j + 1] - samples[j]) * (x - j))
+        x += 1.0 - 0.75 * i / count
+    return out
+
+
 def highpass(samples, smoothing):
     """Takes the low end out (the opposite of `lowpass`): `smoothing` close to 1 keeps more."""
     return [a - b for a, b in zip(samples, lowpass(samples, smoothing))]
@@ -256,7 +267,10 @@ def main():
     write("item_pick_up.wav", faded(recorded("keys"), 0.0, 0.15), peak=0.4)
     write("item_throw.wav", reverb(faded(recorded("throw"), 0.0, 0.08), 0.15), peak=0.4)
     write("item_select.wav", faded(recorded("unholster"), 0.0, 0.15), peak=0.25)
-    write("item_swing.wav", reverb(faded(recorded("stick_swing"), 0.0, 0.1), 0.15), peak=0.5)
+    # A blow: the air it cuts at once (the recording waits a tenth of a second), and a wall it meets,
+    # the first knock of a brick's fall.
+    write("item_swing.wav", reverb(faded(recorded("stick_swing")[int(0.085 * SAMPLE_RATE) :], 0.01, 0.1), 0.15), peak=0.75)
+    write("hit_wall.wav", reverb(faded(recorded("brick")[: int(0.17 * SAMPLE_RATE)], 0.0, 0.08), 0.12), peak=0.6)
     # A can of paint: a short hiss at each splat, and its ball rattling when it's taken in hand.
     write("spray.wav", reverb(faded(recorded("spray"), 0.01, 0.08), 0.08), peak=0.35)
     write("spray_rattle.wav", reverb(faded(recorded("spray_rattle"), 0.0, 0.08), 0.06), peak=0.35)
@@ -354,6 +368,57 @@ def main():
     write_one("prop_scrape.wav", seamless(scrape, len(scrape), fade_seconds=0.4), peak=0.6)
     rain = recorded("rain")
     write("rain.wav", seamless(rain, len(rain)), peak=0.5)
+    # A car's alarm: its horn, a little tired, honking five times a loop, which starts and ends
+    # between two honks.
+    honk, period = faded(resampled(recorded("car_horn"), 0.92), 0.01, 0.1), 0.7
+    honks = mix(*[honk] * 5, [0.0], offsets=[0.02 + k * period for k in range(5)] + [5 * period])
+    write("car_alarm.wav", honks[: int(5 * period * SAMPLE_RATE)], peak=0.55)
+    # The power failing: a breaker's thunk, then a transformer's hum dying away.
+    thunk = resampled(recorded("metal_slam")[int(0.28 * SAMPLE_RATE): int(1.4 * SAMPLE_RATE)], 0.7)
+    hum = normalize(winding_down(recorded("transformer"), 2.2), 0.7)
+    write("power_down.wav", reverb(mix(faded(thunk, 0.0, 0.5), faded(hum, 0.02, 1.4)), 0.2), peak=0.55)
+    # A distress call through a radio's static, three a loop: it wraps between two of them.
+    call = recorded("morse_sos")
+    write_one("radio_call.wav", seamless(call, len(call)), peak=0.4)
+    # A samovar simmering: a coffee percolator, without the rumble of its room.
+    simmer = highpass(recorded("percolator"), 0.95)
+    write_one("samovar.wav", seamless(simmer, len(simmer)), peak=0.35)
+    # The listener, blind, hunting by ear: dry clicks quickening over a croak in its throat, and the
+    # shriek when it has heard someone.
+    clicks = faded(resampled(recorded("wooden_clicks"), 0.7), 0.0, 0.1)
+    croak = lowpass(resampled(recorded("crow_caw"), 0.5), 0.5)
+    write("listener_click.wav", reverb(mix(clicks, scaled(faded(croak, 0.02, 0.3), 1.2), offsets=[0.0, 0.05]), 0.12, seconds=0.35), peak=0.55)
+    shriek = mix(
+        faded(recorded("harpy_cry")[: int(1.5 * SAMPLE_RATE)], 0.0, 0.4),
+        scaled(faded(resampled(recorded("blue_jay"), 0.45), 0.01, 0.3), 0.5),
+    )
+    write("listener_scream.wav", reverb(shriek, 0.2, seconds=0.5), peak=0.6)
+    # A big lever thrown over: a lorry's latch slammed home, slowed down.
+    write("lever.wav", reverb(faded(resampled(recorded("truck_latch"), 0.9), 0.0, 0.15), 0.15, seconds=0.25), peak=0.5)
+    # Heavy chains running through a hoist, over the clicking of its ratchet: a loop, as long as five
+    # turns of it.
+    chains = resampled(recorded("chains"), 0.8)
+    ratchet = normalize(faded(resampled(highpass(recorded("winch_ratchet"), 0.9), 0.6), 0.0, 0.1), 0.6)
+    ratchets = mix(*[ratchet] * 6, offsets=[k * 0.77 for k in range(6)])
+    write("hoist.wav", seamless(mix(chains, ratchets), len(chains), fade_seconds=0.4), peak=0.5)
+    # A brick wall smashed through: the blow, its bricks tumbling, then the rubble settling.
+    brick, stones = recorded("brick"), recorded("stones")
+    blow = lowpass(resampled(recorded("explosion"), 0.6), 0.85)
+    fall = [(0.6, 0.0, 1.0), (0.8, 0.07, 1.0), (0.7, 0.16, 0.9), (1.0, 0.3, 0.8), (0.75, 0.47, 0.8), (1.1, 0.68, 0.7), (0.9, 0.95, 0.6), (1.2, 1.3, 0.4)]
+    write(
+        "wall_break.wav",
+        reverb(
+            mix(
+                scaled(blow, 0.8),
+                *[scaled(resampled(brick, speed), gain) for speed, _, gain in fall],
+                scaled(resampled(stones, 0.6), 2.2),
+                scaled(resampled(stones, 0.75), 2.0),
+                offsets=[0.0] + [start for _, start, _ in fall] + [0.05, 0.6],
+            ),
+            0.2,
+        ),
+        peak=0.7,
+    )
 
 
 def seamless(out, count, fade_seconds=0.5):

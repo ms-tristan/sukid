@@ -10,6 +10,8 @@ mod harness;
 mod assets;
 #[path = "end_to_end/combat.rs"]
 mod combat;
+#[path = "end_to_end/console.rs"]
+mod console;
 #[path = "end_to_end/creatures.rs"]
 mod creatures;
 #[path = "end_to_end/doors.rs"]
@@ -18,6 +20,8 @@ mod doors;
 mod downed;
 #[path = "end_to_end/horde.rs"]
 mod horde;
+#[path = "end_to_end/introduction.rs"]
+mod introduction;
 #[path = "end_to_end/items.rs"]
 mod items;
 #[path = "end_to_end/mission.rs"]
@@ -38,6 +42,8 @@ mod sky;
 mod social;
 #[path = "end_to_end/stations.rs"]
 mod stations;
+#[path = "end_to_end/surprises.rs"]
+mod surprises;
 #[path = "end_to_end/terrain.rs"]
 mod terrain;
 #[path = "end_to_end/train.rs"]

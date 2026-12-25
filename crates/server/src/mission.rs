@@ -6,6 +6,9 @@
 //! the more players there are. There is always one to find: when the last one leaves with its
 //! player's train, or sinks in a river, another lies at one of these places.
 //!
+//! A samovar the map places is another such haul, and draws its pack as well (see
+//! [`sukid_shared::samovar`]).
+//!
 //! A map without any (the tunnels alone) leaves them in its stations' technical rooms (see
 //! [`sukid_shared::city::tunnel::dressing`]): no mission there.
 
@@ -24,9 +27,9 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_systems(FixedUpdate, (hide_engine, draw_the_pack));
 }
 
-/// The engine players look for: where it lay, until it drew the pack.
+/// What players look for: where it lay, until it drew the pack.
 #[derive(Component)]
-struct Sought(Vec3);
+pub(crate) struct Sought(pub Vec3);
 
 /// Puts an engine at one of the map's places when there is none in the world.
 fn hide_engine(
@@ -40,8 +43,14 @@ fn hide_engine(
     if count == 0 {
         return;
     }
+    // The introduction's isn't one to find here.
+    let introduction = arena.introduction();
+    let elsewhere = |at: Vec3| introduction.is_some_and(|site| site.contains(at));
     let mut left = false;
-    for (engine, _, position) in engines.iter().filter(|(_, k, _)| **k == PropKind::Engine) {
+    for (engine, _, position) in engines
+        .iter()
+        .filter(|(_, kind, at)| **kind == PropKind::Engine && !elsewhere(at.0))
+    {
         if arena.drowns(position.0) {
             commands.entity(engine).despawn();
         } else {

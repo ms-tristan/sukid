@@ -5,7 +5,7 @@ telephone, the war memorial, the substation. Each faces +z (its front), its orig
 import math
 import random
 
-from arch import Opening, doorway, railing, slab, stairs, wall, window
+from arch import Opening, doorway, hang, railing, slab, stairs, wall, window
 from kit import Fixture
 from models import furniture as fur
 
@@ -65,13 +65,14 @@ def shop():
     # The sales hall: counters along the back with scales and a till, shelves behind them.
     inner_wall = -7.3
     # The back store's door, between the shelves, behind the gap between the counters.
-    wall(f, (x0 + t, inner_wall), (4.0, inner_wall), floor, height, 0.15,
-         [Opening(4.45, 5.4, floor, floor + 2.05, True)], outer="paint_cream", inner="whitewash")
-    f.door((x0 + t + 4.47, floor + 0.01, inner_wall), 0.0, "Plank")
-    wall(f, (4.0, z1 - t), (4.0, inner_wall), floor, height, 0.15, [Opening(4.2, 5.15, floor, floor + 2.05,
-                                                                          True)],
-         outer="wallpaper_b", inner="paint_cream")
-    f.door((4.0, floor + 0.01, z1 - t - 4.22), -math.pi / 2, "Flat")
+    back = Opening(4.45, 5.4, floor, floor + 2.05, True)
+    wall(f, (x0 + t, inner_wall), (4.0, inner_wall), floor, height, 0.15, [back], outer="paint_cream",
+         inner="whitewash")
+    hang(f, (x0 + t, inner_wall), (4.0, inner_wall), back, "Plank", frame="wood_dark")
+    side = Opening(4.2, 5.15, floor, floor + 2.07, True)
+    wall(f, (4.0, z1 - t), (4.0, inner_wall), floor, height, 0.15, [side], outer="wallpaper_b",
+         inner="paint_cream")
+    hang(f, (4.0, z1 - t), (4.0, inner_wall), side, "Flat", frame="wood_dark")
     wall(f, (4.0, inner_wall), (x1 - t, inner_wall), floor, height, 0.15, outer="wallpaper_b", inner="whitewash")
     with f.at(0, floor, 0):
         for cx, length in ((-6.2, 4.0), (-1.0, 3.6)):
@@ -136,9 +137,9 @@ def militia_post():
          inner="paint_blue", ends=True)
     window(f, (g1, g0 + t / 2), (g0, g0 + t / 2), Opening(1.5, 2.5, 1.0, 2.0), t, pane="glass_clear")
     wall(f, (g0 + t / 2, g0 + t), (g0 + t / 2, g1 - t), -0.2, 2.8, t, outer="concrete", inner="paint_blue")
-    wall(f, (g1 - t / 2, g1 - t), (g1 - t / 2, g0 + t), -0.2, 2.8, t, [Opening(0.6, 1.55, 0.15, 2.3, True)],
+    wall(f, (g1 - t / 2, g1 - t), (g1 - t / 2, g0 + t), -0.2, 2.8, t, [Opening(0.57, 1.58, 0.15, 2.3, True)],
          outer="concrete", inner="paint_blue")
-    doorway(f, (g1 - t / 2, g1 - t), (g1 - t / 2, g0 + t), Opening(0.6, 1.55, 0.15, 2.3), t, "Entrance",
+    doorway(f, (g1 - t / 2, g1 - t), (g1 - t / 2, g0 + t), Opening(0.57, 1.58, 0.15, 2.3), t, "Entrance",
             casing=None)
     slab(f, g0 + t, g1 - t, g0 + t, g1 - t, 0.15, 0.3, top="linoleum")
     stairs(f, (-1.2, 0.15, 1.5), math.pi / 2, 0.85, 16, mat="metal_dark", rise=0.18, run=0.17, soffit=None)
@@ -338,16 +339,16 @@ def substation():
     yellow triangle, cables to its posts; it hums."""
     f = Fixture("substation")
     w, d, h = 5.0, 3.6, 3.1
-    wall(f, (-w / 2, d / 2 - 0.15), (w / 2, d / 2 - 0.15), -0.2, h, 0.3,
-         [Opening(0.6, 1.6, 0.1, 2.25, True), Opening(3.4, 4.4, 0.1, 2.25, True)], outer="brick_white",
-         inner="concrete_dark", ends=True)
+    front = (-w / 2, d / 2 - 0.15), (w / 2, d / 2 - 0.15)
+    doors = [Opening(0.6, 1.6, 0.1, 2.25, True), Opening(3.4, 4.4, 0.1, 2.25, True)]
+    wall(f, *front, -0.2, h, 0.3, doors, outer="brick_white", inner="concrete_dark", ends=True)
     wall(f, (w / 2, -d / 2 + 0.15), (-w / 2, -d / 2 + 0.15), -0.2, h, 0.3, outer="brick_white",
          inner="concrete_dark", ends=True)
     for a, b in (((-w / 2 + 0.15, -d / 2 + 0.3), (-w / 2 + 0.15, d / 2 - 0.3)),
                  ((w / 2 - 0.15, d / 2 - 0.3), (w / 2 - 0.15, -d / 2 + 0.3))):
         wall(f, a, b, -0.2, h, 0.3, outer="brick_white", inner="concrete_dark")
-    for u in (0.62, 3.42):
-        f.door((-w / 2 + u, 0.11, d / 2 - 0.15), 0.0, "Entrance", True)
+    for door in doors:
+        hang(f, *front, door, "Entrance", locked=True)
     f.solid((0, h / 2, 0), (w - 0.6, h, d - 0.6))
     slab(f, -w / 2 - 0.3, w / 2 + 0.3, -d / 2 - 0.3, d / 2 + 0.3, h + 0.25, 0.25, top="soot",
          bottom="concrete", sides="concrete")

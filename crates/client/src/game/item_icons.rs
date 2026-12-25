@@ -126,7 +126,7 @@ fn pose(item: ItemKind) -> Quat {
             Quat::from_rotation_z(-FRAC_PI_4) * Quat::from_rotation_y(0.5)
         }
         // From the side, pointing to the left, seen a little from above.
-        ItemKind::Pistol | ItemKind::Rifle => {
+        ItemKind::Pistol | ItemKind::Rifle | ItemKind::Throat => {
             Quat::from_rotation_x(0.35) * Quat::from_rotation_y(FRAC_PI_2 - 0.35)
         }
         // Upright, its nozzle to the left, seen a little from above.

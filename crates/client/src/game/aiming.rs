@@ -15,6 +15,7 @@ use bevy::prelude::*;
 use sukid_shared::aim::Aim;
 use sukid_shared::arena::Arena;
 use sukid_shared::doors::{self, Door, DoorSwing};
+use sukid_shared::introduction::{Levers, used_lever};
 use sukid_shared::life::Life;
 use sukid_shared::map::Map;
 use sukid_shared::npc::{NpcCaster, NpcHit, petted};
@@ -39,6 +40,8 @@ pub(super) enum Target {
     /// The lever of a junction's switch, within reach: which way it is set, 0 straight on, 1 to a
     /// branch on the right, -1 on the left.
     Switch(i8),
+    /// A lever of the introduction, not pulled yet, within reach.
+    Lever,
     /// The engine on its mount, whose lever drives the train.
     Engine(PropHit),
     /// An engine mount with nothing on it, and whether the engine to find is up in a town (see the
@@ -117,6 +120,7 @@ pub(super) struct Aiming<'w, 's> {
     creatures: NpcCaster<'w, 's>,
     cars: Query<'w, 's, (&'static CarPlace, &'static CarDoors)>,
     points: Query<'w, 's, &'static Points>,
+    levers: Query<'w, 's, &'static Levers>,
     positions: Query<'w, 's, &'static Position, With<PropKind>>,
     map: Res<'w, Map>,
 }
@@ -153,6 +157,7 @@ impl Aiming<'_, '_> {
         match petted(self.creatures.target(eye, aim), prop) {
             Some(creature) => Target::Creature(creature),
             None => (self.switch(eye, aim, prop.map(|prop| prop.distance)))
+                .or_else(|| self.lever(eye, aim, prop.map(|prop| prop.distance)))
                 .or(prop.map(|prop| match self.is_seated(prop) {
                     true => Target::Engine(prop),
                     false => Target::Prop(prop),
@@ -174,6 +179,11 @@ impl Aiming<'_, '_> {
     fn empty_mount(&self, eye: Vec3, aim: Aim) -> Option<Target> {
         let (place, _) = self.cars.iter().find(|(place, _)| place.holds(eye))?;
         train::cast_engine_mount(place, eye, aim.direction(), player::REACH)?;
+        // The introduction leaves it to be found.
+        let introduction = self.arena.introduction();
+        if introduction.is_some_and(|site| site.contains(place.position)) {
+            return None;
+        }
         let in_town = (self.map.props.iter()).any(|prop| prop.kind == PropKind::Engine);
         Some(Target::EmptyMount { in_town })
     }
@@ -184,6 +194,14 @@ impl Aiming<'_, '_> {
         let side = self.arena.rails().switches().get(index)?.side as i8;
         let set = self.points.iter().any(|points| points.is_set(index));
         Some(Target::Switch(if set { side } else { 0 }))
+    }
+
+    /// The introduction's lever the player aims at, nearer than the prop it does, if any.
+    fn lever(&self, eye: Vec3, aim: Aim, prop: Option<f32>) -> Option<Target> {
+        let levers = *self.levers.single().ok()?;
+        let direction = aim.direction();
+        used_lever(&self.arena, levers, self.cars.iter(), eye, direction, prop)?;
+        Some(Target::Lever)
     }
 
     /// The camera, as it was when the player last saw the crosshair, and the player's eyes.

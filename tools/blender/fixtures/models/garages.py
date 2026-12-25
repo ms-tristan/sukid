@@ -15,7 +15,7 @@ as the roofs from 10 m behind: every slope of the ground is then under a floor o
 import math
 import random
 
-from arch import Opening, slab, stairs, subtract, wall
+from arch import Opening, gate as hang_gate, hang, slab, stairs, subtract, wall
 from kit import Fixture
 from models import furniture as fur
 
@@ -83,8 +83,7 @@ def garage(f, rng, index, x):
     f.block("concrete", (x, 0.0, 0.18), (w - 0.2, 0.04, 0.4))
     # The gate, opening outwards: two leaves, the left one hung the other way.
     locked = index not in (2, 5)
-    f.door((x0 + 0.38, 0.02, -0.125), 0.0, "Garage", locked, reverse=True)
-    f.door((x1 - 0.38, 0.02, -0.125), math.pi, "Garage", locked)
+    hang_gate(f, (x0 + 0.125, -0.125), (x1 - 0.125, -0.125), gate, locked, up=0.02)
     f.box("concrete_dark", (x, 2.45, 0.01), (w - 0.6, 0.12, 0.04))
     f.text("paint_white", f"{index + 12}", (x, 2.42, 0.032), 0.1, depth=0.004)
     # Snow drifted against the gates nobody opened this winter.
@@ -104,7 +103,7 @@ def garage_three(f):
               (x1 - x0, top - PIT_FLOOR, 0.26))
     f.slope(((x0 + x1) / 2, (PIT_FLOOR - 0.15) / 2 - 0.15, z1 - 0.65), (1.3, 0.3, x1 - x0), -math.pi / 2,
             -PIT_FLOOR + 0.15)
-    f.door((x0, PIT_FLOOR + 0.02, -5.7), 0.0, "Hatch")
+    hang(f, (0.0, -5.7), (1.0, -5.7), Opening(x0, x1, PIT_FLOOR, PIT_FLOOR + 1.27), "Hatch")
     with f.at(-3.9, 0.0, -5.5):
         f.block("metal_red", (0, 0.4, 0), (0.6, 0.8, 0.4))
         for k in range(3):
@@ -217,7 +216,7 @@ def shelter(f):
     f.box("metal_green", (-5.88, FLOOR + 1.05, -10.62), (0.06, 2.2, 1.3))
     f.text("paint_white", "УБЕЖИЩЕ №7", (-5.1, FLOOR + 2.15, -9.97), 0.12, yaw=math.pi, depth=0.004)
     fur.bare_bulb(f, -5.1, CEIL - 0.25, -10.6, intensity=90_000.0, range_=5.0)
-    f.door((-4.22, FLOOR + 0.01, -11.13), -math.pi / 2, "Plank")
+    hang(f, (-4.22, 0.0), (-4.22, 1.0), Opening(-11.15, -10.1, FLOOR, FLOOR + 2.0), "Plank", frame="wood_dark")
     # The hall: bunks along the wall, a table, the portrait, a poster, a water tank, gas masks.
     with f.at(0, FLOOR, 0):
         for k in range(3):
@@ -242,16 +241,16 @@ def shelter(f):
         f.box("metal_dark", (0.4, 0.95, 0.38), (0.05, 0.35, 0.05))
         f.tube("metal_grey", (0, 1.2, -0.3), (0, 2.6, -0.3), 0.25, sides=8)
     fur.bare_bulb(f, -5.1, CEIL - 0.25, -12.0, intensity=50_000.0, range_=3.5)
-    # The radio room: sets on a desk, a map on the wall, a cabinet.
+    # The radio room: sets on a desk, a map on the wall, a cabinet. The desk is clear of the door.
     with f.at(0, FLOOR, 0):
-        fur.table(f, -2.4, -10.75, 0.0, w=2.4, d=0.7, top="paint_brown")
-        fur.chair(f, -2.4, -10.0, math.pi)
+        fur.table(f, -2.05, -10.75, 0.0, w=2.4, d=0.7, top="paint_brown")
+        fur.chair(f, -2.05, -10.0, math.pi)
         fur.wardrobe(f, -0.98, -7.6, -math.pi / 2, w=1.0, d=0.5, mat="metal_grey")
     for k in range(3):
-        f.box("metal_dark" if k != 1 else "paint_cream", (-3.2 + k * 0.8, FLOOR + 0.95, -10.9),
+        f.box("metal_dark" if k != 1 else "paint_cream", (-2.85 + k * 0.8, FLOOR + 0.95, -10.9),
               (0.6, 0.38, 0.38))
-        f.box("screen" if k == 1 else "red_light", (-3.2 + k * 0.8, FLOOR + 1.0, -10.7), (0.08, 0.06, 0.01))
-    f.box("paper", (-2.4, FLOOR + 1.8, -11.29), (1.6, 1.0, 0.01))
+        f.box("screen" if k == 1 else "red_light", (-2.85 + k * 0.8, FLOOR + 1.0, -10.7), (0.08, 0.06, 0.01))
+    f.box("paper", (-2.05, FLOOR + 1.8, -11.29), (1.6, 1.0, 0.01))
     fur.tube_light(f, -2.4, CEIL - 0.1, -9.0, intensity=110_000.0, range_=6.0)
     # The armoury: racks and crates (the map lays the rifle and the rounds in it).
     with f.at(0, FLOOR, 0):

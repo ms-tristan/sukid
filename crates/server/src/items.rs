@@ -21,6 +21,7 @@ use core::f32::consts::TAU;
 use lightyear::prelude::input::native::ActionState;
 use sukid_shared::arena::Arena;
 use sukid_shared::doors::{self, Door, DoorKnocks, DoorSwing};
+use sukid_shared::introduction::{Levers, used_lever};
 use sukid_shared::inventory::{Carried, Inventory, SelectedSlot};
 use sukid_shared::life::Life;
 use sukid_shared::pickups::Supply;
@@ -81,6 +82,7 @@ fn pick_up_items(
     mut doors: Query<(Entity, &Door, &DoorSwing, &mut Opening, &mut DoorKnocks)>,
     mut cars: Query<(Entity, &CarPlace, &CarDoors, &mut DoorTargets)>,
     mut switches: Switches,
+    mut levers: Query<&mut Levers>,
     mut heals: MessageWriter<Heal>,
     mut commands: Commands,
 ) {
@@ -115,6 +117,13 @@ fn pick_up_items(
         if let Some(switch) = train::used_switch(&arena, near, eye, direction, nearer) {
             switches.throw(switch);
             continue;
+        }
+        if let Ok(mut levers) = levers.single_mut() {
+            let near = cars.iter().map(|(_, place, doors, _)| (place, doors));
+            if let Some(lever) = used_lever(&arena, *levers, near, eye, direction, nearer) {
+                levers.pull(lever);
+                continue;
+            }
         }
         let door = doors::used(
             &arena,

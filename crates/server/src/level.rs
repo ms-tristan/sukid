@@ -2,6 +2,7 @@
 //! in its stations (see [`dressing::finds`]): what is in their bins. But the engines it places: one
 //! alone is there (see [`crate::mission`]).
 
+use crate::mission::Sought;
 use crate::props::PropSpawn;
 use crate::restock::Restocks;
 use bevy::prelude::*;
@@ -21,6 +22,9 @@ fn spawn_props(mut commands: Commands, map: Res<Map>) {
         let mut prop = commands.spawn(spawn.bundle());
         if let Some(restocks) = restocks {
             prop.insert(restocks);
+        }
+        if placement.kind == PropKind::Samovar {
+            prop.insert(Sought(placement.pose.position));
         }
     }
 }

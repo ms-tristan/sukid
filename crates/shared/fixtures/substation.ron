@@ -23,8 +23,8 @@
     lamps: [
     ],
     doors: [
-        (hinge: (-2.162, 0.1265, 1.8975), yaw: 0.0, style: Entrance, locked: true, reverse: false),
-        (hinge: (1.058, 0.1265, 1.8975), yaw: 0.0, style: Entrance, locked: true, reverse: false),
+        (hinge: (-2.185, 0.1265, 1.8975), yaw: 0.0, style: Entrance, locked: true, reverse: false),
+        (hinge: (1.035, 0.1265, 1.8975), yaw: 0.0, style: Entrance, locked: true, reverse: false),
     ],
     perches: [
         (0.0, 3.9445, 2.3),

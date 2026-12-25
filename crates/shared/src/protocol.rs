@@ -172,8 +172,11 @@ impl Plugin for ProtocolPlugin {
         app.component::<crate::horde::Horde>().replicate();
         // Which panes of glass are broken: one component for all of them, shown as it comes.
         app.component::<crate::glass::BrokenPanes>().replicate();
+        app.component::<crate::introduction::Levers>().replicate();
         // A vehicle that went off stays a wreck.
         app.component::<crate::vehicles::Wrecked>().replicate();
+        app.component::<crate::vehicles::Alarm>().replicate();
+        app.component::<crate::decorations::Calling>().replicate();
         // Splats of paint never change once made: each is sent once, mapped to what it's on.
         app.component::<crate::paint::Canvas>().replicate_once();
         app.component::<crate::paint::Splat>().replicate_once();

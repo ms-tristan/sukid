@@ -24,6 +24,8 @@ cats and zombies live in the city.
 - [Playing](#playing)
 - [The mission](#the-mission)
 - [The horde](#the-horde)
+- [Noise and surprises](#noise-and-surprises)
+- [The introduction](#the-introduction)
 - [Kedrovy](#kedrovy)
 - [Tunnels](#tunnels)
 - [Trains](#trains)
@@ -104,6 +106,10 @@ cats and zombies live in the city.
   [The mission](#the-mission).
 - **The horde.** It finds a train that stays: the lamps falter, groans come down the stairs, then waves of
   zombies from the surface. Going on loses it. See [The horde](#the-horde).
+- **Noise.** Shots, broken glass, blasts, trains, what falls and who talks draw the dead: hands and bats
+  are quiet. In Kedrovy, something hears better than them. See [Noise and surprises](#noise-and-surprises).
+- **The introduction.** On a network, who never played wakes without a train, under an old depot, and leaves it
+  driving one. Nothing is explained. See [The introduction](#the-introduction).
 - **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
   close; cats stroll, sit and nap, run from running players, and can be petted; zombies wander, then shamble
   after the player who comes too near and hit it. They're hurt like players, and leave a ragdoll too.
@@ -265,8 +271,8 @@ soon as anyone or anything comes within 5 m (3 m when perched): they land on the
 fountains' rims, the drop tower and the training walls. **Cats** (20) stroll near where they live, sit
 and nap; a running player within 7 m, or a zombie, sends them running. Walk up to one with empty
 hands and click it to pet it: each click is a pat, which everyone sees. **Zombies** (80) come from the
-ends of the avenues and walk after the closest player, wherever it is; within reach, they
-strike (15 health points). They walk at 3 m/s: a walking player outpaces them, a player who stops
+ends of the avenues and walk after the player who comes near; within reach, they
+strike (15 health points). They go and see what makes a noise near them, too. They walk at 3 m/s: a walking player outpaces them, a player who stops
 doesn't. Items, falls of props and falls hurt creatures like players; the dead
 leave a ragdoll, and a creature appears again, out of sight, half a minute later.
 
@@ -384,6 +390,49 @@ counts it down: players hear it and see it coming.
 
 None comes on a server without zombies (`--npcs zombie=0`), while no player has a train, nor at a
 station without a way out: nothing comes from the tunnels.
+
+## Noise and surprises
+
+Whatever is loud is heard (`server/npcs/noise.rs`): a shot 60 m away, the Listener's throat 70, a blast 90, a crash of trains 60, a
+broken pane, a rolling train 30, a prop that falls 16, a voice 14, never from the streets to the tunnels nor
+back. A zombie that hears one goes and looks around there, half a minute at most: a bottle thrown leads it away.
+
+- **The Listener** (`server/npcs/listener.rs`) waits in Kedrovy's boiler house. Blind, it hears who runs 18 m
+  away and who walks 6 m away, not who crouches or stands still, and every noise half as far again as zombies.
+  It charges there at 8 m/s, slower than who runs, strikes for 45, listens a while, and goes back. It takes five times what a zombie does.
+  Killed, it leaves its **throat** (`NpcDefinition::drops`), an item that still screams: every zombie within 18 m,
+  the hunters of a pack or of the horde too, runs away for 6 s, and those further off, up to 70 m, come and see.
+  It screams with all its breath, which it takes 25 s to catch again while someone carries it.
+- **The samovar** it stands by is Kedrovy's other haul: 60 kg of brass, which draws a pack midway as an engine
+  does. Standing upright, on the ground or in a train, it gives 2 health points a second to
+  who is within 3 m (`server/samovar.rs`).
+- **In the streets** (`server/surprises.rs`): a parked car pushed or hit sounds its alarm for 20 s, heard 80 m
+  away; a field radio left somewhere calls in Morse beside its owner's supplies, until someone moves it; every
+  four to seven minutes that players are up there, the power is cut for half a minute, and a few zombies come.
+- **The strongbox** of the shop's back office opens to whoever beats it long enough, or blows it up.
+
+On a server without zombies (`--npcs zombie=0`), there are neither alarms, nor radio, nor blackouts.
+
+## The introduction
+
+A network grown from a seed (`--seed`) begins with a level of its own, the only linear one
+(`crates/shared/tunnels/introduction.ron`), at the end of its first station's line. New players wake there;
+who has a saved train wakes in it, as before. **It never explains anything in words**: yellow paint, light and what
+lies around show the way, a red cross where not to go.
+
+- **Up.** Players climb out of a shelter, through a window to break, under a fallen pipe, up a well from ledge to ledge.
+  A lever behind bars opens the stairs to the depot.
+- **The car** hangs over its rails from a hoist, whose lever is in the cabin, across the gallery and the car's
+  roof. It comes down with a crash (never on a player), which wakes what the red cross was about
+  (one zombie and one more for each player, none with `--npcs zombie=0`).
+- **The engine** waits further on, where the first robot fell. Players haul the car to it by hand, drag it onto its
+  mount, and drive out through a barricade. Off the platform, it comes back up by the ramp at its end: one
+  player can haul an engine up a gentle ramp, not up steps.
+- **Its story** is in what is left there: a drawing, tallies, a grave, four cradles.
+
+Who dies there comes back at the last of its four camps anyone reached. The first to ride the car out owns
+it; the others each get a train, which arrives and couples to it. The places are in `shared/introduction.rs`, the
+rules in `server/introduction.rs`.
 
 ## Kedrovy
 
@@ -642,10 +691,10 @@ A map stands a train with `Element::Train` (`ParkedTrain`: its middle on the tra
 it is put, up to 4 m away, and from 1 to 4 cars); the server spawns its cars when the map loads,
 the editor shows them where they'll stand and says so when one is too far from any rail.
 `maps/tunnels.ron` has a train of two cars in its side station, and a network grown from a seed
-one at its first platform, a short walk from where players appear.
+one at its first platform, a short walk from where players appear, unless it begins with the introduction.
 
 **Waking.** A player who joins a map with track wakes standing in a train of its own: one bare
-car. If players are there already, it arrives to couple to their block (`trains::arrival`): it
+car (but in [the introduction](#the-introduction)). If players are there already, it arrives to couple to their block (`trains::arrival`): it
 starts 120 m down the track behind it (ahead of it without room behind), on track no other train
 stands on, runs at 12 m/s and brakes at 1.2 m/s² to meet it at 0.4 m/s (`motion::arriving`), then
 couples and opens its doors; a block holds four trains at most, and one arrives at a time. An
@@ -656,13 +705,14 @@ is free (under a town first: `trains::wake_place`), else the farthest from them 
 places (`trains::free_place`). On a line too
 short to arrive from 120 m, it arrives from 60 or 30. The newcomer sleeps on its car's floor, seeing nothing and
 going nowhere whatever it presses (`Traversal::Asleep`), until the car stands still, which the
-server alone knows (`trains::get_up`); then it gets up, 3.75 s in which it doesn't move either
-(`Traversal::Waking`), playing the get-up clip everyone sees, as the world comes out of the black,
-then out of the grey, and the car creaks. A car rolls louder and higher the faster it goes, its
+server alone knows (`trains::get_up`); then it gets up, 1.6 s in which it doesn't move either
+(`Traversal::Waking`), playing the get-up clip everyone sees, and the car creaks. The world comes
+out of the black, then out of the grey, a few seconds longer than that. Until it is out of the black, creatures
+neither notice it nor hurt it. A car rolls louder and higher the faster it goes, its
 wheels clacking over each joint of the rails, an engine whose lever is set hums, and side doors
 hiss open and slide shut. A braking arrival squeals and
 throws sparks under its wheels (a client sees it by how fast the car goes, faster than hands push
-one), and two cars coupling clank, throw sparks and shake the camera of whoever stands near (a
+one), and two cars coupling (a newcomer's, or players' trains that meet) clank, throw sparks and shake the camera of whoever stands near (a
 client sees it by a car's front end door opening). A train stopped dead, by the end of the track or
 another train, booms, throws sparks and dust and shakes whoever is near, harder the faster it went
 (`train::Crash`); so does one running into a prop on the track, or over a creature, which dies of it, or into a player, thrown and hurt
@@ -810,9 +860,10 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   (`tools/textures/sources/`), shrunk and graded to the colour of the drawn texture each replaces,
   so that the materials tinting them keep their look. Only what has no such photograph is drawn:
   water and rapids, clouds, fur, feathers, the lit windows, and the effects' sprites (glow,
-  shadow, smoke, flash, blood, scorch, the hand).
+  shadow, smoke, flash, fire, blood, scorch, the hand).
 - **Models** are low-poly: about 2,500 triangles for the character, which zombies wear in rags,
-  and a few hundred for the players' robot (`tools/blender/robot.py`).
+  and for the Listener (`tools/blender/listener.py`), a few hundred for the players' robot
+  (`tools/blender/robot.py`).
   Cats and pigeons are a few hundred triangles of simple shapes, cut along their skeleton: code
   poses the parts (walk, trot, sit, nap, peck, flap), and their ragdoll is made of the same parts.
 - **Petting** is the "pet the cat" meme: at each pat, a cartoon hand (a sprite) comes down on the
@@ -837,6 +888,13 @@ The game imitates a PS2-era open-world game, with the techniques of the time:
   camera that fade in steps (muzzle flashes, smoke out of the barrel, fire, sparks), a pale trail
   racing from the muzzle to what was hit, a puff of dust there, debris and a scorch mark. Guns are
   recorded shots with the slapback of the street; a blast shakes the camera.
+- **Blows** (`game/melee.rs`). Clubs swing across and back, a hammer comes down, fists take turns, a gun's
+  butt goes forward: the wrists follow a few places seen from the eyes, by inverse kinematics. The air
+  whistles, lower for what is heavy; where the blow lands, wood knocks, metal clangs, a wall gives dust,
+  and the camera and the gamepad shake a little.
+- **Fires.** A barrel's, the memorial's, a boiler's: fixtures say where with boxes of the `flame`
+  material, which `game/flames.rs` draws as a looping sprite standing up to the camera (flat, in a
+  hole), embers flying off it.
 - **Interface in game.** The ammunition counter bounces when a shot or a reload changes it, blinks
   red when the gun is empty, and counts picked-up rounds into the total; the list of players is a
   framed panel like the menus'.
@@ -868,6 +926,8 @@ blender -b --factory-startup --python tools/blender/wake_clips.py -- \
     crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
 # Then the players' robot, on its skeleton:
 blender -b --factory-startup --python tools/blender/robot.py
+# And the Listener, on it too:
+blender -b --factory-startup --python tools/blender/listener.py
 # The fixtures (buildings, street furniture, trees) and the doors' leaves, all or some of them:
 blender -b --factory-startup --python tools/blender/fixtures/build.py -- panel_block garages
 # A map as players see it, from places listed in a file, without playing it:
@@ -881,7 +941,8 @@ sounds, the clips its stairs need and the slopes bodies walk its stairs on (step
 body is wide would catch it). Its materials are named after the client's palette
 (`game/materials.rs`, and `Material` in `shared/city/material.rs`), and a test checks every name.
 The scripts keep the numbers things were designed with; the kit builds them `SCALE` (1.15) times
-bigger, models and layouts alike, and the doors' leaves follow (`FIXTURE_SCALE`). Shapes the kit
+bigger, models and layouts alike, and the doors' leaves follow (`FIXTURE_SCALE`). A door is hung
+by `arch.hang` (`doorway`, `gate`), which frames what its leaf leaves open. Shapes the kit
 can't make well are modelled in Sculta (a modeller driven by short programs) and kept as meshes
 (`tools/blender/fixtures/meshes/<name>.obj`, beside the `.sculta` program that made them), which
 a fixture script draws with the kit and gives its colliders: the tunnels' lamps, signals and
@@ -1007,11 +1068,29 @@ Things worth knowing:
 | `--day-minutes` | `SUKID_DAY_MINUTES` | `20` | How long a day lasts, from one noon to the next (0.1 to 1440); a map that keeps its sky ignores it |
 | `--npcs` | `SUKID_NPCS` | 18 pigeons, 6 cats, 30 zombies | Creatures of the city, changing the default: `kind=count` pairs, such as `zombie=0,cat=10` |
 | `--map` | `SUKID_MAP` | the town square | A map file (`.sukmap` pack, or RON: see `crates/shared/maps/`, such as `kedrovy.sukmap`): clients receive it when they join |
-| `--seed` | `SUKID_SEED` | none | Grow a network of metro tunnels from this seed at startup, Kedrovy over one of its stations, instead of loading a map (see [Tunnels](#tunnels)) |
+| `--seed` | `SUKID_SEED` | none | Grow a network of metro tunnels from this seed at startup, Kedrovy over one of its stations and [the introduction](#the-introduction) at its start, instead of loading a map (see [Tunnels](#tunnels)) |
 | `--saves` | `SUKID_SAVES` | `saves`, in the current folder | The folder players' trains are saved in, one server at a time (see [Trains](#trains)) |
 | — | `SUKID_PRIVATE_KEY` | random per process | 64 hex characters, shared with a token backend |
 
 The server needs **UDP and TCP on the same port**: TCP is only used to hand out connect tokens.
+
+**The console.** The server obeys what is typed in its terminal (nothing of it goes through the
+network). `help` lists the commands, `help give` explains one:
+
+| Command | What it does |
+| --- | --- |
+| `players` | List who plays (state, health, place, latency), and who is saved |
+| `info ada` | Everything about a player: where it is, its health, its train, what it carries |
+| `reset ada`, `reset all` | Forget a save, whether its player is there or not: it starts over, in [the introduction](#the-introduction) if the map has one. The old save stays beside it (`.reset`) |
+| `kill ada`, `heal ada` | Kill a player (with others standing it goes down first: again finishes it), or give it its health back |
+| `give ada rifle`, `give ada engine` | Put an item in its hands, or a prop in front of it, up to 20 at once (`give ada crate 5`); `give` alone lists them |
+| `tp ada bob`, `tp ada 10 4 -20` | Move a player to another, or to a place |
+| `set time 22`, `set weather fog`, `set zombie 0` | Change the hour, the weather, the length of a day, when the horde and the next blackout come, how many of each creature live there; `set` alone lists them with their values |
+| `stop` | Save everyone and stop |
+
+A player goes by the beginning of its name, in "quotes" if it has spaces. Once a player left the
+introduction with its train, nobody wakes there until the server restarts: reset, then restart. In
+the background of a shell, start the server with `< /dev/null`.
 
 LAN discovery also needs **UDP 7778** (the game's port plus one) open in the firewall. It binds the
 `--bind` IP on that port; if the port is busy (a second server on the same machine, say), the server
@@ -1142,7 +1221,9 @@ crates/
 │   │                 creatures, terrain, sky; loading it, and keeping the arena in step with it
 │   ├── doors.rs      doors: their styles, where a leaf is at a swing, which way it opens, which
 │   │                 door a player uses
-│   ├── horde.rs      how near the horde is, as players are told
+│   ├── horde.rs      how near the horde is, as players are told, and whether the power is cut
+│   ├── introduction.rs  the introduction's places (cradles, camps, levers, props, marks) and its levers
+│   ├── samovar.rs    how far a samovar warms, and when
 │   ├── glass.rs      panes of glass, which break: which are broken, one component for all
 │   ├── paint.rs      spray cans' colours, splats (an entity each, on what they're painted on),
 │   │                 paint in the eyes
@@ -1183,7 +1264,8 @@ crates/
 │   ├── tunnels/      the tunnel modules, maps of parts built into both binaries
 │   ├── trains/       car.ron, the layout of a train's car, written by tools/blender/fixtures
 │   └── examples/     kedrovy.rs, which laid Kedrovy out; break_apart.rs, which breaks a map's
-│                     fixtures into parts; tunnel_modules.rs, which laid the tunnel modules out
+│                     fixtures into parts; tunnel_modules.rs, which laid the tunnel modules out, and
+│                     still builds the introduction (`tunnel_modules/introduction.rs`)
 ├── server/     headless, authoritative server
 │   ├── network.rs    netcode server, token endpoint, links, graceful shutdown
 │   ├── netcode_log.rs  why connections fail, reported at a bounded rate
@@ -1196,6 +1278,7 @@ crates/
 │   ├── explosions.rs barrels and worn-out vehicles going off, one setting off the next, props
 │   │                 blown away
 │   ├── restock.rs    supplies and barrels used up come back where they were
+│   ├── console.rs    the commands typed in the server's terminal: players, resets, gifts, the sky
 │   ├── sky.rs        the clock and the weather, told to clients when they join and now and then
 │   ├── doors.rs      hangs the map's doors, swings them, never through a body it can't push aside
 │   ├── trains.rs     puts the map's trains' cars on the rails, moves them as players pull them,
@@ -1206,11 +1289,14 @@ crates/
 │   ├── paint.rs      the splats of spray cans, in the frame of what they land on, paint in the eyes
 │   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, blasts, drowning,
 │   │                 first aid, deaths and respawns, with combat/: reviving the downed, or losing them
-│   ├── npcs/         creatures: senses, behaviors (pigeon, cat, zombie), locomotion, population,
-│   │                 petting, the horde
+│   ├── npcs/         creatures: senses, noises, behaviors (pigeon, cat, zombie, listener, and how
+│   │                 the last two hunt), locomotion, population, petting, the horde
 │   ├── ragdolls.rs   the bodies of the dead: jointed props, put to sleep once still
 │   ├── level.rs      spawns the props the map lists, and what lies in its stations (`dressing::finds`)
 │   ├── mission.rs    the engine to find in the town, and the pack it draws midway
+│   ├── surprises.rs  car alarms, a radio calling, blackouts, what a strongbox keeps
+│   ├── introduction.rs  the introduction: its camps, its levers, what the falling car wakes
+│   ├── samovar.rs    the samovars' warmth
 │   ├── chat.rs       relays chat lines, announces arrivals and departures
 │   ├── emotes.rs     starts and ends emotes
 │   ├── voice.rs      forwards voices to the players within earshot
@@ -1256,10 +1342,10 @@ crates/
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
     │                 creatures, thumbnails of them
     ├── game/         city (and the fixtures' materials), doors, rain and snow, the spray of
-    │                 waterfalls, glass, swings, vehicles, trains, the horde's signs, players, creatures
+    │                 waterfalls, glass, swings, vehicles, trains, the horde's signs, the streets' surprises, players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
-    │                 wounds, hitmarker, effects (gunfire, explosions), decals, paint (splats,
+    │                 wounds, hitmarker, effects (gunfire, explosions), flames, blows (melee), decals, paint (splats,
     │                 paint in the eyes), death screen, camera, own body
     │                 seen in first person (first_person), aiming,
     │                 input, HUD, ammunition counter, player list, item wheel, vibrations, hands
@@ -1277,7 +1363,7 @@ crates/
         │               its crouching clips made by tools/blender/crouch_clips.py, its slide and
         │               climb clips by tools/blender/traversal_clips.py, its get-up clip by
         │               tools/blender/wake_clips.py; the players' robot, on its skeleton, by
-        │               tools/blender/robot.py)
+        │               tools/blender/robot.py, and the Listener by tools/blender/listener.py)
         ├── shaders/    the world's material (retro.wesl) and the screen pass (screen.wesl)
         └── fonts/      the interface's fonts (SIL Open Font License, see the OFL files), and the
                         gamepad symbols, made by tools/generate_button_font.py
@@ -1471,7 +1557,8 @@ Before going to production:
   register it with `add_behavior`, then give it a look on the client: shapes in
   `game/npcs/looks.rs` and a posture in `game/npcs/motion.rs`, or an `Outfit` of the character.
 - **New items:** likewise, with an `ItemKind` and its `ItemDefinition` in `items.rs` (a gun has a
-  `Magazine`, and its places for the hands and its muzzle in `game/held_items.rs`). Its icon is
+  `Magazine`, and its places for the hands and its muzzle in `game/held_items.rs`), and how one
+  strikes with it in `game/melee.rs`. Its icon is
   rendered from its model: only choose how it's turned, in `game/item_icons.rs`.
 - **New supplies:** a `PickupKind` and what it gives in `pickups.rs`, its model, and its place in
   the map: it comes back after being taken (`restock.rs`).
@@ -1493,7 +1580,8 @@ Before going to production:
   its portals, its track, its openings, every joint and a train's room; add it to the `CHAIN` of
   `examples/tunnel_modules.rs` and rewrite `maps/tunnels.ron` (`-- map`) so the walk-through
   covers it. Its files travel in the binaries: a changed module changes the wire format. A
-  station with stairs to the surface follows [the steps of its own](#stations). A network picks
+  station with stairs to the surface follows [the steps of its own](#stations). The introduction is built by its
+  script alone (`--example tunnel_modules -- introduction`), and `tests/introduction.rs` walks it. A network picks
   it by its `Course` (one with stairs where it wants a way up); a changed module changes the networks too, so check a few
   with the `tunnel_network` example and update the pinned fingerprints of `network/tests.rs`.
 - **Maps:** a map is a RON file listing elements, spawn points, limits, props, creatures and an

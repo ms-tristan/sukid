@@ -51,6 +51,8 @@ pub(super) enum Texture {
     Smoke,
     /// A muzzle flash, or the fire of a blast (see `effects`).
     Flash,
+    /// A fire burning, in eight frames (see [`super::flames`]).
+    Fire,
     /// The mark a blast leaves on the ground (see `effects`).
     Scorch,
     /// A splat of spray paint (see `paint`), tinted by its colour.
@@ -88,7 +90,7 @@ pub(super) enum Texture {
 }
 
 impl Texture {
-    const ALL: [Self; 46] = [
+    const ALL: [Self; 47] = [
         Self::Stone,
         Self::Plaster,
         Self::Wood,
@@ -114,6 +116,7 @@ impl Texture {
         Self::Blood,
         Self::Smoke,
         Self::Flash,
+        Self::Fire,
         Self::Scorch,
         Self::Spray,
         Self::Concrete,
@@ -165,6 +168,7 @@ impl Texture {
             Self::Blood => "textures/blood.png",
             Self::Smoke => "textures/smoke.png",
             Self::Flash => "textures/flash.png",
+            Self::Fire => "textures/fire.png",
             Self::Scorch => "textures/scorch.png",
             Self::Spray => "textures/spray.png",
             Self::Concrete => "textures/concrete.png",
@@ -211,6 +215,7 @@ impl Texture {
             | Self::Blood
             | Self::Smoke
             | Self::Flash
+            | Self::Fire
             | Self::Scorch
             | Self::Spray => 1.0,
             Self::Fur | Self::Feathers => 0.25,
@@ -243,6 +248,7 @@ impl Texture {
                 | Self::Blood
                 | Self::Smoke
                 | Self::Flash
+                | Self::Fire
                 | Self::Scorch
                 | Self::Spray
         )

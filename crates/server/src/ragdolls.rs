@@ -201,9 +201,14 @@ impl Fallen {
     pub fn spawn(self, commands: &mut Commands) {
         let skeleton = self.corpse.of.skeleton();
         let parts = skeleton.parts();
+        let size = self.corpse.of.size();
         let body = Isometry3d::new(self.feet, self.facing);
-        let poses: Vec<Isometry3d> = parts.iter().map(|part| body * part.fallen()).collect();
-        let total_mass: f32 = parts.iter().map(|part| part.definition().mass).sum();
+        let poses: Vec<Isometry3d> = parts
+            .iter()
+            .map(|part| body * sized(part.fallen(), size))
+            .collect();
+        let mass = |part: &BodyPart| part.definition().mass * size.powi(3);
+        let total_mass: f32 = parts.iter().map(mass).sum();
         let hit_part = self.push.and_then(|(point, _)| {
             parts.iter().zip(&poses).min_by(|(_, a), (_, b)| {
                 let distance = |pose: &Isometry3d| Vec3::from(pose.translation).distance(point);
@@ -218,17 +223,18 @@ impl Fallen {
                 if let Some((_, impulse)) = self.push {
                     velocity += (impulse / total_mass).clamp_length_max(MAX_PUSH_SPEED);
                     if hit_part.is_some_and(|(hit, _)| *hit == part) {
-                        let own = impulse * HIT_PART_SHARE / part.definition().mass;
+                        let own = impulse * HIT_PART_SHARE / mass(&part);
                         velocity += own.clamp_length_max(MAX_PUSH_SPEED);
                     }
                 }
                 let spawn = PropSpawn {
                     orientation: pose.rotation,
                     velocity,
+                    scale: size,
                     ..PropSpawn::new(PropKind::Body(part), pose.translation.into())
                 };
                 let mut entity =
-                    commands.spawn((spawn.bundle(), self.corpse, BODY_PARTS, inertia(part)));
+                    commands.spawn((spawn.bundle(), self.corpse, BODY_PARTS, inertia(part, size)));
                 if part == skeleton.root() {
                     entity.insert(Settling::default());
                 }
@@ -247,8 +253,8 @@ impl Fallen {
             // The joint's frame is the player's axes at the anchor, in the T-pose: its axes and
             // limits are given in that space (see `BodyPart::parent`).
             let frame = Isometry3d::from_translation(anchor);
-            let frame1 = parent.rest().inverse() * frame;
-            let frame2 = part.rest().inverse() * frame;
+            let frame1 = sized(parent.rest().inverse() * frame, size);
+            let frame2 = sized(part.rest().inverse() * frame, size);
             let damping = JointDamping {
                 linear: 0.0,
                 angular: JOINT_DAMPING,
@@ -284,10 +290,19 @@ impl Fallen {
 ///
 /// A limb is a thin capsule, and barely resists turning around its own length: what the joints
 /// correct sets it spinning that way forever. Real limbs are bones in flesh, and don't.
-fn inertia(part: BodyPart) -> AngularInertia {
+fn inertia(part: BodyPart, size: f32) -> AngularInertia {
     let definition = part.definition();
-    let length = definition.shape.size().max_element();
-    AngularInertia::new(Vec3::splat(definition.mass * length * length / 12.0))
+    let length = definition.shape.size().max_element() * size;
+    let mass = definition.mass * size.powi(3);
+    AngularInertia::new(Vec3::splat(mass * length * length / 12.0))
+}
+
+/// Where a part of a body is, in a body `size` times bigger.
+fn sized(place: Isometry3d, size: f32) -> Isometry3d {
+    Isometry3d {
+        translation: place.translation * size,
+        ..place
+    }
 }
 
 #[cfg(test)]

@@ -14,6 +14,7 @@ use crate::city::{
     turn_by,
 };
 use crate::doors::DoorStyle;
+use crate::introduction::Site;
 use crate::items::ItemKind;
 use crate::map::{Map, Placement};
 use crate::paint::Paint;
@@ -59,6 +60,7 @@ pub fn parts(map: &Map) -> Vec<Part> {
 /// or on a table, and an engine in each technical room, unless the map places its own: those are gone
 /// then, taken up there.
 pub fn finds(map: &Map) -> Vec<Placement> {
+    let introduction = Site::of(map).into_iter().flat_map(Site::props);
     let taken = (map.props.iter()).any(|prop| prop.kind == PropKind::Engine);
     dressed(map)
         .flat_map(|(station, dressing)| {
@@ -71,6 +73,7 @@ pub fn finds(map: &Map) -> Vec<Placement> {
             })
         })
         .filter(|find| !(taken && find.kind == PropKind::Engine))
+        .chain(introduction)
         .collect()
 }
 
@@ -279,7 +282,7 @@ impl Dressing {
         // The front, around its door and its window.
         let leaf = door.size();
         let mut from = -half;
-        let mut openings = vec![(hinge - 0.02, hinge + leaf.x + 0.02, 0.0, leaf.y + 0.02)];
+        let mut openings = vec![(hinge - 0.008, hinge + leaf.x + 0.008, 0.0, leaf.y + 0.008)];
         openings.extend(window.map(|(a, b)| (a, b, 1.0, 2.2)));
         openings.sort_by(|a, b| a.0.total_cmp(&b.0));
         let middle = FRONT + WALL / 2.0;

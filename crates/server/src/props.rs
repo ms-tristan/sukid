@@ -261,7 +261,7 @@ mod tests {
         let props: Vec<_> = PropKind::all()
             .map(|kind| {
                 let radius = kind.definition().shape.bounding_radius();
-                x += 2.0 * radius + 0.5;
+                x += 2.0 * radius + 0.3;
                 (kind, x - radius)
             })
             .collect::<Vec<_>>()

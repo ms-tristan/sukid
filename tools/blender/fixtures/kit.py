@@ -27,6 +27,16 @@ REPO = Path(__file__).resolve().parents[3]
 # bigger: everything a fixture writes goes through it, its model and its layout alike. The doors'
 # sizes follow it in Rust (`sukid_shared::city::FIXTURE_SCALE`): keep both the same.
 SCALE = 1.15
+# The leaf of each style of door: its width, height and thickness (as `DoorStyle::size` in Rust).
+LEAVES = {
+    "Flat": (0.9, 2.05, 0.06),
+    "Entrance": (1.0, 2.1, 0.06),
+    "Glazed": (1.0, 2.1, 0.05),
+    "Plank": (0.9, 1.95, 0.05),
+    "Garage": (1.3, 2.3, 0.05),
+    "Hatch": (0.9, 1.25, 0.06),
+    "Blast": (1.1, 2.0, 0.22),
+}
 MODELS = REPO / "crates" / "client" / "assets" / "models" / "fixtures"
 LAYOUTS = REPO / "crates" / "shared" / "fixtures"
 

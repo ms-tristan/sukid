@@ -5,6 +5,7 @@ use bevy::state::app::StatesPlugin;
 use clap::Parser;
 use core::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
+use sukid_server::console::ConsolePlugin;
 use sukid_server::{PRIVATE_KEY_ENV, Population, ServerPlugin, ServerSettings};
 use sukid_shared::city::tunnel::network::{NetworkParams, generate_under};
 use sukid_shared::config::{DEFAULT_PORT, DISCOVERY_PORT, TICK_DURATION};
@@ -38,7 +39,7 @@ struct Cli {
     no_lan: bool,
 
     /// How many creatures live in the city, changing the default: `kind=count` pairs separated by
-    /// commas, among pigeon, cat and zombie (`zombie=0` lets players be).
+    /// commas, among pigeon, cat, zombie and listener (`zombie=0` lets players be).
     #[arg(long, env = "SUKID_NPCS", default_value = "")]
     npcs: Population,
 
@@ -82,10 +83,15 @@ fn main() -> AppExit {
             return AppExit::error();
         }
     };
+    let params = NetworkParams {
+        introduction: true,
+        ..Default::default()
+    };
     let pack = match (&cli.map, cli.seed) {
         (Some(path), _) => MapPack::load(path),
-        (None, Some(seed)) => MapPack::from_bytes(TOWNS[0])
-            .map(|kedrovy| generate_under(seed, &NetworkParams::default(), &[kedrovy]).1),
+        (None, Some(seed)) => {
+            MapPack::from_bytes(TOWNS[0]).map(|kedrovy| generate_under(seed, &params, &[kedrovy]).1)
+        }
         (None, None) => MapPack::from_bytes(map::TOWN_SQUARE.as_bytes()),
     };
     let MapPack { map, assets } = match pack {
@@ -129,5 +135,6 @@ fn main() -> AppExit {
                 saves: Some(cli.saves),
             },
         })
+        .add_plugins(ConsolePlugin)
         .run()
 }

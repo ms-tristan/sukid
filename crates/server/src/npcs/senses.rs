@@ -1,9 +1,13 @@
-//! What creatures perceive: who and what moves around them, gathered once per tick for all.
+//! What creatures perceive: who and what moves around them, and what they hear, gathered once per
+//! tick for all.
 
-use super::NpcStep;
+use super::noise::{Noise, Scream};
+use super::{Me, NpcStep};
+use crate::combat::{Vitals, daze};
 use crate::players::Motion;
 use avian3d::prelude::LinearVelocity;
 use bevy::prelude::*;
+use sukid_shared::arena::Arena;
 use sukid_shared::life::Life;
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::player;
@@ -17,14 +21,23 @@ const MOVING_PROP_SPEED: f32 = 2.0;
 /// walking and running.
 const RUNNING_SPEED: f32 = (player::WALK_SPEED + player::RUN_SPEED) / 2.0;
 
+/// How near a scream a creature must be to flee it, in meters.
+const FRIGHTENING: f32 = 18.0;
+
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Crowd>();
-    app.add_systems(FixedUpdate, sense.in_set(NpcStep::Sense));
+    app.add_systems(FixedUpdate, (daze, sense).chain().in_set(NpcStep::Sense));
 }
 
 /// Everything alive or moving in the city, as of this tick.
 #[derive(Resource, Default, Debug)]
-pub(crate) struct Crowd(Vec<Creature>);
+pub(crate) struct Crowd {
+    creatures: Vec<Creature>,
+    /// What is heard, and whether it is underground.
+    noises: Vec<(Noise, bool)>,
+    /// Where the Listener's throat screams, and whether it is underground.
+    screams: Vec<(Vec3, bool)>,
+}
 
 /// Someone, or something, a creature may react to.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,7 +71,7 @@ impl Crowd {
         point: Vec3,
         radius: f32,
     ) -> impl Iterator<Item = &Creature> + '_ {
-        self.0.iter().filter(move |creature| {
+        self.creatures.iter().filter(move |creature| {
             creature.entity != me && creature.feet.distance_squared(point) < radius * radius
         })
     }
@@ -70,7 +83,7 @@ impl Crowd {
         point: Vec3,
         filter: impl Fn(&Creature) -> bool,
     ) -> Option<&Creature> {
-        self.0
+        self.creatures
             .iter()
             .filter(|creature| creature.entity != me && filter(creature))
             .min_by(|a, b| {
@@ -79,25 +92,56 @@ impl Crowd {
                     .total_cmp(&b.feet.distance_squared(point))
             })
     }
+
+    /// Where the nearest noise `me` hears is, with `ears` times as good a hearing as others: on the
+    /// surface with it, or underground with it.
+    pub fn heard(&self, me: &Me, ears: f32) -> Option<Vec3> {
+        let distance = |noise: &Noise| noise.at.distance(me.feet);
+        self.noises
+            .iter()
+            .filter(|(noise, underground)| {
+                distance(noise) < noise.reach * ears
+                    && me.arena.is_underground(me.feet) == *underground
+            })
+            .min_by(|(a, _), (b, _)| distance(a).total_cmp(&distance(b)))
+            .map(|(noise, _)| noise.at)
+    }
+
+    /// Where a scream that makes `me` flee comes from, on its side of the ground.
+    pub fn frightened(&self, me: &Me) -> Option<Vec3> {
+        let near = |at: Vec3| at.distance(me.feet) < FRIGHTENING;
+        (self.screams.iter())
+            .find(|(at, underground)| near(*at) && me.arena.is_underground(me.feet) == *underground)
+            .map(|(at, _)| *at)
+    }
 }
 
-fn sense(
+pub(super) fn sense(
     mut crowd: ResMut<Crowd>,
-    players: Query<(Entity, &Position, &Motion, &Life), With<PlayerId>>,
+    arena: Res<Arena>,
+    mut noises: MessageReader<Noise>,
+    mut screams: MessageReader<Scream>,
+    players: Query<(Entity, &Position, &Motion, &Life, &Vitals), With<PlayerId>>,
     creatures: Query<(Entity, &Npc, &Position, &Motion, &Life)>,
     props: Query<(Entity, &Position, &LinearVelocity), With<PropKind>>,
 ) {
-    crowd.0.clear();
-    let players =
-        players
-            .iter()
-            .filter(|(.., life)| life.is_alive())
-            .map(|(entity, feet, motion, _)| Creature {
-                entity,
-                feet: feet.0,
-                velocity: motion.velocity,
-                what: What::Player,
-            });
+    let heard = noises.read();
+    crowd.noises.clear();
+    (crowd.noises).extend(heard.map(|&noise| (noise, arena.is_underground(noise.at))));
+    crowd.screams.clear();
+    let screams = screams.read();
+    (crowd.screams).extend(screams.map(|&Scream(at)| (at, arena.is_underground(at))));
+    crowd.creatures.clear();
+    let players = players
+        .iter()
+        // Who wakes can't defend itself yet.
+        .filter(|(.., life, vitals)| life.is_alive() && !vitals.is_dazed())
+        .map(|(entity, feet, motion, ..)| Creature {
+            entity,
+            feet: feet.0,
+            velocity: motion.velocity,
+            what: What::Player,
+        });
     let creatures = creatures.iter().filter(|(.., life)| life.is_alive()).map(
         |(entity, npc, feet, motion, _)| Creature {
             entity,
@@ -116,12 +160,28 @@ fn sense(
             velocity: velocity.0,
             what: What::Prop,
         });
-    crowd.0.extend(players.chain(creatures).chain(props));
+    let everyone = players.chain(creatures).chain(props);
+    crowd.creatures.extend(everyone);
 }
 
 #[cfg(test)]
 impl Crowd {
     pub fn of(creatures: impl IntoIterator<Item = Creature>) -> Self {
-        Self(creatures.into_iter().collect())
+        Self {
+            creatures: creatures.into_iter().collect(),
+            ..Self::default()
+        }
+    }
+
+    /// The same, with a throat screaming on the surface.
+    pub fn with_scream(mut self, at: Vec3) -> Self {
+        self.screams.push((at, false));
+        self
+    }
+
+    /// The same, with something heard on the surface.
+    pub fn with_noise(mut self, noise: Noise) -> Self {
+        self.noises.push((noise, false));
+        self
     }
 }

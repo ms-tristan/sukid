@@ -116,6 +116,11 @@ pub enum PropKind {
     SteelBlock,
     /// What drives a train's car once set on its mount (see [`crate::train::Lever`]).
     Engine,
+    /// Warms who stays by it (see [`crate::samovar`]).
+    Samovar,
+    /// A safe, which blows and blasts wear down until its door gives: two make short work of it,
+    /// one makes a lot of noise.
+    Strongbox,
     /// An item lying in the world.
     Item(ItemKind),
     /// Supplies lying in the world.
@@ -175,7 +180,7 @@ pub enum PlayerContact {
 
 impl PropKind {
     /// Every kind of prop, besides the items and the bodies.
-    pub const BASIC: [Self; 7] = [
+    pub const BASIC: [Self; 9] = [
         Self::Crate,
         Self::Barrel,
         Self::Ball,
@@ -183,6 +188,8 @@ impl PropKind {
         Self::HeavyCrate,
         Self::SteelBlock,
         Self::Engine,
+        Self::Samovar,
+        Self::Strongbox,
     ];
 
     /// Every kind of prop the level places: all of them but the bodies, which only dead players
@@ -200,6 +207,16 @@ impl PropKind {
     pub const fn vehicle(self) -> Option<VehicleKind> {
         match self {
             Self::Vehicle(vehicle) => Some(vehicle),
+            _ => None,
+        }
+    }
+
+    /// How much shots, blows and blasts it takes before it gives (in the damage they do to
+    /// players), for what they wear down: a vehicle goes off, a strongbox opens.
+    pub const fn toughness(self) -> Option<f32> {
+        match self {
+            Self::Vehicle(vehicle) => Some(vehicle.toughness()),
+            Self::Strongbox => Some(320.0),
             _ => None,
         }
     }
@@ -289,6 +306,26 @@ impl PropKind {
                 },
                 mass: 100.0,
                 friction: 0.2,
+                restitution: 0.0,
+            },
+            // Dragged as the engine is, and as easily through a doorway.
+            Self::Samovar => PropDefinition {
+                label: "Samovar",
+                shape: PropShape::Cylinder {
+                    radius: 0.32,
+                    height: 1.05,
+                },
+                mass: 60.0,
+                friction: 0.4,
+                restitution: 0.05,
+            },
+            Self::Strongbox => PropDefinition {
+                label: "Strongbox",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(0.75, 0.95, 0.7),
+                },
+                mass: 260.0,
+                friction: 0.6,
                 restitution: 0.0,
             },
             Self::Item(item) => item.definition().prop,

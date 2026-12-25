@@ -186,7 +186,12 @@ fn stride(feet: Vec3, heading: Heading, goal: Goal, dt: f32) -> PlayerInput {
         Goal::Walk { to, speed } => {
             let direction = (to - feet).xz().normalize_or_zero();
             // A shorter stick walks slower.
-            PlayerInput::from_direction(direction * (speed / player::WALK_SPEED).min(1.0))
+            let (full, actions) = if speed > player::WALK_SPEED {
+                (player::RUN_SPEED, Actions::RUN)
+            } else {
+                (player::WALK_SPEED, Actions::NONE)
+            };
+            PlayerInput::new(direction * (speed / full).min(1.0), actions)
                 .with_aim(facing(turn(heading, direction, dt)))
         }
         Goal::Face(point) => {

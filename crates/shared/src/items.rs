@@ -36,7 +36,7 @@ impl Plugin for ItemPlugin {
         app.configure_sets(FixedUpdate, ItemSystems.before(PlayerMovementSystems));
         app.add_systems(
             FixedUpdate,
-            (select_slots, finish_reloads, use_items)
+            (select_slots, finish_reloads, catch_breath, use_items)
                 .chain()
                 .in_set(ItemSystems),
         );
@@ -52,7 +52,14 @@ pub enum ItemKind {
     Rifle,
     /// A can of spray paint, of one colour.
     Spray(Paint),
+    /// The Listener's, which still screams.
+    Throat,
 }
+
+/// A throat's breath: it spends it all in a scream, and catches a point of it again each second that
+/// someone carries it.
+pub const BREATH: u16 = 25;
+const BREATH_TICKS: u32 = 64;
 
 /// What an item is, as a prop lying in the world and in a player's hands.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -91,6 +98,8 @@ pub enum UseStyle {
     Shot,
     /// Paints whatever is aimed at.
     Spray,
+    /// Screams: it touches nothing, but creatures hear it.
+    Scream,
 }
 
 /// The magazine of a gun: what it's loaded with, how much it holds, how long it takes to reload.
@@ -124,7 +133,7 @@ impl AmmoKind {
 
 impl ItemKind {
     /// Every item.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Bat,
         Self::Hammer,
         Self::Pistol,
@@ -135,6 +144,7 @@ impl ItemKind {
         Self::Spray(Paint::Blue),
         Self::Spray(Paint::White),
         Self::Spray(Paint::Black),
+        Self::Throat,
     ];
 
     pub const fn definition(self) -> ItemDefinition {
@@ -256,6 +266,27 @@ impl ItemKind {
                     magazine: None,
                 },
             },
+            Self::Throat => ItemDefinition {
+                prop: PropDefinition {
+                    label: "Listener's Throat",
+                    shape: PropShape::Cuboid {
+                        size: Vec3::new(0.15, 0.15, 0.36),
+                    },
+                    mass: 1.5,
+                    friction: 0.8,
+                    restitution: 0.1,
+                },
+                usage: ItemUsage {
+                    style: UseStyle::Scream,
+                    range: 0.0,
+                    radius: 0.0,
+                    impulse: 0.0,
+                    damage: 0.0,
+                    cooldown: 64,
+                    repeats: false,
+                    magazine: None,
+                },
+            },
         }
     }
 
@@ -264,12 +295,23 @@ impl ItemKind {
         self.definition().usage.magazine
     }
 
-    /// How many rounds its magazine holds, or splats a can: 0 for what never runs out.
+    /// How many rounds its magazine holds, splats a can, or how much breath a throat: 0 for what
+    /// never runs out.
     pub const fn capacity(self) -> u16 {
         match (self, self.magazine()) {
             (Self::Spray(_), _) => paint::CAN,
+            (Self::Throat, _) => BREATH,
             (_, Some(magazine)) => magazine.capacity as u16,
             (_, None) => 0,
+        }
+    }
+
+    /// How much of that a use takes, which it needs.
+    pub const fn spends(self) -> u16 {
+        match (self, self.capacity()) {
+            (Self::Throat, _) => BREATH,
+            (_, 0) => 0,
+            _ => 1,
         }
     }
 }
@@ -418,8 +460,8 @@ fn wanted_use(
     let usage = item.definition().usage;
     let pulled = actions.contains(Actions::USE) && (usage.repeats || trigger.released);
     let Some(magazine) = usage.magazine else {
-        // An empty can does nothing.
-        return (pulled && (loaded > 0 || item.capacity() == 0)).then_some(UseKind::Use);
+        // An empty can does nothing, nor does a throat out of breath.
+        return (pulled && loaded >= item.spends()).then_some(UseKind::Use);
     };
     if pulled && loaded > 0 {
         return Some(UseKind::Use);
@@ -492,6 +534,19 @@ fn finish_reloads(
     }
 }
 
+/// Throats catch their breath, a point at a time, on every player's same tick.
+fn catch_breath(timeline: Res<LocalTimeline>, mut players: Query<&mut Inventory>) {
+    if !timeline.tick().0.is_multiple_of(BREATH_TICKS) {
+        return;
+    }
+    for mut inventory in &mut players {
+        // Only accessed mutably when it changes: it'd be re-sent otherwise.
+        if inventory.is_out_of_breath() {
+            inventory.catch_breath();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -552,13 +607,14 @@ mod tests {
         for item in ItemKind::ALL {
             let ItemDefinition { prop, usage } = item.definition();
             assert!(prop.mass > 0.0, "{}", prop.label);
-            assert!(usage.range > 0.0, "{}", prop.label);
+            let screams = usage.style == UseStyle::Scream;
+            assert_eq!(usage.range > 0.0, !screams, "{}", prop.label);
             assert!(usage.radius >= 0.0, "{}", prop.label);
             assert!(usage.cooldown > 0, "{}", prop.label);
-            // Everything hits but paint.
-            let paints = usage.style == UseStyle::Spray;
-            assert_eq!(usage.impulse > 0.0, !paints, "{}", prop.label);
-            assert_eq!(usage.damage > 0.0, !paints, "{}", prop.label);
+            // Everything hits but paint and a voice.
+            let hits = !screams && usage.style != UseStyle::Spray;
+            assert_eq!(usage.impulse > 0.0, hits, "{}", prop.label);
+            assert_eq!(usage.damage > 0.0, hits, "{}", prop.label);
             // Guns, and only guns, take rounds.
             let is_gun = usage.style == UseStyle::Shot;
             assert_eq!(usage.magazine.is_some(), is_gun, "{}", prop.label);
@@ -701,5 +757,24 @@ mod tests {
         assert_eq!(loaded(&app), (PISTOL_CAPACITY, 26));
         let last = app.world().get::<LastUse>(player).unwrap().0.unwrap();
         assert_eq!(last.kind, UseKind::Strike);
+    }
+
+    #[test]
+    fn a_throat_screams_only_with_all_its_breath() {
+        let slot = HotbarSlot::default();
+        let mut inventory = Inventory::default();
+        assert!(inventory.insert(ItemKind::Throat, slot));
+        let screams = |inventory: &Inventory| {
+            let carried = inventory.carried(slot).unwrap();
+            let (used, trigger) = (Actions::USE, Trigger::default());
+            wanted_use(carried.item, carried.loaded, inventory, used, trigger).is_some()
+        };
+        assert!(screams(&inventory) && !inventory.is_out_of_breath());
+        inventory.fire(slot);
+        for _ in 0..BREATH {
+            assert!(!screams(&inventory) && inventory.is_out_of_breath());
+            inventory.catch_breath();
+        }
+        assert!(screams(&inventory) && !inventory.is_out_of_breath());
     }
 }

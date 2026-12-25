@@ -65,6 +65,12 @@ const SOIL: Look = Look::textured(Color::srgb(0.4, 0.3, 0.22), Texture::Dirt);
 const LEAVES: Look = Look::textured(Color::srgb(0.45, 0.7, 0.35), Texture::Foliage);
 const SHADE: Look = Look::flat(Color::srgb(1.0, 0.85, 0.55));
 const BLUE: Look = Look::flat(Color::srgb(0.25, 0.35, 0.75));
+const BRASS: Look = Look::textured(Color::linear_rgb(1.5, 1.02, 0.38), Texture::Iron);
+const SAFE: Look = Look::textured(Color::srgb(0.36, 0.44, 0.38), Texture::Iron);
+const AMBER: Look = Look::flat(Color::srgb(1.0, 0.62, 0.15));
+const FLESH: Look = Look::textured(Color::srgb(0.5, 0.24, 0.23), Texture::Fur);
+const GRISTLE: Look = Look::flat(Color::srgb(0.68, 0.6, 0.48));
+const GULLET: Look = Look::flat(Color::srgb(0.2, 0.05, 0.06));
 const SKIN: Look = Look::flat(Color::srgb(0.95, 0.75, 0.62));
 
 /// A shape of a model, centered on `center` and turned by `rotation`, in the local space of the
@@ -276,6 +282,39 @@ fn parts(kind: PropKind) -> Vec<Part> {
                 YELLOW,
             ),
         ],
+        PropKind::Samovar => samovar(),
+        // Its door faces `+Z`: a dial, a handle, hinges, a maker's plate.
+        PropKind::Strongbox => vec![
+            Part::whole(kind, SAFE),
+            Part::cuboid(
+                Vec3::new(0.62, 0.8, 0.02),
+                Vec3::new(0.0, 0.0, 0.355),
+                DARK_STEEL,
+            ),
+            Part::cuboid(Vec3::new(0.56, 0.74, 0.03), Vec3::new(0.0, 0.0, 0.36), SAFE),
+            Part::cylinder(0.07, 0.05, Vec3::new(-0.08, 0.12, 0.385), STEEL)
+                .rotated(Quat::from_rotation_x(FRAC_PI_2)),
+            Part::cuboid(
+                Vec3::new(0.24, 0.035, 0.04),
+                Vec3::new(-0.06, -0.08, 0.4),
+                BRASS,
+            ),
+            Part::cuboid(
+                Vec3::new(0.05, 0.14, 0.05),
+                Vec3::new(0.29, 0.25, 0.37),
+                STEEL,
+            ),
+            Part::cuboid(
+                Vec3::new(0.05, 0.14, 0.05),
+                Vec3::new(0.29, -0.25, 0.37),
+                STEEL,
+            ),
+            Part::cuboid(
+                Vec3::new(0.2, 0.07, 0.01),
+                Vec3::new(-0.08, 0.29, 0.378),
+                BRASS,
+            ),
+        ],
         PropKind::Decoration(decoration) => decoration_parts(decoration),
         PropKind::Item(ItemKind::Bat) => vec![
             Part::new(
@@ -307,6 +346,43 @@ fn parts(kind: PropKind) -> Vec<Part> {
                 ),
                 Part::cylinder(0.02, 0.03, Vec3::Y * 0.09, paint),
                 Part::cuboid(Vec3::new(0.012, 0.012, 0.016), NOZZLE, WHITE),
+            ]
+        }
+        // Lying, its open end along `-Z`: rings of gristle round a windpipe.
+        PropKind::Item(ItemKind::Throat) => {
+            let along = Quat::from_rotation_x(FRAC_PI_2);
+            let ring = |z: f32, radius: f32| {
+                Part::cylinder(radius, 0.022, Vec3::Z * z, GRISTLE).rotated(along)
+            };
+            vec![
+                Part::cylinder(0.034, 0.26, Vec3::Z * 0.04, FLESH).rotated(along),
+                Part::new(
+                    PartShape::Frustum {
+                        bottom: 0.074,
+                        top: 0.034,
+                        height: 0.09,
+                    },
+                    Vec3::Z * -0.133,
+                    FLESH,
+                )
+                .rotated(along),
+                Part::cylinder(0.058, 0.004, Vec3::Z * -0.178, GULLET).rotated(along),
+                ring(-0.075, 0.046),
+                ring(-0.03, 0.042),
+                ring(0.015, 0.042),
+                ring(0.06, 0.042),
+                ring(0.105, 0.042),
+                // Torn off there.
+                Part::cuboid(
+                    Vec3::new(0.03, 0.05, 0.05),
+                    Vec3::new(0.018, -0.02, 0.15),
+                    FLESH,
+                ),
+                Part::cuboid(
+                    Vec3::new(0.02, 0.03, 0.04),
+                    Vec3::new(-0.022, 0.01, 0.155),
+                    GULLET,
+                ),
             ]
         }
         PropKind::Item(ItemKind::Hammer) => vec![
@@ -393,6 +469,82 @@ fn parts(kind: PropKind) -> Vec<Part> {
             Part::cuboid(Vec3::new(0.41, 0.03, 0.31), Vec3::ZERO, CROSS),
         ],
     }
+}
+
+/// A station's samovar, from its foot to its teapot: a square base on four feet, a turned stem, the
+/// urn and its shoulders, two handles, a tap towards `+Z`, the crown and the pot keeping warm on it.
+fn samovar() -> Vec<Part> {
+    let frustum = |bottom, top, height, y, look| {
+        let shape = PartShape::Frustum {
+            bottom,
+            top,
+            height,
+        };
+        Part::new(shape, Vec3::Y * y, look)
+    };
+    let mut parts = vec![
+        Part::cuboid(Vec3::new(0.36, 0.05, 0.36), Vec3::Y * -0.47, BRASS),
+        Part::cylinder(0.11, 0.08, Vec3::Y * -0.41, BRASS),
+        Part::cylinder(0.17, 0.02, Vec3::Y * -0.365, DARK_STEEL),
+        frustum(0.17, 0.3, 0.42, -0.145, BRASS),
+        Part::cylinder(0.305, 0.03, Vec3::Y * 0.075, STEEL),
+        frustum(0.3, 0.16, 0.1, 0.14, BRASS),
+        Part::cylinder(0.09, 0.09, Vec3::Y * 0.23, DARK_STEEL),
+        Part::cylinder(0.15, 0.02, Vec3::Y * 0.285, BRASS),
+        // The teapot: its belly, its lid, its spout.
+        Part::new(
+            PartShape::Ellipsoid(Vec3::new(0.12, 0.09, 0.12)),
+            Vec3::Y * 0.37,
+            WHITE,
+        ),
+        Part::new(PartShape::Sphere { radius: 0.03 }, Vec3::Y * 0.475, RED),
+        Part::cylinder(0.016, 0.14, Vec3::new(0.14, 0.4, 0.0), WHITE)
+            .rotated(Quat::from_rotation_z(-0.9)),
+        // The tap and its key.
+        Part::cylinder(0.022, 0.16, Vec3::new(0.0, -0.22, 0.27), BRASS)
+            .rotated(Quat::from_rotation_x(FRAC_PI_2)),
+        Part::cuboid(
+            Vec3::new(0.09, 0.025, 0.025),
+            Vec3::new(0.0, -0.17, 0.32),
+            DARK_WOOD,
+        ),
+    ];
+    for side in [-1.0, 1.0] {
+        let x = 0.32 * side;
+        parts.push(Part::cuboid(
+            Vec3::new(0.025, 0.14, 0.05),
+            Vec3::new(x + 0.03 * side, 0.0, 0.0),
+            DARK_WOOD,
+        ));
+        for y in [-0.07, 0.07] {
+            parts.push(Part::cuboid(
+                Vec3::new(0.09, 0.02, 0.03),
+                Vec3::new(x, y, 0.0),
+                BRASS,
+            ));
+        }
+        for z in [-0.14, 0.14] {
+            parts.push(Part::new(
+                PartShape::Sphere { radius: 0.035 },
+                Vec3::new(0.14 * side, -0.5, z),
+                BRASS,
+            ));
+        }
+    }
+    parts
+}
+
+/// The four lamps of a car of this `size`, lit, a hair out of its body.
+pub(super) fn alarm_lamps(size: Vec3) -> Vec<Part> {
+    let mut lamps = Vec::new();
+    for x in [-1.0, 1.0] {
+        for z in [-1.0, 1.0] {
+            let at = Vec3::new(x * size.x * 0.38, -size.y * 0.06, z * (size.z / 2.0 + 0.01));
+            lamps
+                .push(Part::cuboid(Vec3::new(0.26, 0.16, 0.05), at, AMBER).finish(Finish::Glowing));
+        }
+    }
+    lamps
 }
 
 /// A vehicle as a few boxes and its wheels: its body, its cab, the glass round it.
@@ -515,6 +667,36 @@ fn decoration_parts(decoration: DecorationKind) -> Vec<Part> {
             sphere(0.05, Vec3::new(-0.08, -0.18, 0.06), FUR),
             sphere(0.05, Vec3::new(0.08, -0.18, 0.06), FUR),
         ],
+        // Its case, its panel with two dials and a lamp, its handset on top, its aerial.
+        DecorationKind::Radio => vec![
+            Part::cuboid(Vec3::new(0.45, 0.35, 0.22), Vec3::Z * -0.01, OLIVE),
+            Part::cuboid(
+                Vec3::new(0.39, 0.29, 0.02),
+                Vec3::new(0.0, 0.0, 0.11),
+                GUNMETAL,
+            ),
+            Part::cylinder(0.05, 0.02, Vec3::new(-0.1, 0.05, 0.125), WHITE)
+                .rotated(Quat::from_rotation_x(FRAC_PI_2)),
+            Part::cylinder(0.035, 0.03, Vec3::new(0.04, 0.05, 0.125), DARK_STEEL)
+                .rotated(Quat::from_rotation_x(FRAC_PI_2)),
+            Part::cuboid(
+                Vec3::new(0.03, 0.03, 0.02),
+                Vec3::new(0.14, 0.08, 0.125),
+                AMBER,
+            )
+            .finish(Finish::Glowing),
+            Part::cuboid(
+                Vec3::new(0.3, 0.06, 0.02),
+                Vec3::new(0.0, -0.08, 0.12),
+                DARK_STEEL,
+            ),
+            Part::cuboid(
+                Vec3::new(0.22, 0.04, 0.05),
+                Vec3::new(-0.05, 0.195, 0.0),
+                GUNMETAL,
+            ),
+            Part::cylinder(0.006, 0.9, Vec3::new(0.19, 0.6, -0.08), STEEL),
+        ],
         DecorationKind::Gnome => vec![
             Part::new(
                 PartShape::Frustum {
@@ -562,6 +744,18 @@ pub(super) fn switch_stand() -> Vec<Part> {
         Part::cuboid(Vec3::new(0.3, 0.5, 0.3), Vec3::Y * 0.25, YELLOW),
         Part::cuboid(Vec3::new(0.34, 0.06, 0.34), Vec3::Y * 0.52, DARK_STEEL),
     ]
+}
+
+/// What holds the introduction's car up (see `super::introduction`): a hook, and a meter of cable.
+pub(super) fn hook() -> Vec<Part> {
+    vec![
+        Part::cuboid(Vec3::new(0.2, 0.26, 0.12), Vec3::Y * 0.13, YELLOW),
+        Part::cuboid(Vec3::new(0.12, 0.3, 0.16), Vec3::NEG_Y * 0.1, DARK_STEEL),
+    ]
+}
+
+pub(super) fn cable() -> Vec<Part> {
+    vec![Part::cylinder(0.025, 1.0, Vec3::Y * 0.5, DARK_STEEL)]
 }
 
 /// One of its blades, from its heel along `x`: a rail worn bright, a hair over the others it meets.

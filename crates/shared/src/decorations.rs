@@ -16,15 +16,25 @@ pub enum DecorationKind {
     TeddyBear,
     /// A garden gnome, a long way from any garden.
     Gnome,
+    /// A soldier's field radio: found, it is calling (see [`Calling`]).
+    Radio,
 }
 
+/// A radio still calling, in Morse, over and over, where whoever left it put it down: heard from
+/// afar, by the dead as well. Moved, it falls silent.
+#[derive(
+    Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect,
+)]
+pub struct Calling;
+
 impl DecorationKind {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Armchair,
         Self::StandingLamp,
         Self::PottedPlant,
         Self::TeddyBear,
         Self::Gnome,
+        Self::Radio,
     ];
 
     /// Each one goes through a car's doorway, however it turns.
@@ -78,6 +88,15 @@ impl DecorationKind {
                 mass: 4.0,
                 friction: 0.6,
                 restitution: 0.1,
+            },
+            Self::Radio => PropDefinition {
+                label: "Field radio",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(0.45, 0.35, 0.25),
+                },
+                mass: 8.0,
+                friction: 0.7,
+                restitution: 0.05,
             },
         }
     }

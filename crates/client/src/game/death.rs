@@ -123,11 +123,13 @@ fn describe(cause: DeathCause) -> String {
             Some(ItemKind::Pistol) => "Shot down".into(),
             Some(ItemKind::Rifle) => "Gunned down".into(),
             Some(ItemKind::Spray(_)) => "Beaten down with a can".into(),
+            Some(ItemKind::Throat) => "Beaten down with a throat".into(),
         },
         DeathCause::Exploded => "Blown to pieces".into(),
         DeathCause::Drowned => "Swept away by the river".into(),
         DeathCause::Smashed => "Smashed at full speed".into(),
         DeathCause::Attacked(NpcKind::Zombie) => "Mauled by a zombie".into(),
+        DeathCause::Attacked(NpcKind::Listener) => "The Listener heard you".into(),
         DeathCause::Attacked(kind) => {
             format!("Attacked by a {}", kind.definition().label.to_lowercase())
         }

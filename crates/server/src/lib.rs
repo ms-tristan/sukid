@@ -11,12 +11,14 @@ mod allowance;
 mod auth;
 mod chat;
 mod combat;
+pub mod console;
 mod discovery;
 mod doors;
 mod emotes;
 mod explosions;
 mod glass;
 mod grabs;
+mod introduction;
 mod items;
 mod level;
 mod mission;
@@ -29,9 +31,11 @@ mod players;
 mod props;
 mod ragdolls;
 mod restock;
+mod samovar;
 mod saves;
 mod settings;
 mod sky;
+mod surprises;
 mod trains;
 mod voice;
 
@@ -39,6 +43,7 @@ pub use discovery::DiscoveryAddr;
 pub use network::ServerListenAddr;
 pub use npcs::{HordeClock, Population, PopulationError};
 pub use settings::{PRIVATE_KEY_ENV, ServerSettings, SettingsError, parse_private_key};
+pub use surprises::Blackouts;
 
 use bevy::prelude::*;
 use lightyear::prelude::server::ServerPlugins;
@@ -91,6 +96,9 @@ impl Plugin for ServerPlugin {
             trains::plugin,
             saves::plugin,
             mission::plugin,
+            introduction::plugin,
+            samovar::plugin,
+            surprises::plugin,
         ));
     }
 }

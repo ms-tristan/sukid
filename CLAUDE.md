@@ -34,6 +34,7 @@ cargo run -p sukid_server -- --map crates/shared/maps/outpost.ron      # a stati
 cargo run -p sukid_client --example photo -- <map> <shots.ron> <dir>  # look at a map, no input
 cargo run -p sukid_shared --example break_apart -- <map> [kinds]      # fixtures into parts
 cargo run -p sukid_shared --example tunnel_modules [-- map]  # lays out the tunnel modules, maps/tunnels.ron
+cargo run -p sukid_shared --example tunnel_modules -- introduction  # rebuilds the introduction's level
 cargo run -p sukid_shared --example tunnel_network -- <seed> <dir>  # a network from a seed: SVG + map
 cargo run -p sukid_server -- --seed 3                        # grows a network, Kedrovy over a station
 blender -b --factory-startup --python tools/blender/fixtures/build.py [-- names]  # fixtures, train_car
@@ -113,7 +114,8 @@ README).
   beside it) that a script draws with the kit (`models/metro.py`), its colliders written there.
   The scripts keep design numbers; the kit builds everything `SCALE` (1.15) times bigger, and
   `city::FIXTURE_SCALE` (the doors' leaves, vehicles, Kedrovy's generator) must say the same. A
-  placed fixture doesn't scale. Stairs are walked as a `Solid::Slope` (treads shallower than a
+  placed fixture doesn't scale. Doors are hung by `arch.hang` or `gate`, which close what the leaf leaves
+  open (`tests/kedrovy.rs` looks for gaps); a fire is a box of `flame`, which the client draws as one. Stairs are walked as a `Solid::Slope` (treads shallower than a
   body's radius would catch it); doors, lamps, sounds and clips come from the layout too.
 - **Maps are made of parts.** A fixture broken apart (`Fixture::broken_apart`, the editor's *Break
   apart*, `examples/break_apart.rs`) becomes `Element::Part`s: absolute positions (not lifted to
@@ -187,6 +189,22 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   arena: a new station needs stairs from its track (a test walks them all).
 - **Zombies notice who comes near** (`npcs/zombie.rs`), and only packs and the horde
   (`Zombie::hunter`) know where players are. Over a network, creatures live in its towns.
+- **Noise is a message** (`npcs/noise.rs`): what is loud writes a `Noise` (where, how far it carries), which
+  creatures hear through `Crowd::heard`, on their side of the ground. It gives a place, never a player: a zombie
+  that goes and looks isn't a `hunter`. A new loud thing writes one. The Listener (`npcs/listener.rs`) knows of
+  players only what they do aloud (`NpcDefinition::toughness` and `size` are its own). Its throat's `Scream` is
+  the one sound that is fled (`Crowd::frightened`), by hunters too: a behavior that can be frightened asks first.
+- **The introduction tells nothing in words** (`shared/src/introduction.rs`: its places, in its module's frame;
+  `server/introduction.rs`: its rules): no text, no prompt but a key, paint and light instead. Its level is built by
+  `examples/tunnel_modules/introduction.rs`, not in the editor: rebuild it after moving a place, and keep
+  `crates/shared/tests/introduction.rs` walking it, by what players can do alone. A map with an
+  `Introduction` module wakes its unsaved players there, trainless, until a first one leaves it: that is
+  why `maps/tunnels.ron` has none. Players' trains couple as they meet.
+- **Surprises are quiet without zombies** (`server/surprises.rs`): tests run with `Population::none()`, so
+  whatever happens by itself in the streets is gated on zombies, as the horde is. The blackout is `Horde::dark`.
+- **The console is the server's terminal** (`server/console.rs`), never the network: a command goes through
+  what the game has (combat's messages, `Saves`), and `console::run` takes a line for tests to call.
+  A player reset is `Anew`: it wakes as if it had just joined, and its old train goes.
 - **Saves outlive the code** (`server/saves.rs`): what lies in a player's own car, its paint and what
   the player carries aboard, by player name. `Save` holds `PropKind`, `ItemKind`, `AmmoKind` and
   `Paint` by name: renaming or removing one, or a field, needs a new version in `Versioned`; its test's V1 file never changes. New state of
@@ -359,7 +377,7 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   names gamepad buttons is written through `ui::GlyphText`.
 - `tools/blender/fixtures/`: builds the fixtures and the doors' leaves (see the rule above).
 - `crates/shared/examples/tunnel_modules.rs`: laid the tunnel modules out once (the editor is their
-  source since) and writes `maps/tunnels.ron`, which `crates/shared/tests/tunnels.rs` walks.
+  source since, but the introduction's, which it still builds) and writes `maps/tunnels.ron`, which `crates/shared/tests/tunnels.rs` walks.
 - `crates/shared/examples/kedrovy.rs`: laid Kedrovy out once, before it was broken apart and its
   river, swings and vehicles were added; the editor is its source since.
   `crates/shared/tests/kedrovy.rs` checks it as players meet it (spawns, props, doors' swings,
@@ -374,6 +392,8 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   the crouch script).
 - `tools/blender/wake_clips.py`: adds the get-up clip to the character (run it after the traversal
   script, whose helpers it imports).
+- `tools/blender/listener.py`: builds the Listener (`listener.glb`) on the character's skeleton (run it
+  after the character's scripts).
 - `tools/blender/robot.py`: builds the players' robot (`robot.glb`) on the character's skeleton
   (run it after the character's scripts); zombies keep the human.
 - `crates/server/Dockerfile`: packages a prebuilt `server` binary (CI passes it as the context).

@@ -18,6 +18,7 @@ mod draw_distance;
 mod effects;
 mod emotes;
 mod first_person;
+mod flames;
 mod gestures;
 mod glass;
 mod grips;
@@ -29,9 +30,11 @@ mod hud;
 mod impact_sounds;
 mod imported;
 mod input;
+mod introduction;
 mod item_icons;
 mod item_wheel;
 mod materials;
+mod melee;
 mod models;
 mod name_tags;
 mod npcs;
@@ -45,6 +48,7 @@ mod render;
 mod rumble;
 pub mod scene;
 mod spray;
+mod surprises;
 mod swings;
 mod switches;
 mod textures;
@@ -112,7 +116,7 @@ pub(crate) fn plugin(app: &mut App) {
         world::plugin,
         players::plugin,
         props::plugin,
-        held_items::plugin,
+        (held_items::plugin, melee::plugin),
         camera::plugin,
         aiming::plugin,
         input::plugin,
@@ -135,6 +139,7 @@ pub(crate) fn plugin(app: &mut App) {
         blob_shadows::plugin,
         decals::plugin,
         effects::plugin,
+        flames::plugin,
         impact_sounds::plugin,
         corpses::plugin,
         draw_distance::plugin,
@@ -152,6 +157,8 @@ pub(crate) fn plugin(app: &mut App) {
         vehicles::plugin,
         trains::plugin,
         switches::plugin,
+        surprises::plugin,
+        introduction::plugin,
         horde::plugin,
     ))
     .add_plugins((

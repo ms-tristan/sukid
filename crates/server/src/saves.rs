@@ -63,7 +63,7 @@ enum Versioned {
 /// What is saved of a player, places in its car's frame. A new player's is empty.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
-struct Save {
+pub(crate) struct Save {
     /// The paint on the car, oldest first.
     paint: Vec<Dab>,
     /// What is in the car.
@@ -118,6 +118,42 @@ impl Saves {
             }
         }
         self.folder.join(file + ".ron")
+    }
+
+    /// Whether `player` played before.
+    pub fn knows(&self, player: &PlayerName) -> bool {
+        let path = self.path(player);
+        path.exists() || with_suffix(&path, ".bak").exists()
+    }
+
+    /// Who has a save.
+    pub fn names(&self) -> Vec<PlayerName> {
+        let files = fs::read_dir(&self.folder).into_iter().flatten().flatten();
+        let mut names: Vec<_> = files
+            .filter_map(|file| player_of(file.file_name().to_str()?))
+            .collect();
+        names.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        names.dedup();
+        names
+    }
+
+    /// Sets the save of `player` aside: it is a new one the next time it joins.
+    pub fn forget(&self, player: &PlayerName) -> io::Result<()> {
+        let path = self.path(player);
+        let backup = with_suffix(&path, ".bak");
+        // The one before first: it is what is left if the last is missing.
+        for path in [&backup, &path] {
+            match fs::rename(path, with_suffix(&self.path(player), ".reset")) {
+                Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Saves `player`, who has nothing to be given, from now on.
+    pub fn keep(&self, commands: &mut Commands, player: Entity) {
+        commands.entity(player).insert(Kept(Save::default()));
     }
 
     /// The save of `player`, or the one before if it can't be understood, or an empty one. What
@@ -210,6 +246,23 @@ impl Saves {
     }
 }
 
+/// Whose save the file called `name` is, the last or the one before (see [`Saves::path`]).
+fn player_of(name: &str) -> Option<PlayerName> {
+    let name = name.strip_suffix(".bak").unwrap_or(name);
+    let mut escaped = name.strip_prefix("player-")?.strip_suffix(".ron")?.bytes();
+    let mut bytes = Vec::new();
+    while let Some(byte) = escaped.next() {
+        bytes.push(match byte {
+            b'%' => {
+                let digits = [escaped.next()?, escaped.next()?];
+                u8::from_str_radix(core::str::from_utf8(&digits).ok()?, 16).ok()?
+            }
+            _ => byte,
+        });
+    }
+    PlayerName::new(core::str::from_utf8(&bytes).ok()?).ok()
+}
+
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut path = path.as_os_str().to_owned();
     path.push(suffix);
@@ -238,7 +291,7 @@ fn paint(commands: &mut Commands, on: Entity, dabs: &[Dab]) {
 
 /// The players who are saved, and what is in their trains.
 #[derive(SystemParam)]
-struct Kits<'w, 's> {
+pub(crate) struct Kits<'w, 's> {
     players: Query<
         'w,
         's,
@@ -270,7 +323,7 @@ struct Kits<'w, 's> {
 impl Kits<'_, '_> {
     /// What there is to save of `player`, and the props that are part of it. None if it isn't saved,
     /// or has no train.
-    fn of(&self, player: Entity) -> Option<(Save, Vec<Entity>)> {
+    pub(crate) fn of(&self, player: Entity) -> Option<(Save, Vec<Entity>)> {
         let (id, own, frame, inventory) = self.players.get(player).ok()?;
         let (car, _, place) = self.cars.iter().find(|(_, car, _)| **car == own.0)?;
         let mut save = Save {
