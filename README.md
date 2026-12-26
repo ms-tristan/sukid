@@ -431,6 +431,9 @@ lies around show the way, a red cross where not to go.
   mount, and drive out through a barricade. Off the platform, it comes back up by the ramp at its end: one
   player can haul an engine up a gentle ramp, not up steps.
 - **Its story** is in what is left there: a drawing, tallies, a grave, four cradles.
+- **Its light** says where to go: each lamp has its reason and its pool, over a ledge, a mark of paint, the picture on
+  the depot's wall, with the dark in between, and red over the one door to leave shut. A stopped fan, lit from its
+  duct, throws its blades across the machine room.
 
 Who dies there comes back at the last of its four camps anyone reached. The first to ride the car out owns
 it; the others each get a train, which arrives and couples to it. The places are in `shared/introduction.rs`, the
@@ -849,7 +852,7 @@ palette of its own for every zone.
 - **Mirrors are windows** (`game/mirrors.rs`): the material `Mirror` shows the world as a second camera sees it, from
   where the eye is mirrored, out through the glass and fitted to it: no bigger a picture than the glass is. It says how
   far things are as the world's own picture does, so they are inked in it too, and is drawn for the nearest mirror in
-  sight alone (3 ms on an Iris Xe, in front of one). A player's own head, hidden from its eyes, is drawn there on a copy of
+  sight alone, no further than 40 m (2 or 3 ms on an Iris Xe, in front of one). A player's own head, hidden from its eyes, is drawn there on a copy of
   its body. The fixture `Mirror` hangs in the introduction's shelter, beside the window, and in the hall of Kedrovy's
   first flat. It is glass: it breaks.
 - **Stations have a line** (`shared/src/city/tunnel/dressing/hall.rs`): Malachite, Ruby, Cobalt or Amber, in
@@ -1305,7 +1308,8 @@ crates/
 │   └── examples/     kedrovy.rs, which laid Kedrovy out; break_apart.rs, which breaks a map's
 │                     fixtures into parts; refit.rs, which brings a rebuilt fixture to a map where
 │                     it was broken apart; tunnel_modules.rs, which laid the tunnel modules out, and
-│                     still builds the introduction (`tunnel_modules/introduction.rs`)
+│                     still builds the introduction (`tunnel_modules/introduction.rs`: its
+│                     rooms, and `introduction/dressing.rs`: its lamps and what it is dressed with)
 ├── server/     headless, authoritative server
 │   ├── network.rs    netcode server, token endpoint, links, graceful shutdown
 │   ├── netcode_log.rs  why connections fail, reported at a bounded rate

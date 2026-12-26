@@ -956,9 +956,8 @@ mod tests {
                     .map(|lamp| (name.clone(), lamp.kind)),
             );
         }
-        // The shop's fridge, there and in Kedrovy, and the day through the hole over the grave.
-        let expected =
-            ["shop", "Introduction", "kedrovy"].map(|name| (name.to_owned(), LampKind::Tube));
+        // The shop's fridge, there and in Kedrovy.
+        let expected = ["shop", "kedrovy"].map(|name| (name.to_owned(), LampKind::Tube));
         assert_eq!(dark, expected);
     }
 

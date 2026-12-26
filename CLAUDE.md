@@ -200,7 +200,9 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
 - **The introduction tells nothing in words** (`shared/src/introduction.rs`: its places, in its module's frame;
   `server/introduction.rs`: its rules): no text, no prompt but a key, paint and light instead. Its level is built by
   `examples/tunnel_modules/introduction.rs`, not in the editor: rebuild it after moving a place, and keep
-  `crates/shared/tests/introduction.rs` walking it, by what players can do alone. A map with an
+  `crates/shared/tests/introduction.rs` walking it, by what players can do alone. What is only seen, and the lamps, are
+  in `introduction/dressing.rs`: every mark of paint (`MARKS`) is to be lit, and is painted on what is drawn there
+  (look at it with `play` after a change); its solid boxes alone throw shadows. A map with an
   `Introduction` module wakes its unsaved players there, trainless, until a first one leaves it: that is
   why `maps/tunnels.ron` has none. Players' trains couple as they meet.
 - **Surprises are quiet without zombies** (`server/surprises.rs`): tests run with `Population::none()`, so

@@ -49,7 +49,13 @@ const PROTOCOL_REVISION: u32 = 37;
 /// misinterpreting each other's packets, and so do builds with different modules or cars (a map
 /// names them, both sides build them from their own copies). Lightyear
 /// additionally checks, once connected, that both sides registered the same protocol.
-pub const PROTOCOL_ID: u64 = fnv1a_64(
+///
+/// A static, not a constant, which every crate naming it would compute again.
+#[allow(
+    long_running_const_eval,
+    reason = "half a megabyte of modules is hashed: long, not endless"
+)]
+pub static PROTOCOL_ID: u64 = fnv1a_64(
     fnv1a_files(
         fnv1a_64(
             fnv1a_64(

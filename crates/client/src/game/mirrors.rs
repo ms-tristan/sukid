@@ -33,8 +33,10 @@ use sukid_shared::arena::Arena;
 const NARROWEST: f32 = 0.2;
 /// Further than this, a mirror keeps what it showed last, in meters.
 const SEEN_FROM: f32 = 14.0;
-/// How fine what it shows is: about a line of the picture for a line of it from a meter away.
-const TEXELS_PER_METER: f32 = 256.0;
+/// How fine what it shows is: about a line of the picture for a line of it from a meter and a half away.
+const TEXELS_PER_METER: f32 = 192.0;
+/// How far from the eye what it shows is drawn, in meters.
+const MIRRORED: f32 = 40.0;
 /// What only mirrors show: the local player's head (see [`copy_own_body`]).
 const LAYER: usize = 3;
 
@@ -165,8 +167,9 @@ impl CameraProjection for Through {
     /// The glass is what it is, whatever it is drawn in.
     fn update(&mut self, _: f32, _: f32) {}
 
+    /// What is further isn't drawn: a mirror hangs in a room.
     fn far(&self) -> f32 {
-        3000.0
+        MIRRORED
     }
 
     fn get_frustum_corners(&self, z_near: f32, z_far: f32) -> [Vec3A; 8] {
