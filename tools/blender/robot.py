@@ -1,13 +1,14 @@
 """Builds the players' robot on the character's skeleton: crates/client/assets/models/characters/robot.glb.
 
-The robot is made of rigid low-poly parts (prisms, boxes, a visor), each weighted wholly to the
-bone it rides, the way PS2-era robots were: no part bends. It keeps the character's armature, bone
-for bone, so the character's clips, the gestures, the ragdoll and the first-person view (which
-shrinks the head bone) work on it unchanged. It carries the clips too: a glTF scene without them
-gets no animation player, though the game plays the clips of character.glb on it.
+A maintenance machine of the metro: a rounded hull of painted plates over steel limbs and rubber joints,
+a diver's helmet with a slit of light across it, a pack of batteries on its back, its tools on a canvas
+belt. It is made of rigid parts, each on the bone it rides, but for its rubber bellows, which bend. Its
+hands are half closed, round the place items are held at (`held_items::PALM`): they are what its player
+sees the most of.
 
-Its materials are zones the game colours (`players::zone_color`): `cape` the painted plates, in
-each player's colour, `metal` the limbs, `joint` the dark joints and pelvis, `visor` the eyes.
+Its materials are zones the game colours (`outfits::robot`): `cape` the painted plates, in each
+player's colour, `trim` their stripes, `metal` the limbs, `joint` rubber and what is hollow, `cloth` its
+belts, `visor` what shines.
 
 Run it after the character's own scripts (it reads their output):
 
@@ -15,152 +16,232 @@ Run it after the character's own scripts (it reads their output):
 """
 
 import math
+import sys
 from pathlib import Path
 
-import bmesh
-import bpy
 from mathutils import Matrix, Vector
 
-MODELS = Path(__file__).resolve().parent.parent.parent / "crates" / "client" / "assets" / "models"
-SOURCE = MODELS / "characters" / "character.glb"
-OUTPUT = MODELS / "characters" / "robot.glb"
-ZONES = ["cape", "metal", "joint", "visor"]
-B = "mixamorig:"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bodies import X, Y, Z, Body, bake_shade, export, open_armature  # noqa: E402
+
+ZONES = ["cape", "trim", "metal", "joint", "cloth", "visor"]
 
 
-def prism(bm, layer, group, zone, a, b, radius, sides=6, flare=1.0):
-    """A prism of `sides` sides from `a` to `b`, `radius` thick at `a` and `flare` times that at
-    `b`, capped."""
-    axis = (b - a).normalized()
-    side = axis.orthogonal().normalized()
-    other = axis.cross(side)
+def V(x, y, z):
+    return Vector((x, y, z))
+
+
+def torso(body):
+    hips, belly, waist, chest = {"Hips": 1.0}, {"Spine": 1.0}, {"Spine1": 1.0}, {"Spine2": 1.0}
+    # The pelvis, its plates, and the belt over them.
+    body.hull("metal", [(V(0, 0.01, 0.0), 0.075, 0.07, hips), (V(0, 0.01, 0.06), 0.15, 0.105, hips),
+                        (V(0, 0.01, 0.17), 0.15, 0.11, hips), (V(0, 0.012, 0.2), 0.12, 0.095, hips)])
+    body.block("cape", V(0, -0.098, 0.075), (0.13, 0.035, 0.17), hips, taper=1.25)
+    body.block("cape", V(0, 0.118, 0.085), (0.17, 0.035, 0.15), hips, taper=1.15)
+    body.hull("cloth", [(V(0, 0.01, 0.165), 0.163, 0.125, hips), (V(0, 0.01, 0.21), 0.16, 0.122, hips)])
+    body.block("metal", V(0, -0.118, 0.188), (0.055, 0.02, 0.05), hips)
+    for s, size in ((1, (0.075, 0.05, 0.1)), (-1, (0.06, 0.055, 0.075))):
+        body.block("cloth", V(0.155 * s, -0.045, 0.14), size, hips, turn=Matrix.Rotation(0.5 * s, 3, "Z"))
+    body.block("cloth", V(-0.12, 0.115, 0.14), (0.09, 0.05, 0.085), hips, turn=Matrix.Rotation(-0.35, 3, "Z"))
+    # The belly: a rubber bellows, which bends from one bone of the back to the next.
     rings = []
-    for end, r in ((a, radius), (b, radius * flare)):
-        rings.append([
-            bm.verts.new(end + (side * math.cos(t) + other * math.sin(t)) * r)
-            for t in (2 * math.pi * (k + 0.5) / sides for k in range(sides))
-        ])
-    faces = [bm.faces.new(rings[0][::-1]), bm.faces.new(rings[1])]
-    for k in range(sides):
-        n = (k + 1) % sides
-        faces.append(bm.faces.new((rings[0][k], rings[0][n], rings[1][n], rings[1][k])))
-    tag(faces, layer, group, zone)
+    for k in range(7):
+        z = 0.2 + 0.0267 * k
+        bend = min(max((z - 0.2) / 0.16, 0.0), 1.0)
+        r = 1.0 if k % 2 else 0.84
+        rings.append((V(0, 0.016 + 0.008 * bend, z), 0.125 * r, 0.1 * r,
+                      {"Hips": 1.0 - bend, "Spine1": bend} if bend < 1.0 else waist))
+    body.hull("joint", rings, sides=10, square=2.4, caps=(False, False))
+    # The chest: broad, rounded, painted, banded with steel where its two halves meet.
+    body.hull("metal", [(V(0, 0.024, 0.335), 0.13, 0.105, waist), (V(0, 0.026, 0.398), 0.183, 0.15, chest)])
+    body.hull("cape", [
+        (V(0, 0.026, 0.375), 0.162, 0.132, chest), (V(0, 0.026, 0.42), 0.19, 0.155, chest),
+        (V(0, 0.03, 0.52), 0.208, 0.168, chest), (V(0, 0.036, 0.6), 0.198, 0.158, chest),
+        (V(0, 0.042, 0.65), 0.155, 0.125, chest), (V(0, 0.046, 0.668), 0.1, 0.09, chest),
+    ], sides=16)
+    # A stripe across it, a grille under it, a gauge that shines.
+    front = lambda x, z, off: V(x, 0.03 - (0.166 + off) * (1.0 - abs(x / 0.21) ** 3) ** (1 / 3), z)
+    for z0, z1, zone, off, x0, x1 in ((0.572, 0.594, "trim", 0.004, -0.16, 0.16), ):
+        rows = [[front(x0 + (x1 - x0) * k / 8, z, off - (z - 0.572) * 0.25) for k in range(9)] for z in (z0, z1)]
+        body.surface(zone, rows, [chest] * 2)
+    body.block("joint", V(0.06, -0.139, 0.46), (0.115, 0.012, 0.1), chest, bevel=0.0)
+    for k in range(4):
+        body.block("metal", V(0.06, -0.146, 0.424 + 0.024 * k), (0.108, 0.014, 0.011), chest, bevel=0.0,
+                   turn=Matrix.Rotation(0.5, 3, "X"))
+    body.disc("metal", V(-0.075, -0.125, 0.49), V(-0.075, -0.152, 0.49), 0.042, chest, sides=10)
+    body.disc("visor", V(-0.075, -0.15, 0.49), V(-0.075, -0.1545, 0.49), 0.026, chest, sides=10)
+    body.block("joint", V(-0.07, -0.157, 0.495), (0.006, 0.004, 0.03), chest, bevel=0.0,
+               turn=Matrix.Rotation(0.7, 3, "Y"))
+    body.block("trim", V(-0.075, -0.139, 0.425), (0.075, 0.012, 0.025), chest, bevel=0.0)
+    # The straps of what it carries on its back.
+    for s in (1, -1):
+        body.tube("cloth", [
+            (V(0.118 * s, -0.128, 0.42), 0.018, 0.012, chest), (V(0.118 * s, -0.137, 0.53), 0.018, 0.012, chest),
+            (V(0.112 * s, -0.108, 0.622), 0.018, 0.012, chest), (V(0.1 * s, -0.02, 0.672), 0.018, 0.012, chest),
+            (V(0.1 * s, 0.09, 0.655), 0.018, 0.012, chest), (V(0.1 * s, 0.17, 0.58), 0.018, 0.012, chest),
+        ], X, sides=4, caps=(False, False))
+    body.block("metal", V(0, 0.225, 0.5), (0.25, 0.1, 0.24), chest, bevel=0.022)
+    body.block("cape", V(0, 0.28, 0.5), (0.17, 0.03, 0.17), chest, bevel=0.012)
+    body.block("trim", V(0, 0.296, 0.545), (0.12, 0.006, 0.02), chest, bevel=0.0)
+    for s in (1, -1):
+        body.disc("metal", V(0.148 * s, 0.215, 0.385), V(0.148 * s, 0.215, 0.625), 0.034, chest, sides=8, bevel=0.01)
+        body.disc("trim", V(0.148 * s, 0.215, 0.5), V(0.148 * s, 0.215, 0.53), 0.0365, chest, sides=8)
+        # A cable from each battery to the helmet.
+        body.tube("joint", [
+            (V(0.148 * s, 0.215, 0.62), 0.012, 0.012, chest), (V(0.142 * s, 0.205, 0.69), 0.012, 0.012, chest),
+            (V(0.115 * s, 0.17, 0.745), 0.012, 0.012, {"Spine2": 0.5, "Head": 0.5}),
+            (V(0.085 * s, 0.11, 0.79), 0.012, 0.012, {"Head": 1.0}),
+        ], X, sides=5, caps=(False, False))
 
 
-def box(bm, layer, group, zone, center, size, turn=Matrix.Identity(3)):
-    """A box of `size` around `center`, turned by `turn`."""
-    half = Vector(size) / 2
-    corners = [
-        bm.verts.new(center + turn @ Vector((sx * half.x, sy * half.y, sz * half.z)))
-        for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)
+def head(body):
+    on, neck = {"Head": 1.0}, {"Neck": 1.0}
+    body.disc("metal", V(0, 0.045, 0.655), V(0, 0.045, 0.69), 0.098, {"Spine2": 1.0}, sides=12)
+    body.hull("joint", [
+        (V(0, 0.045, 0.68), 0.066, 0.066, neck), (V(0, 0.043, 0.7), 0.078, 0.078, neck),
+        (V(0, 0.04, 0.715), 0.066, 0.066, neck), (V(0, 0.035, 0.73), 0.078, 0.078, neck),
+        (V(0, 0.03, 0.75), 0.066, 0.066, on),
+    ], sides=10, square=2.0, caps=(False, False))
+    # The helmet: a rounded shell, wider at the brow than at the jaw.
+    shell = [
+        (0.738, 0.018, 0.07, 0.085), (0.755, 0.012, 0.098, 0.112), (0.8, 0.004, 0.116, 0.134),
+        (0.87, 0.0, 0.127, 0.146), (0.93, 0.002, 0.12, 0.138), (0.975, 0.008, 0.092, 0.106),
+        (0.998, 0.012, 0.05, 0.06),
     ]
-    quads = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
-    tag([bm.faces.new([corners[i] for i in quad]) for quad in quads], layer, group, zone)
+    body.hull("cape", [(V(0, y, z), w, d, on) for z, y, w, d in shell], sides=16, square=2.7)
+
+    def around(turn, z, off):
+        """The helmet's surface `turn` degrees from its front."""
+        for low, high in zip(shell, shell[1:]):
+            if z <= high[0]:
+                break
+        t = (z - low[0]) / (high[0] - low[0])
+        y, w, d = (a + (b - a) * t for a, b in zip(low[1:], high[1:]))
+        c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+        bulge = lambda v: math.copysign(abs(v) ** (2.0 / 2.7), v)
+        return V(bulge(s) * (w + off), y - bulge(c) * (d + off), z)
+
+    def band(zone, turns, heights, off):
+        # From above down, left to right as seen from the front: outwards.
+        rows = [[around(t, z, o) for t in turns] for z, o in zip(heights, off)]
+        body.surface(zone, rows, [on] * len(rows))
+
+    turns = [-84 + 21 * k for k in range(9)]
+    # The dark frame, the light in it, the brow over it.
+    band("joint", turns, (0.818, 0.822, 0.902, 0.906), (0.0, 0.007, 0.007, 0.0))
+    band("visor", turns[1:-1], (0.842, 0.845, 0.878, 0.881), (0.006, 0.0115, 0.0115, 0.006))
+    band("metal", [-92 + 184 * k / 8 for k in range(9)], (0.9, 0.904, 0.918, 0.926), (0.0, 0.022, 0.02, 0.0))
+    # A crest along the crown, a stripe beside it.
+    body.tube("metal", [(V(0, -0.128, 0.93), 0.013, 0.014, on), (V(0, -0.095, 0.98), 0.013, 0.014, on),
+                        (V(0, 0.0, 1.004), 0.013, 0.014, on), (V(0, 0.09, 0.985), 0.013, 0.014, on),
+                        (V(0, 0.138, 0.92), 0.013, 0.014, on)], X, sides=4, caps=(True, True))
+    # The jaw's vents, and what it speaks through.
+    body.block("metal", V(0, -0.125, 0.775), (0.1, 0.03, 0.05), on, taper=1.12, bevel=0.008)
+    for k in (-1, 0, 1):
+        body.block("joint", V(0.026 * k, -0.142, 0.777), (0.012, 0.006, 0.034), on, bevel=0.0)
+    for s in (1, -1):
+        body.disc("metal", V(0.112 * s, 0.012, 0.858), V(0.145 * s, 0.012, 0.858), 0.044, on, sides=10, bevel=0.009)
+        body.disc("joint", V(0.143 * s, 0.012, 0.858), V(0.149 * s, 0.012, 0.858), 0.024, on, sides=8)
+    # An aerial, and a lamp on the other side.
+    body.disc("joint", V(0.135, 0.03, 0.89), V(0.139, 0.055, 1.06), 0.0045, on, sides=4)
+    body.disc("visor", V(0.139, 0.055, 1.055), V(0.1395, 0.0575, 1.073), 0.009, on, sides=5)
+    body.disc("metal", V(-0.13, -0.02, 0.92), V(-0.132, -0.075, 0.918), 0.026, on, sides=7)
+    body.disc("visor", V(-0.132, -0.074, 0.918), V(-0.132, -0.079, 0.918), 0.018, on, sides=8)
 
 
-def ball(bm, layer, group, zone, center, radius):
-    """A low-poly ball: an icosahedron."""
-    made = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=radius, matrix=Matrix.Translation(center))
-    tag({f for v in made["verts"] for f in v.link_faces}, layer, group, zone)
+def arm(body, s, side, at):
+    shoulder, elbow, wrist = at(side + "Arm"), at(side + "ForeArm"), at(side + "Hand")
+    socket, upper, lower, hand = ({side + bone: 1.0} for bone in ("Shoulder", "Arm", "ForeArm", "Hand"))
+    out = X * s
+    body.disc("joint", shoulder - out * 0.05, shoulder + out * 0.045, 0.058, socket, sides=8)
+    # The shoulder's plate: a dome over it, its edge in steel, a stripe.
+    dome = [(-0.015, 0.05), (0.02, 0.086), (0.06, 0.092), (0.095, 0.08), (0.112, 0.045)]
+    rings = [(shoulder + out * (x - 0.045) + Z * 0.014, r, r * 1.02, upper) for x, r in dome]
+    body.tube("cape", rings, Y, sides=10, caps=(True, True))
+    body.tube("trim", [(shoulder + out * x + Z * 0.014, r, r * 1.02, upper) for x, r in ((0.0, 0.0915), (0.018, 0.0945))],
+              Y, sides=10, caps=(False, False))
+    # The upper arm: a steel core, its ram beside it.
+    a, b = shoulder + out * 0.05, elbow - out * 0.03
+    body.tube("metal", [(a, 0.05, 0.05, upper), (a.lerp(b, 0.5), 0.046, 0.046, upper),
+                        (a.lerp(b, 0.55), 0.038, 0.038, upper), (b, 0.038, 0.038, upper)], Y, sides=8)
+    body.disc("joint", a + Z * -0.045 + out * 0.03, b + Z * -0.04, 0.011, upper, sides=4)
+    # The elbow: a pin across a fork.
+    body.disc("joint", elbow - Y * 0.044, elbow + Y * 0.044, 0.042, lower, sides=8)
+    body.disc("metal", elbow - Y * 0.052, elbow + Y * 0.052, 0.024, lower, sides=6)
+    # The forearm: thick, painted outside, ribbed inside, cuffed.
+    p = lambda t: elbow.lerp(wrist, t)
+    body.tube("metal", [(p(0.08), 0.034, 0.036, lower), (p(0.24), 0.048, 0.05, lower), (p(0.72), 0.046, 0.044, lower),
+                        (p(0.86), 0.038, 0.036, lower)], Y, sides=8)
+    body.tube("cape", [(p(0.17) + Z * 0.012, 0.045, 0.046, lower), (p(0.26) + Z * 0.012, 0.057, 0.054, lower),
+                       (p(0.62) + Z * 0.012, 0.054, 0.05, lower), (p(0.7) + Z * 0.012, 0.046, 0.042, lower)],
+              Y, sides=8)
+    body.tube("trim", [(p(0.5) + Z * 0.012, 0.0565, 0.0528, lower), (p(0.57) + Z * 0.012, 0.0555, 0.0518, lower)],
+              Y, sides=8)
+    body.tube("joint", [(p(0.84), 0.034, 0.034, lower), (p(0.88), 0.041, 0.041, lower), (p(0.92), 0.034, 0.034, lower),
+                        (p(0.96), 0.041, 0.041, hand), (p(1.0), 0.034, 0.034, hand)], Y, sides=8, caps=(False, False))
+    # The hand, its fingers closed round what it holds: 8 cm ahead of the wrist, 3 cm under the palm.
+    w = lambda along, across, down: wrist + out * along + Y * across - Z * down
+    body.block("metal", w(0.052, 0.0, -0.004), (0.09, 0.098, 0.042), hand, bevel=0.01)
+    body.block("cape", w(0.05, 0.002, -0.029), (0.064, 0.076, 0.014), hand)
+    joints = [(0.092, -0.002), (0.129, 0.012), (0.131, 0.05), (0.1, 0.07)]
+    trigger = [(0.092, -0.002), (0.134, 0.006), (0.158, 0.026), (0.15, 0.054)]
+    for k, across in enumerate((-0.037, -0.0125, 0.0125, 0.036)):
+        path = trigger if k == 0 else joints
+        r = 0.0135 if k < 3 else 0.0122
+        rings = [(w(along, across, down), r * (1.0 - 0.09 * n), r * (1.0 - 0.09 * n), hand)
+                 for n, (along, down) in enumerate(path)]
+        body.tube("metal", rings, Y, sides=4, caps=(False, True))
+    thumb = [w(0.03, -0.05, 0.006), w(0.066, -0.066, 0.03), w(0.1, -0.055, 0.052)]
+    body.tube("metal", [(point, r, r, hand) for point, r in zip(thumb, (0.018, 0.0155, 0.0125))], Z, sides=4)
 
 
-def tag(faces, layer, group, zone):
-    """Gives the faces their zone, and their vertices wholly to the bone `group`."""
-    for face in faces:
-        face.material_index = ZONES.index(zone)
-        for vert in face.verts:
-            vert[layer][group] = 1.0
+def leg(body, s, side, at, sole):
+    hip, knee, ankle, ball = (at(side + bone) for bone in ("UpLeg", "Leg", "Foot", "ToeBase"))
+    thigh, shin, foot, toes = ({side + bone: 1.0} for bone in ("UpLeg", "Leg", "Foot", "ToeBase"))
+    body.disc("joint", hip - X * 0.05, hip + X * 0.055, 0.066, thigh, sides=8)
+    p = lambda t: hip.lerp(knee, t)
+    # The thigh: a steel core, a painted plate over its front and its side.
+    body.tube("metal", [(p(0.06), 0.06, 0.066, thigh), (p(0.3), 0.066, 0.072, thigh), (p(0.6), 0.055, 0.06, thigh),
+                        (p(0.64), 0.044, 0.046, thigh), (p(0.95), 0.042, 0.044, thigh)], X, sides=8)
+    body.block("cape", p(0.36) + V(0.012 * s, -0.056, 0), (0.105, 0.045, 0.24), thigh, bevel=0.014, taper=1.15,
+               turn=Matrix.Rotation(0.3 * s, 3, "Z"))
+    body.disc("joint", p(0.55) + Y * 0.05, p(0.98) + Y * 0.05, 0.012, thigh, sides=4)
+    # The knee: a pin, and its cap.
+    body.disc("joint", knee - X * 0.052, knee + X * 0.052, 0.05, shin, sides=8)
+    body.disc("metal", knee - X * 0.06, knee + X * 0.06, 0.028, shin, sides=6)
+    body.block("cape", knee + V(0, -0.056, 0.008), (0.09, 0.036, 0.115), shin, bevel=0.013, taper=0.8)
+    q = lambda t: knee.lerp(ankle, t)
+    # The shin: a greave in front, a ram behind, a cuff over the boot.
+    body.tube("metal", [(q(0.08), 0.042, 0.046, shin), (q(0.25), 0.054, 0.06, shin), (q(0.55), 0.05, 0.056, shin),
+                        (q(0.8), 0.042, 0.046, shin), (q(0.96), 0.04, 0.044, shin)], X, sides=8)
+    body.block("cape", q(0.42) + V(0, -0.046, 0), (0.088, 0.045, 0.24), shin, bevel=0.014, taper=1.2)
+    body.block("trim", q(0.62) + V(0, -0.0695, 0), (0.05, 0.004, 0.03), shin, bevel=0.0)
+    body.disc("metal", q(0.2) + Y * 0.062, q(0.55) + Y * 0.062, 0.019, shin, sides=6)
+    body.disc("joint", q(0.5) + Y * 0.062, q(0.95) + Y * 0.05, 0.009, shin, sides=4)
+    body.disc("joint", ankle - X * 0.045, ankle + X * 0.045, 0.044, foot, sides=7)
+    # The boot: a steel upper, a cap, a thick sole of rubber, cut under the toes.
+    ahead = Vector((ball.x - ankle.x, ball.y - ankle.y, 0)).normalized()
+    turn = Matrix.Rotation(math.atan2(ahead.x, -ahead.y), 3, "Z")
+    heel = V(ankle.x, ankle.y, sole)
+    f = lambda along, up: heel + ahead * along + Z * up
+    body.block("metal", f(0.035, 0.078), (0.108, 0.175, 0.085), foot, turn=turn, bevel=0.018, taper=0.78)
+    body.block("cape", f(0.155, 0.055), (0.118, 0.12, 0.065), toes, turn=turn, bevel=0.022, taper=0.82)
+    body.block("joint", f(0.03, 0.018), (0.122, 0.2, 0.036), foot, turn=turn, bevel=0.0)
+    body.block("joint", f(0.18, 0.018), (0.126, 0.095, 0.036), toes, turn=turn, bevel=0.0)
 
 
 def main():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=str(SOURCE))
-    armature = next(o for o in bpy.data.objects if o.type == "ARMATURE")
-    for obj in [o for o in bpy.data.objects if o.type != "ARMATURE"]:
-        bpy.data.objects.remove(obj)
-
-    bones = armature.data.bones
-    groups = {bone.name: k for k, bone in enumerate(bones)}
-    at = {bone.name: armature.matrix_world @ bone.head_local for bone in bones}
-    p = lambda name: at[B + name]
-
-    bm = bmesh.new()
-    layer = bm.verts.layers.deform.verify()
-    g = lambda name: groups[B + name]
-    height = p("HeadTop_End").z - p("LeftToe_End").z
-    u = height / 2  # the skeleton's size: the parts are drawn for a robot two units tall
-
-    # The pelvis and the torso: a dark pelvis, a ribbed belly, a broad painted chest.
-    box(bm, layer, g("Hips"), "joint", p("Hips") + Vector((0, 0, -0.03 * u)), (0.38 * u, 0.26 * u, 0.2 * u))
-    prism(bm, layer, g("Spine"), "metal", p("Spine"), p("Spine1"), 0.14 * u, sides=8)
-    prism(bm, layer, g("Spine1"), "joint", p("Spine1"), p("Spine2"), 0.16 * u, sides=8)
-    chest = p("Spine2") + Vector((0, -0.01 * u, 0.06 * u))
-    box(bm, layer, g("Spine2"), "cape", chest, (0.48 * u, 0.3 * u, 0.3 * u))
-    box(bm, layer, g("Spine2"), "metal", chest + Vector((0, 0.19 * u, -0.02 * u)), (0.32 * u, 0.1 * u, 0.26 * u))
-    box(bm, layer, g("Spine2"), "joint", chest + Vector((0, -0.155 * u, -0.02 * u)), (0.18 * u, 0.02 * u, 0.1 * u))
-
-    # The neck and the head: a painted helmet, a glowing visor across it, an antenna.
-    prism(bm, layer, g("Neck"), "joint", p("Neck"), p("Head"), 0.06 * u, sides=8)
-    head = p("Head") + Vector((0, 0, 0.12 * u))
-    box(bm, layer, g("Head"), "cape", head, (0.26 * u, 0.28 * u, 0.28 * u))
-    box(bm, layer, g("Head"), "visor", head + Vector((0, -0.14 * u, 0.02 * u)), (0.22 * u, 0.02 * u, 0.06 * u))
-    box(bm, layer, g("Head"), "metal", head + Vector((0, -0.135 * u, -0.08 * u)), (0.16 * u, 0.03 * u, 0.07 * u))
-    prism(bm, layer, g("Head"), "joint", head + Vector((0.07 * u, 0.04 * u, 0.12 * u)),
-          head + Vector((0.07 * u, 0.04 * u, 0.26 * u)), 0.008 * u, sides=4)
-    ball(bm, layer, g("Head"), "visor", head + Vector((0.07 * u, 0.04 * u, 0.27 * u)), 0.018 * u)
-
-    for side in ("Left", "Right"):
-        s = 1 if side == "Left" else -1
-        # The arm: a painted shoulder plate, steel limbs, dark joints, a blocky hand.
-        ball(bm, layer, g(side + "Arm"), "joint", p(side + "Arm"), 0.085 * u)
-        box(bm, layer, g(side + "Arm"), "cape", p(side + "Arm") + Vector((0.02 * s * u, 0, 0.05 * u)),
-            (0.2 * u, 0.2 * u, 0.1 * u))
-        prism(bm, layer, g(side + "Arm"), "metal", p(side + "Arm"), p(side + "ForeArm"), 0.07 * u, sides=8, flare=0.85)
-        ball(bm, layer, g(side + "ForeArm"), "joint", p(side + "ForeArm"), 0.065 * u)
-        prism(bm, layer, g(side + "ForeArm"), "metal", p(side + "ForeArm"), p(side + "Hand"), 0.06 * u, sides=8, flare=1.2)
-        hand = (p(side + "Hand") + p(side + "HandIndex1")) / 2
-        box(bm, layer, g(side + "Hand"), "joint", hand, (0.12 * u, 0.07 * u, 0.1 * u))
-        prism(bm, layer, g(side + "HandIndex1"), "metal", p(side + "HandIndex1"), p(side + "HandIndex4"),
-              0.035 * u, sides=4)
-
-        # The leg: steel thigh and shin, a painted knee plate, a heavy boot.
-        ball(bm, layer, g(side + "UpLeg"), "joint", p(side + "UpLeg"), 0.095 * u)
-        prism(bm, layer, g(side + "UpLeg"), "metal", p(side + "UpLeg"), p(side + "Leg"), 0.1 * u, sides=8, flare=0.8)
-        ball(bm, layer, g(side + "Leg"), "joint", p(side + "Leg"), 0.075 * u)
-        box(bm, layer, g(side + "Leg"), "cape", p(side + "Leg") + Vector((0, -0.06 * u, -0.02 * u)),
-            (0.13 * u, 0.05 * u, 0.15 * u))
-        prism(bm, layer, g(side + "Leg"), "metal", p(side + "Leg"), p(side + "Foot"), 0.075 * u, sides=8, flare=1.2)
-        foot = (p(side + "Foot") + p(side + "ToeBase")) / 2
-        box(bm, layer, g(side + "Foot"), "joint", Vector((foot.x, foot.y, p(side + "Foot").z - 0.03 * u)),
-            (0.16 * u, 0.26 * u, 0.12 * u))
-        box(bm, layer, g(side + "ToeBase"), "metal", p(side + "ToeBase") + Vector((0, -0.04 * u, 0)),
-            (0.15 * u, 0.12 * u, 0.08 * u))
-
-    mesh = bpy.data.meshes.new("robot")
-    bm.to_mesh(mesh)
-    bm.free()
-    for zone in ZONES:
-        # The character's own `cape` is still loaded: reuse it, a new one would be `cape.001`.
-        mesh.materials.append(bpy.data.materials.get(zone) or bpy.data.materials.new(zone))
-    robot = bpy.data.objects.new("robot", mesh)
-    bpy.context.scene.collection.objects.link(robot)
-    for bone in bones:
-        robot.vertex_groups.new(name=bone.name)
-    robot.parent = armature
-    robot.matrix_parent_inverse = armature.matrix_world.inverted()
-    robot.modifiers.new("Armature", "ARMATURE").object = armature
-    for poly in mesh.polygons:
-        poly.use_smooth = False
-
-    triangles = sum(len(poly.vertices) - 2 for poly in mesh.polygons)
-    print(f"robot: {triangles} triangles")
-    bpy.ops.export_scene.gltf(
-        filepath=str(OUTPUT),
-        export_format="GLB",
-        export_animations=True,
-        export_skins=True,
-        export_yup=True,
-    )
+    armature, unit, at = open_armature()
+    body = Body(ZONES, {bone.name: k for k, bone in enumerate(armature.data.bones)}, unit)
+    torso(body)
+    head(body)
+    # Where the clips have the ground.
+    sole = at("LeftToe_End").z - 0.02
+    for s, side in ((1, "Left"), (-1, "Right")):
+        arm(body, s, side, at)
+        leg(body, s, side, at, sole)
+    bake_shade(body, reach=0.2, alpha=0.0)
+    export(body, armature, "robot", angle=38, metres=0.45)
 
 
 main()

@@ -308,7 +308,7 @@ and sound" in the README.
   `tools/generate_textures.py` (deterministic, standard library only; every material's surface
   from a photograph, graded to its drawn version's colour; drawn only what has none: water,
   clouds, fur, feathers, lit windows, effects' sprites) and loaded through `TextureLibrary`. The city's are projected by position: its models need no UVs.
-- **Models are low-poly:** about 2,500 triangles for a character, a few thousand for a building, twelve
+- **Models are low-poly:** 3,000 to 5,000 triangles for a character, a few thousand for a building, twelve
   for the train's car, where players live.
   Lighten heavy models with a script in `tools/blender/`, not by hand.
 - **The picture is 448 lines** (`screen.rs`), world and interface alike, stretched smoothly with
@@ -409,5 +409,7 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
 - `tools/blender/listener.py`: builds the Listener (`listener.glb`) on the character's skeleton (run it
   after the character's scripts).
 - `tools/blender/robot.py`: builds the players' robot (`robot.glb`) on the character's skeleton
-  (run it after the character's scripts); zombies keep the human.
+  (run it after the character's scripts), `tools/blender/zombie.py` the zombies (`zombie.glb`), `bodies.py` what
+  the three share. Their materials are zones, coloured in `client/src/game/outfits.rs`: the character itself
+  (`character.glb`) is only the source of the clips.
 - `crates/server/Dockerfile`: packages a prebuilt `server` binary (CI passes it as the context).

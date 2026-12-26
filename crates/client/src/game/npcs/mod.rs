@@ -21,7 +21,8 @@ pub(super) use looks::CreatureModels;
 
 use super::PresentationSystems;
 use super::draw_distance::DrawDistance;
-use super::players::{Body, CharacterAssets, LeavesABody, Outfit};
+use super::outfits::Outfit;
+use super::players::{Body, CharacterAssets, LeavesABody};
 use super::render::Stands;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldAssetRoot;

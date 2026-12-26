@@ -118,7 +118,7 @@ cats and zombies live in the city.
   small sphere around the head (forward over the chest when looking down), so it never enters the
   body, and the head is hidden in its own view only. *Settings → Gameplay → Head bob* steadies it.
 - **Animated robots.** Players are robots of rigid parts (their plates in each player's color) on
-  the human character's skeleton, which zombies keep. Idle, walk, run, jump, crouch, slide, climb
+  the human character's skeleton; zombies are another body on it, with three looks. Idle, walk, run, jump, crouch, slide, climb
   and get-up clips, with footsteps where the feet land, sounding of what they land on (a car's
   steel, snow, loose ground, concrete), shown 1.44 m tall (`player::SIZE`, 0.8 of the model, so that the
   trains and the city feel roomy; zombies too); items sit in the hand, and the arm aims, raises, swings and reaches over the
@@ -869,9 +869,10 @@ palette of its own for every zone.
   so that the materials tinting them keep their look. Only what has no such photograph is drawn:
   water and rapids, clouds, fur, feathers, the lit windows, and the effects' sprites (glow,
   smoke, flash, fire, blood, scorch, the hand).
-- **Models** are low-poly: about 2,500 triangles for the character, which zombies wear in rags,
-  and for the Listener (`tools/blender/listener.py`), a few hundred for the players' robot
-  (`tools/blender/robot.py`).
+- **Models** are low-poly: about 5,000 triangles for the players' robot (`tools/blender/robot.py`),
+  3,000 for the zombies (`tools/blender/zombie.py`) and for the Listener (`tools/blender/listener.py`), all
+  modelled on the skeleton of the original character, which is only drawn from for its clips. Their materials
+  are zones, which `game/outfits.rs` colours; how deep a fold is, is in their vertices.
   Cats and pigeons are a few hundred triangles of simple shapes, cut along their skeleton: code
   poses the parts (walk, trot, sit, nap, peck, flap), and their ragdoll is made of the same parts.
 - **Petting** is the "pet the cat" meme: at each pat, a cartoon hand (a sprite) comes down on the
@@ -934,7 +935,8 @@ blender -b --factory-startup --python tools/blender/wake_clips.py -- \
     crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
 # Then the players' robot, on its skeleton:
 blender -b --factory-startup --python tools/blender/robot.py
-# And the Listener, on it too:
+# And the zombies and the Listener, on it too:
+blender -b --factory-startup --python tools/blender/zombie.py
 blender -b --factory-startup --python tools/blender/listener.py
 # The fixtures (buildings, street furniture, trees) and the doors' leaves, all or some of them:
 blender -b --factory-startup --python tools/blender/fixtures/build.py -- panel_block garages
@@ -1376,7 +1378,8 @@ crates/
         │               its crouching clips made by tools/blender/crouch_clips.py, its slide and
         │               climb clips by tools/blender/traversal_clips.py, its get-up clip by
         │               tools/blender/wake_clips.py; the players' robot, on its skeleton, by
-        │               tools/blender/robot.py, and the Listener by tools/blender/listener.py)
+        │               tools/blender/robot.py, zombies by tools/blender/zombie.py, and the Listener by
+        │               tools/blender/listener.py)
         ├── shaders/    the world's material (retro.wesl) and the screen pass (screen.wesl)
         └── fonts/      the interface's fonts (SIL Open Font License, see the OFL files), and the
                         gamepad symbols, made by tools/generate_button_font.py

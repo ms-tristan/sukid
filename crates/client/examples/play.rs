@@ -96,6 +96,8 @@ type Order = Box<dyn FnOnce(&mut Host) + Send>;
 struct Host {
     server: App,
     friends: Vec<App>,
+    /// The creatures the scene has placed.
+    placed: Vec<Entity>,
 }
 
 #[derive(Resource)]
@@ -133,7 +135,7 @@ fn main() {
     std::fs::create_dir_all(out).expect("an output folder");
     let mut pack = MapPack::load(&scene.map).expect("a map");
     let creatures = scene.steps.iter().filter_map(|step| match step {
-        Step::Creature(kind, at) => Some((*kind, *at)),
+        Step::Creature(kind, _) => Some(*kind),
         _ => None,
     });
     add_creatures(&mut pack.map, creatures);
@@ -148,6 +150,7 @@ fn main() {
         let mut host = Host {
             server: server(pack, population),
             friends: Vec::new(),
+            placed: Vec::new(),
         };
         let port = host.server.world().resource::<ServerListenAddr>().0.port();
         says.send(port).expect("the client waits");
@@ -208,12 +211,15 @@ fn main() {
     app.run();
 }
 
-fn add_creatures(map: &mut Map, creatures: impl Iterator<Item = (NpcKind, Vec3)>) {
-    map.creatures.clear();
-    for (kind, at) in creatures {
-        // Out of the way until the scene places it.
-        (map.creatures).push(sukid_shared::map::Creature::new(kind, at.xz(), 0.0));
-    }
+/// They wait at the first spawn until the scene places them.
+fn add_creatures(map: &mut Map, creatures: impl Iterator<Item = NpcKind>) {
+    let wait = map
+        .spawns
+        .first()
+        .map_or(Vec2::ZERO, |spawn| spawn.position.xz());
+    map.creatures = creatures
+        .map(|kind| sukid_shared::map::Creature::new(kind, wait, 0.0))
+        .collect();
 }
 
 fn server(pack: MapPack, npcs: Population) -> App {
@@ -354,12 +360,12 @@ fn go_on(
             Step::Creature(kind, at) => server.order(move |host| {
                 let world = host.server.world_mut();
                 let at = at.with_y(world.resource::<Arena>().ground(at + Vec3::Y * 0.3));
-                let mut creatures = world.query::<(&Npc, &mut Position)>();
+                let mut creatures = world.query::<(Entity, &Npc, &mut Position)>();
                 let next = (creatures.iter_mut(world))
-                    .filter(|(npc, feet)| npc.kind == kind && feet.xz().distance(at.xz()) > 0.0)
-                    .min_by(|(_, a), (_, b)| a.distance(at).total_cmp(&b.distance(at)));
-                if let Some((_, mut feet)) = next {
+                    .find(|(entity, npc, _)| npc.kind == kind && !host.placed.contains(entity));
+                if let Some((entity, _, mut feet)) = next {
                     feet.0 = at;
+                    host.placed.push(entity);
                 }
             }),
             Step::Friend(name, at) => server.order(move |host| host.befriend(&name, at)),

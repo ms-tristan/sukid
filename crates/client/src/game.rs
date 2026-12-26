@@ -39,6 +39,7 @@ mod melee;
 mod models;
 mod name_tags;
 mod npcs;
+mod outfits;
 mod paint;
 mod player_list;
 mod player_sounds;
