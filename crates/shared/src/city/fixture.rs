@@ -23,7 +23,7 @@ pub const FIXTURE_SCALE: f32 = 1.15;
 pub enum FixtureGroup {
     /// A building, often one to enter.
     Building,
-    /// Street furniture: lamps, benches, signs.
+    /// Furniture, most of it the streets': lamps, benches, signs, a mirror.
     Street,
     /// What stands in a yard: a playground, a car, a shed.
     Yard,
@@ -128,6 +128,8 @@ fixtures! {
         "8 m of grey planks, some missing.";
     FireBarrel: "fire_barrel", Street, "Fire barrel",
         "A fire burning in a steel drum.";
+    Mirror: "mirror", Street, "Mirror",
+        "A full-length mirror against the wall behind it, a lamp over it: it shows who looks in it, and breaks.";
     Rocket: "rocket", Yard, "Rocket",
         "The playground's climbing rocket.";
     Swings: "swings", Yard, "Swings",

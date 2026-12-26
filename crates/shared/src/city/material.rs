@@ -26,7 +26,10 @@ macro_rules! materials {
 
             /// Whether it is glass, which breaks (see [`crate::glass`]).
             pub const fn is_glass(self) -> bool {
-                matches!(self, Self::Glass | Self::GlassClear | Self::LitWindow)
+                matches!(
+                    self,
+                    Self::Glass | Self::GlassClear | Self::LitWindow | Self::Mirror
+                )
             }
 
             /// Whether it is what shines in a lamp, a fire or a sign (see [`crate::city::Canvas::glow`]).
@@ -103,6 +106,7 @@ materials! {
     Glass: "glass",
     GlassClear: "glass_clear",
     LitWindow: "lit_window",
+    Mirror: "mirror",
     Sodium: "sodium",
     Bulb: "bulb",
     Tube: "tube",

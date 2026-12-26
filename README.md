@@ -846,6 +846,12 @@ palette of its own for every zone.
   lamps, two of them set against each other: petrol and sodium in the tunnels, indigo and candles in the
   brick ones, cyan and magenta in the abandoned station, ultramarine and pink in Kedrovy's night. The mood
   eases from one to the next as the camera goes (`print::Zone`).
+- **Mirrors are windows** (`game/mirrors.rs`): the material `Mirror` shows the world as a second camera sees it, from
+  where the eye is mirrored, out through the glass and fitted to it: no bigger a picture than the glass is. It says how
+  far things are as the world's own picture does, so they are inked in it too, and is drawn for the nearest mirror in
+  sight alone (3 ms on an Iris Xe, in front of one). A player's own head, hidden from its eyes, is drawn there on a copy of
+  its body. The fixture `Mirror` hangs in the introduction's shelter, beside the window, and in the hall of Kedrovy's
+  first flat. It is glass: it breaks.
 - **Stations have a line** (`shared/src/city/tunnel/dressing/hall.rs`): Malachite, Ruby, Cobalt or Amber, in
   turn along the map. Its stone's name is on the walls and on the signs, its colour on the panels, in the
   lamps hidden behind the cornices and in the mood. The hall's beams, pillars, marble floor, signals and clocks are drawn, never
@@ -1377,7 +1383,7 @@ crates/
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
     │                 creatures, thumbnails of them
     ├── game/         city (and the fixtures' materials), doors, rain and snow, the spray of
-    │                 waterfalls, glass, swings, vehicles, trains, the horde's signs, the streets' surprises, players, creatures
+    │                 waterfalls, glass, mirrors, swings, vehicles, trains, the horde's signs, the streets' surprises, players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
     │                 wounds, hitmarker, effects (gunfire, explosions), marks (bullet holes, blood on walls), flames, blows (melee), decals, paint (splats,

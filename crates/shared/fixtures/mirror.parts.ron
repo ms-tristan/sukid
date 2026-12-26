@@ -1,0 +1,27 @@
+// Written by tools/blender/fixtures: don't edit, run the script again.
+(
+    groups: [
+        "mirror",
+    ],
+    parts: [
+        (group: 1, at: (0.0, 1.15, 0.0172), yaw: 0.0, shape: Box(size: (0.943, 1.955, 0.0345), material: planks, faces: (north: Hidden))),
+        (group: 1, at: (0.0, 1.15, 0.046), yaw: 0.0, shape: Collider(size: (0.989, 2.3, 0.092))),
+        (group: 1, at: (0.0, 1.1155, 0.0414), yaw: 0.0, shape: Box(size: (0.759, 1.771, 0.0138), material: mirror, faces: (north: Hidden))),
+        (group: 1, at: (-0.4312, 1.1155, 0.046), yaw: 0.0, shape: Box(size: (0.1035, 1.794, 0.092), material: wood_dark, faces: (north: Hidden))),
+        (group: 1, at: (-0.3726, 1.1155, 0.0575), yaw: 0.0, shape: Box(size: (0.0138, 1.771, 0.023), material: brass)),
+        (group: 1, at: (0.4312, 1.1155, 0.046), yaw: 0.0, shape: Box(size: (0.1035, 1.794, 0.092), material: wood_dark, faces: (north: Hidden))),
+        (group: 1, at: (0.3726, 1.1155, 0.0575), yaw: 0.0, shape: Box(size: (0.0138, 1.771, 0.023), material: brass)),
+        (group: 1, at: (0.0, 0.2369, 0.0575), yaw: 0.0, shape: Box(size: (0.759, 0.0138, 0.023), material: brass)),
+        (group: 1, at: (0.0, 1.9941, 0.0575), yaw: 0.0, shape: Box(size: (0.759, 0.0138, 0.023), material: brass)),
+        (group: 1, at: (0.0, 0.0575, 0.069), yaw: 0.0, shape: Box(size: (1.058, 0.115, 0.138), material: wood_dark, faces: (bottom: Hidden, north: Hidden))),
+        (group: 1, at: (0.0, 0.1667, 0.0517), yaw: 0.0, shape: Box(size: (0.966, 0.115, 0.1035), material: wood_dark, faces: (north: Hidden))),
+        (group: 1, at: (0.0, 2.0585, 0.0517), yaw: 0.0, shape: Box(size: (0.966, 0.115, 0.1035), material: wood_dark, faces: (north: Hidden))),
+        (group: 1, at: (0.0, 2.139, 0.0747), yaw: 0.0, shape: Box(size: (1.081, 0.0575, 0.1495), material: wood_dark, faces: (north: Hidden))),
+        (group: 1, at: (0.0, 2.208, 0.046), yaw: 0.0, shape: Box(size: (0.644, 0.0805, 0.092), material: wood_dark, faces: (north: Hidden))),
+        (group: 1, at: (0.0, 2.2712, 0.0345), yaw: 0.0, shape: Box(size: (0.368, 0.0575, 0.069), material: wood_dark, faces: (north: Hidden))),
+        (group: 1, at: (0.0, 2.2195, 0.161), yaw: 0.0, shape: Box(size: (0.0287, 0.0287, 0.184), material: brass)),
+        (group: 1, at: (0.0, 2.2252, 0.276), yaw: 0.0, shape: Box(size: (0.506, 0.0575, 0.1035), material: brass)),
+        (group: 1, at: (0.0, 2.185, 0.276), yaw: 0.0, shape: Box(size: (0.437, 0.0287, 0.0517), material: bulb, faces: (top: Hidden))),
+        (group: 1, at: (0.0, 1.978, 0.483), yaw: 0.0, shape: Lamp(kind: Bulb, intensity: 85000.0, range: 5.175)),
+    ],
+)

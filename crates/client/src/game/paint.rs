@@ -14,6 +14,7 @@ use super::GameState;
 use super::city::CityPart;
 use super::coronas::Corona;
 use super::glass::PaneVisual;
+use super::mirrors::Reflected;
 use super::render::{Lighting, RetroMaterial, RetroWorld};
 use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
@@ -173,7 +174,10 @@ fn draw_splats(
     mut splats: Query<(Entity, &Splat, Option<&mut Waited>), Without<Painted>>,
     canvases: Query<(), With<Canvas>>,
     scenery: Query<Scenery, (With<CityPart>, Without<PaneVisual>, Without<Corona>)>,
-    models: Query<(&Mesh3d, &GlobalTransform, Option<&SkinnedMesh>), Without<Corona>>,
+    models: Query<
+        (&Mesh3d, &GlobalTransform, Option<&SkinnedMesh>),
+        (Without<Corona>, Without<Reflected>),
+    >,
     children: Query<&Children>,
     globals: Query<&GlobalTransform>,
     mut meshes: ResMut<Assets<Mesh>>,

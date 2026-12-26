@@ -37,6 +37,7 @@ mod lamp_shadows;
 mod marks;
 mod materials;
 mod melee;
+mod mirrors;
 mod models;
 mod name_tags;
 mod npcs;
@@ -160,7 +161,7 @@ pub(crate) fn plugin(app: &mut App) {
     ))
     .add_plugins(paint::plugin)
     .add_plugins((
-        glass::plugin,
+        (glass::plugin, mirrors::plugin),
         swings::plugin,
         vehicles::plugin,
         trains::plugin,

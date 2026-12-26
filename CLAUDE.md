@@ -236,7 +236,7 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   one entity (`server/glass.rs`): a system on both sides copies them into the
   arena (`glass::open_windows`, before players move), which cuts a window out of its wall
   (`glass::cut_windows`) and opens it once broken: movement is predicted through it. Bars across it go
-  with it; what is `Pane::backed` (a curtain, a shut door) stays shut. A car's are bits of its own
+  with it; what is `Pane::backed` (a curtain, a shut door, a mirror's board) stays shut. A car's are bits of its own
   `CarDoors::broken`, whose panes `car.ron` lists. Shots ask `Arena::stops_shot` and
   `train::stops_shot` (through glass and what is thinner than `obstacles::PIERCED`); everything else,
   `raycast` and `nearest`. Drowning is a death of `combat.rs`. A vehicle's wear is the server's (`Wear`);
@@ -277,7 +277,8 @@ and sound" in the README.
   (`game/render.rs`, `retro.wesl`), lit per pixel by one rule: ambient, the sun's shadow map, lamps with
   their own shadows. Nothing bakes light nor fakes a shadow on the side: what moves gets `Stands`, what can be
   seen through casts none. Light sources are `Fullbright` (near a lamp, they take its colour and go out with
-  it), glows `Glow`. Don't add `StandardMaterial` lighting, Bevy lights, nor a second kind of shadow.
+  it), glows `Glow`, a mirror `Mirror` (`game/mirrors.rs`: a camera behind the glass, on `RenderLayers` 0 and its own,
+  without `Viewer` nor the print; what only mirrors show, the player's own head, is on that layer). Don't add `StandardMaterial` lighting, Bevy lights, nor a second kind of shadow.
 - **The look is `print.rs`.** A zone's inks, air, exposure and lamps' colours are its `Mood`, two colours set
   against each other: tune them there, not in materials. What the picture does after the world is drawn
   (mirrors, corners, inks, bands, lines) is `print.wesl`, one pass; the picture's alpha says how far each pixel is

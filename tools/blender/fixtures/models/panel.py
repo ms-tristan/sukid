@@ -443,10 +443,11 @@ def grandmother(f, rng):
     f.box("wood_dark", (-12.0, y + 0.86, -3.3), (0.3, 0.16, 0.12))  # the radio
     f.sound((-12.0, y + 1.0, -3.3), "Radio")
     fur.bare_bulb(f, -12.0, ceiling - 0.3, -3.8, intensity=110_000.0, range_=4.5)
-    # The hall: a coat rack and a mirror, a dim lamp; the little room beyond, dark.
+    # The hall: a coat rack, a mirror facing who comes in, a dim lamp; the little room beyond, dark.
     f.box("wood_dark", (-10.62, y + 1.7, 0.2), (0.06, 0.08, 1.0))
     f.box("fabric", (-10.72, y + 1.2, 0.0), (0.12, 0.9, 0.35))
-    f.box("glass", (-12.53, y + 1.4, -1.2), (0.01, 0.9, 0.5))
+    with f.at(0, y, 0):
+        fur.mirror(f, -13.44, -1.0, math.pi / 2)
     fur.bare_bulb(f, -11.5, ceiling - 0.2, -1.0, intensity=60_000.0, range_=4.0)
 
 

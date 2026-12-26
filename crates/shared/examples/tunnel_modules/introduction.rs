@@ -1428,6 +1428,8 @@ fn home(kit: &mut Kit) {
             reverse: false,
         },
     );
+    // Beside the way out, dead ahead of who wakes: so that they see what they are.
+    kit.fixture(FixtureKind::Mirror, Vec3::new(min.x, S, 1.87), FRAC_PI_2);
     // The cradles, each its lamp and its cable; the first robot's, by the wall, is dark.
     for cradle in CRADLES {
         cradle_at(kit, cradle, 0.0, true);

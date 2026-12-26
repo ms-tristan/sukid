@@ -12,6 +12,7 @@ use super::city;
 pub use super::city::{CityBuilt, ShowMarks};
 use super::doors;
 use super::item_icons;
+use super::mirrors;
 use super::models::{self, Look, ModelStyle, Models, Part, PartAssets, PartShape};
 use super::npcs::CreatureModels;
 use super::print;
@@ -67,7 +68,7 @@ impl Plugin for ScenePlugin {
             effects::sprites,
             flames::plugin,
             spray::plugin,
-            swings::plugin,
+            (swings::plugin, mirrors::plugin),
             vehicles::plugin,
             trains::plugin,
             switches::plugin,

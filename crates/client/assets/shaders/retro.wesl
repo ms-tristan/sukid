@@ -14,7 +14,7 @@ import bevy_pbr::render::{
 
 struct Retro {
     tint: vec4<f32>,
-    // 0: what moves, 1: the scenery, 2: fullbright, 3: glow (fullbright, no haze)
+    // 0: what moves, 1: the scenery, 2: fullbright, 3: glow (fullbright, no haze), 4: what floats, 5: a mirror
     lighting: u32,
     alpha_cutoff: f32,
     scroll: vec2<f32>,
@@ -490,6 +490,20 @@ fn noise(p: vec3<f32>) -> f32 {
     return sum;
 }
 
+// What a mirror shows (see mirrors.rs): the world, drawn already from the other side of the glass, its silver
+// eaten by the years from the edges in.
+fn mirror(uv: vec2<f32>, p: vec3<f32>, shown: vec3<f32>, distance: f32) -> vec4<f32> {
+    let side = min(uv, 1.0 - uv);
+    let eaten = noise(p * 7.0) * 0.6 + noise(p * 31.0) * 0.4 - min(side.x, side.y * 2.0) * 5.0;
+    let seen = shown * mix(1.0, 0.2, smoothstep(0.42, 0.62, eaten));
+    // As far as what is in it, for the print: between four places, polished floors (below zero) or not. Nothing
+    // was drawn yet in a mirror only seen from afar.
+    let far = abs(textureGather(3, base_texture, base_sampler, uv));
+    let part = fract(uv * vec2<f32>(textureDimensions(base_texture)) - 0.5);
+    let behind = mix(mix(far.w, far.z, part.x), mix(far.x, far.y, part.x), part.y);
+    return vec4<f32>(seen, select(distance * distance / 256.0, behind, behind > 0.0));
+}
+
 @fragment
 fn fragment(in: Varyings) -> @location(0) vec4<f32> {
 @if(VISIBILITY_RANGE_DITHER)
@@ -508,6 +522,9 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     var base = colour.rgb;
     if material.lighting == 3u {
         return vec4<f32>(base * in.tint * colour.a, 0.0);
+    }
+    if material.lighting == 5u {
+        return mirror(in.uv, p, base, distance);
     }
 
     gloss = material.gloss;
