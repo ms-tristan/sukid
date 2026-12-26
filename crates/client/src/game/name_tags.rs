@@ -75,9 +75,10 @@ fn spawn_tags(
                 Text::new(name.as_str()),
                 TextFont::from_font_size(13.0),
                 TextColor(name_color(id.0)),
-                TextLayout::justify(Justify::Center),
+                TextLayout::linebreak(LineBreak::NoWrap),
                 Node {
                     padding: UiRect::horizontal(px(6)),
+                    flex_shrink: 0.0,
                     ..default()
                 },
                 BackgroundColor(palette::PLATE),
