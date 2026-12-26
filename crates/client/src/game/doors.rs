@@ -157,9 +157,8 @@ fn prepare_models(
                         .with_texture(texture.map(|texture| textures.get(texture)))
                         .with_finish_of(texture);
                     if name == "glass_clear" {
-                        material = world
-                            .material(Color::srgba(0.5, 0.6, 0.72, 0.32), Lighting::Moving)
-                            .with_alpha_mode(AlphaMode::Blend);
+                        material =
+                            world.glass(Color::srgba(0.5, 0.6, 0.72, 0.32), Lighting::Moving);
                     }
                     materials.add(material)
                 })

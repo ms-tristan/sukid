@@ -76,7 +76,8 @@ cats and zombies live in the city.
   shots, and some are locked: their handle jerks, and they rattle. A gate opening towards its user pushes them aside.
   See [Playing](#playing).
 - **Glass, swings and vehicles.** Windows and windscreens, the trains' too, break where shots and
-  blows go through them and around blasts, for everyone. A broken window lets through whoever climbs
+  blows go through them and around blasts, for everyone. A pane cracks from a point: its frame keeps a few teeth of
+  it, the rest falls in pieces that lie where they land. A broken window lets through whoever climbs
   onto its sill, props and creatures, unless a curtain hangs or a shut door stands behind it. Shots go
   on through glass, doors and thin walls (under 20 cm: a car's sides, a partition). Swings swing when someone walks into them. Cars and
   lorries are heavy props: a blast moves them, shots and blasts wear them down until they go off
@@ -870,6 +871,14 @@ palette of its own for every zone.
   sight alone, no further than 40 m (2 or 3 ms on an Iris Xe, in front of one). A player's own head, hidden from its eyes, is drawn there on a copy of
   its body. The fixture `Mirror` hangs in the introduction's shelter, beside the window, and in the hall of Kedrovy's
   first flat. It is glass: it breaks.
+- **Windows reflect** (`game/reflections.rs`, `before_glass` in `retro.wesl`): all glass shows the sky, the ground and
+  the sun, the more the lower one looks at it. Within 12 m, the two planes of glass nearest to the camera (a side of a
+  train, a shop's front) show the world itself, players included, up to 40 m: a second camera draws one of them every
+  other frame, a picture of 360 by 225 that is placed on the glass by where each point of it is, so it stays right as a
+  train moves. It costs 3 or 4 ms on an Iris Xe, one frame out of two, and nothing away from windows or before a mirror.
+- **Broken glass** (`game/glass.rs`, `game/effects/shards.rs`): a pane is cut in triangles, the teeth its frame holds and the pieces.
+  Its mesh becomes its teeth's, for whoever comes later too; the pieces, all one mesh stretched, fall, in the car if it
+  is a car's, and the 1,500 last ones (about four windows of a train) stay on the ground.
 - **Stations have a line** (`shared/src/city/tunnel/dressing/hall.rs`): Malachite, Ruby, Cobalt or Amber, in
   turn along the map. Its stone's name is on the walls and on the signs, its colour on the panels, in the
   lamps hidden behind the cornices and in the mood. The hall's beams, pillars, marble floor, signals and clocks are drawn, never
@@ -1403,10 +1412,10 @@ crates/
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
     │                 creatures, thumbnails of them
     ├── game/         city (and the fixtures' materials), doors, their handles, rain and snow, the spray of
-    │                 waterfalls, glass, mirrors, swings, vehicles, trains, what drives them (driving), the horde's signs, the streets' surprises, players, creatures
+    │                 waterfalls, glass, what it reflects (reflections), mirrors, swings, vehicles, trains, what drives them (driving), the horde's signs, the streets' surprises, players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
-    │                 wounds, hitmarker, effects (gunfire, explosions), marks (bullet holes, blood on walls), flames, blows (melee), decals, paint (splats,
+    │                 wounds, hitmarker, effects (gunfire, explosions, pieces of glass), marks (bullet holes, blood on walls), flames, blows (melee), decals, paint (splats,
     │                 paint in the eyes), death screen, camera, own body
     │                 seen in first person (first_person), aiming,
     │                 input, HUD, ammunition counter, player list, item wheel, vibrations, hands

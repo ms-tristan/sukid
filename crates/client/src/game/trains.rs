@@ -14,8 +14,8 @@
 //! sparks under its wheels as it brakes; two cars coupling clank, throw sparks and shake whoever
 //! stands near, as a car's end doors open onto its gangway (their leaves are only drawn shut).
 //!
-//! A car's glass is drawn from its layout, a pane at a time: hidden once the server says it is broken,
-//! and shown shattering. A train hitting something ([`Crash`]) booms, throws sparks and dust, and
+//! A car's glass is drawn from its layout, a pane at a time, and breaks as the city's does (see
+//! [`super::glass`]), its pieces falling in the car. A train hitting something ([`Crash`]) booms, throws sparks and dust, and
 //! shakes whoever is near.
 
 use super::PresentationSystems;
@@ -25,6 +25,7 @@ use super::doors::with_projected_uvs;
 use super::draw_distance::DrawDistance;
 use super::driving::{self, Post};
 use super::effects::Effects;
+use super::glass::Glass;
 use super::handles::DoorHandle;
 use super::materials::material_look;
 use super::players::LocalPlayer;
@@ -36,7 +37,6 @@ use crate::screen::ScreenEffects;
 use crate::settings::{AudioSettings, Settings};
 use bevy::ecs::system::SystemParam;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
-use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
 use lightyear::prelude::{Client, MessageReceiver};
 use std::collections::HashMap;
@@ -109,6 +109,7 @@ struct TrainParts {
 
 /// A pane of a car, by its bit in [`CarDoors::broken`].
 #[derive(Component)]
+#[require(Glass)]
 struct CarPane {
     car: Entity,
     index: usize,
@@ -251,10 +252,13 @@ fn prepare_models(
         parts
     };
     let [car, leaf, brake, button, handle] = models.files.each_ref().map(&mut parts_of);
-    let glass = world
-        .material(Color::srgba(0.32, 0.4, 0.46, 0.45), Lighting::Moving)
-        .with_alpha_mode(AlphaMode::Blend);
-    let mut pane = |pane: &Block| meshes.add(Cuboid::from_size(pane.size));
+    let glass = world.glass(Color::srgba(0.32, 0.4, 0.46, 0.28), Lighting::Moving);
+    // Coloured as its broken pieces are: they are drawn the same way, which is ready when they fall.
+    let mut pane = |pane: &Block| {
+        let mesh = Mesh::from(Cuboid::from_size(pane.size));
+        let white = vec![[1.0, 1.0, 1.0, 0.0]; mesh.count_vertices()];
+        meshes.add(mesh.with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, white))
+    };
     models.parts = Some(TrainParts {
         car,
         leaf,
@@ -447,12 +451,8 @@ fn hear_doors(
             .filter(|(index, _)| doors.broken & !heard.broken & (1 << index) != 0)
         {
             let at = place.to_world(pane.center);
-            // Its shards spread along its length, whichever way that is.
-            let (half, turn) = match pane.size.x < pane.size.z {
-                true => (pane.size.zyx() / 2.0, core::f32::consts::FRAC_PI_2),
-                false => (pane.size / 2.0, 0.0),
-            };
-            effects.shatter(at, half, place.yaw + turn);
+            let frame = place.transform();
+            effects.shatter(pane.center, pane.size / 2.0, 0.0, Some((car, &frame)));
             commands.trigger(
                 PlaySound::new(SoundEffect::GlassBreak)
                     .at(at)
@@ -504,15 +504,11 @@ impl Jolt<'_, '_> {
     }
 }
 
-/// Hides the cars' broken panes.
-fn break_glass(cars: Query<&CarDoors>, mut panes: Query<(&CarPane, &mut Visibility)>) {
-    for (pane, mut visibility) in &mut panes {
+/// Breaks the cars' panes.
+fn break_glass(cars: Query<&CarDoors>, mut panes: Query<(&CarPane, &mut Glass)>) {
+    for (pane, mut glass) in &mut panes {
         let broken = (cars.get(pane.car)).is_ok_and(|doors| doors.broken & (1 << pane.index) != 0);
-        visibility.set_if_neq(if broken {
-            Visibility::Hidden
-        } else {
-            Visibility::Inherited
-        });
+        glass.set_if_neq(Glass { broken });
     }
 }
 
