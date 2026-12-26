@@ -4,7 +4,7 @@
 //! The constructors only set the first look; these systems keep it in step with the state that
 //! Bevy's headless widgets write.
 
-use super::style::{palette, raised, sunken};
+use super::style::{flat, palette};
 use super::widgets::{
     BackButton, ButtonStyle, SliderFill, StepChoice, Stepper, ToggleTrack, ValueText,
 };
@@ -43,7 +43,7 @@ fn style_buttons(
             &Hovered,
             Has<Pressed>,
             Has<InteractionDisabled>,
-            &mut BackgroundGradient,
+            &mut BackgroundColor,
             &mut BorderColor,
         ),
         With<Button>,
@@ -61,7 +61,7 @@ fn style_tabs(
         (
             &Hovered,
             Has<Selected>,
-            &mut BackgroundGradient,
+            &mut BackgroundColor,
             &mut BorderColor,
         ),
         With<Tab>,
@@ -69,9 +69,9 @@ fn style_tabs(
 ) {
     for (hovered, selected, mut background, mut border) in &mut tabs {
         let (new_background, new_border) = match (selected, hovered.get()) {
-            (true, _) => raised(palette::ACCENT),
-            (false, true) => raised(palette::SECONDARY_HOVERED),
-            (false, false) => raised(palette::SECONDARY),
+            (true, _) => flat(palette::SECONDARY, palette::ACCENT),
+            (false, true) => flat(palette::SECONDARY, Color::NONE),
+            (false, false) => flat(Color::NONE, Color::NONE),
         };
         background.set_if_neq(new_background);
         border.set_if_neq(new_border);
@@ -80,7 +80,7 @@ fn style_tabs(
 
 fn style_toggles(
     toggles: Query<(&Children, Has<Checked>), With<Checkbox>>,
-    mut tracks: Query<(&mut Node, &mut BackgroundGradient, &mut BorderColor), With<ToggleTrack>>,
+    mut tracks: Query<(&mut Node, &mut BackgroundColor, &mut BorderColor), With<ToggleTrack>>,
     mut texts: Query<&mut Text, With<ValueText>>,
 ) {
     for (children, checked) in &toggles {
@@ -96,9 +96,9 @@ fn style_toggles(
                     node.justify_content = justify;
                 }
                 let (new_background, new_border) = if checked {
-                    sunken(palette::ACCENT)
+                    flat(palette::ACCENT, palette::ACCENT)
                 } else {
-                    sunken(palette::FIELD)
+                    flat(palette::FIELD, palette::LINE)
                 };
                 background.set_if_neq(new_background);
                 border.set_if_neq(new_border);
@@ -137,9 +137,9 @@ fn style_focused_text_inputs(
 ) {
     for (input, mut border) in &mut inputs {
         let new_border = if focus.get() == Some(input) {
-            BorderColor::all(palette::ACCENT_HOVERED)
+            BorderColor::all(palette::ACCENT)
         } else {
-            sunken(palette::FIELD).1
+            BorderColor::all(palette::LINE)
         };
         border.set_if_neq(new_border);
     }

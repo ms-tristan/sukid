@@ -54,8 +54,8 @@ cats and zombies live in the city.
   newcomers too; a player sprayed in the face, looking at the can, has paint over its screen for a
   few seconds, and comes back from the dead clean.
 - **Guns and supplies.** A pistol and an automatic rifle, fed from magazines and reloaded from the
-  rounds carried (both predicted), with a muzzle flash, a bullet's trail and smoke out of the
-  barrel. Boxes of rounds and first aid kits lie around, and come back after being taken.
+  rounds carried (both predicted), with a muzzle flash that lights the place, a bullet's trail, smoke
+  out of the barrel, the case thrown out, and holes where rounds land. Boxes of rounds and first aid kits lie around, and come back after being taken.
 - **Down, not out.** While a teammate stands, a player without health goes down instead of dying: a
   ragdoll that keeps what it carries, talks and turns its head to look around. Teammates see its name
   over its body, drag it to safety or hide it like any prop, and revive it by holding the pick-up
@@ -118,7 +118,7 @@ cats and zombies live in the city.
   small sphere around the head (forward over the chest when looking down), so it never enters the
   body, and the head is hidden in its own view only. *Settings → Gameplay → Head bob* steadies it.
 - **Animated robots.** Players are robots of rigid parts (their plates in each player's color) on
-  the human character's skeleton, which zombies keep. Idle, walk, run, jump, crouch, slide, climb
+  the human character's skeleton; zombies are another body on it, with three looks. Idle, walk, run, jump, crouch, slide, climb
   and get-up clips, with footsteps where the feet land, sounding of what they land on (a car's
   steel, snow, loose ground, concrete), shown 1.44 m tall (`player::SIZE`, 0.8 of the model, so that the
   trains and the city feel roomy; zombies too); items sit in the hand, and the arm aims, raises, swings and reaches over the
@@ -143,7 +143,7 @@ cats and zombies live in the city.
   with. Buildings break apart into their parts (each wall, door, lamp, collider), moved, turned and
   sized one by one or by group. It saves the map the server loads. See [Map editor](#map-editor).
 - **PS2-era look and sound.** 448-line picture, small palettized textures, a film's light and colours,
-  low-poly models, ADPCM-crunched sounds and a chunky console-style interface.
+  low-poly models, ADPCM-crunched sounds and an interface printed in the same inks.
   See [Look and sound](#look-and-sound).
 - **Gamepad support.** PlayStation, Xbox and Nintendo pads, shown with their own buttons: a
   rebindable layout, an item wheel, vibrations, and prompts in the menus.
@@ -229,7 +229,7 @@ Names have 1 to 16 letters, digits, spaces and `_-.'`; two players with the same
 apart with a number. In the chat, `/wave`, `/cheer`, `/point`, `/shrug` and `/dance` play an emote,
 `/help` lists them. Moving, jumping, aiming or using something ends an emote. Voice carries 40 m, as
 far as the other sounds; the microphone is only opened the first time push to talk is held, and
-closed when leaving the server. While you talk, a microphone lights up next to the hotbar with your
+closed when leaving the server. While you talk, a microphone lights up beside your health with your
 voice's level (red if the microphone can't be opened). *Settings → Audio* chooses the microphone and its volume, shows its
 level while push to talk is held (to test it, nothing is sent from the menu), and *Voice chat* turns
 the voice chat off altogether.
@@ -273,7 +273,8 @@ and nap; a running player within 7 m, or a zombie, sends them running. Walk up t
 hands and click it to pet it: each click is a pat, which everyone sees. **Zombies** (80) come from the
 ends of the avenues and walk after the player who comes near; within reach, they
 strike (15 health points). They go and see what makes a noise near them, too. They walk at 3 m/s: a walking player outpaces them, a player who stops
-doesn't. Items, falls of props and falls hurt creatures like players; the dead
+doesn't. Who is shut in a train standing at a platform sees them spread along it and beat on its windows
+(`server/npcs/siege.rs`); the glass holds, and they come in if the doors open. Items, falls of props and falls hurt creatures like players; the dead
 leave a ragdoll, and a creature appears again, out of sight, half a minute later.
 
 Slides and climbs are tried out in the **training yard**, on the east of the square. A slide from a
@@ -303,7 +304,7 @@ column, left/right in a row), <kbd>Enter</kbd>/<kbd>Space</kbd> activate,
 
 A gamepad works as soon as it's plugged in, next to the keyboard and mouse; it's ignored while the
 game's window isn't focused. While it's the last
-thing you touched, the hotbar becomes a small wheel in the bottom right corner and the interface
+thing you touched, the hotbar becomes a small wheel in its corner and the interface
 names its buttons instead of keys. The game tells PlayStation, Xbox and Nintendo pads apart by
 their maker, or their name for pads made by others, and shows their symbols or letters; unknown
 ones are named like Xbox pads (so are pads emulating one). In the menus, a bar or a line says what
@@ -394,7 +395,7 @@ station without a way out: nothing comes from the tunnels.
 ## Noise and surprises
 
 Whatever is loud is heard (`server/npcs/noise.rs`): a shot 60 m away, the Listener's throat 70, a blast 90, a crash of trains 60, a
-broken pane, a rolling train 30, a prop that falls 16, a voice 14, never from the streets to the tunnels nor
+broken pane, a rolling train 30, a prop that falls and fists on a train's window 16, a voice 14, never from the streets to the tunnels nor
 back. A zombie that hears one goes and looks around there, half a minute at most: a bottle thrown leads it away.
 
 - **The Listener** (`server/npcs/listener.rs`) waits in Kedrovy's boiler house. Blind, it hears who runs 18 m
@@ -824,8 +825,10 @@ palette of its own for every zone.
   filter. *Video → Resolution* can draw them at the window's
   resolution instead.
 - **Interface.** It's laid out on a 448-line canvas, so it's as big as on a TV, in the style of
-  the games of the time: raised, bevelled boxes with gradients, hard shadows, framed panels, a bold
-  display font (`ui/style.rs`). It isn't drawn in the window, so the mouse reaches it through a virtual
+  the world it covers: plates of ink the picture shows through, text the colour of paper, thin lines, one
+  amber accent (a lamp's) for what matters, red for what warns, a bold display font for titles and
+  figures (`ui/style.rs`). The main menu opens on a picture of the game (`textures/title.png`, taken by
+  playing `tools/title.ron`). It isn't drawn in the window, so the mouse reaches it through a virtual
   pointer.
 - **One light for everything.** One material draws the world, still or moving (`game/render.rs`,
   `retro.wesl`), lit per pixel by the same rule: the sky's light, the sun or the moon with its shadow
@@ -857,6 +860,8 @@ palette of its own for every zone.
   passes from one to the other as it goes down (`atmosphere::Depth`). Rain is streaks and snow is flakes in
   a box around the camera (`game/rain.rs`, one mesh each, rewritten every frame), each falling where it is in the
   world (walking doesn't carry them along), each with a loop whose volume follows it; none falls under a roof.
+  Underground, dust hangs in the air the same way. What floats takes the light of the lamps around it
+  (`Lighting::Airborne`): flakes shine under a street lamp and are dark away from it, as smoke is.
   The snow on the ground is a value of the atmosphere that the shader reads: it whitens the surfaces facing up
   in the open, slowly settling and melting (`SkyClock::cover`), or staying for good on a map that keeps its
   snow, like Kedrovy's winter night.
@@ -869,9 +874,10 @@ palette of its own for every zone.
   so that the materials tinting them keep their look. Only what has no such photograph is drawn:
   water and rapids, clouds, fur, feathers, the lit windows, and the effects' sprites (glow,
   smoke, flash, fire, blood, scorch, the hand).
-- **Models** are low-poly: about 2,500 triangles for the character, which zombies wear in rags,
-  and for the Listener (`tools/blender/listener.py`), a few hundred for the players' robot
-  (`tools/blender/robot.py`).
+- **Models** are low-poly: about 5,000 triangles for the players' robot (`tools/blender/robot.py`),
+  3,000 for the zombies (`tools/blender/zombie.py`) and for the Listener (`tools/blender/listener.py`), all
+  modelled on the skeleton of the original character, which is only drawn from for its clips. Their materials
+  are zones, which `game/outfits.rs` colours; how deep a fold is, is in their vertices.
   Cats and pigeons are a few hundred triangles of simple shapes, cut along their skeleton: code
   poses the parts (walk, trot, sit, nap, peck, flap), and their ragdoll is made of the same parts.
 - **Petting** is the "pet the cat" meme: at each pat, a cartoon hand (a sprite) comes down on the
@@ -891,11 +897,15 @@ palette of its own for every zone.
   the client hears it from how they move (`game/impact_sounds.rs`), the server sends nothing more;
   one grabbed and dragged over the ground scrapes on it, louder and higher the faster it slides.
   Creatures are heard the same way, from what they do: pigeons coo and clatter off, cats meow,
-  hiss and purr under pats, zombies groan, drag their feet and snarl as they strike.
+  hiss and purr under pats, zombies groan, drag their feet, snarl as they strike and beat on trains' windows.
 - **Gunfire and explosions.** Effects of the time, in `game/effects.rs`: sprites turned to the
   camera that fade in steps (muzzle flashes, smoke out of the barrel, fire, sparks), a pale trail
-  racing from the muzzle to what was hit, a puff of dust there, debris and a scorch mark. Guns are
-  recorded shots with the slapback of the street; a blast shakes the camera.
+  racing from the muzzle to what was hit, spent cases, dust and chips off a wall, sparks off metal, debris and a
+  scorch mark. A flash and a blast are lamps of a moment (`Blink`), which light what is around with its shadows; a
+  burst's burns steadily, for photosensitive players.
+  Bullets leave holes (`game/marks.rs`): a ray looks for what is drawn where the shot stopped, and the hole goes
+  where that goes, a car or a barrel. Guns are recorded shots with the slapback of the street; a blast shakes the
+  camera.
 - **Blows** (`game/melee.rs`). Clubs swing across and back, a hammer comes down, fists take turns, a gun's
   butt goes forward: the wrists follow a few places seen from the eyes, by inverse kinematics. The air
   whistles, lower for what is heavy; where the blow lands, wood knocks, metal clangs, a wall gives dust,
@@ -903,11 +913,17 @@ palette of its own for every zone.
 - **Fires.** A barrel's, the memorial's, a boiler's: fixtures say where with boxes of the `flame`
   material, which `game/flames.rs` draws as a looping sprite standing up to the camera (flat, in a
   hole), embers flying off it.
-- **Interface in game.** The ammunition counter bounces when a shot or a reload changes it, blinks
+- **Interface in game.** What is read at a glance is in the bottom corners, one margin from the edges
+  (`game/hud.rs`): health on the left, under the chat; on the right the slots, and over them the gun in
+  hand, whose name gives way to what to do about it (reload, find rounds). What a blow took stays red
+  on the health for a moment before it goes; low, it is all red, and amber while it mends. What can be done with
+  what the player looks at is written under the crosshair, its key in amber. All of it goes while the game
+  is paused. The ammunition counter bounces when a shot or a reload changes it, blinks
   red when the gun is empty, and counts picked-up rounds into the total; the list of players is a
-  framed panel like the menus'.
-- **Wounds.** A player or a creature whose health drops bleeds: drops of blood (feathers from a
-  pigeon) spurt away from the camera, stain the ground for half a minute, and a wet thud is heard.
+  panel like the menus'.
+- **Wounds.** A creature whose health drops bleeds: a mist and drops of blood (feathers from a
+  pigeon) spurt away from the camera, stain the ground and the wall behind for a while, a pool spreads under who
+  dies, and a wet thud is heard. A player, a robot, sheds oil and sparks.
   The client sees it from the replicated `Health` (`game/wounds.rs`).
 - **Voice** is what a PS2 headset gave: 8 kHz, compressed with the console's 4-bit PS-ADPCM. It's
   played from the speaker's mouth with the street's reverb, like the world's sounds, and the
@@ -934,12 +950,20 @@ blender -b --factory-startup --python tools/blender/wake_clips.py -- \
     crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
 # Then the players' robot, on its skeleton:
 blender -b --factory-startup --python tools/blender/robot.py
-# And the Listener, on it too:
+# And the zombies and the Listener, on it too:
+blender -b --factory-startup --python tools/blender/zombie.py
 blender -b --factory-startup --python tools/blender/listener.py
+# What players hold and take (weapons, the ammunition tin, the first aid case), all or some of them:
+blender -b --factory-startup --python tools/blender/items.py -- rifle ammo
 # The fixtures (buildings, street furniture, trees) and the doors' leaves, all or some of them:
 blender -b --factory-startup --python tools/blender/fixtures/build.py -- panel_block garages
 # A map as players see it, from places listed in a file, without playing it:
 cargo run -p sukid_client --example photo -- crates/shared/maps/kedrovy.sukmap shots.ron out/
+# The game itself, its interface included, played by a scene from a file, without a window:
+cargo run -p sukid_client --example play -- scene.ron out/
+# The picture behind the main menu, with `(video: (screen_filter: Off))` for settings; then halve the best one:
+cargo run -p sukid_client --example play -- tools/title.ron out/
+magick out/e.png -filter Box -resize 796x448 -colors 256 PNG8:crates/client/assets/textures/title.png
 ```
 
 A **fixture** is a model and its layout written by the same script (`tools/blender/fixtures/`):
@@ -1273,7 +1297,8 @@ crates/
 │   ├── tunnels/      the tunnel modules, maps of parts built into both binaries
 │   ├── trains/       car.ron, the layout of a train's car, written by tools/blender/fixtures
 │   └── examples/     kedrovy.rs, which laid Kedrovy out; break_apart.rs, which breaks a map's
-│                     fixtures into parts; tunnel_modules.rs, which laid the tunnel modules out, and
+│                     fixtures into parts; refit.rs, which brings a rebuilt fixture to a map where
+│                     it was broken apart; tunnel_modules.rs, which laid the tunnel modules out, and
 │                     still builds the introduction (`tunnel_modules/introduction.rs`)
 ├── server/     headless, authoritative server
 │   ├── network.rs    netcode server, token endpoint, links, graceful shutdown
@@ -1299,7 +1324,7 @@ crates/
 │   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, blasts, drowning,
 │   │                 first aid, deaths and respawns, with combat/: reviving the downed, or losing them
 │   ├── npcs/         creatures: senses, noises, behaviors (pigeon, cat, zombie, listener, and how
-│   │                 the last two hunt), locomotion, population, petting, the horde
+│   │                 the last two hunt, and the siege of a train), locomotion, population, petting, the horde
 │   ├── ragdolls.rs   the bodies of the dead: jointed props, put to sleep once still
 │   ├── level.rs      spawns the props the map lists, and what lies in its stations (`dressing::finds`)
 │   ├── mission.rs    the engine to find in the town, and the pack it draws midway
@@ -1337,7 +1362,7 @@ crates/
     ├── connection.rs connection lifecycle (token request, connect, disconnect)
     ├── menu.rs       main menu: the name, then the local network or a direct connection
     ├── host_help.rs  the LAN panel's "?": how to host a game, per system
-    ├── menu_prompts.rs   with a gamepad, the bar saying which buttons do what in the menus
+    ├── menu_prompts.rs   with a gamepad, the line saying which buttons do what in the menus
     ├── gamepad.rs    gamepads, with gamepad/: pad styles and button names, which device is in
     │                 use, sticks, menus (typed as keys), ignored without focus
     ├── discovery.rs  looks for servers on the local network while in the menu
@@ -1346,7 +1371,7 @@ crates/
     │                     bindings, their navigation, confirmation dialogs, microphone
     ├── audio.rs      sound effects: files, volumes, playback
     ├── microphone.rs records the chosen microphone, lists the devices
-    ├── ui.rs         the interface (Bevy's headless widgets), with ui/: style (palette, bevels,
+    ├── ui.rs         the interface (Bevy's headless widgets), with ui/: style (palette,
     │                 fonts), widgets, gamepad symbols in text, navigation, feedback (looks, sounds)
     ├── screen.rs     the 448-line picture, composite-video pass, death and hurt
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
@@ -1355,7 +1380,7 @@ crates/
     │                 waterfalls, glass, swings, vehicles, trains, the horde's signs, the streets' surprises, players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
-    │                 wounds, hitmarker, effects (gunfire, explosions), flames, blows (melee), decals, paint (splats,
+    │                 wounds, hitmarker, effects (gunfire, explosions), marks (bullet holes, blood on walls), flames, blows (melee), decals, paint (splats,
     │                 paint in the eyes), death screen, camera, own body
     │                 seen in first person (first_person), aiming,
     │                 input, HUD, ammunition counter, player list, item wheel, vibrations, hands
@@ -1365,7 +1390,7 @@ crates/
     └── assets/
         ├── textures/   world textures, fur and feathers, the petting hand, blood, smoke, flashes,
         │               scorch marks, generated by tools/generate_textures.py (from the photos
-        │               of tools/textures/sources/ for the main surfaces)
+        │               of tools/textures/sources/ for the main surfaces), and the main menu's picture
         ├── sounds/     WAV sounds and ambience, generated by tools/generate_sounds.py from the
         │               recordings of tools/sounds/sources/, `tunnel/`
         │               the world's sounds as heard down a tunnel
@@ -1373,7 +1398,8 @@ crates/
         │               its crouching clips made by tools/blender/crouch_clips.py, its slide and
         │               climb clips by tools/blender/traversal_clips.py, its get-up clip by
         │               tools/blender/wake_clips.py; the players' robot, on its skeleton, by
-        │               tools/blender/robot.py, and the Listener by tools/blender/listener.py)
+        │               tools/blender/robot.py, zombies by tools/blender/zombie.py, and the Listener by
+        │               tools/blender/listener.py; weapons and supplies, in items/, by tools/blender/items.py)
         ├── shaders/    the world's material (retro.wesl) and the screen pass (screen.wesl)
         └── fonts/      the interface's fonts (SIL Open Font License, see the OFL files), and the
                         gamepad symbols, made by tools/generate_button_font.py

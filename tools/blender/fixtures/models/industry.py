@@ -3,7 +3,7 @@
 import math
 import random
 
-from arch import Opening, doorway, gate as hang_gate, hang, railing, slab, stairs, wall, window
+from arch import Opening, doorway, gate as hang_gate, hang, railing, slab, steel_stairs, wall, window
 from kit import Fixture
 from models import furniture as fur
 
@@ -124,14 +124,13 @@ def boilers(f):
             f.perch((0, 3.55, 0))
     # The catwalk: a grating at 3.8 m along the north wall, its railing, the stairs up to it.
     cy = 3.8
-    f.block("metal_dark", (-4.0, cy - 0.05, HZ0 + BRICK_T + 0.6), (13.0, 0.1, 1.2))
-    railing(f, (-10.5, HZ0 + BRICK_T + 1.2), (2.5, HZ0 + BRICK_T + 1.2), cy, height=1.0, mat="metal_yellow",
+    f.block("metal_dark", (-3.96, cy - 0.05, HZ0 + BRICK_T + 0.6), (13.08, 0.1, 1.2))
+    # Its railing ends where the stairs come up, against the wall, their foot a stride from the booth.
+    foot, east = 1.45, HX1 - BRICK_T - 0.02
+    railing(f, (-10.5, HZ0 + BRICK_T + 1.2), (foot, HZ0 + BRICK_T + 1.2), cy, height=1.0, mat="metal_yellow",
             rail="metal_yellow", posts=1.3)
-    stairs(f, (1.9, H_FLOOR, -4.5), math.pi / 2, 0.9, 18, mat="metal_dark", rise=(cy - H_FLOOR) / 18,
-           run=0.45, soffit=None)
-    railing(f, (1.43, -4.5), (1.43, -12.6), H_FLOOR, height=1.0, rise=cy - H_FLOOR, mat="metal_yellow",
-            rail="metal_yellow", posts=1.35)
-    f.block("metal_dark", (1.9, cy - 0.05, -13.0), (0.9, 0.1, 1.2))
+    steel_stairs(f, ((foot + east) / 2.0, H_FLOOR, -4.84), math.pi / 2, east - foot, 18,
+                 rise=(cy - H_FLOOR) / 18, run=0.42, rail=-1, wall_rail=0.5)
     # Pipes along the walls, valves painted red, gauges.
     for y, mat in ((2.2, "metal_grey"), (2.6, "rust")):
         f.tube(mat, (HX0 + 0.6, y, HZ0 + 0.7), (HX1 - 0.6, y, HZ0 + 0.7), 0.15, sides=8)
@@ -164,10 +163,15 @@ def booth(f):
          inner="paint_cream", ends=True)
     window(f, (x0, z1), (x0, z0), glass, 0.12, frame="paint_cream", pane="glass_clear", sill=None,
            inner_sill=None, mullions=2)
-    door = Opening(0.5, 1.45, H_FLOOR, H_FLOOR + 2.0, True)
+    # As wide as the street's, with a guard of steel at its jamb: what is hauled through topples, and would
+    # wedge askew in a narrower one, or stop flat against a square corner. Its open leaf is the other guard.
+    door = Opening(0.5, 1.56, H_FLOOR, H_FLOOR + 2.15, True)
     wall(f, (x0, z0), (x1, z0), H_FLOOR, H_FLOOR + 2.6, 0.12, [door], outer="paint_cream",
          inner="paint_cream", ends=True)
-    hang(f, (x0, z0), (x1, z0), door, "Plank", frame="paint_cream")
+    hang(f, (x0, z0), (x1, z0), door, "Entrance", frame="paint_cream")
+    with f.at(door.x1 + 0.1, H_FLOOR, z0 - 0.16, math.pi / 4):
+        f.block("metal_yellow", (0, 0.45, 0), (0.29, 0.9, 0.03))
+        f.tube("metal_yellow", (0.14, 0, 0), (0.14, 0.95, 0), 0.03, sides=6)
     slab(f, x0, x1, z0, z1, H_FLOOR + 2.75, 0.15, top="concrete_dark", bottom="whitewash")
     # Along the glass: the way out of the hall goes through here, from one door to the other, and
     # what is hauled out of it has to pass.
@@ -238,8 +242,7 @@ def fire_escape(f):
         run = 5.4 / risers
         yaw = math.pi / 2 if direction < 0 else -math.pi / 2
         x = lanes[lane]
-        stairs(f, (x, low, z), yaw, 0.95, risers, mat="metal_dark", rise=(high - low) / risers, run=run,
-               soffit=None)
+        steel_stairs(f, (x, low, z), yaw, 0.95, risers, rise=(high - low) / risers, run=run)
         outer = x - 0.5 if lane == 1 else x + 0.0
         if lane == 1:
             railing(f, (outer, z), (outer, z + direction * 5.4), low, height=1.0, rise=high - low,

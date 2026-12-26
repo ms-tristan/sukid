@@ -20,11 +20,12 @@ use sukid_shared::protocol::{Health, Orientation, PlayerId};
 use sukid_shared::ragdoll::Corpse;
 use sukid_shared::samovar::is_upright;
 
-const SIZE: f32 = 4.0;
+const SIZE: f32 = 3.0;
+const BORDER: f32 = 1.5;
 /// Its size as a ring, over what can be used.
 const RING: f32 = 11.0;
-/// How far on the right of the crosshair the prompt is, in pixels.
-const PROMPT_OFFSET: f32 = 12.0;
+/// How far under the crosshair the prompt is, in lines: clear of what the player looks at.
+const PROMPT_OFFSET: f32 = 44.0;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(OnEnter(GameState::Playing), spawn);
@@ -59,7 +60,7 @@ fn spawn(mut commands: Commands) {
                         position_type: PositionType::Absolute,
                         width: px(SIZE),
                         height: px(SIZE),
-                        border: px(2).all(),
+                        border: px(BORDER).all(),
                         border_radius: BorderRadius::MAX,
                         ..default()
                     },
@@ -70,17 +71,22 @@ fn spawn(mut commands: Commands) {
                     Prompt,
                     Text::default(),
                     ui::GlyphText::default(),
+                    ui::KeyHints,
                     TextFont::from_font_size(14.0),
                     TextColor(palette::TEXT),
-                    // Readable on bright and dark backgrounds alike.
-                    ui::text_shadow(1.0),
-                    TextLayout::no_wrap(),
+                    TextLayout {
+                        justify: Justify::Center,
+                        linebreak: LineBreak::NoWrap,
+                    },
                     Node {
                         position_type: PositionType::Absolute,
-                        left: px(PROMPT_OFFSET),
-                        top: px(-9),
+                        top: px(PROMPT_OFFSET),
+                        padding: UiRect::axes(px(9), px(2)),
                         ..default()
                     },
+                    // Readable on bright and dark backgrounds alike.
+                    BackgroundColor(palette::PLATE),
+                    Visibility::Hidden,
                 ),
             ],
         )],
@@ -99,7 +105,7 @@ fn update(
     props: Query<&Orientation, With<PropKind>>,
     timeline: Res<LocalTimeline>,
     mut crosshair: Single<(&mut BorderColor, &mut Node), With<Crosshair>>,
-    mut prompt: Single<&mut ui::GlyphText, With<Prompt>>,
+    mut prompt: Single<(&mut ui::GlyphText, &mut Visibility), With<Prompt>>,
 ) {
     let hands = player.single().map(Hands::of).unwrap_or_default();
     let color = match *target {
@@ -108,8 +114,8 @@ fn update(
         | Target::Creature(_)
         | Target::Switch(_)
         | Target::Lever
-        | Target::Usable(..) => palette::FOCUS_RING,
-        Target::Grabbing => palette::ACCENT_HOVERED,
+        | Target::Usable(..)
+        | Target::Grabbing => palette::ACCENT,
     };
     let is_usable = matches!(
         *target,
@@ -160,6 +166,12 @@ fn update(
             }
         }
     };
+    let (prompt, visibility) = &mut *prompt;
+    visibility.set_if_neq(if text.is_empty() {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    });
     if prompt.0 != text {
         prompt.0 = text;
     }

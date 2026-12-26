@@ -13,33 +13,34 @@
 
 use super::PresentationSystems;
 use super::draw_distance::DrawDistance;
-use super::render::{Lighting, RetroMaterial, RetroWorld, Stands};
+use super::outfits::{Looks, Outfit, Wardrobe};
+use super::render::Stands;
 use super::trains::ridden;
-use bevy::ecs::system::SystemParam;
-use bevy::gltf::GltfMaterialName;
 use bevy::math::ops;
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 use core::f32::consts::PI;
 use core::time::Duration;
 use lightyear::prelude::{Controlled, FrameInterpolate, PeerId, Predicted};
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use sukid_shared::arena::Arena;
 use sukid_shared::config::TICK_DURATION;
 use sukid_shared::life::Life;
-use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::player::{self, GET_UP_TICKS};
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{
     FramePosition, Heading, PlayerId, Position, Stance, Traversal, VerticalVelocity,
 };
-use sukid_shared::ragdoll::{Corpse, Remains};
+use sukid_shared::ragdoll::Corpse;
 use sukid_shared::train::{Car, CarPlace};
 
+/// The character whose skeleton and clips every body has.
 const CHARACTER_MODEL: &str = "models/characters/character.glb";
 /// The players' robot, on the character's skeleton (`tools/blender/robot.py`).
 const ROBOT_MODEL: &str = "models/characters/robot.glb";
-/// The Listener, on the character's skeleton too (`tools/blender/listener.py`).
+/// The zombies, on the character's skeleton too (`tools/blender/zombie.py`).
+const ZOMBIE_MODEL: &str = "models/characters/zombie.glb";
+/// The Listener, on it too (`tools/blender/listener.py`).
 const LISTENER_MODEL: &str = "models/characters/listener.glb";
 /// The bones of the character's right arm, from the shoulder to the hand that holds items.
 const ARM_BONES: [&str; 4] = [
@@ -117,63 +118,6 @@ pub(super) struct BodyHeight(pub f32);
 #[derive(Component)]
 pub(super) struct Body {
     pub outfit: Outfit,
-}
-
-/// How a character is dressed.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Outfit {
-    /// A player: its color is on the cape.
-    Player(Color),
-    /// A zombie, in one of its looks.
-    Zombie(u8),
-    /// The Listener, as it is.
-    Listener,
-}
-
-impl Outfit {
-    /// The outfit of whoever left a body.
-    pub fn of(remains: Remains) -> Self {
-        match remains {
-            Remains::Player(peer) => Self::Player(player_color(peer)),
-            Remains::Npc(npc) => Self::of_creature(npc),
-        }
-    }
-
-    /// The outfit of a creature drawn as a character.
-    pub fn of_creature(npc: Npc) -> Self {
-        match npc.kind {
-            NpcKind::Listener => Self::Listener,
-            _ => Self::Zombie(npc.variant),
-        }
-    }
-
-    /// Tells outfits apart as a key: a `Color` can't be one.
-    fn key(self) -> (u8, [u8; 4]) {
-        match self {
-            Self::Player(cape) => (0, cape.to_srgba().to_u8_array()),
-            Self::Zombie(variant) => (1, [variant, 0, 0, 0]),
-            Self::Listener => (2, [0; 4]),
-        }
-    }
-
-    /// The color of a zone of the character's model.
-    fn color(self, zone: &str) -> Color {
-        match self {
-            Self::Player(cape) if zone == "cape" => cape,
-            Self::Player(_) => zone_color(zone),
-            Self::Zombie(variant) => zombie_color(zone, variant),
-            Self::Listener => listener_color(zone),
-        }
-    }
-
-    /// What the face's drawing is multiplied by.
-    fn face(self) -> Color {
-        match self {
-            Self::Player(_) | Self::Listener => Color::WHITE,
-            // Sunken, bloodshot eyes.
-            Self::Zombie(_) => Color::srgb(0.85, 0.7, 0.62),
-        }
-    }
 }
 
 /// How fast a player moves on the ground, measured from its displayed position in its frame: a
@@ -391,11 +335,11 @@ pub(super) fn plugin(app: &mut App) {
 /// The character's model and clips, and the graph that plays them (once the model is loaded).
 #[derive(Resource)]
 pub(super) struct CharacterAssets {
-    /// The human: the zombies, and the clips every model plays.
-    scene: Handle<WorldAsset>,
+    zombie: Handle<WorldAsset>,
     /// The players' robot.
     robot: Handle<WorldAsset>,
     listener: Handle<WorldAsset>,
+    /// The character, for the clips every model plays.
     gltf: Handle<Gltf>,
     graph: Handle<AnimationGraph>,
     nodes: Vec<AnimationNodeIndex>,
@@ -408,7 +352,7 @@ impl CharacterAssets {
     pub fn scene(&self, outfit: Outfit) -> Handle<WorldAsset> {
         match outfit {
             Outfit::Player(_) => self.robot.clone(),
-            Outfit::Zombie(_) => self.scene.clone(),
+            Outfit::Zombie(_) => self.zombie.clone(),
             Outfit::Listener => self.listener.clone(),
         }
     }
@@ -426,7 +370,7 @@ impl CharacterAssets {
 
 fn load_character(mut commands: Commands, assets: Res<AssetServer>) {
     commands.insert_resource(CharacterAssets {
-        scene: assets.load(GltfAssetLabel::Scene(0).from_asset(CHARACTER_MODEL)),
+        zombie: assets.load(GltfAssetLabel::Scene(0).from_asset(ZOMBIE_MODEL)),
         robot: assets.load(GltfAssetLabel::Scene(0).from_asset(ROBOT_MODEL)),
         listener: assets.load(GltfAssetLabel::Scene(0).from_asset(LISTENER_MODEL)),
         gltf: assets.load(CHARACTER_MODEL),
@@ -564,116 +508,6 @@ fn setup_character(
             neck: hanging(neck),
             head,
         });
-    }
-}
-
-/// Puts the game's material on the meshes of a character's model: the colors of its zones (the
-/// player's color on its cape), and the face's drawing.
-#[derive(SystemParam)]
-pub(super) struct Wardrobe<'w, 's> {
-    children: Query<'w, 's, &'static Children>,
-    zones: Query<'w, 's, &'static GltfMaterialName, With<Mesh3d>>,
-    drawn: Query<'w, 's, &'static MeshMaterial3d<StandardMaterial>>,
-    standard_materials: Res<'w, Assets<StandardMaterial>>,
-    world: Res<'w, RetroWorld>,
-    materials: ResMut<'w, Assets<RetroMaterial>>,
-    looks: ResMut<'w, Looks>,
-}
-
-/// The materials of the characters' zones, by outfit and zone: those dressed alike (zombies, the
-/// bodies of the dead) share them. Each would otherwise be a new asset, drawn on its own.
-#[derive(Resource, Default)]
-pub(super) struct Looks(HashMap<((u8, [u8; 4]), String), Handle<RetroMaterial>>);
-
-impl Wardrobe<'_, '_> {
-    /// Dresses the model spawned under `model`.
-    pub fn dress(&mut self, model: Entity, outfit: Outfit, commands: &mut Commands) {
-        for entity in self.children.iter_descendants(model) {
-            let Ok(zone) = self.zones.get(entity) else {
-                continue;
-            };
-            let key = (outfit.key(), zone.0.clone());
-            let handle = match self.looks.0.get(&key) {
-                Some(handle) => handle.clone(),
-                None => {
-                    let look = self.look(entity, &zone.0, outfit);
-                    let handle = self.materials.add(look);
-                    self.looks.0.insert(key, handle.clone());
-                    handle
-                }
-            };
-            commands
-                .entity(entity)
-                .remove::<MeshMaterial3d<StandardMaterial>>()
-                .insert(MeshMaterial3d(handle));
-        }
-    }
-
-    /// The material of the mesh `entity`, a `zone` of the model, in `outfit`.
-    fn look(&self, entity: Entity, zone: &str, outfit: Outfit) -> RetroMaterial {
-        if matches!(zone, "eyes" | "mouth") {
-            // The face keeps its drawing, cut out along its transparency.
-            let face = self
-                .drawn
-                .get(entity)
-                .ok()
-                .and_then(|face| self.standard_materials.get(face));
-            let drawing = LinearRgba::from(face.map_or(Color::WHITE, |face| face.base_color));
-            let tint = LinearRgba::from(outfit.face()).to_vec4() * drawing.to_vec4();
-            self.world
-                .material(LinearRgba::from_vec4(tint).into(), Lighting::Moving)
-                .with_texture(face.and_then(|face| face.base_color_texture.clone()))
-                .with_alpha_mode(AlphaMode::Mask(0.5))
-        } else {
-            self.world.material(outfit.color(zone), Lighting::Moving)
-        }
-    }
-}
-
-/// The colors per zone of a player's robot (its plates, `cape`, are the player's color), and of
-/// the human it was modelled on.
-fn zone_color(zone: &str) -> Color {
-    match zone {
-        "metal" => Color::srgb(0.46, 0.47, 0.5),
-        "joint" => Color::srgb(0.13, 0.13, 0.14),
-        "visor" => Color::srgb(1.0, 0.82, 0.35),
-        "skin" => Color::srgb(0.65, 0.51, 0.44),
-        "hair" => Color::srgb(0.12, 0.11, 0.10),
-        "cape" => Color::srgb(0.19, 0.25, 0.25),
-        "leather" => Color::srgb(0.29, 0.24, 0.21),
-        "wraps" => Color::srgb(0.22, 0.18, 0.17),
-        "trousers" => Color::srgb(0.17, 0.16, 0.15),
-        "boots" => Color::srgb(0.26, 0.21, 0.19),
-        _ => Color::srgb(0.19, 0.17, 0.16), // the gambison
-    }
-}
-
-/// A zombie's colors per zone: grey-green skin, and rags whose colors are faded and soiled.
-fn zombie_color(zone: &str, variant: u8) -> Color {
-    let rags = [
-        Color::srgb(0.24, 0.22, 0.17),
-        Color::srgb(0.27, 0.16, 0.14),
-        Color::srgb(0.17, 0.2, 0.22),
-    ];
-    let rag = rags[usize::from(variant) % rags.len()];
-    match zone {
-        "skin" => Color::srgb(0.43, 0.49, 0.37),
-        "hair" => Color::srgb(0.16, 0.15, 0.12),
-        "cape" | "wraps" => rag.mix(&Color::srgb(0.3, 0.27, 0.2), 0.3),
-        "leather" | "boots" => Color::srgb(0.2, 0.17, 0.14),
-        "trousers" => Color::srgb(0.14, 0.13, 0.12),
-        _ => rag,
-    }
-}
-
-/// The Listener's colors per zone: a corpse's skin, bone, and the rags of a coat.
-fn listener_color(zone: &str) -> Color {
-    match zone {
-        "bone" => Color::srgb(0.72, 0.68, 0.58),
-        "ear" => Color::srgb(0.96, 0.86, 0.78),
-        "maw" => Color::srgb(0.1, 0.04, 0.05),
-        "cloth" => Color::srgb(0.17, 0.18, 0.21),
-        _ => Color::srgb(0.4, 0.4, 0.42), // the skin
     }
 }
 

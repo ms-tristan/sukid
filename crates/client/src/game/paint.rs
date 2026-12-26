@@ -28,7 +28,8 @@ use bevy::prelude::*;
 use core::f32::consts::TAU;
 use lightyear::prelude::{Client, MessageReceiver};
 use sukid_shared::paint::{Canvas, Paint, PaintedEyes, SPLAT_SIZE, Splat};
-use surface::{Corner, Drawn, Spray};
+pub(super) use surface::Spray;
+use surface::{Corner, Drawn};
 
 /// How far off its surface a splat is drawn, in meters, against z-fighting.
 // shortcut: splats of two colours on the same place fight; lift the later ones if it shows.
@@ -294,6 +295,27 @@ fn draw_splats(
         }
         layers.splats.insert(entity, key);
     }
+}
+
+/// The pieces of a mesh drawn at `place` that a mark thrown on it covers (see [`surface`]), from its
+/// middle, `lift` meters off it; `None` if it meets nothing there.
+pub(super) fn cut(mesh: &Mesh, place: &GlobalTransform, mark: &Spray, lift: f32) -> Option<Mesh> {
+    let mut drawn = Vec::new();
+    triangles(mesh, |_, p| place.transform_point(p), |_| None, &mut drawn);
+    let (depth, on) = surface::first_surface(mark, &drawn)?;
+    let corners = (surface::covered(mark, &drawn, depth, on, lift)
+        .into_iter()
+        .flatten())
+    .map(|corner| Corner {
+        position: corner.position - mark.center,
+        ..corner
+    })
+    .collect();
+    let layer = Layer {
+        corners,
+        ..Layer::default()
+    };
+    Some(layer.mesh())
 }
 
 /// The triangles of a mesh in the world (`place` puts each vertex there), each moving with what

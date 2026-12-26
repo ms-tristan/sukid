@@ -1,12 +1,15 @@
-//! Wounds: whoever is hurt bleeds, and the blow is heard. Drops of blood (and, from a pigeon, a
-//! puff of feathers) spurt from the body, away from the camera, and stain the ground for a while
-//! (see [`super::decals`]): a hit can't go unnoticed.
+//! Wounds: whoever is hurt bleeds, and the blow is heard. A red mist and drops of blood (and, from a
+//! pigeon, a puff of feathers) burst from the body, away from the camera, stain the ground and the wall
+//! behind for a while (see [`super::decals`] and [`super::marks`]), and a pool spreads under who dies: a hit
+//! can't go unnoticed. A player, a robot, sheds oil and sparks.
 //!
 //! Like the knocks of props, it's seen from the replicated state: when a player's or a creature's
 //! [`Health`] drops, it was hurt. The server sends nothing more.
 
 use super::camera::PlayerCamera;
-use super::decals::DecalMesh;
+use super::decals::{Decal, DecalMesh};
+use super::effects::Effects;
+use super::marks::Marks;
 use super::render::{Lighting, RetroMaterial, RetroWorld};
 use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
@@ -22,26 +25,38 @@ use sukid_shared::protocol::{Health, PlayerId, Stance};
 
 /// How many drops a wound sheds per health point lost, and at least and at most.
 const DROPS_PER_POINT: f32 = 0.4;
-const DROPS: (usize, usize) = (5, 16);
+const DROPS: (usize, usize) = (9, 26);
 /// How many feathers fly off a hurt pigeon.
 const FEATHERS: usize = 8;
 /// How fast drops spurt, in meters per second.
-const SPURT_SPEED: (f32, f32) = (1.5, 3.5);
+const SPURT_SPEED: (f32, f32) = (1.2, 5.0);
+/// How thick a drop is, in meters, and how much longer it is for each meter per second it flies at.
+const DROP_SIZE: (f32, f32) = (0.008, 0.022);
+const DROP_STRETCH: f32 = 0.7;
 /// Feathers flutter down: they lose their speed this fast, per second, and fall this slowly.
 const FEATHER_DRAG: f32 = 3.0;
 const FEATHER_FALL: f32 = 0.5;
 const FEATHER_LIFETIME: f32 = 3.0;
 /// How many drops of a wound leave a stain where they land.
-const STAINING_DROPS: usize = 2;
+const STAINING_DROPS: usize = 4;
 /// How big a stain is, in meters, and how long it stays, in seconds.
-const STAIN_SIZE: (f32, f32) = (0.2, 0.45);
-const STAIN_LIFETIME: f32 = 25.0;
+const STAIN_SIZE: (f32, f32) = (0.12, 0.5);
+const STAIN_LIFETIME: f32 = 40.0;
+/// The same for the pool under who dies, compared to its height, and how long it takes to spread.
+const POOL_SIZE: (f32, f32) = (0.6, 0.85);
+const POOL_LIFETIME: f32 = 60.0;
+const POOL_SPREADS: f32 = 7.0;
+
+/// What the blood's textures are multiplied by, for it to stay red in a dark place's inks.
+pub(super) const RED: Color = Color::linear_rgb(2.2, 1.0, 1.0);
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<WoundAssets>();
     app.add_systems(
         Update,
-        (bleed, fly).chain().run_if(in_state(AppState::InGame)),
+        (bleed, remember, fly)
+            .chain()
+            .run_if(in_state(AppState::InGame)),
     );
 }
 
@@ -49,9 +64,10 @@ pub(super) fn plugin(app: &mut App) {
 struct WoundAssets {
     drop: Handle<Mesh>,
     feather: Handle<Mesh>,
-    blood: Handle<RetroMaterial>,
     plumage: Handle<RetroMaterial>,
-    pool: Handle<RetroMaterial>,
+    /// Blood, and a robot's oil: their drops, and their stains.
+    blood: (Handle<RetroMaterial>, Handle<RetroMaterial>),
+    oil: (Handle<RetroMaterial>, Handle<RetroMaterial>),
 }
 
 impl FromWorld for WoundAssets {
@@ -62,24 +78,36 @@ impl FromWorld for WoundAssets {
             textures.get(Texture::Blood),
         );
         let retro = world.resource::<RetroWorld>();
-        let blood = retro.material(Color::srgb(0.45, 0.02, 0.02), Lighting::Moving);
+        // Wet: they shine.
+        let drops = |color| {
+            retro
+                .material(color, Lighting::Moving)
+                .with_finish_of(Some(Texture::Marble))
+        };
+        let (blood, oil) = (
+            drops(Color::linear_rgb(0.3, 0.006, 0.006)),
+            drops(Color::linear_rgb(0.02, 0.018, 0.02)),
+        );
         let plumage = retro
             .material(Color::srgb(0.75, 0.75, 0.78), Lighting::Moving)
             .with_texture(Some(feathers));
-        let pool = retro
-            .material(Color::WHITE, Lighting::Moving)
-            .with_texture(Some(splash))
-            .with_alpha_mode(AlphaMode::Mask(0.5));
+        let pool = |color| {
+            retro
+                .material(color, Lighting::Moving)
+                .with_texture(Some(splash.clone()))
+                .with_alpha_mode(AlphaMode::Mask(0.5))
+        };
+        let pools = (pool(RED), pool(Color::linear_rgb(0.1, 0.4, 0.45)));
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
-        let drop = meshes.add(Cuboid::from_length(0.035));
+        let drop = meshes.add(Sphere::new(0.5).mesh().uv(6, 4));
         let feather = meshes.add(Cuboid::new(0.05, 0.004, 0.022));
         let mut materials = world.resource_mut::<Assets<RetroMaterial>>();
         Self {
             drop,
             feather,
-            blood: materials.add(blood),
             plumage: materials.add(plumage),
-            pool: materials.add(pool),
+            blood: (materials.add(blood), materials.add(pools.0)),
+            oil: (materials.add(oil), materials.add(pools.1)),
         }
     }
 }
@@ -94,9 +122,23 @@ struct Droplet {
     velocity: Vec3,
     spin: Vec3,
     feather: bool,
-    /// Whether it stains the ground where it lands.
-    stains: bool,
+    /// What it stains the ground with where it lands, if it does.
+    stain: Option<Handle<RetroMaterial>>,
+    /// How thick it is, in meters.
+    size: f32,
     age: f32,
+}
+
+/// Remembers the health of whoever has just come into view: what happened before isn't shown.
+fn remember(
+    bodies: Query<(Entity, &Health), (Without<ShownHealth>, Or<(With<PlayerId>, With<Npc>)>)>,
+    mut commands: Commands,
+) {
+    for (entity, health) in &bodies {
+        commands
+            .entity(entity)
+            .insert(ShownHealth(health.current()));
+    }
 }
 
 /// Starts a spurt of blood from each body whose health dropped.
@@ -104,28 +146,23 @@ fn bleed(
     camera: Option<Single<&Transform, With<PlayerCamera>>>,
     mut bodies: Query<
         (
-            Entity,
             &Health,
             &Transform,
             Option<&Npc>,
             Option<&Stance>,
-            Option<&mut ShownHealth>,
+            &mut ShownHealth,
         ),
-        (Changed<Health>, Or<(With<PlayerId>, With<Npc>)>),
+        Changed<Health>,
     >,
     assets: Res<WoundAssets>,
+    (decals, arena): (Res<DecalMesh>, Res<Arena>),
+    mut effects: Effects,
+    mut marks: Marks,
     mut rng: Local<Option<Rng>>,
     mut commands: Commands,
 ) {
     let rng = rng.get_or_insert_with(|| Rng::new(0x5eed));
-    for (entity, health, transform, npc, stance, shown) in &mut bodies {
-        let Some(mut shown) = shown else {
-            // What happened before we could see it isn't shown.
-            commands
-                .entity(entity)
-                .insert(ShownHealth(health.current()));
-            continue;
-        };
+    for (health, transform, npc, stance, mut shown) in &mut bodies {
         let lost = shown.0 - health.current();
         shown.0 = health.current();
         if lost <= 0.0 {
@@ -152,6 +189,20 @@ fn bleed(
                 .with_speed(rng.range(0.9, 1.1))
                 .at(wound),
         );
+        let (drop, stain) = if npc.is_some() {
+            effects.blood(wound, away);
+            marks.blood(wound, away + Vec3::Y * rng.range(-0.35, 0.1), &mut commands);
+            &assets.blood
+        } else {
+            effects.sparks(wound, 6);
+            &assets.oil
+        };
+        if health.current() <= 0.0 {
+            let at = transform.translation + away * 0.35;
+            let size = height * rng.range(POOL_SIZE.0, POOL_SIZE.1);
+            let pool = Decal::new(size, POOL_LIFETIME).spreading(POOL_SPREADS);
+            commands.spawn(decals.decal(&arena, stain.clone(), at, rng.range(0.0, TAU), pool));
+        }
         let drops = ((lost * DROPS_PER_POINT) as usize).clamp(DROPS.0, DROPS.1);
         let feathers = if npc.is_some_and(|npc| npc.kind == NpcKind::Pigeon) {
             FEATHERS
@@ -176,7 +227,7 @@ fn bleed(
             let (mesh, material) = if feather {
                 (assets.feather.clone(), assets.plumage.clone())
             } else {
-                (assets.drop.clone(), assets.blood.clone())
+                (assets.drop.clone(), drop.clone())
             };
             commands.spawn((
                 Name::new("Droplet"),
@@ -184,12 +235,15 @@ fn bleed(
                     velocity,
                     spin,
                     feather,
-                    stains: !feather && index < STAINING_DROPS,
+                    stain: (!feather && index < STAINING_DROPS).then(|| stain.clone()),
+                    size: rng.range(DROP_SIZE.0, DROP_SIZE.1),
                     age: 0.0,
                 },
                 Mesh3d(mesh),
                 MeshMaterial3d(material),
-                Transform::from_translation(wound).with_rotation(turn),
+                Transform::from_translation(wound)
+                    .with_rotation(turn)
+                    .with_scale(Vec3::splat(if feather { 1.0 } else { 0.0 })),
                 DespawnOnExit(AppState::InGame),
             ));
         }
@@ -200,7 +254,6 @@ fn bleed(
 fn fly(
     time: Res<Time>,
     mut droplets: Query<(Entity, &mut Droplet, &mut Transform)>,
-    assets: Res<WoundAssets>,
     decals: Res<DecalMesh>,
     arena: Res<Arena>,
     mut rng: Local<Option<Rng>>,
@@ -213,16 +266,15 @@ fn fly(
         let ground = arena.ground(transform.translation + Vec3::Y * 0.05);
         if let Some(landed) = step(&mut droplet, &mut transform, ground, dt) {
             commands.entity(entity).despawn();
-            if landed && droplet.stains {
+            if let Some(stain) = droplet.stain.take().filter(|_| landed) {
                 let size = rng.range(STAIN_SIZE.0, STAIN_SIZE.1);
                 let yaw = rng.range(0.0, TAU);
                 commands.spawn(decals.decal(
                     &arena,
-                    assets.pool.clone(),
+                    stain,
                     transform.translation,
-                    size,
                     yaw,
-                    STAIN_LIFETIME,
+                    Decal::new(size, STAIN_LIFETIME),
                 ));
             }
         }
@@ -241,12 +293,17 @@ fn step(droplet: &mut Droplet, transform: &mut Transform, ground: f32, dt: f32) 
             ops::cos(droplet.age * 4.0),
         ) * 0.3;
         transform.translation += (droplet.velocity + sway + Vec3::NEG_Y * FEATHER_FALL) * dt;
+        let spin = droplet.spin * dt;
+        transform.rotate(Quat::from_euler(EulerRot::XYZ, spin.x, spin.y, spin.z));
     } else {
         droplet.velocity.y -= GRAVITY * dt;
         transform.translation += droplet.velocity * dt;
+        // Drawn out along its flight.
+        let speed = droplet.velocity.length();
+        let along = droplet.velocity.normalize_or(Vec3::Y);
+        transform.rotation = Quat::from_rotation_arc(Vec3::Y, along);
+        transform.scale = Vec3::new(1.0, 1.0 + speed * DROP_STRETCH, 1.0) * droplet.size;
     }
-    let spin = droplet.spin * dt;
-    transform.rotate(Quat::from_euler(EulerRot::XYZ, spin.x, spin.y, spin.z));
     if transform.translation.y <= ground {
         transform.translation.y = ground;
         return Some(true);
@@ -263,7 +320,8 @@ mod tests {
             velocity: Vec3::new(2.0, 2.0, 0.0),
             spin: Vec3::ZERO,
             feather,
-            stains: true,
+            stain: None,
+            size: 0.01,
             age: 0.0,
         }
     }

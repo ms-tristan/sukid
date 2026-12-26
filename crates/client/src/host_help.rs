@@ -184,11 +184,10 @@ pub(crate) fn help_button() -> impl Bundle {
             height: px(24),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
-            border: px(2).all(),
+            border: px(1).all(),
             ..default()
         },
-        ui::raised(palette::SECONDARY),
-        ui::hard_shadow(2.0),
+        ui::flat(palette::SECONDARY, palette::LINE),
         children![(
             Text::new("?"),
             TextFont::from_font_size(17.0).with_font(ui::DISPLAY_FONT),
@@ -290,10 +289,9 @@ fn spawn_command(commands: &mut Commands, content: Entity, command: String) {
                     flex_grow: 1.0,
                     min_width: px(0),
                     padding: UiRect::axes(px(8), px(3)),
-                    border: px(2).all(),
                     ..default()
                 },
-                ui::sunken(palette::FIELD),
+                BackgroundColor(palette::FIELD),
                 children![(
                     Text::new(command.clone()),
                     TextFont::from_font_size(14.0),

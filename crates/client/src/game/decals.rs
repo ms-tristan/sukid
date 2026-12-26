@@ -1,6 +1,6 @@
-//! Marks on the ground: blood stains (see [`super::wounds`]), scorch marks (see
-//! [`super::effects`]). Each stays a while, then shrinks away; the oldest go first when there are
-//! too many.
+//! Marks: blood stains and scorch marks on the ground (see [`super::wounds`] and [`super::effects`]),
+//! the holes of bullets and blood thrown on whatever is drawn (see [`super::marks`]). Each stays a
+//! while, then shrinks away; the oldest go first when there are too many.
 
 use super::render::RetroMaterial;
 use crate::AppState;
@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use sukid_shared::arena::Arena;
 
 /// At most this many marks: the oldest go first.
-const MAX_DECALS: usize = 64;
+const MAX_DECALS: usize = 160;
 /// How long a mark takes to shrink away at the end of its life, in seconds.
 const FADE: f32 = 3.0;
 /// Marks are drawn this far above the ground, against z-fighting.
@@ -30,7 +30,7 @@ impl FromWorld for DecalMesh {
     }
 }
 
-/// A mark on the ground.
+/// A mark.
 #[derive(Component, Debug)]
 pub(super) struct Decal {
     age: f32,
@@ -38,33 +38,64 @@ pub(super) struct Decal {
     size: f32,
     /// In seconds.
     lifetime: f32,
+    /// How long it takes to spread to its size, in seconds.
+    spreading: f32,
+}
+
+impl Decal {
+    /// A mark drawn at `size` times its mesh, for `lifetime` seconds.
+    pub fn new(size: f32, lifetime: f32) -> Self {
+        Self {
+            age: 0.0,
+            size,
+            lifetime,
+            spreading: 0.0,
+        }
+    }
+
+    /// A pool, which takes `seconds` to spread.
+    pub fn spreading(self, seconds: f32) -> Self {
+        Self {
+            spreading: seconds,
+            ..self
+        }
+    }
+
+    /// How big it is now.
+    fn scale(&self) -> f32 {
+        let gone = ((self.lifetime - self.age) / FADE).clamp(0.0, 1.0);
+        let spread = if self.spreading > 0.0 {
+            0.25 + 0.75 * (self.age / self.spreading).min(1.0).sqrt()
+        } else {
+            1.0
+        };
+        self.size * gone * spread
+    }
 }
 
 impl DecalMesh {
-    /// A mark of `material`, `size` meters wide, turned by `yaw`, on the ground under `at`, for
-    /// `lifetime` seconds.
+    pub fn mesh(&self) -> Handle<Mesh> {
+        self.0.clone()
+    }
+
+    /// A mark of `material` turned by `yaw`, on the ground under `at`.
     pub fn decal(
         &self,
         arena: &Arena,
         material: Handle<RetroMaterial>,
         at: Vec3,
-        size: f32,
         yaw: f32,
-        lifetime: f32,
+        decal: Decal,
     ) -> impl Bundle {
         let on_ground = at.with_y(arena.ground(at + Vec3::Y * 0.05) + LIFT);
         (
             Name::new("Decal"),
-            Decal {
-                age: 0.0,
-                size,
-                lifetime,
-            },
             Mesh3d(self.0.clone()),
             MeshMaterial3d(material),
             Transform::from_translation(on_ground)
                 .with_rotation(Quat::from_rotation_y(yaw))
-                .with_scale(Vec3::splat(size)),
+                .with_scale(Vec3::splat(decal.scale())),
+            decal,
             DespawnOnExit(AppState::InGame),
         )
     }
@@ -80,18 +111,21 @@ fn age(
     let mut by_age: Vec<(Entity, f32)> = Vec::new();
     for (entity, mut decal, mut transform) in &mut decals {
         decal.age += dt;
-        let left = decal.lifetime - decal.age;
-        if left <= 0.0 {
-            commands.entity(entity).despawn();
+        if decal.age >= decal.lifetime {
+            // Gone already with what it was on, maybe.
+            commands.entity(entity).try_despawn();
             continue;
         }
-        transform.scale = Vec3::splat(decal.size * (left / FADE).min(1.0));
+        let scale = Vec3::splat(decal.scale());
+        if transform.scale != scale {
+            transform.scale = scale;
+        }
         by_age.push((entity, decal.age));
     }
     if by_age.len() > MAX_DECALS {
         by_age.sort_by(|a, b| b.1.total_cmp(&a.1));
         for (entity, _) in &by_age[..by_age.len() - MAX_DECALS] {
-            commands.entity(*entity).despawn();
+            commands.entity(*entity).try_despawn();
         }
     }
 }

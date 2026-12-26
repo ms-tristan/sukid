@@ -1,5 +1,5 @@
 //! What creatures hear: shots, glass breaking, blasts, trains running and hitting things, voices,
-//! and whatever falls or is thrown. Each is a [`Noise`], heard as far as it reaches (see
+//! fists on a train's windows, and whatever falls or is thrown. Each is a [`Noise`], heard as far as it reaches (see
 //! [`Crowd::heard`](super::senses::Crowd::heard)): what goes for noises can be led away by one.
 
 use super::NpcStep;
@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::glass::BrokenPanes;
 use sukid_shared::items::{LastUse, UseKind, UseStyle};
+use sukid_shared::npc::Activity;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::Position;
 use sukid_shared::train::{CarPlace, Crash};
@@ -24,6 +25,7 @@ const CRASH: f32 = 60.0;
 const GLASS: f32 = 30.0;
 const TRAIN: f32 = 30.0;
 const FALL: f32 = 16.0;
+const FISTS: f32 = 16.0;
 /// A train rolling slower than this, in meters per second, is as good as silent: pushed by hand.
 const ROLLING: f32 = 2.0;
 /// A prop losing this much of its speed within a tick hit something, in meters per second.
@@ -46,7 +48,7 @@ pub(super) fn plugin(app: &mut App) {
     app.add_message::<Scream>();
     app.add_systems(
         FixedUpdate,
-        (uses, breaks, trains, falls)
+        (uses, breaks, trains, falls, fists)
             .in_set(NpcStep::Sense)
             .before(sense),
     );
@@ -119,6 +121,20 @@ fn trains(
     noises.write_batch(rolling.map(|place| Noise {
         at: place.position,
         reach: TRAIN,
+    }));
+}
+
+/// Zombies starting to beat on a train: others come.
+fn fists(
+    creatures: Query<(&Activity, &Position), Changed<Activity>>,
+    mut noises: MessageWriter<Noise>,
+) {
+    let beating = creatures
+        .iter()
+        .filter(|(activity, _)| **activity == Activity::Pound);
+    noises.write_batch(beating.map(|(_, at)| Noise {
+        at: at.0,
+        reach: FISTS,
     }));
 }
 

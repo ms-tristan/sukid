@@ -1,11 +1,16 @@
-//! In-game overlays: performance and network stats, and the pause menu.
+//! In-game overlays: the player's health, performance and network stats, and the pause menu.
+//!
+//! What the player reads at a glance is in the picture's bottom corners, on plates of ink of the same
+//! height: health on the left, with the chat over it, and on the right what is in hand, over the
+//! slots ([`super::ammo_counter`], [`super::hotbar`]). The top is the world's, but for the stats.
 
 use super::GameState;
+use super::hotbar::SLOT_SIZE;
 use crate::AppState;
 use crate::connection::LeaveServer;
 use crate::settings::{HudSettings, Settings};
 use crate::settings_menu::{self, CoveredBySettings, SettingsMenu};
-use crate::ui::{self, BackButton, palette};
+use crate::ui::{self, BackButton, DISPLAY_FONT, palette};
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::input_focus::AutoFocus;
 use bevy::input_focus::tab_navigation::TabGroup;
@@ -19,7 +24,8 @@ use sukid_shared::protocol::{Health, PlayerId};
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(OnEnter(AppState::InGame), spawn_hud);
-    app.add_systems(OnEnter(GameState::Paused), spawn_pause_menu);
+    app.add_systems(OnEnter(GameState::Paused), (spawn_pause_menu, hide_hud));
+    app.add_systems(OnExit(GameState::Paused), show_hud);
     app.add_systems(
         Update,
         update_stats.run_if(in_state(AppState::InGame)).run_if(
@@ -27,61 +33,121 @@ pub(super) fn plugin(app: &mut App) {
             on_timer(Duration::from_millis(250)).or_else(resource_changed::<Settings>),
         ),
     );
-    app.add_systems(Update, update_health_bar.run_if(in_state(AppState::InGame)));
+    app.add_systems(Update, update_health.run_if(in_state(AppState::InGame)));
 }
 
 #[derive(Component)]
 struct Stats;
 
-/// The green fill of the local player's life bar.
+/// A part of the HUD: gone while the game is paused, whose menus cover it.
 #[derive(Component)]
-struct HealthBar;
+pub(super) struct Hud;
 
-/// What the health bar is in, lit while the player gets its health back.
-#[derive(Component)]
-struct HealthFrame;
-
+/// How far the HUD stays from the picture's edges, in lines.
+pub(super) const MARGIN: f32 = 14.0;
+/// The width of the plate the health is on, and of the bar in it.
+pub(super) const VITALS_WIDTH: f32 = 160.0;
+const BAR_WIDTH: f32 = 106.0;
+/// Under this fraction, the health turns red.
+const LOW: f32 = 0.3;
 /// How long the bar stays lit once the health stops rising, in seconds: longer than between two sips
 /// of a samovar's warmth.
 const MENDING: f32 = 1.3;
+/// How fast what a blow took leaves the bar, in bars per second, and how long it stays first.
+const LOSS_SPEED: f32 = 0.5;
+const LOSS_STAYS: f32 = 0.4;
+
+/// The figure of the local player's health.
+#[derive(Component)]
+struct HealthFigure;
+
+/// The fill of the local player's life bar.
+#[derive(Component)]
+struct HealthBar;
+
+/// What the last blows took of it, which leaves the bar a little later.
+#[derive(Component)]
+struct HealthLoss;
 
 fn spawn_hud(mut commands: Commands) {
+    let fill = |color: Color| {
+        (
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100),
+                height: percent(100),
+                ..default()
+            },
+            BackgroundColor(color),
+        )
+    };
     commands.spawn((
+        Name::new("Health"),
+        Hud,
         DespawnOnExit(AppState::InGame),
         Node {
-            width: percent(100),
-            justify_content: JustifyContent::SpaceBetween,
+            position_type: PositionType::Absolute,
+            left: px(MARGIN),
+            bottom: px(MARGIN),
+            width: px(VITALS_WIDTH),
+            height: px(SLOT_SIZE),
             align_items: AlignItems::Center,
-            column_gap: px(8),
-            padding: px(10).all(),
+            justify_content: JustifyContent::SpaceBetween,
+            padding: UiRect::horizontal(px(10)),
             ..default()
         },
+        BackgroundColor(palette::PLATE),
         children![
             (
+                HealthFigure,
+                Text::default(),
+                TextFont::from_font_size(20.0).with_font(DISPLAY_FONT),
+                TextColor(palette::TEXT),
+            ),
+            (
                 Node {
-                    width: px(130),
-                    height: px(12),
-                    padding: px(1).all(),
-                    border: px(2).all(),
+                    width: px(BAR_WIDTH),
+                    height: px(5),
                     ..default()
                 },
-                ui::sunken(palette::FIELD),
-                Outline::new(px(1), px(0), Color::BLACK),
-                ui::hard_shadow(2.0),
-                HealthFrame,
-                children![(
-                    Node {
-                        width: percent(100),
-                        height: percent(100),
-                        ..default()
-                    },
-                    ui::raised(palette::HEALTH).0,
-                    HealthBar,
-                )],
+                BackgroundColor(palette::FIELD_HOVERED),
+                children![
+                    (HealthLoss, fill(palette::ERROR)),
+                    (HealthBar, fill(palette::TEXT)),
+                ],
             ),
-            (ui::caption(""), Stats),
         ],
     ));
+    commands.spawn((
+        Name::new("Stats"),
+        Hud,
+        DespawnOnExit(AppState::InGame),
+        Stats,
+        Text::default(),
+        TextFont::from_font_size(11.0),
+        TextColor(palette::TEXT_MUTED),
+        BackgroundColor(palette::PLATE),
+        Node {
+            position_type: PositionType::Absolute,
+            right: px(MARGIN),
+            top: px(8),
+            padding: UiRect::horizontal(px(5)),
+            display: Display::None,
+            ..default()
+        },
+    ));
+}
+
+fn hide_hud(mut parts: Query<&mut Visibility, With<Hud>>) {
+    for mut part in &mut parts {
+        *part = Visibility::Hidden;
+    }
+}
+
+fn show_hud(mut parts: Query<&mut Visibility, With<Hud>>) {
+    for mut part in &mut parts {
+        *part = Visibility::Inherited;
+    }
 }
 
 fn update_stats(
@@ -89,14 +155,21 @@ fn update_stats(
     diagnostics: Res<DiagnosticsStore>,
     client: Single<&PingManager, With<Client>>,
     players: Query<(), With<PlayerId>>,
-    mut text: Single<&mut Text, With<Stats>>,
+    stats: Single<(&mut Text, &mut Node), With<Stats>>,
 ) {
     let fps = diagnostics
         .get(&FrameTimeDiagnosticsPlugin::FPS)
         .and_then(|fps| fps.smoothed());
-    let stats = format_stats(&settings.hud, fps, players.iter().count(), client.rtt());
-    if text.0 != stats {
-        text.0 = stats;
+    let shown = format_stats(&settings.hud, fps, players.iter().count(), client.rtt());
+    let (mut text, mut node) = stats.into_inner();
+    if text.0 != shown {
+        // Without its plate either, when nothing is shown.
+        node.display = if shown.is_empty() {
+            Display::None
+        } else {
+            Display::Flex
+        };
+        text.0 = shown;
     }
 }
 
@@ -117,37 +190,61 @@ fn format_stats(hud: &HudSettings, fps: Option<f64>, players: usize, rtt: Durati
     parts.join(" · ")
 }
 
-fn update_health_bar(
+fn update_health(
     time: Res<Time>,
     player: Query<&Health, (With<PlayerId>, With<Controlled>)>,
-    mut bar: Query<&mut Node, With<HealthBar>>,
-    mut frame: Single<&mut Outline, With<HealthFrame>>,
+    mut bar: Single<(&mut Node, &mut BackgroundColor), (With<HealthBar>, Without<HealthLoss>)>,
+    mut loss: Single<&mut Node, (With<HealthLoss>, Without<HealthBar>)>,
+    mut figure: Single<(&mut Text, &mut TextColor), With<HealthFigure>>,
     mut last: Local<f32>,
+    // How long the health is still shown as rising, and what the bar has left to lose: how much it
+    // still shows, and in how long that starts to leave.
     mut mending: Local<f32>,
+    mut lost: Local<(f32, f32)>,
 ) {
     let Ok(health) = player.single() else {
         return;
     };
-    let Ok(mut bar) = bar.single_mut() else {
-        return;
-    };
-    let was = core::mem::replace(&mut *last, health.fraction());
-    *mending = match *last > was && was > 0.0 {
+    let left = health.fraction().clamp(0.0, 1.0);
+    let was = core::mem::replace(&mut *last, left);
+    *mending = match left > was && was > 0.0 {
         true => MENDING,
         false => *mending - time.delta_secs(),
     };
-    let color = if *mending > 0.0 {
-        palette::FOCUS_RING
-    } else {
-        Color::BLACK
-    };
-    if frame.color != color {
-        frame.color = color;
+    if left < was {
+        lost.1 = LOSS_STAYS;
     }
-    // Writing the node every frame would lay the interface out again every frame.
-    let width = percent(health.fraction().clamp(0.0, 1.0) * 100.0);
-    if bar.width != width {
-        bar.width = width;
+    lost.1 -= time.delta_secs();
+    if lost.1 <= 0.0 {
+        lost.0 -= LOSS_SPEED * time.delta_secs();
+    }
+    lost.0 = lost.0.max(left);
+    let color = if *mending > 0.0 {
+        palette::ACCENT
+    } else if left < LOW {
+        palette::ERROR
+    } else {
+        palette::TEXT
+    };
+    let (bar, fill) = &mut *bar;
+    fill.set_if_neq(BackgroundColor(color));
+    fill_to(bar, left);
+    fill_to(&mut loss, lost.0);
+    let (text, ink) = &mut *figure;
+    ink.set_if_neq(TextColor(color));
+    // Rounded up: nobody alive is at 0.
+    let points = format!("{:.0}", (100.0 * left).ceil());
+    if text.0 != points {
+        text.0 = points;
+    }
+}
+
+/// Fills a bar up to a share of it.
+fn fill_to(node: &mut Mut<Node>, share: f32) {
+    let width = percent(100.0 * share);
+    // Writing a node every frame would lay the interface out again every frame.
+    if node.width != width {
+        node.width = width;
     }
 }
 
@@ -159,7 +256,7 @@ fn spawn_pause_menu(mut commands: Commands) {
         TabGroup::new(0),
         CoveredBySettings,
         children![(
-            ui::panel(),
+            ui::sheet(),
             children![
                 ui::title("Paused"),
                 (

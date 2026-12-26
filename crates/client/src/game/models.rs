@@ -1,6 +1,7 @@
 //! What props and items look like.
 //!
-//! Models are assembled from simple shapes. They're only looks: collisions follow the prop's
+//! Models are assembled from simple shapes, but those of what players hold and take, which are Blender's
+//! ([`modelled`]). They're only looks: collisions follow the prop's
 //! [definition](sukid_shared::props::PropDefinition), which is the same on every side.
 
 use super::render::{Lighting, RetroMaterial, RetroWorld};
@@ -50,11 +51,24 @@ const RED: Look = Look::textured(Color::srgb(0.95, 0.38, 0.30), Texture::Planks)
 const ORANGE: Look = Look::flat(Color::srgb(0.95, 0.5, 0.15));
 const GREEN: Look = Look::textured(Color::srgb(0.55, 0.75, 0.55), Texture::Planks);
 const YELLOW: Look = Look::flat(Color::srgb(0.9, 0.72, 0.15));
-/// Blued steel: the metal of guns.
+/// The metal of the radio's front.
 const GUNMETAL: Look = Look::textured(Color::srgb(0.3, 0.31, 0.34), Texture::Iron);
 const OLIVE: Look = Look::textured(Color::srgb(0.42, 0.48, 0.3), Texture::Iron);
 const WHITE: Look = Look::flat(Color::srgb(0.9, 0.89, 0.85));
-const CROSS: Look = Look::flat(Color::srgb(0.8, 0.1, 0.08));
+// What is held and taken is made of: the photographs of metal and wood are dark, hence colours over 1.
+/// Blued steel: the metal of guns, light enough for its edges to be printed in ink.
+const BLUED: Look = Look::textured(Color::linear_rgb(0.95, 1.0, 1.15), Texture::Iron);
+const WORN: Look = Look::textured(Color::linear_rgb(3.2, 3.15, 3.0), Texture::Iron);
+const VARNISH: Look = Look::textured(Color::linear_rgb(2.7, 2.6, 2.3), Texture::Wood);
+const BAKELITE: Look = Look::textured(Color::srgb(0.46, 0.24, 0.15), Texture::Paint);
+const AMBER_BAKELITE: Look = Look::textured(Color::srgb(0.86, 0.42, 0.16), Texture::Paint);
+const TAPE: Look = Look::textured(Color::srgb(0.76, 0.7, 0.54), Texture::Canvas);
+const LACQUER: Look = Look::textured(Color::srgb(0.82, 0.2, 0.13), Texture::Paint);
+const TIN: Look = Look::textured(Color::srgb(0.5, 0.56, 0.32), Texture::Paint);
+const BAND: Look = Look::textured(Color::srgb(0.95, 0.74, 0.18), Texture::Paint);
+const COPPER: Look = Look::textured(Color::linear_rgb(2.6, 1.2, 0.6), Texture::Iron);
+const ENAMEL: Look = Look::textured(Color::srgb(0.98, 0.96, 0.88), Texture::Paint);
+const CROSS: Look = Look::textured(Color::srgb(0.86, 0.12, 0.09), Texture::Paint);
 // What trains are decorated with: worn fabric, fur, clay, leaves, a lampshade lit from inside.
 const FABRIC: Look = Look::textured(Color::srgb(0.55, 0.22, 0.2), Texture::Canvas);
 const CUSHION: Look = Look::textured(Color::srgb(0.8, 0.62, 0.4), Texture::Canvas);
@@ -238,6 +252,53 @@ fn band(width: f32, height: f32, y: f32, look: Look) -> Part {
     Part::cuboid(Vec3::new(width, height, width), Vec3::Y * y, look)
 }
 
+/// The props with a Blender model (`models/items/<name>.glb`, by `tools/blender/items.py`), and what
+/// its zones are made of, in the order the file has them.
+fn modelled(kind: PropKind) -> Option<(&'static str, &'static [(&'static str, Look)])> {
+    const STEEL: (&str, Look) = ("steel", BLUED);
+    const BRIGHT: (&str, Look) = ("bright", WORN);
+    const BORE: (&str, Look) = ("bore", Look::flat(Color::BLACK));
+    const CLOTH: (&str, Look) = ("cloth", TAPE);
+    Some(match kind {
+        PropKind::Item(ItemKind::Rifle) => {
+            let zones = &[
+                STEEL,
+                BRIGHT,
+                BORE,
+                ("wood", VARNISH),
+                ("bakelite", BAKELITE),
+                ("magazine", AMBER_BAKELITE),
+                CLOTH,
+            ];
+            ("rifle", zones)
+        }
+        PropKind::Item(ItemKind::Pistol) => {
+            ("pistol", &[STEEL, BRIGHT, BORE, ("bakelite", BAKELITE)])
+        }
+        PropKind::Item(ItemKind::Bat) => ("bat", &[("wood", VARNISH), CLOTH, STEEL, BRIGHT]),
+        PropKind::Item(ItemKind::Hammer) => {
+            let zones = &[("wood", VARNISH), ("paint", LACQUER), BRIGHT, STEEL, CLOTH];
+            ("hammer", zones)
+        }
+        PropKind::Pickup(PickupKind::Ammo) => {
+            let zones = &[
+                ("tin", TIN),
+                ("band", BAND),
+                STEEL,
+                ("brass", BRASS),
+                ("copper", COPPER),
+                CLOTH,
+            ];
+            ("ammo", zones)
+        }
+        PropKind::Pickup(PickupKind::FirstAid) => {
+            let zones = &[("enamel", ENAMEL), STEEL, ("cross", CROSS), CLOTH];
+            ("first_aid", zones)
+        }
+        _ => return None,
+    })
+}
+
 fn parts(kind: PropKind) -> Vec<Part> {
     match kind {
         // Bodies are drawn with the model of who they were (see `super::corpses` and
@@ -317,19 +378,9 @@ fn parts(kind: PropKind) -> Vec<Part> {
             ),
         ],
         PropKind::Decoration(decoration) => decoration_parts(decoration),
-        PropKind::Item(ItemKind::Bat) => vec![
-            Part::new(
-                PartShape::Frustum {
-                    bottom: 0.03,
-                    top: 0.06,
-                    height: 0.9,
-                },
-                Vec3::ZERO,
-                WOOD,
-            ),
-            Part::cylinder(0.037, 0.2, Vec3::Y * -0.33, DARK_STEEL),
-            Part::cylinder(0.05, 0.03, Vec3::Y * -0.435, DARK_WOOD),
-        ],
+        // Modelled (see `modelled`).
+        PropKind::Item(ItemKind::Bat | ItemKind::Hammer | ItemKind::Pistol | ItemKind::Rifle)
+        | PropKind::Pickup(_) => Vec::new(),
         // Upright, its nozzle facing `-Z`: where it sprays from is `held_items::NOZZLE`.
         PropKind::Item(ItemKind::Spray(paint)) => {
             let paint = Look::flat(super::paint::color(paint));
@@ -386,89 +437,6 @@ fn parts(kind: PropKind) -> Vec<Part> {
                 ),
             ]
         }
-        PropKind::Item(ItemKind::Hammer) => vec![
-            Part::cylinder(0.035, 0.95, Vec3::Y * -0.02, DARK_WOOD),
-            Part::cuboid(Vec3::new(0.36, 0.18, 0.18), Vec3::Y * 0.41, STEEL),
-            Part::cuboid(Vec3::new(0.06, 0.19, 0.19), Vec3::Y * 0.41, DARK_STEEL),
-        ],
-        // Its barrel along `-Z`, its grip below, at the back: where the hands go is in
-        // `held_items` (`gun`).
-        PropKind::Item(ItemKind::Pistol) => vec![
-            // The slide, and the frame under it.
-            Part::cuboid(
-                Vec3::new(0.032, 0.036, 0.23),
-                Vec3::new(0.0, 0.05, -0.005),
-                GUNMETAL,
-            ),
-            Part::cuboid(
-                Vec3::new(0.028, 0.024, 0.17),
-                Vec3::new(0.0, 0.022, -0.02),
-                GUNMETAL,
-            ),
-            Part::cuboid(
-                Vec3::new(0.03, 0.1, 0.045),
-                Vec3::new(0.0, -0.035, 0.075),
-                DARK_WOOD,
-            )
-            .rotated(Quat::from_rotation_x(-0.25)),
-            // The trigger guard.
-            Part::cuboid(
-                Vec3::new(0.01, 0.008, 0.05),
-                Vec3::new(0.0, -0.006, 0.025),
-                GUNMETAL,
-            ),
-        ],
-        PropKind::Item(ItemKind::Rifle) => vec![
-            // The receiver, its sight, and the barrel out of the handguard.
-            Part::cuboid(
-                Vec3::new(0.05, 0.08, 0.34),
-                Vec3::new(0.0, 0.03, 0.0),
-                GUNMETAL,
-            ),
-            Part::cuboid(
-                Vec3::new(0.016, 0.03, 0.08),
-                Vec3::new(0.0, 0.085, 0.04),
-                GUNMETAL,
-            ),
-            Part::cylinder(0.012, 0.28, Vec3::new(0.0, 0.045, -0.31), GUNMETAL)
-                .rotated(Quat::from_rotation_x(FRAC_PI_2)),
-            Part::cuboid(
-                Vec3::new(0.046, 0.052, 0.2),
-                Vec3::new(0.0, 0.035, -0.25),
-                DARK_WOOD,
-            ),
-            // The stock, the grip, and the curved magazine.
-            Part::cuboid(
-                Vec3::new(0.04, 0.09, 0.22),
-                Vec3::new(0.0, 0.0, 0.34),
-                DARK_WOOD,
-            ),
-            Part::cuboid(
-                Vec3::new(0.034, 0.09, 0.04),
-                Vec3::new(0.0, -0.05, 0.1),
-                DARK_WOOD,
-            )
-            .rotated(Quat::from_rotation_x(-0.3)),
-            Part::cuboid(
-                Vec3::new(0.03, 0.12, 0.05),
-                Vec3::new(0.0, -0.06, -0.05),
-                GUNMETAL,
-            )
-            .rotated(Quat::from_rotation_x(0.25)),
-        ],
-        // A metal ammunition box, with its handle and a yellow band.
-        PropKind::Pickup(PickupKind::Ammo) => vec![
-            Part::whole(kind, OLIVE),
-            Part::cuboid(Vec3::new(0.43, 0.04, 0.29), Vec3::Y * 0.07, YELLOW),
-            Part::cuboid(Vec3::new(0.16, 0.025, 0.04), Vec3::Y * 0.12, DARK_STEEL),
-        ],
-        // A white case with red crosses.
-        PropKind::Pickup(PickupKind::FirstAid) => vec![
-            Part::whole(kind, WHITE),
-            Part::cuboid(Vec3::new(0.2, 0.01, 0.06), Vec3::Y * 0.07, CROSS),
-            Part::cuboid(Vec3::new(0.06, 0.01, 0.2), Vec3::Y * 0.07, CROSS),
-            Part::cuboid(Vec3::new(0.41, 0.03, 0.31), Vec3::ZERO, CROSS),
-        ],
     }
 }
 
@@ -785,6 +753,21 @@ pub(super) fn switch_blade() -> Vec<Part> {
 /// Where an engine's lever stands on it: on its plate, in the engine's frame.
 pub(super) const LEVER_PIVOT: Vec3 = Vec3::new(0.25, 0.445, 0.0);
 
+/// The meshes of a Blender model, one a zone, and their materials.
+fn load(name: &str, zones: &[(&str, Look)], world: &mut World) -> Vec<PartAssets> {
+    (zones.iter().enumerate())
+        .map(|(primitive, &(_, look))| {
+            let mesh = GltfAssetLabel::Primitive { mesh: 0, primitive };
+            let mesh = mesh.from_asset(format!("models/items/{name}.glb"));
+            // Only its material is taken of it: the shape is the file's.
+            let part = Part::new(PartShape::Cuboid(Vec3::ONE), Vec3::ZERO, look);
+            let mut assets = prepare(vec![part], world).remove(0);
+            assets.mesh = world.resource::<AssetServer>().load(mesh);
+            assets
+        })
+        .collect()
+}
+
 /// Makes the meshes and materials of a model's parts.
 pub(super) fn prepare(parts: Vec<Part>, world: &mut World) -> Vec<PartAssets> {
     parts
@@ -844,7 +827,11 @@ impl FromWorld for Models {
     fn from_world(world: &mut World) -> Self {
         let mut models = HashMap::default();
         for kind in PropKind::all() {
-            models.insert(kind, prepare(parts(kind), world));
+            let assets = match modelled(kind) {
+                Some((name, zones)) => load(name, zones, world),
+                None => prepare(parts(kind), world),
+            };
+            models.insert(kind, assets);
         }
         Self(models)
     }
@@ -873,12 +860,25 @@ impl Models {
 
 #[cfg(test)]
 mod tests {
+    use super::super::materials::material_names;
     use super::*;
+    use std::path::Path;
 
     #[test]
     fn every_prop_has_a_model() {
         for kind in PropKind::all() {
-            assert!(!parts(kind).is_empty(), "{kind:?}");
+            let drawn = parts(kind).is_empty();
+            assert_eq!(drawn, modelled(kind).is_some(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn the_modelled_have_the_zones_of_their_files() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/models/items");
+        for (name, zones) in PropKind::all().filter_map(modelled) {
+            let names = material_names(&folder.join(format!("{name}.glb")));
+            let expected: Vec<_> = zones.iter().map(|(zone, _)| *zone).collect();
+            assert_eq!(names, expected, "{name}");
         }
     }
 }

@@ -1,11 +1,13 @@
-//! The ammunition counter, in the top right corner while a gun is in hand: the rounds in its
+//! The ammunition counter, over the slots while a gun is in hand: its name, the rounds in its
 //! magazine in big figures, the rounds carried next to them, and a bar for the magazine that fills
-//! back up as the gun is reloaded.
+//! back up as the gun is reloaded. What the player should do about it takes the place of the name.
 //!
 //! In the style of the time, it's alive: a shot knocks the figure, a reload makes it bounce in, an
 //! empty magazine turns it red and blinks, and rounds picked up count up into the total. It shows
 //! the predicted state of the local player, so it follows the trigger at once.
 
+use super::hotbar;
+use super::hud::{Hud, MARGIN};
 use super::players::LocalPlayer;
 use crate::AppState;
 use crate::gamepad::ActiveGamepad;
@@ -19,8 +21,8 @@ use sukid_shared::inventory::{Inventory, SelectedSlot};
 use sukid_shared::items::{ItemKind, LastUse, UseKind};
 
 /// How big the figures are, in lines of the picture.
-const LOADED_SIZE: f32 = 30.0;
-const CARRIED_SIZE: f32 = 17.0;
+const LOADED_SIZE: f32 = 28.0;
+const CARRIED_SIZE: f32 = 15.0;
 /// How long a change bounces, in seconds, and how much bigger it starts.
 const POP_DURATION: f32 = 0.18;
 const SHOT_POP: f32 = 0.2;
@@ -29,10 +31,8 @@ const RELOAD_POP: f32 = 0.45;
 const COUNT_SPEED: f32 = 90.0;
 /// How fast warnings blink, in blinks per second.
 const BLINK: f32 = 2.5;
-/// Where it sits, in lines: under the stats line, out of the way of the hotbar, which a narrow
-/// window brings close to the corners.
-const TOP: f32 = 30.0;
-const RIGHT: f32 = 10.0;
+/// How far over the slots it is, in lines.
+const GAP: f32 = 3.0;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(OnEnter(AppState::InGame), spawn);
@@ -54,9 +54,9 @@ struct Carried;
 #[derive(Component)]
 struct MagazineBar;
 
-/// What the player should do: reload, find rounds.
+/// The gun's name, or what the player should do: reload, find rounds.
 #[derive(Component)]
-struct Warning;
+struct Label;
 
 /// What the counter showed last, and how it's animated.
 #[derive(Default)]
@@ -73,85 +73,70 @@ struct Shown {
 fn spawn(mut commands: Commands) {
     commands.spawn((
         Name::new("Ammunition counter"),
+        Hud,
         DespawnOnExit(AppState::InGame),
         Counter,
         Node {
             position_type: PositionType::Absolute,
-            right: px(RIGHT),
-            top: px(TOP),
-            // The warning under the box.
-            flex_direction: FlexDirection::ColumnReverse,
-            align_items: AlignItems::End,
-            row_gap: px(3),
+            right: px(MARGIN),
+            width: px(hotbar::WIDTH),
+            flex_direction: FlexDirection::Column,
+            padding: UiRect::new(px(10), px(10), px(0), px(6)),
             display: Display::None,
             ..default()
         },
+        BackgroundColor(palette::PLATE),
         Pickable::IGNORE,
         children![
             (
-                Warning,
-                Text::default(),
-                ui::GlyphText::default(),
-                TextFont::from_font_size(12.0),
-                TextColor(palette::TITLE),
-                TextLayout::no_wrap(),
+                Node {
+                    align_items: AlignItems::Baseline,
+                    column_gap: px(5),
+                    ..default()
+                },
+                children![
+                    (
+                        Label,
+                        Text::default(),
+                        ui::GlyphText::default(),
+                        ui::KeyHints,
+                        TextFont::from_font_size(13.0),
+                        TextColor(palette::TEXT_MUTED),
+                        TextLayout::no_wrap(),
+                        Node {
+                            flex_grow: 1.0,
+                            ..default()
+                        },
+                    ),
+                    (
+                        Loaded,
+                        Text::default(),
+                        TextFont::from_font_size(LOADED_SIZE).with_font(DISPLAY_FONT),
+                        TextColor(palette::TEXT),
+                        UiTransform::default(),
+                    ),
+                    (
+                        Carried,
+                        Text::default(),
+                        TextFont::from_font_size(CARRIED_SIZE).with_font(DISPLAY_FONT),
+                        TextColor(palette::TEXT_MUTED),
+                    ),
+                ],
             ),
             (
                 Node {
-                    flex_direction: FlexDirection::Column,
-                    min_width: px(96),
-                    padding: UiRect::new(px(10), px(10), px(2), px(6)),
-                    border: px(2).all(),
-                    row_gap: px(3),
+                    height: px(3),
                     ..default()
                 },
-                ui::raised(palette::SECONDARY),
-                Outline::new(px(1), px(0), Color::BLACK),
-                ui::hard_shadow(3.0),
-                children![
-                    (
-                        Node {
-                            align_items: AlignItems::Baseline,
-                            justify_content: JustifyContent::End,
-                            column_gap: px(6),
-                            ..default()
-                        },
-                        children![
-                            (
-                                Loaded,
-                                Text::default(),
-                                TextFont::from_font_size(LOADED_SIZE).with_font(DISPLAY_FONT),
-                                TextColor(palette::TEXT),
-                                ui::text_shadow(2.0),
-                                UiTransform::default(),
-                            ),
-                            (
-                                Carried,
-                                Text::default(),
-                                TextFont::from_font_size(CARRIED_SIZE).with_font(DISPLAY_FONT),
-                                TextColor(palette::TEXT_MUTED),
-                                ui::text_shadow(1.0),
-                            ),
-                        ],
-                    ),
-                    (
-                        Node {
-                            height: px(7),
-                            padding: px(1).all(),
-                            border: px(1).all(),
-                            ..default()
-                        },
-                        ui::sunken(palette::FIELD),
-                        children![(
-                            MagazineBar,
-                            Node {
-                                height: percent(100),
-                                ..default()
-                            },
-                            ui::raised(palette::ACCENT).0,
-                        )],
-                    ),
-                ],
+                BackgroundColor(palette::FIELD_HOVERED),
+                children![(
+                    MagazineBar,
+                    Node {
+                        height: percent(100),
+                        ..default()
+                    },
+                    BackgroundColor(palette::TEXT),
+                )],
             ),
         ],
     ));
@@ -202,11 +187,11 @@ fn update(
     mut counter: Single<&mut Node, (With<Counter>, Without<MagazineBar>)>,
     mut loaded: Single<
         (&mut Text, &mut TextColor, &mut UiTransform),
-        (With<Loaded>, Without<Carried>, Without<Warning>),
+        (With<Loaded>, Without<Carried>, Without<Label>),
     >,
-    mut carried: Single<&mut Text, (With<Carried>, Without<Loaded>, Without<Warning>)>,
+    mut carried: Single<&mut Text, (With<Carried>, Without<Loaded>, Without<Label>)>,
     mut bar: Single<&mut Node, (With<MagazineBar>, Without<Counter>)>,
-    mut warning: Single<(&mut ui::GlyphText, &mut TextColor), (With<Warning>, Without<Loaded>)>,
+    mut label: Single<(&mut ui::GlyphText, &mut TextColor), (With<Label>, Without<Loaded>)>,
     mut shown: Local<Shown>,
 ) {
     let dt = time.delta_secs();
@@ -225,7 +210,7 @@ fn update(
                     breath: true,
                     reloading: None,
                 };
-                return Some((*selected, reading));
+                return Some((*selected, gun.item, reading));
             }
             let magazine = gun.item.magazine()?;
             let reloading = last_use
@@ -238,6 +223,7 @@ fn update(
                 .filter(|progress| (0.0..1.0).contains(progress));
             Some((
                 *selected,
+                gun.item,
                 Reading {
                     loaded: gun.loaded,
                     capacity,
@@ -252,10 +238,11 @@ fn update(
     } else {
         Display::None
     };
-    if counter.display != display {
-        counter.display = display;
+    let bottom = px(MARGIN + hotbar::height(device.0.is_some()) + GAP);
+    if counter.display != display || counter.bottom != bottom {
+        (counter.display, counter.bottom) = (display, bottom);
     }
-    let Some((slot, reading)) = reading else {
+    let Some((slot, item, reading)) = reading else {
         shown.loaded = None;
         return;
     };
@@ -288,12 +275,12 @@ fn update(
     }
     let base = match (reading.loaded, blinking) {
         (0, true) => palette::ERROR,
-        (0, false) => palette::ERROR.mix(&palette::BACKGROUND, 0.35),
+        (0, false) => palette::ERROR.mix(&palette::INK, 0.35),
         _ => palette::TEXT,
     };
-    // A bounce flashes the figure, white for a shot, gold for a reload.
+    // A bounce flashes the figure, white for a shot, amber for a reload.
     let flash = if shown.pop.1 >= RELOAD_POP {
-        palette::TITLE
+        palette::ACCENT
     } else {
         Color::WHITE
     };
@@ -322,19 +309,26 @@ fn update(
     }
 
     let reload_key = settings.bindings.label(Action::Reload, device.0);
-    let (text, color) = &mut *warning;
-    let message = reading
-        .warning(&reload_key)
-        .filter(|_| blinking || reading.reloading.is_some())
-        .unwrap_or_default();
+    let (text, color) = &mut *label;
+    let (message, tint) = match reading.warning(&reload_key) {
+        Some(warning) => {
+            let is_out = reading.loaded == 0 && reading.carried == 0;
+            let tint = if is_out {
+                palette::ERROR
+            } else {
+                palette::TEXT
+            };
+            let is_shown = blinking || reading.reloading.is_some();
+            (if is_shown { warning } else { String::new() }, tint)
+        }
+        None => {
+            let name = item.definition().prop.label;
+            (name.to_uppercase(), palette::TEXT_MUTED)
+        }
+    };
     if text.0 != message {
         text.0 = message;
     }
-    let tint = if reading.loaded == 0 && reading.carried == 0 {
-        palette::ERROR
-    } else {
-        palette::TITLE
-    };
     color.set_if_neq(TextColor(tint));
 }
 

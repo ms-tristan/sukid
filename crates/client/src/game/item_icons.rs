@@ -4,7 +4,9 @@
 //! drawn side by side in one image, when the game starts, by a small studio that nothing else sees
 //! (it has its own render layer). It's dismantled once the image is complete.
 
+use super::carried_lamps::Carries;
 use super::models::{ModelStyle, Models};
+use super::render::Lamp;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{RenderTarget, ScalingMode};
 use bevy::prelude::*;
@@ -13,6 +15,7 @@ use bevy::render::render_resource::{TextureFormat, TextureUsages};
 use bevy::render::view::{DebandDither, Tonemapping};
 use core::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 use core::time::Duration;
+use sukid_shared::city::LampKind;
 use sukid_shared::items::ItemKind;
 use sukid_shared::props::PropKind;
 
@@ -24,7 +27,10 @@ const FILL: f32 = 0.84;
 /// The render layer of the studio.
 const LAYER: usize = 1;
 /// The world's lamps light everything near them: the studio is out of their reach.
-const STUDIO: Vec3 = Vec3::new(0.0, -1_000.0, 0.0);
+pub(super) const STUDIO: Vec3 = Vec3::new(0.0, -1_000.0, 0.0);
+/// The studio's lamp, from the camera's left, over it: how bright and how far, for the light to be about
+/// the same on every item.
+const LAMP: (Vec3, f32, f32) = (Vec3::new(-9.0, 12.0, 7.0), 1_300_000.0, 60.0);
 /// The materials of some parts may be drawn a little after the others, as their shaders are
 /// compiled separately.
 const SETTLING_TIME: Duration = Duration::from_secs(2);
@@ -97,6 +103,24 @@ fn build_studio(models: Res<Models>, mut images: ResMut<Assets<Image>>, mut comm
         Msaa::Off,
         Transform::from_translation(STUDIO + Vec3::Z * 5.0),
         layers.clone(),
+    ));
+    let (at, intensity, range) = LAMP;
+    commands.spawn((
+        Name::new("Icon lamp"),
+        StudioPart,
+        Transform::from_translation(STUDIO),
+        Carries(vec![Lamp {
+            glow: None,
+            aim: -at.normalize(),
+            // Whatever the time of day.
+            underground: true,
+            ..Lamp::new(
+                &Transform::from_translation(at),
+                intensity,
+                range,
+                LampKind::Tube,
+            )
+        }]),
     ));
     for (index, item) in ItemKind::ALL.into_iter().enumerate() {
         let x = index as f32 - (count as f32 - 1.0) / 2.0;

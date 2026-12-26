@@ -1,7 +1,9 @@
-//! The hotbar: choosing a slot, and showing what they contain. With a gamepad, which has no button
-//! per slot, they're laid out as a small wheel in the corner, like the one it picks them with.
+//! The hotbar, in the bottom right corner: choosing a slot, and showing what they contain. With a
+//! gamepad, which has no button per slot, they're laid out as a small wheel there, like the one it
+//! picks them with.
 
 use super::GameState;
+use super::hud::{Hud, MARGIN};
 use super::item_icons::ItemIcons;
 use super::item_wheel;
 use super::players::LocalPlayer;
@@ -14,18 +16,23 @@ use bevy::prelude::*;
 use sukid_shared::inventory::{HotbarSlot, Inventory, SLOT_COUNT, SelectedSlot};
 use sukid_shared::items::ItemKind;
 
-pub(super) const SLOT_SIZE: f32 = 40.0;
-const SLOT_GAP: f32 = 5.0;
-/// The width of the hotbar, centered at the bottom of the screen.
+pub(super) const SLOT_SIZE: f32 = 36.0;
+const SLOT_GAP: f32 = 3.0;
+/// The width of the hotbar.
 pub(super) const WIDTH: f32 = SLOT_COUNT as f32 * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP;
 /// Leaves room for the button selecting the slot, in a corner.
-const ICON_SIZE: f32 = 32.0;
+const ICON_SIZE: f32 = 30.0;
 /// The small wheel: the size of its slots, their distance from its center, and the box holding it,
 /// whose top corners are left free for the buttons changing slots.
 const MINI_SLOT_SIZE: f32 = 28.0;
 const MINI_ICON_SIZE: f32 = 24.0;
 const MINI_RADIUS: f32 = 36.0;
-pub(super) const MINI_SIZE: Vec2 = Vec2::new(104.0, 96.0);
+const MINI_SIZE: Vec2 = Vec2::new(104.0, 96.0);
+
+/// How tall it is, with a gamepad or without: what is over it stands on that.
+pub(super) fn height(has_gamepad: bool) -> f32 {
+    if has_gamepad { MINI_SIZE.y } else { SLOT_SIZE }
+}
 
 /// The slot the player asks for, sent in its inputs.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -96,8 +103,7 @@ fn pad_hint(action: Action, left: Val, right: Val) -> impl Bundle {
         PadHint(action),
         Text::default(),
         TextFont::from_font_size(12.0),
-        TextColor(palette::TITLE),
-        ui::text_shadow(1.0),
+        TextColor(palette::TEXT),
         TextLayout::no_wrap(),
         Node {
             position_type: PositionType::Absolute,
@@ -117,14 +123,13 @@ fn slot_view(slot: HotbarSlot, size: f32, node: Node) -> impl Bundle {
         Node {
             width: px(size),
             height: px(size),
-            border: px(2).all(),
+            // The line under the chosen one.
+            border: px(2).bottom(),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
             ..node
         },
-        ui::raised(palette::SECONDARY),
-        Outline::new(px(1), px(0), Color::BLACK),
-        ui::hard_shadow(2.0),
+        ui::flat(palette::PLATE, Color::NONE),
         Pickable::IGNORE,
     )
 }
@@ -152,13 +157,13 @@ fn spawn_bar(icons: &ItemIcons, commands: &mut Commands) {
     let hotbar = commands
         .spawn((
             Name::new("Hotbar"),
+            Hud,
             DespawnOnExit(AppState::InGame),
             Layout::Bar,
             Node {
                 position_type: PositionType::Absolute,
-                bottom: px(10),
-                width: percent(100),
-                justify_content: JustifyContent::Center,
+                right: px(MARGIN),
+                bottom: px(MARGIN),
                 column_gap: px(SLOT_GAP),
                 ..default()
             },
@@ -175,10 +180,10 @@ fn spawn_bar(icons: &ItemIcons, commands: &mut Commands) {
                     SlotKey(slot),
                     Text::default(),
                     TextFont::from_font_size(11.0),
-                    TextColor(palette::TEXT),
+                    TextColor(palette::TEXT_MUTED),
                     Node {
                         position_type: PositionType::Absolute,
-                        left: px(2),
+                        left: px(3),
                         top: px(0),
                         ..default()
                     },
@@ -193,12 +198,13 @@ fn spawn_wheel(icons: &ItemIcons, commands: &mut Commands) {
     let wheel = commands
         .spawn((
             Name::new("Small item wheel"),
+            Hud,
             DespawnOnExit(AppState::InGame),
             Layout::Wheel,
             Node {
                 position_type: PositionType::Absolute,
-                right: px(10),
-                bottom: px(10),
+                right: px(MARGIN),
+                bottom: px(MARGIN),
                 width: px(MINI_SIZE.x),
                 height: px(MINI_SIZE.y),
                 display: Display::None,
@@ -251,19 +257,14 @@ fn update(
     settings: Res<Settings>,
     device: Res<ActiveGamepad>,
     mut hints: Query<(&PadHint, &mut Text), Without<SlotKey>>,
-    mut views: Query<(
-        &SlotView,
-        &mut BorderColor,
-        &mut BackgroundGradient,
-        &mut Outline,
-    )>,
+    mut views: Query<(&SlotView, &mut BorderColor, &mut BackgroundColor)>,
     mut keys: Query<(&SlotKey, &mut Text)>,
     mut items: Query<(&SlotItem, &mut ImageNode, &mut Visibility)>,
 ) {
     let player = player.single().ok();
-    for (view, mut border, mut background, mut outline) in &mut views {
+    for (view, mut border, mut background) in &mut views {
         let is_selected = player.is_some_and(|(_, selected)| selected.0 == view.0);
-        highlight_slot(is_selected, &mut border, &mut background, &mut outline);
+        highlight_slot(is_selected, &mut border, &mut background);
     }
     for (key, mut text) in &mut keys {
         let label = settings.bindings.label(Action::select_slot(key.0), None);
@@ -286,26 +287,21 @@ fn update(
     }
 }
 
-/// Lights up a slot if it's the chosen one, ringed in yellow: in the hotbar as on the wheels.
+/// Lights up a slot if it's the chosen one, underlined in amber: in the hotbar as on the wheels.
 /// Only writes what changes, for change detection.
 pub(super) fn highlight_slot(
     is_chosen: bool,
     border: &mut Mut<BorderColor>,
-    background: &mut Mut<BackgroundGradient>,
-    outline: &mut Mut<Outline>,
+    background: &mut Mut<BackgroundColor>,
 ) {
-    let (fill, ring, width) = if is_chosen {
-        (palette::ACCENT, palette::FOCUS_RING, 2)
+    let (fill, line) = if is_chosen {
+        (palette::CHOSEN, palette::ACCENT)
     } else {
-        (palette::SECONDARY, Color::BLACK, 1)
+        (palette::PLATE, Color::NONE)
     };
-    let (new_background, new_border) = ui::raised(fill);
+    let (new_background, new_border) = ui::flat(fill, line);
     background.set_if_neq(new_background);
     border.set_if_neq(new_border);
-    if outline.color != ring {
-        outline.color = ring;
-        outline.width = px(width);
-    }
 }
 
 /// Shows the icon of what a slot contains, or nothing.

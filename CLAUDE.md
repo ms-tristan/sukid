@@ -32,7 +32,9 @@ cargo run -p sukid_editor                     # map editor; `-- <map>` opens a .
 cargo run -p sukid_server -- --map crates/shared/maps/kedrovy.sukmap   # the winter map
 cargo run -p sukid_server -- --map crates/shared/maps/outpost.ron      # a station under a snowfield
 cargo run -p sukid_client --example photo -- <map> <shots.ron> <dir>  # look at a map, no input
+cargo run -p sukid_client --example play -- <scene.ron> <dir>  # play a scene off screen, pictures of it
 cargo run -p sukid_shared --example break_apart -- <map> [kinds]      # fixtures into parts
+cargo run -p sukid_shared --example refit -- <map> <Kind> <x> <z> old.ron [--write]  # a rebuilt fixture, in parts
 cargo run -p sukid_shared --example tunnel_modules [-- map]  # lays out the tunnel modules, maps/tunnels.ron
 cargo run -p sukid_shared --example tunnel_modules -- introduction  # rebuilds the introduction's level
 cargo run -p sukid_shared --example tunnel_network -- <seed> <dir>  # a network from a seed: SVG + map
@@ -188,7 +190,8 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   without one, the clock doesn't run. A zombie down on a track goes up by the stairs it finds in the
   arena: a new station needs stairs from its track (a test walks them all).
 - **Zombies notice who comes near** (`npcs/zombie.rs`), and only packs and the horde
-  (`Zombie::hunter`) know where players are. Over a network, creatures live in its towns.
+  (`Zombie::hunter`) know where players are. Over a network, creatures live in its towns. Whose prey is shut in
+  a train beats on its windows (`npcs/siege.rs`, `Activity::Pound`), which never breaks them.
 - **Noise is a message** (`npcs/noise.rs`): what is loud writes a `Noise` (where, how far it carries), which
   creatures hear through `Crowd::heard`, on their side of the ground. It gives a place, never a player: a zombie
   that goes and looks isn't a `hunter`. A new loud thing writes one. The Listener (`npcs/listener.rs`) knows of
@@ -284,8 +287,9 @@ and sound" in the README.
   hidden behind a ledge), a cone, and dark between it and the next. A station gets its line's colours
   (`dressing/hall.rs`), drawn only: what bodies meet stays the module's.
 - **Effects are sprites** of `game/effects.rs` (smoke, flashes, fire, sparks, tracers), fading in
-  steps through a few `RetroMaterial`s, and marks on the ground are `game/decals.rs`: no particle
-  systems nor alpha animation per entity.
+  steps through a few `RetroMaterial`s, marks on the ground are `game/decals.rs`, and those on what is drawn
+  (holes, blood on a wall) `game/marks.rs`: no particle systems nor alpha animation per entity. What floats
+  (smoke, snow, dust) is `Lighting::Airborne`; a light of a moment is `Effects::light`.
 - **Time of day:** `Atmosphere` gives the sun, the sky, the haze and the lamps' hours; nothing is baked for a
   moment. A vertex's alpha says where it is: 0 in the open, 1 under a roof (`render::shelter`), 2 underground
   (`render::below_ground`: what a tunnel module builds under the ground, which the time of day doesn't change).
@@ -294,7 +298,7 @@ and sound" in the README.
   map's `permanent_snow` keeps the snow for good. Rain and snow don't fall under a roof (`Arena::is_open_sky`).
 - **Lamps go through `Canvas::light`**: their shadows are rays cast from there when the map loads
   (`game/lamp_shadows.rs`), so a lamp inside a solid lights nothing (but the post it stands on). A lamp's
-  light comes from in front of its bulb, and points away from it (`Lamp::aim`); its glow is on the nearest thing that shines
+  light comes from its bulb (`render::city_lamps`), and shines towards where the fixture puts its light (`Lamp::aim`); its glow is on the nearest thing that shines
   (`Canvas::glow`, `Material::shines`, `FixtureKind::shining_model`) within 2 m, and without one it has none: a
   lamp needs its bulb, which a test of `render.rs` checks for every fixture, tunnel module and map. What moves
   carries its lamps (`game/carried_lamps.rs`: a train's cars, a standing lamp, a samovar).
@@ -306,16 +310,22 @@ and sound" in the README.
   `tools/generate_textures.py` (deterministic, standard library only; every material's surface
   from a photograph, graded to its drawn version's colour; drawn only what has none: water,
   clouds, fur, feathers, lit windows, effects' sprites) and loaded through `TextureLibrary`. The city's are projected by position: its models need no UVs.
-- **Models are low-poly:** about 2,500 triangles for a character, a few thousand for a building, twelve
+- **Models are low-poly:** 3,000 to 5,000 triangles for a character, a few thousand for a building, twelve
   for the train's car, where players live.
   Lighten heavy models with a script in `tools/blender/`, not by hand.
 - **The picture is 448 lines** (`screen.rs`), world and interface alike, stretched smoothly with
   an optional composite filter. Keep the authentic resolution the default.
-- **Interface:** laid out on a 448-line canvas (sizes in `px` are lines of that picture). Use the
-  `ui.rs` helpers: `raised`/`sunken` bevelled boxes with gradients, `hard_shadow`, framed panels,
-  square corners, `palette` colors, `DISPLAY_FONT` for titles and big figures, a hard text shadow.
-  No rounded "web" widgets, flat fills or blurred shadows. Text stays readable at 448 lines
-  (body 14 to 17 px, captions 11 to 12).
+- **Interface:** laid out on a 448-line canvas (sizes in `px` are lines of that picture), printed as the
+  world is: plates of ink, text the colour of paper, thin lines, square corners. Use the `ui.rs` helpers
+  (`flat`, `panel`, `sheet` for a menu that is a screen of its own) and the `palette` alone: amber (`ACCENT`)
+  is for the one thing that matters, red (`ERROR`) only warns. Colours blend in linear light: a wash of paper is
+  a few percent. `DISPLAY_FONT` for titles and big figures. No bevels, gradients, rounded "web" widgets nor blurred
+  shadows. Text stays readable at 448 lines (body 14 to 17 px, captions 11 to 12), over snow as in a tunnel: in
+  game, it sits on a `PLATE`.
+- **The HUD keeps to the bottom corners** (`hud.rs`: `MARGIN`, `Hud`): health and chat on the left, what is in hand
+  on the right, the middle and the top for the world. A new part goes with one of those, has `Hud` (it goes while
+  paused), and is looked at on snow, in a tunnel, with a gamepad and in 16:9 and 16:10 (`play`). The death screen
+  (`death.rs`) is as the user wants it: leave it alone.
 - **Loops of the world are a `WorldLoop`** (`audio.rs`), whose volume is set as it should be heard: it has a
   player only while it can be. Never a looping `AudioPlayer` by hand: the audio thread mixes silent and paused
   ones too, and dozens make it late (`Buffer underrun`). A spatial one has a `SpatialAudioSink`, not an `AudioSink`.
@@ -407,5 +417,9 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
 - `tools/blender/listener.py`: builds the Listener (`listener.glb`) on the character's skeleton (run it
   after the character's scripts).
 - `tools/blender/robot.py`: builds the players' robot (`robot.glb`) on the character's skeleton
-  (run it after the character's scripts); zombies keep the human.
+  (run it after the character's scripts), `tools/blender/zombie.py` the zombies (`zombie.glb`), `bodies.py` what
+  the three share. Their materials are zones, coloured in `client/src/game/outfits.rs`: the character itself
+  (`character.glb`) is only the source of the clips.
+- `tools/blender/items.py`: builds the weapons and the supplies (`models/items/*.glb`), each at the size of its
+  collider, its zones listed in `client/src/game/models.rs` (`modelled`), where hands go in `held_items.rs`.
 - `crates/server/Dockerfile`: packages a prebuilt `server` binary (CI passes it as the context).

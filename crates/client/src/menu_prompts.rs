@@ -1,4 +1,4 @@
-//! With a gamepad, a bar at the bottom of the menus tells which buttons do what, as on consoles.
+//! With a gamepad, a line at the bottom right of the menus tells which buttons do what, as on consoles.
 //! The settings, the emote list and the binding popup say it themselves.
 
 use crate::AppState;
@@ -6,7 +6,7 @@ use crate::game::GameState;
 use crate::gamepad::{ActiveGamepad, MOVE_SYMBOLS, PadStyle};
 use crate::host_help::HostHelp;
 use crate::settings_menu::{ConfirmDialog, SettingsMenu};
-use crate::ui::{self, GlyphText, palette};
+use crate::ui::{GlyphText, palette};
 use bevy::picking::Pickable;
 use bevy::prelude::*;
 
@@ -56,8 +56,7 @@ fn spawn(mut commands: Commands) {
         Node {
             position_type: PositionType::Absolute,
             bottom: px(8),
-            width: percent(100),
-            justify_content: JustifyContent::Center,
+            right: px(8),
             ..default()
         },
         // Over the menus and their dialogs.
@@ -67,12 +66,9 @@ fn spawn(mut commands: Commands) {
         children![(
             Node {
                 padding: UiRect::axes(px(10), px(3)),
-                border: px(2).all(),
                 ..default()
             },
-            ui::raised(palette::SECONDARY),
-            Outline::new(px(1), px(0), Color::BLACK),
-            ui::hard_shadow(2.0),
+            BackgroundColor(palette::PANEL),
             Pickable::IGNORE,
             children![(
                 BarText,

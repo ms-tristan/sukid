@@ -45,6 +45,13 @@ pub(super) enum Texture {
     Hand,
     /// A splash of blood on the ground (see `wounds`).
     Blood,
+    /// Blood thrown on a wall, running down it.
+    Spatter,
+    /// A bullet's, in plaster or stone.
+    BulletHole,
+    /// The same in sheet metal.
+    Dent,
+    Flake,
     /// A puff of smoke (see `effects`).
     Smoke,
     /// A muzzle flash, or the fire of a blast (see `effects`).
@@ -92,7 +99,7 @@ pub(super) enum Texture {
 }
 
 impl Texture {
-    const ALL: [Self; 48] = [
+    const ALL: [Self; 52] = [
         Self::Stone,
         Self::Plaster,
         Self::Wood,
@@ -115,6 +122,10 @@ impl Texture {
         Self::Feathers,
         Self::Hand,
         Self::Blood,
+        Self::Spatter,
+        Self::BulletHole,
+        Self::Dent,
+        Self::Flake,
         Self::Smoke,
         Self::Flash,
         Self::Fire,
@@ -168,6 +179,10 @@ impl Texture {
             Self::Feathers => "textures/feathers.png",
             Self::Hand => "textures/hand.png",
             Self::Blood => "textures/blood.png",
+            Self::Spatter => "textures/spatter.png",
+            Self::BulletHole => "textures/bullet_hole.png",
+            Self::Dent => "textures/dent.png",
+            Self::Flake => "textures/flake.png",
             Self::Smoke => "textures/smoke.png",
             Self::Flash => "textures/flash.png",
             Self::Fire => "textures/fire.png",
@@ -241,6 +256,10 @@ impl Texture {
             | Self::Glow
             | Self::Hand
             | Self::Blood
+            | Self::Spatter
+            | Self::BulletHole
+            | Self::Dent
+            | Self::Flake
             | Self::Smoke
             | Self::Flash
             | Self::Fire
@@ -275,6 +294,10 @@ impl Texture {
             Self::Glow
                 | Self::Hand
                 | Self::Blood
+                | Self::Spatter
+                | Self::BulletHole
+                | Self::Dent
+                | Self::Flake
                 | Self::Smoke
                 | Self::Flash
                 | Self::Fire

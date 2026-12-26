@@ -7,7 +7,7 @@ use super::PresentationSystems;
 use super::camera::PlayerCamera;
 use super::players::{BodyHeight, PlayerVisuals, name_color};
 use crate::AppState;
-use crate::ui;
+use crate::ui::palette;
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
 use lightyear::prelude::Controlled;
@@ -67,14 +67,21 @@ fn spawn_tags(
                 justify_content: JustifyContent::Center,
                 ..default()
             },
+            // Under the rest of the interface.
+            GlobalZIndex(-1),
             // Until placed.
             Visibility::Hidden,
             children![(
                 Text::new(name.as_str()),
                 TextFont::from_font_size(13.0),
                 TextColor(name_color(id.0)),
-                TextLayout::justify(Justify::Center),
-                ui::text_shadow(1.0),
+                TextLayout::linebreak(LineBreak::NoWrap),
+                Node {
+                    padding: UiRect::horizontal(px(6)),
+                    flex_shrink: 0.0,
+                    ..default()
+                },
+                BackgroundColor(palette::PLATE),
             )],
         ));
         commands.entity(player).insert(Tagged);

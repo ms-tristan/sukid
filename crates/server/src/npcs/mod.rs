@@ -27,6 +27,7 @@ mod petting;
 mod pigeon;
 mod population;
 mod senses;
+mod siege;
 mod zombie;
 
 pub use horde::HordeClock;

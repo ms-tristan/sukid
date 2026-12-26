@@ -12,7 +12,8 @@
 
 use super::PresentationSystems;
 use super::draw_distance::DrawDistance;
-use super::players::{CharacterAssets, LocalPlayer, Outfit, Wardrobe};
+use super::outfits::{Outfit, Wardrobe};
+use super::players::{CharacterAssets, LocalPlayer};
 use super::voice::Talking;
 use crate::AppState;
 use bevy::math::{Affine3A, Isometry3d};

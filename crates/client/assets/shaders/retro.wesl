@@ -54,6 +54,8 @@ struct World {
     counts: vec4<f32>,
     // Bodies: (foot, radius), (height, 0, 0, 0).
     bodies: array<vec4<f32>, 32>,
+    // What stands around each four of them: (west, north, radius, the height nothing passes).
+    groups: array<vec4<f32>, 4>,
     // The lamps something carries, then those whose glow is seen.
     moving: array<Lamp, 24>,
     glowing: array<Lamp, 16>,
@@ -205,36 +207,53 @@ fn unshadowed(lamp: Lamp, p: vec3<f32>) -> f32 {
     return lit / 9.0;
 }
 
+// How much a body `near` meters away stands in the light: what moves isn't in its own way, nor is what it
+// holds at arm's length.
+fn apart(near: f32, radius: f32, itself: bool) -> f32 {
+    return select(1.0, smoothstep(radius * 1.5, radius * 1.5 + 0.7, near), itself);
+}
+
 // How much light coming to `p` along `to_light` (a unit vector), from `distance` away, passes who stands
 // there: each body is an upright capsule, whose shadow softens with the distance.
 fn past_bodies(p: vec3<f32>, to_light: vec3<f32>, distance: f32, itself: bool) -> f32 {
     var lit = 1.0;
+    let b = to_light.y;
+    let flat = max(1.0 - b * b, 1e-3);
+    // The way to the light, seen from above.
+    let level = sqrt(flat);
+    let way = to_light.xz / level;
     let bodies = u32(world.counts.z);
-    for (var i = 0u; i < bodies; i++) {
-        let foot = world.bodies[2u * i];
-        let radius = foot.w;
-        let height = max(world.bodies[2u * i + 1u].x - 2.0 * radius, 0.0);
-        let low = foot.xyz + vec3<f32>(0.0, radius, 0.0) - p;
-        // The nearest points of the ray and of the capsule's axis (which is upright).
-        let b = to_light.y;
-        let d = dot(to_light, low);
-        let flat = max(1.0 - b * b, 1e-3);
-        let up = clamp((b * d - low.y) / flat, 0.0, height);
-        let along = clamp(d + b * up, 0.0, distance);
-        let gap = length(low + vec3<f32>(0.0, up, 0.0) - to_light * along);
-        // What moves doesn't stand in its own way.
-        let near = length(low + vec3<f32>(0.0, clamp(-low.y, 0.0, height), 0.0));
-        if itself && near < radius * 1.5 {
+    for (var first = 0u; first < bodies; first += 4u) {
+        // Most are nowhere near it, and this is asked of every lamp for every pixel: four at a time, to its
+        // side, behind, past the light, or under it.
+        let group = world.groups[first / 4u];
+        let away = group.xy - p.xz;
+        let widest = group.z + distance * 0.09;
+        let ahead = dot(away, way);
+        if abs(away.x * way.y - away.y * way.x) > widest || ahead < -widest || ahead > distance * level + widest
+            || (b > 0.0 && (ahead - widest) * b > (group.w - p.y + widest) * level) {
             continue;
         }
-        let soft = radius * 0.35 + along * 0.09;
-        lit *= smoothstep(radius - soft, radius + soft, gap);
+        for (var i = first; i < min(first + 4u, bodies); i++) {
+            let foot = world.bodies[2u * i];
+            let radius = foot.w;
+            let height = max(world.bodies[2u * i + 1u].x - 2.0 * radius, 0.0);
+            let low = foot.xyz + vec3<f32>(0.0, radius, 0.0) - p;
+            // The nearest points of the ray and of the capsule's axis (which is upright).
+            let d = dot(to_light, low);
+            let up = clamp((b * d - low.y) / flat, 0.0, height);
+            let along = clamp(d + b * up, 0.0, distance);
+            let gap = length(low + vec3<f32>(0.0, up, 0.0) - to_light * along);
+            let near = length(low + vec3<f32>(0.0, clamp(-low.y, 0.0, height), 0.0));
+            let soft = radius * 0.35 + along * 0.09;
+            lit *= mix(1.0, smoothstep(radius - soft, radius + soft, gap), apart(near, radius, itself));
+        }
     }
     return lit;
 }
 
 // How much of the light of all around a body hides from a point at its foot.
-fn near_bodies(p: vec3<f32>, normal: vec3<f32>) -> f32 {
+fn near_bodies(p: vec3<f32>, normal: vec3<f32>, itself: bool) -> f32 {
     var open = 1.0;
     let bodies = u32(world.counts.z);
     for (var i = 0u; i < bodies; i++) {
@@ -244,7 +263,8 @@ fn near_bodies(p: vec3<f32>, normal: vec3<f32>) -> f32 {
         let low = foot.xyz + vec3<f32>(0.0, radius, 0.0) - p;
         let to = low + vec3<f32>(0.0, clamp(-low.y, 0.0, height), 0.0);
         let d2 = max(dot(to, to), 1e-4);
-        open *= 1.0 - 0.85 * clamp(max(dot(normal, to), 0.0) / sqrt(d2) * radius * radius / d2, 0.0, 1.0);
+        let hidden = clamp(max(dot(normal, to), 0.0) / sqrt(d2) * radius * radius / d2, 0.0, 1.0);
+        open *= 1.0 - 0.85 * hidden * apart(sqrt(d2), radius, itself);
     }
     return open;
 }
@@ -305,8 +325,10 @@ fn lamp_light(lamp: Lamp, p: vec3<f32>, normal: vec3<f32>, eye: vec3<f32>, itsel
     var direct = 0.0;
     if facing > 0.0 {
         direct = bright * unshadowed(lamp, p);
-        if direct > 0.002 {
-            direct *= past_bodies(p, l, distance, itself);
+        // Nobody's shadow is seen in a light this faint.
+        let seen = smoothstep(0.01, 0.03, direct * facing);
+        if seen > 0.0 {
+            direct *= mix(1.0, past_bodies(p, l, distance, itself), seen);
         }
     }
     lit.diffuse = lamp.color.rgb * (direct * facing + bounce);
@@ -355,6 +377,42 @@ fn upright(n: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(0.0, 1.0, 0.0);
 }
 
+// The light around what floats at `p` (smoke, snow, dust), whatever way it faces. Worked out at its corners:
+// there are many such things, small or soft, one over the other.
+fn light_in_the_air(p: vec3<f32>) -> vec3<f32> {
+    var light = mix(world.ground.rgb, world.sky.rgb, 0.6) + world.sun.rgb * 0.35;
+    for (var i = 0u; i < u32(world.counts.x); i++) {
+        light += lamp_in_the_air(world.moving[i], p);
+    }
+    let cell = vec2<i32>(floor((p.xz - map.grid.xy) / map.grid.z));
+    let row = i32(map.grid.w);
+    if cell.x >= 0 && cell.x < row && cell.y >= 0 && cell.y < i32(map.size.x) {
+        let first = u32(cell.y * row + cell.x) * (LAMPS_PER_CELL / 4u);
+        for (var i = 0u; i < LAMPS_PER_CELL; i++) {
+            let index = map.cells[first + i / 4u][i % 4u];
+            if index == 0u {
+                break;
+            }
+            light += lamp_in_the_air(map.lamps[index - 1u], p);
+        }
+    }
+    return light;
+}
+
+fn lamp_in_the_air(lamp: Lamp, p: vec3<f32>) -> vec3<f32> {
+    let to_lamp = lamp.at.xyz - p;
+    let distance = length(to_lamp);
+    if distance >= lamp.at.w {
+        return vec3<f32>(0.0);
+    }
+    face = to_lamp / max(distance, 1e-3);
+    let bright = reach(lamp, distance, dot(-face, lamp.aim.xyz)) * power(lamp);
+    if bright < 0.01 {
+        return vec3<f32>(0.0);
+    }
+    return lamp.color.rgb * (0.8 * bright * unshadowed(lamp, p));
+}
+
 @vertex
 fn vertex(v: Vertex) -> Varyings {
     var out: Varyings;
@@ -380,6 +438,9 @@ fn vertex(v: Vertex) -> Varyings {
     out.tint = u.color.rgb;
     out.shelter = u.color.a;
 }
+    if material.lighting == 4u {
+        out.tint *= light_in_the_air(position);
+    }
     out.uv = vec2<f32>(0.0);
 @if(VERTEX_UVS_A)
     out.uv = u.uv + material.scroll * globals.time;
@@ -457,7 +518,7 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     var shine = vec3<f32>(0.0);
     if material.lighting == 2u {
         lit = bulb(p, lit);
-    } else {
+    } else if material.lighting < 2u {
         let itself = material.lighting == 0u;
         let sheltered = in.shelter > 0.5;
         let underground = in.shelter > 1.5;
@@ -488,7 +549,7 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
         } else if sheltered {
             ambient *= 0.4;
         }
-        var light = ambient * in.tint * near_bodies(p, normal);
+        var light = ambient * in.tint * near_bodies(p, normal, itself);
         if lights.n_directional_lights > 0u && !underground {
             let facing = max(dot(normal, world.sun_direction.xyz), 0.0);
             if facing > 0.0 {

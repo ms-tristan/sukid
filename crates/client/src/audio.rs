@@ -141,6 +141,8 @@ pub(crate) enum SoundEffect {
     ZombieGroan,
     /// A zombie struck.
     ZombieStrike,
+    /// A zombie's fist landed on a train's window.
+    ZombiePound,
     /// The Listener, listening.
     ListenerClick,
     /// It heard someone.
@@ -184,7 +186,7 @@ pub(crate) enum SoundEffect {
 }
 
 impl SoundEffect {
-    const ALL: [Self; 55] = [
+    const ALL: [Self; 56] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -220,6 +222,7 @@ impl SoundEffect {
         Self::Pat,
         Self::ZombieGroan,
         Self::ZombieStrike,
+        Self::ZombiePound,
         Self::ListenerClick,
         Self::ListenerScream,
         Self::CarAlarm,
@@ -280,6 +283,7 @@ impl SoundEffect {
             Self::Pat => "sounds/pat.wav",
             Self::ZombieGroan => "sounds/zombie_groan.wav",
             Self::ZombieStrike => "sounds/zombie_strike.wav",
+            Self::ZombiePound => "sounds/zombie_pound.wav",
             Self::ListenerClick => "sounds/listener_click.wav",
             Self::ListenerScream => "sounds/listener_scream.wav",
             Self::CarAlarm => "sounds/car_alarm.wav",
@@ -347,6 +351,7 @@ impl SoundEffect {
             | Self::Pat
             | Self::ZombieGroan
             | Self::ZombieStrike
+            | Self::ZombiePound
             | Self::ListenerClick
             | Self::ListenerScream
             | Self::CarAlarm

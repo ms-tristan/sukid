@@ -35,10 +35,10 @@ pub const DISCOVERY_PORT: u16 = DEFAULT_PORT + 1;
 /// levers, decorations, where a prop is grabbed, cars' speeds, players' momentum, impacts, players'
 /// size, sleeping and getting up; 23: openings in the ground, stations with stairs to the surface; 27:
 /// downed players; 28: stations dressed from the map's seed; 29: junctions' switches set by hand; 30: the horde;
-/// 34: props switched off; 35: the stations' halls, signals).
+/// 34: props switched off; 35: the stations' halls, signals; 36: zombies pounding on trains, steel stairs).
 /// The map travels with it, so changing [`crate::map::Map`] or what it lists (elements, props)
 /// changes the wire format too.
-const PROTOCOL_REVISION: u32 = 35;
+const PROTOCOL_REVISION: u32 = 36;
 
 /// Identifies this version of the network protocol.
 ///

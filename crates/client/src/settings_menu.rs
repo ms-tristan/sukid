@@ -161,23 +161,14 @@ fn remember_focus(focus: Res<InputFocus>, mut return_focus: ResMut<ReturnFocus>)
     return_focus.0 = focus.get();
 }
 
-fn spawn_menu(
-    app_state: Res<State<AppState>>,
-    section: Res<CurrentSection>,
-    settings: Res<Settings>,
-    mut commands: Commands,
-) {
-    // In game, the world stays visible behind the menu.
-    let background = match app_state.get() {
-        AppState::Menu => palette::BACKGROUND,
-        AppState::InGame => palette::OVERLAY,
-    };
+fn spawn_menu(section: Res<CurrentSection>, settings: Res<Settings>, mut commands: Commands) {
     let screen = commands
         .spawn((
             Name::new("Settings menu"),
             DespawnOnExit(SettingsMenu::Open),
             ui::screen(),
-            BackgroundColor(background),
+            // What is behind stays in sight: the world, or the main menu's picture.
+            BackgroundColor(palette::OVERLAY),
             // Tab stays within the menu.
             TabGroup::modal(),
         ))
@@ -222,7 +213,8 @@ fn spawn_menu(
     commands.spawn((
         ChildOf(panel),
         Node {
-            column_gap: px(8),
+            column_gap: px(6),
+            margin: px(4).top(),
             justify_content: JustifyContent::End,
             ..default()
         },

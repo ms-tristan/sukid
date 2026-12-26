@@ -1,4 +1,4 @@
-//! The look every widget is built from: the palette, bevelled boxes, hard shadows and fonts.
+//! The look every widget is built from: the palette, flat boxes and fonts.
 //!
 //! The fonts are built in and text shadows applied here, so that any text spawned anywhere gets the
 //! interface's style without asking for it. The interface scale of the settings applies here too.
@@ -6,93 +6,52 @@
 use crate::settings::Settings;
 use bevy::prelude::*;
 
-/// The interface of a PS2-era game: chunky raised boxes (a vertical gradient in a bevel, light on
-/// top and dark below) with hard shadows, a cream frame around panels, bold warm colors. Sizes are
-/// counted in lines of a 448-line picture (see `crate::screen`).
+/// The interface is printed as the world is: plates of ink, text the colour of its paper, thin lines,
+/// and the amber of a lamp for the one thing that matters on a screen. Red only warns. Sizes are
+/// counted in lines of a 448-line picture (see `crate::screen`). Colours blend as light does: a little
+/// paper over ink goes a long way.
 pub(crate) mod palette {
     use bevy::prelude::Color;
 
-    pub const BACKGROUND: Color = Color::srgb(0.06, 0.05, 0.045);
-    pub const OVERLAY: Color = Color::srgba(0.0, 0.0, 0.0, 0.5);
-    /// A panel's gradient, top to bottom.
-    pub const PANEL_TOP: Color = Color::srgba(0.20, 0.15, 0.11, 0.95);
-    pub const PANEL_BOTTOM: Color = Color::srgba(0.05, 0.04, 0.03, 0.95);
-    /// The frame of panels.
-    pub const FRAME: Color = Color::srgb(0.93, 0.83, 0.60);
-    pub const FIELD: Color = Color::srgb(0.07, 0.06, 0.05);
-    pub const FIELD_HOVERED: Color = Color::srgb(0.16, 0.13, 0.10);
-    pub const TEXT: Color = Color::srgb(0.98, 0.95, 0.88);
+    const fn ink(opacity: f32) -> Color {
+        Color::srgba(0.045, 0.04, 0.05, opacity)
+    }
+
+    const fn paper(opacity: f32) -> Color {
+        Color::srgba(0.98, 0.95, 0.88, opacity)
+    }
+
+    pub const INK: Color = ink(1.0);
+    /// Over the world, behind a menu.
+    pub const OVERLAY: Color = ink(0.8);
+    pub const PANEL: Color = ink(0.97);
+    /// What the HUD is written on: the world shows through, and the text reads over snow as in a
+    /// tunnel.
+    pub const PLATE: Color = ink(0.84);
+    /// A plate that stands out from the others.
+    pub const CHOSEN: Color = Color::srgba(0.30, 0.27, 0.26, 0.92);
+    pub const LINE: Color = paper(0.05);
+    pub const FIELD: Color = paper(0.012);
+    pub const FIELD_HOVERED: Color = paper(0.05);
+    pub const TEXT: Color = paper(1.0);
     pub const TEXT_MUTED: Color = Color::srgb(0.76, 0.70, 0.60);
-    pub const TITLE: Color = Color::srgb(1.0, 0.80, 0.26);
-    pub const ERROR: Color = Color::srgb(1.0, 0.36, 0.26);
-    pub const HEALTH: Color = Color::srgb(0.40, 0.86, 0.26);
-    pub const ACCENT: Color = Color::srgb(0.92, 0.50, 0.10);
-    pub const ACCENT_HOVERED: Color = Color::srgb(1.0, 0.62, 0.18);
-    pub const ACCENT_PRESSED: Color = Color::srgb(0.74, 0.36, 0.06);
-    pub const SECONDARY: Color = Color::srgb(0.36, 0.27, 0.20);
-    pub const SECONDARY_HOVERED: Color = Color::srgb(0.47, 0.36, 0.27);
-    pub const SECONDARY_PRESSED: Color = Color::srgb(0.27, 0.20, 0.15);
-    pub const SELECTION: Color = Color::srgb(0.60, 0.34, 0.10);
-    pub const DISABLED: Color = Color::srgb(0.30, 0.28, 0.26);
+    pub const ERROR: Color = Color::srgb(0.96, 0.33, 0.23);
+    pub const GOOD: Color = Color::srgb(0.62, 0.80, 0.50);
+    pub const ACCENT: Color = Color::srgb(0.94, 0.65, 0.25);
+    pub const ACCENT_HOVERED: Color = Color::srgb(1.0, 0.77, 0.42);
+    pub const ACCENT_PRESSED: Color = Color::srgb(0.76, 0.50, 0.17);
+    pub const SECONDARY: Color = paper(0.018);
+    pub const SECONDARY_HOVERED: Color = paper(0.09);
+    pub const SECONDARY_PRESSED: Color = paper(0.008);
+    pub const SELECTION: Color = Color::srgb(0.55, 0.36, 0.12);
+    pub const DISABLED: Color = paper(0.004);
     /// Bright enough to stand out against every other color of the palette.
-    pub const FOCUS_RING: Color = Color::srgb(1.0, 0.92, 0.30);
+    pub const FOCUS_RING: Color = Color::srgb(1.0, 0.98, 0.93);
 }
 
-/// `color`, lighter (towards white) or darker (towards black) by `amount`, keeping its opacity.
-fn shade(color: Color, amount: f32) -> Color {
-    let srgba = Srgba::from(color);
-    let target = if amount >= 0.0 {
-        Srgba::WHITE
-    } else {
-        Srgba::BLACK
-    };
-    let mixed = srgba.mix(&target, amount.abs());
-    Color::Srgba(mixed.with_alpha(srgba.alpha))
-}
-
-/// A raised box of `color`: lighter on top, with a bevel lit from the top left.
-pub(crate) fn raised(color: Color) -> (BackgroundGradient, BorderColor) {
-    (
-        LinearGradient::to_bottom(vec![
-            ColorStop::auto(shade(color, 0.22)),
-            ColorStop::auto(shade(color, -0.25)),
-        ])
-        .into(),
-        BorderColor {
-            top: shade(color, 0.5),
-            left: shade(color, 0.3),
-            bottom: shade(color, -0.6),
-            right: shade(color, -0.45),
-        },
-    )
-}
-
-/// A sunken box of `color` (a field, a pressed button): its bevel is the other way around.
-pub(crate) fn sunken(color: Color) -> (BackgroundGradient, BorderColor) {
-    (
-        LinearGradient::to_bottom(vec![
-            ColorStop::auto(shade(color, -0.3)),
-            ColorStop::auto(shade(color, 0.08)),
-        ])
-        .into(),
-        BorderColor {
-            top: shade(color, -0.6),
-            left: shade(color, -0.45),
-            bottom: shade(color, 0.45),
-            right: shade(color, 0.3),
-        },
-    )
-}
-
-/// A hard shadow, without blur, `offset` pixels down and to the right.
-pub(crate) fn hard_shadow(offset: f32) -> BoxShadow {
-    BoxShadow::new(
-        Color::srgba(0.0, 0.0, 0.0, 0.75),
-        px(offset),
-        px(offset),
-        px(0),
-        px(0),
-    )
+/// A box of one colour, with a line around it (where its node has a border).
+pub(crate) fn flat(fill: Color, line: Color) -> (BackgroundColor, BorderColor) {
+    (BackgroundColor(fill), BorderColor::all(line))
 }
 
 /// The font of titles and big figures: tall and bold. Every other text uses the default font,
@@ -135,6 +94,12 @@ pub(super) fn plugin(app: &mut App) {
         apply_interface_scale.run_if(resource_changed::<Settings>),
     );
 }
+
+/// For text on a bright box, which needs no shadow.
+pub(crate) const NO_SHADOW: TextShadow = TextShadow {
+    offset: Vec2::ZERO,
+    color: Color::NONE,
+};
 
 fn shadow_texts(texts: Query<Entity, (Added<Text>, Without<TextShadow>)>, mut commands: Commands) {
     for text in &texts {

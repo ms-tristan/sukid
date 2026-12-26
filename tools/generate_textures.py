@@ -354,23 +354,104 @@ def hand(u, v):
     return (light, light, light * 0.98, 1.0)
 
 
+def scattered(seed, count, near, far):
+    """`count` drops thrown out from the middle of the unit square: (their direction, how far they are,
+    a random number each), the same every time."""
+    chance = random.Random(seed)
+    return [(chance.uniform(0, 2 * math.pi), near + (far - near) * chance.random() ** 0.7, chance.random())
+            for _ in range(count)]
+
+
+POOL_DROPS = scattered(5, 34, 0.2, 0.47)
+
+
 def blood(u, v):
-    # A splash of blood on the ground: a ragged pool with drops thrown around it, dark red and
-    # glossy in the middle. Transparent around: it's cut out along its edge.
+    # A pool of blood on the ground: thick, its edge drawn in by surface tension and run out in a few
+    # places, small round drops fallen around it. Nearly black where it is deep, a sheen on it.
+    # Transparent around: it's cut out along its edge.
     x, y = u - 0.5, v - 0.5
-    angle = math.atan2(y, x)
-    ragged = 0.22 + 0.07 * math.sin(5 * angle + 1.3) + 0.04 * math.sin(11 * angle) + 0.05 * (
-        fbm(191, u, v, 4) - 0.5
-    )
-    distance = math.hypot(x, y)
-    drops = [(0.18, 0.21, 0.045), (0.8, 0.3, 0.035), (0.75, 0.82, 0.05), (0.27, 0.78, 0.03),
-             (0.9, 0.62, 0.025), (0.5, 0.1, 0.03)]
-    in_drop = any(math.hypot(u - dx, v - dy) < r for dx, dy, r in drops)
-    if distance > ragged and not in_drop:
+    distance, angle = math.hypot(x, y), math.atan2(y, x)
+    around = (0.5 + math.cos(angle) * 0.3, 0.5 + math.sin(angle) * 0.3)
+    edge = 0.17 + 0.2 * (fbm(191, *around, 5, octaves=3) - 0.28)
+    deep = 1.0 - distance / edge
+    for turn, far, luck in POOL_DROPS:
+        radius = 0.007 + 0.022 * luck ** 3
+        deep = max(deep, 1.0 - math.hypot(x - math.cos(turn) * far, y - math.sin(turn) * far) / radius)
+    if deep < 0.0:
         return (0.0, 0.0, 0.0, 0.0)
-    gloss = max(0.0, 1.0 - distance / 0.2) * 0.25
-    red = 0.5 + 0.2 * fbm(193, u, v, 6) + gloss
-    return (red, 0.05 + gloss * 0.3, 0.05 + gloss * 0.3, 1.0)
+    red = 0.5 - 0.26 * min(1.0, deep * 1.6) + 0.06 * fbm(193, u, v, 6)
+    sheen = 0.5 * max(0.0, fbm(195, u, v, 5) - 0.6) * min(1.0, deep * 3)
+    return (red + sheen, 0.035 + sheen * 0.75, 0.03 + sheen * 0.75, 1.0)
+
+
+SPATTER_DROPS = scattered(9, 74, 0.05, 0.46)
+
+
+def spatter(u, v):
+    # Blood thrown on a wall: drops drawn out the further they flew from the middle, and a few that
+    # were heavy enough to run down. Transparent around, cut out along its edges.
+    x, y = u - 0.5, v - 0.42
+    inside = 1.0 - math.hypot(x, y) / (0.085 + 0.05 * fbm(197, u, v, 7))
+    for index, (turn, far, luck) in enumerate(SPATTER_DROPS):
+        far *= 0.9
+        radius = 0.006 + 0.021 * luck ** 2 * (1.15 - far)
+        ax, ay = math.cos(turn) * far, math.sin(turn) * far
+        long = radius * (0.4 + 5.0 * far)
+        tail = capsule(x, y, ax, ay, ax + math.cos(turn) * long + 1e-6, ay + math.sin(turn) * long, radius * 0.8)
+        inside = max(inside, -tail / radius)
+        if index % 9 == 0:
+            run = capsule(x, y, ax, ay, ax + 1e-6, ay + 0.1 + 0.2 * luck, 0.006)
+            inside = max(inside, -run / 0.006)
+    if inside < 0.0:
+        return (0.0, 0.0, 0.0, 0.0)
+    red = 0.52 - 0.2 * min(1.0, inside * 1.5) + 0.08 * fbm(193, u, v, 6)
+    return (red, 0.04, 0.035, 1.0)
+
+
+def bullet_hole(u, v):
+    # What a bullet leaves in a wall: the hole, the crater the plaster burst out of, pale and rough, lit
+    # from above, and cracks running out of it. Cut out along its edge.
+    x, y = u - 0.5, v - 0.5
+    distance, angle = math.hypot(x, y), math.atan2(y, x)
+    around = (0.5 + math.cos(angle) * 0.35, 0.5 + math.sin(angle) * 0.35)
+    burst = 0.2 + 0.26 * (fbm(233, *around, 9, octaves=2) - 0.35)
+    crack = min(abs(math.sin((angle - turn) / 2)) for turn in (0.4, 1.9, 3.1, 4.6, 5.5))
+    if distance > burst and not (crack * distance < 0.006 and distance < burst + 0.17):
+        return (0.0, 0.0, 0.0, 0.0)
+    hole = 0.075 + 0.03 * (fbm(235, *around, 5) - 0.5)
+    if distance < hole:
+        return (0.02, 0.02, 0.02, 1.0)
+    if distance > burst:
+        return (0.12, 0.11, 0.1, 1.0)
+    # The far side of the crater looks up, at the light.
+    slope = (distance - hole) / (burst - hole)
+    light = 0.62 + 0.3 * (y / distance) * (1 - slope * 0.4) + 0.3 * (fbm(237, u, v, 14, octaves=2) - 0.5)
+    light *= 0.45 + 0.55 * min(1.0, slope * 2.2)
+    return (light, light * 0.96, light * 0.9, 1.0)
+
+
+def dent(u, v):
+    # The same in sheet metal: a clean hole, its lip bent in and scraped bright, the paint gone round it.
+    x, y = u - 0.5, v - 0.5
+    distance, angle = math.hypot(x, y), math.atan2(y, x)
+    edge = 0.27 + 0.07 * (fbm(239, 0.5 + math.cos(angle) * 0.3, 0.5 + math.sin(angle) * 0.3, 8) - 0.5)
+    if distance > edge:
+        return (0.0, 0.0, 0.0, 0.0)
+    if distance < 0.12:
+        return (0.02, 0.02, 0.025, 1.0)
+    if distance < 0.19:
+        light = 0.85 + 0.5 * y / distance * (1 if distance > 0.155 else -1)
+        return (light, light, light, 1.0)
+    return (0.3, 0.3, 0.32, 1.0)
+
+
+def flake(u, v):
+    # A snowflake as an eye out of focus sees it: a soft, uneven tuft, white, fading to transparent.
+    x, y = u - 0.5, v - 0.5
+    distance, angle = math.hypot(x, y) * 2, math.atan2(y, x)
+    ragged = 0.72 + 0.2 * math.cos(3 * angle + 0.7) * math.cos(2 * angle) + 0.1 * math.cos(6 * angle)
+    alpha = max(0.0, 1.0 - distance / ragged) ** 0.8
+    return (1.0, 1.0, 1.0, min(1.0, alpha * 1.7))
 
 
 def smoke(u, v):
@@ -383,17 +464,24 @@ def smoke(u, v):
     return (light, light, light, alpha)
 
 
+FLASH_TONGUES = [(0.35, 1.0, 5), (1.52, 0.62, 9), (2.5, 0.94, 6), (3.75, 0.7, 7), (4.6, 0.98, 6), (5.55, 0.55, 10)]
+
+
 def flash(u, v):
-    # A muzzle flash, seen from the front: a white-hot core and a few uneven spikes, black (no
-    # effect when added) around. Coloured by its tint.
+    # A muzzle flash, seen from the front: tongues of burning gas of uneven lengths out of a white-hot
+    # core, torn at their ends, black (no effect when added) around. Coloured by its tint.
     x, y = u - 0.5, v - 0.5
     r = math.hypot(x, y) * 2
     angle = math.atan2(y, x)
-    spikes = 0.5 + 0.5 * math.cos(5 * angle + 0.4) ** 8 + 0.35 * math.cos(3 * angle + 1.7) ** 12
-    reach = 0.35 + 0.6 * spikes
-    star = max(0.0, 1.0 - r / reach) ** 1.5
-    core = math.exp(-r * r * 30)
-    value = min(1.0, star * 0.85 + core)
+    torn = 0.75 + 0.5 * fbm(207, u, v, 7, octaves=3)
+    heat = 0.0
+    for turn, long, narrow in FLASH_TONGUES:
+        across = max(0.0, math.cos(angle - turn))
+        reach = long * across ** (narrow * (0.35 + r))
+        heat = max(heat, max(0.0, 1.0 - r / max(reach * torn, 1e-3)))
+    core = math.exp(-r * r * 22)
+    halo = 0.22 * math.exp(-r * r * 5) * max(0.0, 1 - r)
+    value = min(1.0, heat ** 0.8 * 1.15 + core + halo)
     return (value, value, value, 1.0)
 
 
@@ -763,9 +851,13 @@ TEXTURES = [
     ("fur", fur, 64, 64),
     ("feathers", feathers, 64, 64),
     ("hand", hand, 128, 128),
-    ("blood", blood, 64, 64),
+    ("blood", blood, 128, 128),
+    ("spatter", spatter, 128, 128),
+    ("bullet_hole", bullet_hole, 64, 64),
+    ("dent", dent, 32, 32),
+    ("flake", flake, 32, 32),
     ("smoke", smoke, 64, 64),
-    ("flash", flash, 64, 64),
+    ("flash", flash, 128, 128),
     ("fire", fire, 256, 256),
     ("scorch", scorch, 64, 64),
     ("spray", spray(), 64, 64),

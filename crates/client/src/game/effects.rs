@@ -1,30 +1,29 @@
 //! Effects, the way the games of the time drew them: sprites turned to the camera (smoke, fire,
 //! flashes, sparks), streaks along a line (the trail of a bullet), flying debris and marks on the
-//! ground. Gunfire, explosions and the mist of spray cans are made of them.
+//! ground. Gunfire, explosions ([`explosions`]) and the mist of spray cans are made of them. What burns
+//! for a moment lights the place for as long ([`Blink`]).
 //!
 //! They're only looks, from what the client sees: shots (the replicated uses of guns, see
 //! [`super::held_items`]) and explosions (the server's [`Explosion`] messages). As on the hardware
 //! of the time, sprites fade in steps: each one takes one of a few materials of decreasing opacity.
 
+mod explosions;
+
 use super::PresentationSystems;
-use super::camera::{CameraShake, PlayerCamera, Viewer};
+use super::camera::Viewer;
+use super::carried_lamps::Carries;
 use super::decals::DecalMesh;
-use super::players::LocalPlayer;
-use super::render::{Lighting, RetroMaterial, RetroWorld};
-use super::rumble::Rumble;
+use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld};
 use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
-use crate::audio::{PlaySound, SoundEffect};
 use bevy::ecs::system::SystemParam;
 use bevy::math::ops;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use core::f32::consts::TAU;
-use lightyear::prelude::MessageReceiver;
-use lightyear::prelude::client::Client;
 use sukid_shared::arena::Arena;
+use sukid_shared::city::LampKind;
 use sukid_shared::city::rng::Rng;
-use sukid_shared::explosions::{BLAST_RADIUS, Explosion};
 use sukid_shared::paint::{Paint, REACH};
 use sukid_shared::player::GRAVITY;
 
@@ -36,20 +35,14 @@ const TRACER_SPEED: f32 = 220.0;
 const TRACER_LENGTH: f32 = 2.2;
 const TRACER_WIDTH: f32 = 0.03;
 /// How long smoke keeps coming out of a barrel after a shot, in seconds, and how often.
-const BARREL_SMOKE: f32 = 0.55;
+const BARREL_SMOKE: f32 = 0.9;
 const BARREL_SMOKE_INTERVAL: f32 = 0.06;
-/// An explosion is heard this far, in meters, louder than the rest.
-const EXPLOSION_HEARING: f32 = 120.0;
-/// Within this distance, an explosion shakes the camera, and a gamepad, in meters.
-const SHAKE_DISTANCE: f32 = BLAST_RADIUS * 4.0;
-/// How long a blast's scorch mark stays, in seconds.
-const SCORCH_LIFETIME: f32 = 40.0;
 
 pub(super) fn plugin(app: &mut App) {
     sprites(app);
     app.add_systems(
         Update,
-        (receive_explosions, emit_barrel_smoke)
+        (explosions::receive_explosions, emit_barrel_smoke, blink)
             .chain()
             .before(animate)
             .run_if(in_state(AppState::InGame)),
@@ -95,12 +88,14 @@ enum Look {
     Mist,
     /// A glint of broken glass.
     Shard,
+    /// The red mist out of a wound.
+    Blood,
     /// The mist out of a can of paint, of its colour.
     Paint(Paint),
 }
 
 impl Look {
-    const FIXED: [Self; 9] = [
+    const FIXED: [Self; 10] = [
         Self::GunSmoke,
         Self::Soot,
         Self::Dust,
@@ -110,6 +105,7 @@ impl Look {
         Self::Tracer,
         Self::Mist,
         Self::Shard,
+        Self::Blood,
     ];
 
     /// Every look, in the order of [`EffectAssets::looks`].
@@ -122,7 +118,7 @@ impl Look {
     fn paint(self) -> (Color, Option<Texture>, bool) {
         match self {
             Self::GunSmoke => (
-                Color::srgba(0.78, 0.77, 0.74, 0.55),
+                Color::srgba(0.86, 0.85, 0.82, 0.6),
                 Some(Texture::Smoke),
                 false,
             ),
@@ -132,7 +128,7 @@ impl Look {
                 false,
             ),
             Self::Dust => (
-                Color::srgba(0.55, 0.5, 0.42, 0.7),
+                Color::srgba(0.7, 0.66, 0.58, 0.5),
                 Some(Texture::Smoke),
                 false,
             ),
@@ -143,6 +139,11 @@ impl Look {
             Self::Shard => (Color::srgb(0.75, 0.85, 0.95), Some(Texture::Glow), true),
             Self::Mist => (
                 Color::srgba(0.88, 0.92, 0.95, 0.45),
+                Some(Texture::Smoke),
+                false,
+            ),
+            Self::Blood => (
+                Color::srgba(0.5, 0.02, 0.02, 0.8),
                 Some(Texture::Smoke),
                 false,
             ),
@@ -164,6 +165,9 @@ struct EffectAssets {
     looks: Vec<[Handle<RetroMaterial>; FADE_STEPS]>,
     /// Pieces of a barrel: painted wood and its iron hoops.
     debris: [Handle<RetroMaterial>; 2],
+    /// A chip of what a bullet hits, and a spent case.
+    chip: (Handle<Mesh>, Handle<RetroMaterial>),
+    case: (Handle<Mesh>, Handle<RetroMaterial>),
     scorch: Handle<RetroMaterial>,
 }
 
@@ -177,10 +181,10 @@ impl FromWorld for EffectAssets {
             core::array::from_fn(|step| {
                 let strength = 1.0 - step as f32 / FADE_STEPS as f32;
                 let tint = color.with_alpha(color.alpha() * strength);
-                let (lighting, alpha) = if additive {
-                    (Lighting::Glow, AlphaMode::Add)
-                } else {
-                    (Lighting::Fullbright, AlphaMode::Blend)
+                let (lighting, alpha) = match look {
+                    _ if additive => (Lighting::Glow, AlphaMode::Add),
+                    Look::Tracer => (Lighting::Fullbright, AlphaMode::Blend),
+                    _ => (Lighting::Airborne, AlphaMode::Blend),
                 };
                 world
                     .material(tint, lighting)
@@ -200,6 +204,13 @@ impl FromWorld for EffectAssets {
             .material(Color::WHITE, Lighting::Moving)
             .with_texture(texture(Some(Texture::Scorch)))
             .with_alpha_mode(AlphaMode::Mask(0.5));
+        let rubble = world_materials
+            .material(Color::srgb(0.62, 0.58, 0.52), Lighting::Moving)
+            .with_texture(texture(Some(Texture::Plaster)));
+        let brass = world_materials
+            .material(Color::linear_rgb(3.4, 2.3, 0.9), Lighting::Moving)
+            .with_texture(texture(Some(Texture::Iron)))
+            .with_finish_of(Some(Texture::Iron));
         let mut materials = world.resource_mut::<Assets<RetroMaterial>>();
         let looks = looks
             .into_iter()
@@ -207,12 +218,18 @@ impl FromWorld for EffectAssets {
             .collect();
         let debris = [materials.add(wood), materials.add(iron)];
         let scorch = materials.add(scorch);
+        let (rubble, brass) = (materials.add(rubble), materials.add(brass));
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
         Self {
             quad: meshes.add(Rectangle::new(1.0, 1.0)),
             chunk: meshes.add(Cuboid::new(0.14, 0.05, 0.09)),
             looks,
             debris,
+            chip: (meshes.add(Cuboid::new(0.022, 0.012, 0.017)), rubble),
+            case: (
+                meshes.add(Cylinder::new(0.0045, 0.024).mesh().resolution(6)),
+                brass,
+            ),
             scorch,
         }
     }
@@ -295,8 +312,37 @@ struct Debris {
     age: f32,
 }
 
+/// Something that burns for a moment lights the place, and dies down.
+#[derive(Component, Debug)]
+pub(super) struct Blink {
+    glare: Glare,
+    age: f32,
+    /// The hand holding the gun whose fire it is.
+    pub hand: Option<Entity>,
+}
+
+impl Blink {
+    /// Burns again: the next round of a burst.
+    pub fn renew(&mut self) {
+        self.age = 0.0;
+    }
+}
+
+/// How something lights the place for a moment.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Glare {
+    /// How many times as much as a street lamp, and how far, in meters.
+    pub brightness: f32,
+    pub range: f32,
+    /// How long it burns before it dies down, and how long that takes, in seconds.
+    pub burns: f32,
+    pub dies: f32,
+}
+
 /// How long debris stays where it landed, in seconds.
 const DEBRIS_LIFETIME: f32 = 4.0;
+/// How fast it falls to bounce off the ground, in meters per second.
+const BOUNCES_FROM: f32 = 1.2;
 
 /// The trail of a bullet, flying from where it was fired to where it hit.
 #[derive(Component, Debug)]
@@ -307,11 +353,10 @@ struct Streak {
     travelled: f32,
 }
 
-/// A barrel smoking after a shot: puffs come out of its muzzle, wherever the gun goes.
+/// A barrel smoking after a shot: puffs come out of its muzzle, wherever the gun goes. On the hand holding it.
 #[derive(Component, Debug)]
 struct BarrelSmoke {
-    /// The entity the gun is attached to, and where its muzzle is in its space.
-    hand: Entity,
+    /// Where the muzzle is in the hand's space.
     muzzle: Vec3,
     left: f32,
     until_next: f32,
@@ -324,7 +369,7 @@ pub(super) struct Effects<'w, 's> {
     decals: Res<'w, DecalMesh>,
     arena: Res<'w, Arena>,
     rng: Local<'s, Option<Rng>>,
-    commands: Commands<'w, 's>,
+    pub(super) commands: Commands<'w, 's>,
 }
 
 impl Effects<'_, '_> {
@@ -355,55 +400,125 @@ impl Effects<'_, '_> {
         (direction + noise * spread).normalize_or(Vec3::Y)
     }
 
+    /// Lights the place around `at` for a moment: the fire of the gun in `hand`, if it's one.
+    pub fn light(&mut self, at: Vec3, glare: Glare, hand: Option<Entity>) {
+        let lamp = Lamp {
+            brightness: glare.brightness,
+            // Its own light, day and night, and no bulb to see.
+            glow: None,
+            underground: true,
+            key: Some(0),
+            color: Vec3::new(1.0, 0.66, 0.3),
+            ..Lamp::new(&Transform::IDENTITY, 1.0, glare.range, LampKind::Flame)
+        };
+        self.commands.spawn((
+            Name::new("Light of a flash"),
+            Carries(vec![lamp]),
+            Transform::from_translation(at),
+            Blink {
+                glare,
+                age: 0.0,
+                hand,
+            },
+            DespawnOnExit(AppState::InGame),
+        ));
+    }
+
     /// The fire of a shot at the muzzle `at` of a gun firing along `direction`: a star seen from
     /// the front, and a tongue of fire along the barrel seen from the side. `size` is its width.
     pub fn muzzle_flash(&mut self, at: Vec3, direction: Vec3, size: f32) {
-        let lifetime = 0.05;
-        let spin = self.rng().range(0.0, TAU);
+        let lifetime = 0.055;
+        for (ahead, look, width) in [(0.15, Look::Fire, 1.35), (0.25, Look::Flash, 0.85)] {
+            let (spin, width) = (
+                self.rng().range(0.0, TAU),
+                size * width * self.rng().range(0.8, 1.2),
+            );
+            self.spawn_sprite(
+                at + direction * size * ahead,
+                Sprite {
+                    spin,
+                    ..Sprite::new(look, (width, width * 0.85), lifetime)
+                },
+            );
+        }
         self.spawn_sprite(
-            at + direction * size * 0.2,
-            Sprite {
-                spin,
-                ..Sprite::new(Look::Flash, (size, size * 0.8), lifetime)
-            },
-        );
-        self.spawn_sprite(
-            at + direction * size * 0.6,
+            at + direction * size * 0.75,
             Sprite {
                 facing: Facing::Axis(direction),
-                stretch: 2.4,
-                ..Sprite::new(Look::Fire, (size * 0.55, size * 0.4), lifetime)
+                stretch: 2.6,
+                ..Sprite::new(Look::Fire, (size * 0.6, size * 0.45), lifetime)
             },
         );
+        for _ in 0..3 {
+            let velocity = self.scatter(direction, 0.3) * self.rng().range(5.0, 11.0);
+            let lifetime = self.rng().range(0.05, 0.12);
+            self.spawn_sprite(
+                at,
+                Sprite {
+                    velocity,
+                    ..Sprite::new(Look::Spark, (0.045, 0.02), lifetime)
+                },
+            );
+        }
     }
 
     /// Smoke blown out of the muzzle at `at` along `direction`, then trickling out of it for a
     /// moment, wherever the gun attached to `hand` goes (`muzzle` is where it is in its space).
     pub fn gun_smoke(&mut self, at: Vec3, direction: Vec3, hand: Entity, muzzle: Vec3) {
         for index in 0..3 {
-            let velocity = self.scatter(direction, 0.35) * (1.6 + index as f32 * 0.9);
-            let lifetime = self.rng().range(0.6, 1.0);
-            let spin = self.rng().range(0.0, TAU);
+            let velocity = self.scatter(direction, 0.3) * (1.4 + index as f32 * 1.6);
+            let rng = self.rng();
+            let (lifetime, spin, size) = (
+                rng.range(0.9, 1.7),
+                rng.range(0.0, TAU),
+                rng.range(0.5, 0.85),
+            );
             self.spawn_sprite(
                 at,
                 Sprite {
                     velocity,
-                    acceleration: Vec3::Y * 0.6,
-                    drag: 3.0,
+                    acceleration: Vec3::Y * 0.5,
+                    drag: 3.2,
                     spin,
-                    spin_speed: 1.2,
-                    ..Sprite::new(Look::GunSmoke, (0.08, 0.5), lifetime)
+                    spin_speed: 0.8,
+                    ..Sprite::new(Look::GunSmoke, (0.1, size), lifetime)
                 },
             );
         }
+        // Instead of the last shot's: a burst doesn't smoke more than its last round.
+        self.commands.entity(hand).try_insert(BarrelSmoke {
+            muzzle,
+            left: BARREL_SMOKE,
+            until_next: BARREL_SMOKE_INTERVAL,
+        });
+    }
+
+    /// The case of a round fired, thrown out of the gun at `at` along `out`.
+    pub fn spent_case(&mut self, at: Vec3, out: Vec3) {
+        let velocity = self.scatter(out + Vec3::Y * 0.5, 0.2) * self.rng().range(2.6, 3.8);
+        let case = self.assets.case.clone();
+        self.throw(at, velocity, 22.0, case);
+    }
+
+    /// Throws a piece of something, tumbling at most `spin` radians per second.
+    fn throw(
+        &mut self,
+        at: Vec3,
+        velocity: Vec3,
+        spin: f32,
+        (mesh, material): (Handle<Mesh>, Handle<RetroMaterial>),
+    ) {
+        let spin = self.scatter(Vec3::ZERO, 1.0) * spin;
         self.commands.spawn((
-            Name::new("Barrel smoke"),
-            BarrelSmoke {
-                hand,
-                muzzle,
-                left: BARREL_SMOKE,
-                until_next: BARREL_SMOKE_INTERVAL,
+            Name::new("Debris"),
+            Debris {
+                velocity,
+                spin,
+                age: 0.0,
             },
+            Mesh3d(mesh),
+            MeshMaterial3d(material),
+            Transform::from_translation(at),
             DespawnOnExit(AppState::InGame),
         ));
     }
@@ -432,20 +547,61 @@ impl Effects<'_, '_> {
         ));
     }
 
-    /// A bullet hitting something at `at`, coming along `direction`: a puff of dust and sparks
-    /// thrown back.
-    pub fn impact(&mut self, at: Vec3, direction: Vec3) {
-        self.dust(at, direction);
-        let back = -direction;
-        for _ in 0..4 {
-            let velocity = self.scatter(back, 0.8) * self.rng().range(3.0, 7.0);
-            let lifetime = self.rng().range(0.1, 0.22);
+    /// A bullet hitting at `at` a surface facing `normal`: off a wall, a burst of dust and chips; off
+    /// `metal`, a shower of sparks.
+    pub fn impact(&mut self, at: Vec3, normal: Vec3, metal: bool) {
+        self.dust(at, -normal);
+        let sparks = if metal {
+            9
+        } else {
+            for _ in 0..5 {
+                let velocity = self.scatter(normal, 0.7) * self.rng().range(1.5, 4.5);
+                let chip = self.assets.chip.clone();
+                self.throw(at + normal * 0.03, velocity, 25.0, chip);
+            }
+            // The plaster hangs in the air, a jet of it straight out of the wall.
+            let velocity = self.scatter(normal, 0.15) * 3.5;
+            let spin = self.rng().range(0.0, TAU);
             self.spawn_sprite(
-                at + back * 0.03,
+                at + normal * 0.05,
+                Sprite {
+                    velocity,
+                    acceleration: Vec3::NEG_Y * 0.25,
+                    drag: 5.0,
+                    spin,
+                    ..Sprite::new(Look::Dust, (0.06, 0.45), 1.0)
+                },
+            );
+            3
+        };
+        for _ in 0..sparks {
+            let velocity = self.scatter(normal, 0.8) * self.rng().range(3.0, 7.5);
+            let lifetime = self.rng().range(0.1, 0.28);
+            self.spawn_sprite(
+                at + normal * 0.03,
                 Sprite {
                     velocity,
                     acceleration: Vec3::NEG_Y * GRAVITY,
                     ..Sprite::new(Look::Spark, (0.06, 0.03), lifetime)
+                },
+            );
+        }
+    }
+
+    /// Blood bursting out of a wound at `at`, along `direction`.
+    pub fn blood(&mut self, at: Vec3, direction: Vec3) {
+        for (speed, size) in [(0.6, 0.34), (2.2, 0.5)] {
+            let velocity = self.scatter(direction, 0.25) * speed;
+            let rng = self.rng();
+            let (spin, lifetime) = (rng.range(0.0, TAU), rng.range(0.3, 0.5));
+            self.spawn_sprite(
+                at,
+                Sprite {
+                    velocity,
+                    acceleration: Vec3::NEG_Y * 1.5,
+                    drag: 3.0,
+                    spin,
+                    ..Sprite::new(Look::Blood, (0.08, size), lifetime)
                 },
             );
         }
@@ -634,150 +790,22 @@ impl Effects<'_, '_> {
             },
         );
     }
-
-    /// A barrel going off at `at`: a flash, a ball of fire, a column of soot, pieces of the barrel
-    /// and sparks flying, and a scorch mark left on the ground.
-    pub fn explosion(&mut self, at: Vec3) {
-        self.spawn_sprite(
-            at,
-            Sprite::new(Look::Flash, (BLAST_RADIUS * 0.9, BLAST_RADIUS * 1.1), 0.12),
-        );
-        for _ in 0..7 {
-            let offset = self.scatter(Vec3::Y * 0.4, 1.0) * self.rng().range(0.2, 0.9);
-            let rng = self.rng();
-            let (lifetime, spin, spin_speed, size) = (
-                rng.range(0.35, 0.6),
-                rng.range(0.0, TAU),
-                rng.range(-2.0, 2.0),
-                rng.range(1.2, 2.0),
-            );
-            self.spawn_sprite(
-                at + offset,
-                Sprite {
-                    velocity: offset * 3.0 + Vec3::Y * 1.5,
-                    drag: 3.0,
-                    spin,
-                    spin_speed,
-                    ..Sprite::new(Look::Fire, (size, size * 1.9), lifetime)
-                },
-            );
-        }
-        for _ in 0..12 {
-            let velocity = self.scatter(Vec3::Y, 0.9) * self.rng().range(1.0, 4.0);
-            let lifetime = self.rng().range(2.2, 4.0);
-            let size = self.rng().range(1.0, 1.8);
-            let spin = self.rng().range(0.0, TAU);
-            self.spawn_sprite(
-                at + velocity * 0.15,
-                Sprite {
-                    velocity,
-                    acceleration: Vec3::Y * 1.2,
-                    drag: 1.2,
-                    spin,
-                    spin_speed: 0.4,
-                    ..Sprite::new(Look::Soot, (size, size * 2.6), lifetime)
-                },
-            );
-        }
-        for _ in 0..14 {
-            let velocity = self.scatter(Vec3::Y * 0.6, 1.0) * self.rng().range(5.0, 14.0);
-            let lifetime = self.rng().range(0.25, 0.6);
-            self.spawn_sprite(
-                at,
-                Sprite {
-                    velocity,
-                    acceleration: Vec3::NEG_Y * GRAVITY,
-                    drag: 0.5,
-                    ..Sprite::new(Look::Spark, (0.12, 0.06), lifetime)
-                },
-            );
-        }
-        for index in 0..10 {
-            let velocity = self.scatter(Vec3::Y * 0.8, 1.0) * self.rng().range(4.0, 11.0);
-            let rng = self.rng();
-            let spin = Vec3::new(
-                rng.range(-12.0, 12.0),
-                rng.range(-12.0, 12.0),
-                rng.range(-12.0, 12.0),
-            );
-            let material = self.assets.debris[usize::from(index % 4 == 0)].clone();
-            self.commands.spawn((
-                Name::new("Debris"),
-                Debris {
-                    velocity,
-                    spin,
-                    age: 0.0,
-                },
-                Mesh3d(self.assets.chunk.clone()),
-                MeshMaterial3d(material),
-                Transform::from_translation(at),
-                DespawnOnExit(AppState::InGame),
-            ));
-        }
-        let yaw = self.rng().range(0.0, TAU);
-        let scorch = self.assets.scorch.clone();
-        let mark = self.decals.decal(
-            &self.arena,
-            scorch,
-            at,
-            BLAST_RADIUS * 0.5,
-            yaw,
-            SCORCH_LIFETIME,
-        );
-        self.commands.spawn(mark);
-    }
-}
-
-/// Shows, makes heard and makes felt the explosions the server tells about.
-fn receive_explosions(
-    mut receivers: Query<&mut MessageReceiver<Explosion>, With<Client>>,
-    camera: Option<Single<&Transform, With<PlayerCamera>>>,
-    player: Query<&Transform, LocalPlayer>,
-    mut shake: ResMut<CameraShake>,
-    mut effects: Effects,
-) {
-    for mut receiver in &mut receivers {
-        for Explosion { position } in receiver.receive() {
-            effects.explosion(position);
-            let listener = camera
-                .as_ref()
-                .map_or(position, |camera| camera.translation);
-            let volume = (1.0 - listener.distance(position) / EXPLOSION_HEARING).max(0.0);
-            if volume > 0.0 {
-                effects.commands.trigger(
-                    PlaySound::new(SoundEffect::Explosion)
-                        .with_volume(volume)
-                        .at(position),
-                );
-            }
-            // Felt by the player, from where it stands.
-            let felt_from = player
-                .single()
-                .map_or(listener, |player| player.translation);
-            let felt = (1.0 - felt_from.distance(position) / SHAKE_DISTANCE).max(0.0);
-            if felt > 0.0 {
-                shake.add(felt);
-                effects.commands.trigger(Rumble::Blast(felt));
-            }
-        }
-    }
 }
 
 /// Puffs of smoke trickle out of the muzzles of guns that just fired.
 fn emit_barrel_smoke(
     time: Res<Time>,
-    mut emitters: Query<(Entity, &mut BarrelSmoke)>,
-    hands: Query<&GlobalTransform>,
+    mut hands: Query<(Entity, &GlobalTransform, &mut BarrelSmoke)>,
     mut effects: Effects,
 ) {
     let dt = time.delta_secs();
-    for (entity, mut smoke) in &mut emitters {
+    for (entity, hand, mut smoke) in &mut hands {
         smoke.left -= dt;
         smoke.until_next -= dt;
-        let Some(hand) = hands.get(smoke.hand).ok().filter(|_| smoke.left > 0.0) else {
-            effects.commands.entity(entity).despawn();
+        if smoke.left <= 0.0 {
+            effects.commands.entity(entity).remove::<BarrelSmoke>();
             continue;
-        };
+        }
         if smoke.until_next > 0.0 {
             continue;
         }
@@ -799,6 +827,26 @@ fn emit_barrel_smoke(
                 ..Sprite::new(Look::GunSmoke, (0.03, 0.12 + 0.22 * strength), lifetime)
             },
         );
+    }
+}
+
+/// Lights of a moment die down.
+fn blink(
+    time: Res<Time>,
+    mut lights: Query<(Entity, &mut Blink, &mut Carries)>,
+    mut commands: Commands,
+) {
+    for (entity, mut blink, mut lamps) in &mut lights {
+        let left = (blink.glare.burns + blink.glare.dies - blink.age) / blink.glare.dies;
+        if left <= 0.0 {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        for lamp in &mut lamps.0 {
+            lamp.brightness = blink.glare.brightness * left.min(1.0).powi(2);
+        }
+        // Seen for a frame at least, however slow.
+        blink.age += time.delta_secs();
     }
 }
 
@@ -845,7 +893,11 @@ fn animate(
         let ground = arena.ground(transform.translation + Vec3::Y * 0.05);
         if transform.translation.y <= ground && piece.velocity.y <= 0.0 {
             transform.translation.y = ground;
-            continue; // Landed: it lies there.
+            if piece.velocity.y > -BOUNCES_FROM {
+                continue; // Landed: it lies there.
+            }
+            piece.velocity *= Vec3::new(0.5, -0.3, 0.5);
+            piece.spin *= 0.6;
         }
         piece.velocity.y -= GRAVITY * dt;
         transform.translation += piece.velocity * dt;

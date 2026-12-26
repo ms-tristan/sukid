@@ -1,8 +1,9 @@
-//! Rain and snow: streaks and flakes falling in a box around the camera, as many as it rains or snows hard. They're light
-//! sources (`Lighting::Fullbright`), faint and see-through, so they glow a little in the dark too.
+//! Rain and snow: streaks and flakes falling in a box around the camera, as many as it rains or snows
+//! hard, and the dust that hangs in the air underground. The lamps light them (`Lighting::Airborne`):
+//! snow is seen falling through the light of a street lamp, and barely in the dark.
 //! Each falls where it is in the world: what leaves the box as the camera moves comes back in on
 //! the other side, so walking through the snow doesn't carry it along.
-//! None falls under a roof: a room, a tunnel or a shelter stays dry, while the snow still shows
+//! No snow nor rain falls under a roof: a room, a tunnel or a shelter stays dry, while the snow still shows
 //! through its windows and doors.
 //!
 //! Each weather is a single mesh whose quads, one per streak or flake, are written again every
@@ -12,6 +13,7 @@
 use super::atmosphere::SkyClock;
 use super::camera::PlayerCamera;
 use super::render::{Lighting, RetroMaterial, RetroWorld};
+use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
@@ -27,30 +29,89 @@ const DROP_SIZE: Vec2 = Vec2::new(0.008, 0.5);
 /// Half the width of the box of rain around the camera, and its height, in meters.
 const BOX: f32 = 12.0;
 const HEIGHT: f32 = 14.0;
-/// How many flakes there are when it snows hardest, how big they are (in meters), and how fast
-/// they fall and sway.
-const FLAKES: usize = 700;
-const FLAKE_SIZE: f32 = 0.06;
-const FLAKE_FALL: Vec3 = Vec3::new(0.5, -2.0, 0.3);
-const SWAY: f32 = 0.5;
+/// How many flakes there are when it snows hardest, how fast the biggest fall (the small ones hang
+/// back), and how strong the gusts that carry them are, compared to the wind.
+const FLAKES: usize = 1600;
+const FLAKE_FALL: Vec3 = Vec3::new(0.8, -1.7, 0.45);
+const GUST: f32 = 0.9;
+/// The dust underground: how many motes, and how they drift.
+const MOTES: usize = 260;
+const MOTE_FALL: Vec3 = Vec3::new(0.05, -0.03, 0.03);
+/// Nothing is drawn this near to the camera, in meters: it would be a blot on the picture.
+const TOO_NEAR: f32 = 0.6;
 /// How fast the rain falls and how much the wind pushes it sideways, in meters per second.
 const FALL: Vec3 = Vec3::new(2.0, -22.0, 0.8);
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(OnEnter(AppState::InGame), spawn_weather);
-    app.add_systems(Update, (fall, drift).run_if(in_state(AppState::InGame)));
+    app.add_systems(
+        Update,
+        (fall, drift::<Snow>, drift::<Dust>).run_if(in_state(AppState::InGame)),
+    );
 }
 
 /// The streaks of rain, where each is in the world.
 #[derive(Component)]
 struct Rain(Vec<Vec3>);
 
-/// The snowflakes: where each is in the world, and where it is in its sway.
+/// What drifts down: where each is in the world, and a random number of its own (its size, its beat).
 #[derive(Component)]
-struct Snow(Vec<(Vec3, f32)>);
+struct Flakes(Vec<(Vec3, f32)>);
+
+/// What the flakes of a kind are like.
+trait Drifting: Component + Default {
+    /// Between these sizes, in meters.
+    const SIZE: (f32, f32);
+    const FALL: Vec3;
+    /// How far each sways, in meters.
+    const SWAY: f32;
+    /// The box around the camera they are kept in: half its width, and its height, in meters.
+    const BOX: (f32, f32);
+    /// How much of it there is, of all its flakes.
+    fn amount(clock: &SkyClock) -> f32;
+    /// Whether it drifts there.
+    fn is_at(arena: &Arena, position: Vec3) -> bool;
+}
+
+#[derive(Component, Default)]
+struct Snow;
+
+impl Drifting for Snow {
+    const SIZE: (f32, f32) = (0.018, 0.055);
+    const FALL: Vec3 = FLAKE_FALL;
+    const SWAY: f32 = 0.35;
+    const BOX: (f32, f32) = (BOX, HEIGHT);
+
+    fn amount(clock: &SkyClock) -> f32 {
+        clock.snow
+    }
+
+    fn is_at(arena: &Arena, position: Vec3) -> bool {
+        arena.is_open_sky(position)
+    }
+}
+
+#[derive(Component, Default)]
+struct Dust;
+
+impl Drifting for Dust {
+    const SIZE: (f32, f32) = (0.008, 0.018);
+    const FALL: Vec3 = MOTE_FALL;
+    const SWAY: f32 = 0.25;
+    const BOX: (f32, f32) = (4.0, 4.0);
+
+    fn amount(_: &SkyClock) -> f32 {
+        1.0
+    }
+
+    fn is_at(arena: &Arena, position: Vec3) -> bool {
+        arena.is_underground(position)
+    }
+}
 
 fn spawn_weather(
     world: Res<RetroWorld>,
+    textures: Res<TextureLibrary>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<RetroMaterial>>,
     mut commands: Commands,
@@ -65,7 +126,7 @@ fn spawn_weather(
         )
     };
     let rain = world
-        .material(Color::srgba(0.72, 0.78, 0.95, 0.3), Lighting::Fullbright)
+        .material(Color::linear_rgba(2.2, 2.4, 2.8, 0.32), Lighting::Airborne)
         .with_alpha_mode(AlphaMode::Blend);
     commands.spawn((
         Name::new("Rain"),
@@ -74,22 +135,26 @@ fn spawn_weather(
         MeshMaterial3d(materials.add(rain)),
         weather_bundle(),
     ));
-    let snow = world
-        .material(Color::srgba(0.95, 0.97, 1.0, 0.85), Lighting::Fullbright)
-        .with_alpha_mode(AlphaMode::Blend);
-    let flakes = (0..FLAKES)
-        .map(|i| {
-            let sway = scatter(i, 8.0).abs() * core::f32::consts::TAU;
-            (scattered(i, 5.0), sway)
-        })
-        .collect();
-    commands.spawn((
-        Name::new("Snow"),
-        Snow(flakes),
-        Mesh3d(meshes.add(quads(FLAKES))),
-        MeshMaterial3d(materials.add(snow)),
-        weather_bundle(),
-    ));
+    let mut drifting = |count: usize, salt: f32, tint: Color| {
+        let material = world
+            .material(tint, Lighting::Airborne)
+            .with_texture(Some(textures.get(Texture::Flake)))
+            .with_alpha_mode(AlphaMode::Blend);
+        (
+            Flakes(
+                (0..count)
+                    .map(|i| (scattered(i, salt), scatter(i, salt + 3.0).abs()))
+                    .collect(),
+            ),
+            Mesh3d(meshes.add(quads(count))),
+            MeshMaterial3d(materials.add(material)),
+            weather_bundle(),
+        )
+    };
+    let snow = drifting(FLAKES, 5.0, Color::linear_rgba(2.4, 2.5, 2.7, 0.95));
+    commands.spawn((Name::new("Snow"), Snow, snow));
+    let dust = drifting(MOTES, 11.0, Color::linear_rgba(1.5, 1.4, 1.2, 0.55));
+    commands.spawn((Name::new("Dust in the air"), Dust, dust));
 }
 
 /// What both weathers' entities have: in the world as their mesh says, always around the camera
@@ -114,6 +179,10 @@ fn quads(count: usize) -> Mesh {
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; count * 4])
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, 1.0, 0.0]; count * 4])
+    .with_inserted_attribute(
+        Mesh::ATTRIBUTE_UV_0,
+        [[0.0f32, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]].repeat(count),
+    )
     .with_inserted_indices(Indices::U32(indices))
 }
 
@@ -170,7 +239,11 @@ fn fall(
     let along = -FALL.normalize() * DROP_SIZE.y / 2.0;
     write_quads(mesh, visibility, &mut meshes, DROPS, falling, |i| {
         let at = &mut rain.0[i];
-        *at = in_the_box(*at + FALL * time.delta_secs(), camera.translation);
+        *at = in_the_box(
+            *at + FALL * time.delta_secs(),
+            camera.translation,
+            (BOX, HEIGHT),
+        );
         let at = *at;
         falls_at(arena.as_deref(), at).then(|| {
             // A streak along its fall, turned about it to face the camera.
@@ -180,30 +253,41 @@ fn fall(
     });
 }
 
-fn drift(
+fn drift<Kind: Drifting>(
     time: Res<Time>,
     clock: Res<SkyClock>,
     camera: Single<&Transform, With<PlayerCamera>>,
     arena: Option<Res<Arena>>,
-    snow: Single<(&mut Snow, &Mesh3d, &mut Visibility)>,
+    flakes: Single<(&mut Flakes, &Mesh3d, &mut Visibility), With<Kind>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    let (mut snow, mesh, visibility) = snow.into_inner();
-    let falling = (FLAKES as f32 * clock.snow).ceil() as usize;
-    let half = FLAKE_SIZE / 2.0;
-    let (right, up) = (camera.right() * half, camera.up() * half);
+    let (mut flakes, mesh, visibility) = flakes.into_inner();
+    let count = flakes.0.len();
+    let falling = (count as f32 * Kind::amount(&clock)).ceil() as usize;
     let now = time.elapsed_secs();
-    write_quads(mesh, visibility, &mut meshes, FLAKES, falling, |i| {
-        let (flake, beat) = &mut snow.0[i];
-        *flake = in_the_box(*flake + FLAKE_FALL * time.delta_secs(), camera.translation);
+    // The wind comes and goes.
+    let gust = 1.0 + GUST * ops::sin(now * 0.37) * ops::sin(now * 0.83 + 1.0);
+    let step = Kind::FALL * Vec3::new(gust, 1.0, gust) * time.delta_secs();
+    write_quads(mesh, visibility, &mut meshes, count, falling, |i| {
+        let (flake, luck) = &mut flakes.0[i];
+        let (luck, beat) = (*luck, *luck * core::f32::consts::TAU * 7.0);
+        // The bigger, the rarer, and the faster it falls.
+        let big = luck * luck;
+        *flake = in_the_box(
+            *flake + step * (0.55 + 0.45 * big),
+            camera.translation,
+            Kind::BOX,
+        );
         // They sway, each on its own beat, instead of falling in straight lines.
-        let sway = Vec3::new(
-            ops::sin(now * 1.3 + *beat),
-            0.0,
-            ops::cos(now * 1.1 + *beat),
-        ) * SWAY;
-        let at = *flake + sway;
-        falls_at(arena.as_deref(), at).then(|| corners(at, right, up))
+        let sway = Vec3::new(ops::sin(now * 1.3 + beat), 0.0, ops::cos(now * 1.1 + beat));
+        let at = *flake + sway * Kind::SWAY;
+        let near = at.distance_squared(camera.translation) < TOO_NEAR * TOO_NEAR;
+        if near || !arena.as_deref().is_none_or(|arena| Kind::is_at(arena, at)) {
+            return None;
+        }
+        let half = (Kind::SIZE.0 + (Kind::SIZE.1 - Kind::SIZE.0) * big) / 2.0;
+        let turn = camera.rotation * Quat::from_rotation_z(beat + now * (luck - 0.5) * 3.0);
+        Some(corners(at, turn * Vec3::X * half, turn * Vec3::Y * half))
     });
 }
 
@@ -211,14 +295,14 @@ fn drift(
 /// left where it is inside the box; what falls out of the bottom comes in from the top, and what
 /// the wind or the camera's moves take out of a side comes in from the other. The box's bottom is
 /// under the ground.
-fn in_the_box(position: Vec3, camera: Vec3) -> Vec3 {
-    let corner = camera - Vec3::new(BOX, 3.0, BOX);
+fn in_the_box(position: Vec3, camera: Vec3, (half, height): (f32, f32)) -> Vec3 {
+    let corner = camera - Vec3::new(half, height * 0.22, half);
     let offset = position - corner;
     corner
         + Vec3::new(
-            offset.x.rem_euclid(2.0 * BOX),
-            offset.y.rem_euclid(HEIGHT),
-            offset.z.rem_euclid(2.0 * BOX),
+            offset.x.rem_euclid(2.0 * half),
+            offset.y.rem_euclid(height),
+            offset.z.rem_euclid(2.0 * half),
         )
 }
 
@@ -237,10 +321,10 @@ mod tests {
         let flake = camera + Vec3::new(3.0, 2.0, -4.0);
         // A step aside: the flake doesn't follow.
         let moved = camera + Vec3::X * 0.5;
-        assert!(in_the_box(flake, moved).distance(flake) < 1e-4);
+        assert!(in_the_box(flake, moved, (BOX, HEIGHT)).distance(flake) < 1e-4);
         // Far out of a side, and under the bottom: back in from the other side, and the top.
         let out = camera + Vec3::new(BOX + 1.0, -4.0, -BOX - 2.0);
-        let back = in_the_box(out, camera) - camera;
+        let back = in_the_box(out, camera, (BOX, HEIGHT)) - camera;
         assert!((back.x - (-BOX + 1.0)).abs() < 1e-3, "{back}");
         assert!((back.y - (HEIGHT - 4.0)).abs() < 1e-3, "{back}");
         assert!((back.z - (BOX - 2.0)).abs() < 1e-3, "{back}");

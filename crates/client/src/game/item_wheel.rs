@@ -203,14 +203,12 @@ fn spawn(icons: &ItemIcons, commands: &mut Commands) {
                 top: px(-at.y - SIZE / 2.0),
                 width: px(SIZE),
                 height: px(SIZE),
-                border: px(2).all(),
+                border: px(2).bottom(),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 ..default()
             },
-            ui::raised(palette::SECONDARY),
-            Outline::new(px(1), px(0), Color::BLACK),
-            ui::hard_shadow(2.0),
+            ui::flat(palette::PLATE, Color::NONE),
             children![(
                 WheelItem(slot),
                 ImageNode::new(icons.image()),
@@ -241,7 +239,7 @@ fn spawn(icons: &ItemIcons, commands: &mut Commands) {
                 font_size: FontSize::Px(20.0),
                 ..default()
             },
-            TextColor(palette::TITLE),
+            TextColor(palette::TEXT),
             ui::text_shadow(2.0),
         )],
     ));
@@ -253,12 +251,7 @@ fn show(
     icons: Res<ItemIcons>,
     player: Query<&Inventory, LocalPlayer>,
     views: Query<Entity, With<WheelView>>,
-    mut slots: Query<(
-        &WheelSlot,
-        &mut BorderColor,
-        &mut BackgroundGradient,
-        &mut Outline,
-    )>,
+    mut slots: Query<(&WheelSlot, &mut BorderColor, &mut BackgroundColor)>,
     mut items: Query<(&WheelItem, &mut ImageNode, &mut Visibility)>,
     mut label: Query<&mut Text, With<WheelLabel>>,
     mut commands: Commands,
@@ -277,8 +270,8 @@ fn show(
     let inventory = player.single().ok();
     let item = |slot| inventory.and_then(|inventory| inventory.get(slot));
     let chosen = wheel.pointed.unwrap_or(wanted.0);
-    for (view, mut border, mut background, mut outline) in &mut slots {
-        highlight_slot(view.0 == chosen, &mut border, &mut background, &mut outline);
+    for (view, mut border, mut background) in &mut slots {
+        highlight_slot(view.0 == chosen, &mut border, &mut background);
     }
     for (slot, mut image, mut visibility) in &mut items {
         show_item(item(slot.0), &mut image, &mut visibility);

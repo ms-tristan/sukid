@@ -13,7 +13,7 @@ pub(super) const THICKNESS: f32 = 0.15;
 /// A spray landing: through `center` along `direction` (a unit vector), painting a square `size`
 /// meters wide across it, turned by its own `across` axes.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Spray {
+pub(in crate::game) struct Spray {
     pub center: Vec3,
     pub direction: Vec3,
     pub across: (Vec3, Vec3),

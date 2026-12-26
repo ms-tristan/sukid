@@ -11,6 +11,7 @@
 
 use super::atmosphere::{Atmosphere, Depth, lamp_color};
 use super::camera::Viewer;
+use super::item_icons::STUDIO;
 use super::lamp_shadows;
 use super::print::Zone;
 use super::textures::Texture;
@@ -97,6 +98,8 @@ pub(super) enum Lighting {
     Fullbright = 2,
     /// A glow (corona): at full brightness, and out of the haze.
     Glow = 3,
+    /// What floats: smoke, snow, dust. Lit by all that is around it, whatever way it faces.
+    Airborne = 4,
 }
 
 /// The material of everything in the world: a texture times a tint times the light (see the
@@ -376,6 +379,9 @@ impl Default for LampPower {
 /// mouth light it from nearly two.
 const GLOW_REACH: f32 = 2.0;
 
+/// How far from the middle of its bulb a lamp's light comes from, in meters: just out of it.
+const OUT_OF_THE_BULB: f32 = 0.08;
+
 /// The lamps of the city of `map` (where they are depends on nothing else).
 pub(super) fn city_lamps(map: &Map) -> Vec<Lamp> {
     let mut canvas = LampCanvas::default();
@@ -390,6 +396,10 @@ pub(super) fn city_lamps(map: &Map) -> Vec<Lamp> {
         lamp.aim = forward
             .and_then(|way| way.try_normalize())
             .unwrap_or(Vec3::NEG_Y);
+        // What the fixture gives only says which way it shines: the light comes from the bulb.
+        if let Some(glow) = lamp.glow {
+            lamp.position = glow + lamp.aim * glow.distance(lamp.position).min(OUT_OF_THE_BULB);
+        }
     }
     canvas.lamps
 }
@@ -397,6 +407,8 @@ pub(super) fn city_lamps(map: &Map) -> Vec<Lamp> {
 /// How many of each the shader has room for (see retro.wesl): the bodies standing in the light, the
 /// lamps something carries, the lamps whose glow is seen in the air, and those lighting a cell.
 const BODIES: usize = 16;
+/// How many of them the shader rules out at once.
+const GROUP: usize = 4;
 const MOVING: usize = 24;
 const GLOWING: usize = 16;
 const LAMPS_PER_CELL: usize = 12;
@@ -544,10 +556,15 @@ fn light_the_moment(
         })
         .collect();
     bodies.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-    let bodies: Vec<[Vec4; 2]> = bodies.into_iter().map(|(_, b)| b).take(BODIES).collect();
+    let mut bodies: Vec<[Vec4; 2]> = bodies.into_iter().map(|(_, b)| b).take(BODIES).collect();
+    gather(&mut bodies);
     // The carried ones, the brightest nearest to the camera first.
     let mut moving: Vec<&Lamp> = carried.0.iter().filter(|l| l.brightness > 0.0).collect();
-    let far = |lamp: &Lamp| lamp.position.distance(eye);
+    // The icons' studio is as far as can be, and only lit until they are drawn: first.
+    let far = |lamp: &Lamp| match lamp.position.y < STUDIO.y / 2.0 {
+        true => 0.0,
+        false => lamp.position.distance(eye),
+    };
     moving.sort_by(|a, b| far(a).total_cmp(&far(b)));
     moving.truncate(MOVING);
     let moving: Vec<[Vec4; LAMP]> = moving.into_iter().map(|l| l.data(None)).collect();
@@ -634,9 +651,31 @@ fn world_data(
         data.resize(full, Vec4::ZERO);
     };
     list(bodies.concat(), BODIES * 2);
+    list(bodies.chunks(GROUP).map(around).collect(), BODIES / GROUP);
     list(moving.concat(), MOVING * LAMP);
     list(glowing.concat(), GLOWING * LAMP);
     data.into_iter().map(|v| v.to_array()).collect()
+}
+
+/// Puts bodies near one another in the same group.
+fn gather(bodies: &mut [[Vec4; 2]]) {
+    bodies.sort_unstable_by(|[a, _], [b, _]| a.x.total_cmp(&b.x));
+    for half in bodies.chunks_mut(BODIES / 2) {
+        half.sort_unstable_by(|[a, _], [b, _]| a.z.total_cmp(&b.z));
+    }
+}
+
+/// What stands around a group of bodies, their shadows' soft edges included (see retro.wesl's `groups`).
+fn around(bodies: &[[Vec4; 2]]) -> Vec4 {
+    let middle = bodies.iter().map(|[foot, _]| foot.xz()).sum::<Vec2>() / bodies.len() as f32;
+    bodies.iter().fold(
+        middle.extend(0.0).extend(f32::MIN),
+        |group, [foot, tall]| {
+            let radius = foot.xz().distance(middle) + foot.w * 1.35;
+            let top = foot.y + tall.x.max(2.0 * foot.w) - foot.w;
+            middle.extend(group.z.max(radius)).extend(group.w.max(top))
+        },
+    )
 }
 
 /// The data of retro.wesl's `Lamps`: the lamps of the map, and for each cell of the ground those
@@ -777,7 +816,28 @@ mod tests {
         assert_eq!(below[1][..3], [0.0; 3], "no sun");
         assert_eq!(below[2], open[4], "the sky underground is the zone's");
         assert_eq!(open[6][3], 1.0, "the snow is told");
-        assert_eq!(open.len(), 9 + BODIES * 2 + (MOVING + GLOWING) * LAMP);
+        assert_eq!(
+            open.len(),
+            9 + BODIES * 2 + BODIES / GROUP + (MOVING + GLOWING) * LAMP
+        );
+    }
+
+    #[test]
+    fn a_group_holds_the_bodies_near_one_another() {
+        let body = |x: f32, z: f32| [Vec4::new(x, 1.0, z, 0.3), Vec4::new(1.8, 0.0, 0.0, 0.0)];
+        // Two crowds, listed in turn.
+        let mut bodies: Vec<_> = (0..8)
+            .map(|i| body((i % 2) as f32 * 20.0 + i as f32 * 0.1, 0.0))
+            .collect();
+        gather(&mut bodies);
+        for group in bodies.chunks(GROUP) {
+            let bounds = around(group);
+            assert!(bounds.z < 1.0, "{bounds}");
+            for [foot, _] in group {
+                assert!(foot.xz().distance(bounds.xy()) + foot.w < bounds.z);
+                assert!((bounds.w - 2.5).abs() < 1e-5, "its axis's top: {bounds}");
+            }
+        }
     }
 
     #[test]
@@ -807,6 +867,15 @@ mod tests {
         let lamps = city_lamps(&Map::town_square());
         assert!(!lamps.is_empty() && lamps.len() < lamp_shadows::MOST);
         assert!(lamps.iter().all(|lamp| lamp.aim.is_normalized()));
+        for (name, map) in everything_with_lamps() {
+            for lamp in city_lamps(&map) {
+                let away = lamp.glow.map_or(0.0, |bulb| bulb.distance(lamp.position));
+                assert!(
+                    away < OUT_OF_THE_BULB + 1e-3,
+                    "{name}: {away} m from its bulb"
+                );
+            }
+        }
     }
 
     #[test]

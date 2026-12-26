@@ -3,7 +3,7 @@
 //! animation (see [`super::motion`]); its body, once dead, has the same parts, each following its
 //! prop.
 //!
-//! Zombies are the players' character, dressed otherwise (see [`super::super::players::Outfit`]).
+//! Zombies and the Listener are bodies on the players' skeleton (see [`super::super::outfits`]).
 
 use super::super::models::{self, Finish, Look, ModelStyle, Part, PartAssets, PartShape};
 use super::super::textures::Texture;

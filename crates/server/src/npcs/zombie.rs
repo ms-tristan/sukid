@@ -1,10 +1,11 @@
 //! Zombies: they wander until they notice a player, then shamble towards the closest one (down to a
-//! station and back up), and hit it once they reach it. They go and see what makes a noise. A
-//! pack's know where the players are, however far.
+//! station and back up), and hit it once they reach it, or beat on the windows of the train it is shut
+//! in. They go and see what makes a noise. A pack's know where the players are, however far.
 
 use super::hunting::{Assault, Detour, Style};
 use super::locomotion::{Locomotion, ground_near};
 use super::senses::{Creature, Crowd, What};
+use super::siege::Siege;
 use super::{Behavior, Goal, Intent, Me};
 use bevy::math::ops;
 use bevy::prelude::*;
@@ -61,6 +62,7 @@ pub(crate) struct Zombie {
     trail: Vec<Vec3>,
     assault: Assault,
     detour: Detour,
+    siege: Siege,
     /// Where it heard something, and for how long it still goes there, in seconds.
     heard: Option<(Vec3, f32)>,
     /// What it flees, and for how long still, in seconds.
@@ -108,6 +110,10 @@ impl Behavior for Zombie {
         self.follow_trail(me.feet, prey);
         if reaches(me.feet, prey) {
             return self.assault.strike(prey);
+        }
+        let gait = (SPEED, STRIKE_RANGE);
+        if let Some(siege) = self.siege.go_on(me, crowd, prey.feet, gait, rng) {
+            return siege;
         }
         // Down a station's stairs, or up them, if the prey is underground and it isn't.
         let way = (self.trail.last().copied()).unwrap_or_else(|| me.arena.way(me.feet, prey.feet));

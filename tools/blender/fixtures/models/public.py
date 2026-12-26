@@ -5,7 +5,7 @@ telephone, the war memorial, the substation. Each faces +z (its front), its orig
 import math
 import random
 
-from arch import Opening, doorway, hang, railing, slab, stairs, wall, window
+from arch import Opening, doorway, hang, slab, steel_stairs, wall, window
 from kit import Fixture
 from models import furniture as fur
 
@@ -142,12 +142,13 @@ def militia_post():
     doorway(f, (g1 - t / 2, g1 - t), (g1 - t / 2, g0 + t), Opening(0.57, 1.58, 0.15, 2.3), t, "Entrance",
             casing=None)
     slab(f, g0 + t, g1 - t, g0 + t, g1 - t, 0.15, 0.3, top="linoleum")
-    stairs(f, (-1.2, 0.15, 1.5), math.pi / 2, 0.85, 16, mat="metal_dark", rise=0.18, run=0.17, soffit=None)
+    # Up to the very edge of its hole; what one holds is along the wall, for the lookout to stay open.
+    steel_stairs(f, (-1.35, 0.15, 1.32), math.pi / 2, 1.16, 16, rise=0.18, run=0.17, wall_rail=-0.52, top=2.9)
     # The lookout: wider, glass all round, its floor over the ground floor but for the stair.
     l0, l1 = -2.7, 2.7
     floor, top = 3.03, 5.6
     slab(f, l0, l1, l0, l1, floor, 0.25, top="linoleum", bottom="concrete", sides="concrete",
-         holes=[(-1.65, -0.75, -1.4, 1.75)])
+         holes=[(-1.93, -0.75, -1.4, 1.75)])
     for a, b in (((l0, l1 - 0.1), (l1, l1 - 0.1)), ((l1 - 0.1, l1 - 0.2), (l1 - 0.1, l0 + 0.2)),
                  ((l1, l0 + 0.1), (l0, l0 + 0.1)), ((l0 + 0.1, l0 + 0.2), (l0 + 0.1, l1 - 0.2))):
         length = math.hypot(b[0] - a[0], b[1] - a[1])
@@ -158,7 +159,10 @@ def militia_post():
     slab(f, l0 - 0.2, l1 + 0.2, l0 - 0.2, l1 + 0.2, top + 0.25, 0.25, top="soot", bottom="whitewash",
          sides="metal_blue")
     f.box("snow", (0, top + 0.3, 0), (l1 - l0 + 0.3, 0.08, l1 - l0 + 0.3), hide=("bottom",))
-    railing(f, (-0.7, -1.4), (-0.7, 1.75), floor, height=0.95, solid=True)
+    # The hole's edge, in worn steel, and no barrier: this is a room.
+    for x in (-1.95, -0.73):
+        f.box("metal_yellow", (x, floor + 0.005, 0.175), (0.05, 0.01, 3.19), hide=("bottom",))
+    f.box("metal_yellow", (-1.34, floor + 0.005, 1.77), (1.27, 0.01, 0.05), hide=("bottom",))
     # On the roof: the letters, a loudspeaker, the aerial, the blue light.
     with f.at(0, top + 0.3, l1 + 0.2):
         f.box("metal_dark", (0, 0.45, -0.1), (2.2, 0.7, 0.06))
@@ -172,7 +176,8 @@ def militia_post():
         fur.table(f, 0.7, 2.0, math.pi, w=2.0, d=0.7, top="paint_brown")
         fur.chair(f, 0.7, 1.3, 0.0)
         fur.wardrobe(f, 1.9, -1.9, 0.0, w=1.0, d=0.5, mat="metal_grey")
-        fur.bed(f, -1.95, -1.4, math.pi / 2, w=0.7, length=1.7, blanket="fabric_green")
+        # Along the north wall, clear of the stairs.
+        fur.bed(f, 0.5, -2.1, -math.pi / 2, w=0.7, length=1.7, blanket="fabric_green")
     f.box("metal_dark", (1.2, floor + 0.9, 2.15), (0.55, 0.3, 0.35))
     f.box("red_light", (1.0, floor + 0.95, 1.97), (0.04, 0.04, 0.01))
     f.box("paint_cream", (0.1, floor + 0.82, 2.1), (0.22, 0.12, 0.2))
