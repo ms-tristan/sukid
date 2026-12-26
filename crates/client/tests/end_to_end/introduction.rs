@@ -11,7 +11,7 @@ use sukid_server::Population;
 use sukid_shared::city::tunnel::ModuleKind;
 use sukid_shared::city::{Element, Module};
 use sukid_shared::doors::{Door, DoorSwing};
-use sukid_shared::introduction::{CAMPS, CAR, CRADLES, ENGINE, HUNG, LEVERS, Levers, MARKS, Site};
+use sukid_shared::introduction::{CAMPS, CAR, CRADLES, CROSS, ENGINE, HUNG, LEVERS, Levers, Site};
 use sukid_shared::life::{Death, DeathCause, Life, RESPAWN_DELAY};
 use sukid_shared::map::Map;
 use sukid_shared::npc::NpcKind;
@@ -120,15 +120,15 @@ fn players_wake_in_the_introduction_come_back_at_its_camps_and_set_its_car_down(
     let site = site(&harness);
     let (a, ada) = harness.join_as("Ada");
 
-    // On its cradle, without a train; the car hangs, and the first robot's marks are there.
+    // On its cradle, without a train; the car hangs, and the first robot's cross is there.
     let woke = feet(&mut harness, Some(a), ada);
     assert_eq!(woke.car, None);
     let cradle = site.at(CRADLES[0]);
     assert!(woke.feet.distance(cradle) < 0.1, "{woke:?}, not {cradle}");
-    harness.run_until("A to see the car hang and the marks", |h| {
+    harness.run_until("A to see the car hang and the cross", |h| {
         let world = h.world_mut(Some(a));
         let marks = world.query::<&Splat>().iter(world).count();
-        marks > MARKS.len() && cars(h, Some(a)).len() == 1
+        marks == CROSS.len() && cars(h, Some(a)).len() == 1
     });
     assert!((height(&mut harness, Some(a)) - HUNG).abs() < 0.01);
 

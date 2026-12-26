@@ -311,12 +311,12 @@ impl Kit {
         );
     }
 
-    /// A yellow conduit through `points`: it leads from a lever to what it moves.
+    /// A steel conduit through `points`: it leads from a lever to what it moves.
     fn conduit(&mut self, points: &[Vec3]) {
         for leg in points.windows(2) {
             let (min, max) = (leg[0].min(leg[1]), leg[0].max(leg[1]));
             let half = Vec3::splat(0.045);
-            self.shown(min - half, max + half, Material::MetalYellow);
+            self.shown(min - half, max + half, Material::MetalGrey);
         }
     }
 
@@ -800,7 +800,7 @@ fn gallery(kit: &mut Kit) {
     kit.shown(
         min - Vec3::Z * 0.02,
         Vec3::new(max.x, G + 0.01, min.z + 0.12),
-        Material::MetalYellow,
+        Material::MetalGrey,
     );
     for x in [80.2, 86.0, 92.0, 97.2] {
         kit.mass(
@@ -1022,7 +1022,7 @@ fn machines(kit: &mut Kit) {
         kit.shown(
             Vec3::new(a.0, M, a.1),
             Vec3::new(b.0, M + 0.012, b.1),
-            Material::MetalYellow,
+            Material::MetalDark,
         );
     }
     // The cell, deeper than an arm is long.
@@ -1068,7 +1068,7 @@ fn machines(kit: &mut Kit) {
         junction,
         0.0,
         Vec3::new(0.3, 0.42, 0.2),
-        Material::MetalYellow,
+        Material::MetalGrey,
         false,
     );
     kit.block(

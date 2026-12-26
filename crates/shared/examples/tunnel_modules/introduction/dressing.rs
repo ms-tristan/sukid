@@ -976,7 +976,7 @@ pub(super) fn depot(kit: &mut Kit) {
     }
 }
 
-/// The tunnel: a lamp over each of the robot's marks, and one failing over what bars the line.
+/// The tunnel: a lamp now and then, and one failing over what bars the line.
 pub(super) fn tunnel(kit: &mut Kit) {
     for (x, failing) in [(60.4, false), (50.4, false), (12.6, true)] {
         kit.tube_light(Vec3::new(x, HEIGHT, -0.8), false, 8.0, failing);

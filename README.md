@@ -419,8 +419,8 @@ On a server without zombies (`--npcs zombie=0`), there are neither alarms, nor r
 
 A network grown from a seed (`--seed`) begins with a level of its own, the only linear one
 (`crates/shared/tunnels/introduction.ron`), at the end of its first station's line. New players wake there;
-who has a saved train wakes in it, as before. **It never explains anything in words**: yellow paint, light and what
-lies around show the way, a red cross where not to go.
+who has a saved train wakes in it, as before. **It never explains anything in words**, nor paints the way:
+light and what lies around show it, a red cross where not to go.
 
 - **Up.** Players climb out of a shelter, through a window to break, under a fallen pipe, up a well from ledge to ledge.
   A lever behind bars opens the stairs to the depot.
@@ -431,7 +431,7 @@ lies around show the way, a red cross where not to go.
   mount, and drive out through a barricade. Off the platform, it comes back up by the ramp at its end: one
   player can haul an engine up a gentle ramp, not up steps.
 - **Its story** is in what is left there: a drawing, tallies, a grave, four cradles.
-- **Its light** says where to go: each lamp has its reason and its pool, over a ledge, a mark of paint, the picture on
+- **Its light** says where to go: each lamp has its reason and its pool, over a ledge, a lever, the picture on
   the depot's wall, with the dark in between, and red over the one door to leave shut. A stopped fan, lit from its
   duct, throws its blades across the machine room.
 

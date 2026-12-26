@@ -11,7 +11,7 @@ use lightyear::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::doors::Door;
 use sukid_shared::introduction::{
-    CAMP, CAMPS, CAR, CRADLES, FIRST_ROBOT, LAIR, Levers, MARKS, MOUNT_MARKS, Site,
+    CAMP, CAMPS, CAR, CRADLES, CROSS, FIRST_ROBOT, LAIR, Levers, Site,
 };
 use sukid_shared::life::Life;
 use sukid_shared::npc::{Npc, NpcKind};
@@ -19,7 +19,6 @@ use sukid_shared::paint::{Canvas, Paint, Splat};
 use sukid_shared::player::PlayerMovementSystems;
 use sukid_shared::protocol::{Heading, PlayerId, Position};
 use sukid_shared::ragdoll::{Corpse, Remains};
-use sukid_shared::train::{Car, CarPlace};
 
 use crate::doors::Opening;
 use crate::npcs::{Brains, Noise, NpcSpawn, Placed};
@@ -109,36 +108,20 @@ fn set_up(
     .spawn(&mut commands);
 }
 
-/// What the first robot smeared, on the walls and on the car.
-fn smear(
-    arena: Res<Arena>,
-    canvas: Query<Entity, Added<Canvas>>,
-    cars: Query<(Entity, &CarPlace), Added<Car>>,
-    introduction: Res<Introduction>,
-    mut commands: Commands,
-) {
+/// The first robot's cross, on the lair's wall.
+fn smear(arena: Res<Arena>, canvas: Query<Entity, Added<Canvas>>, mut commands: Commands) {
     let Some(site) = arena.introduction() else {
         return;
     };
-    let mut splat = |on, at, direction, paint| {
-        let splat = Splat {
-            on,
-            at,
-            direction,
-            paint,
-        };
-        commands.spawn((splat, Replicate::to_clients(NetworkTarget::All)));
-    };
-    for canvas in &canvas {
-        for (at, direction, paint) in MARKS {
-            splat(canvas, site.at(at), site.along(direction), paint);
-        }
-    }
-    for (car, place) in &cars {
-        if !introduction.left && site.contains(place.position) {
-            for (at, direction) in MOUNT_MARKS {
-                splat(car, at, direction, Paint::Yellow);
-            }
+    for on in &canvas {
+        for (at, direction) in CROSS {
+            let splat = Splat {
+                on,
+                at: site.at(at),
+                direction: site.along(direction),
+                paint: Paint::Red,
+            };
+            commands.spawn((splat, Replicate::to_clients(NetworkTarget::All)));
         }
     }
 }
