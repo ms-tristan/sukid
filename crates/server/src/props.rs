@@ -257,7 +257,7 @@ mod tests {
         let arena = crate::town_square();
         let mut app = simulation();
         // Side by side, each as wide as it is, on an avenue with room to roll along it.
-        let mut x = -8.0;
+        let mut x = -9.0;
         let props: Vec<_> = PropKind::all()
             .map(|kind| {
                 let radius = kind.definition().shape.bounding_radius();

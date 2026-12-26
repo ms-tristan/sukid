@@ -94,9 +94,9 @@ pub const CROSS: [(Vec3, Vec3); 5] = {
 };
 
 /// What lies there when the server starts: a kind, where its middle is, its yaw.
-const PROPS: [(PropKind, Vec3, f32); 47] = {
+const PROPS: [(PropKind, Vec3, f32); 48] = {
     use PropKind::{
-        Barrel, Crate, Decoration, Engine, HeavyCrate, Item, Pickup, Plank, SteelBlock,
+        Barrel, Crate, Decoration, Engine, HeavyCrate, Horn, Item, Pickup, Plank, SteelBlock,
     };
     const fn at(x: f32, y: f32, z: f32) -> Vec3 {
         Vec3::new(x, y, z)
@@ -150,6 +150,7 @@ const PROPS: [(PropKind, Vec3, f32); 47] = {
         (Decoration(Decor::Radio), at(92.0, GALLERY + 1.05, 7.2), PI),
         // What the first robot carried to the platform, for the car.
         (Engine, ENGINE, 0.25),
+        (Horn, at(34.3, P + 0.17, -2.6), 0.5),
         (Item(ItemKind::Pistol), at(38.6, P + 0.05, -4.4), 0.8),
         (Pickup(PickupKind::Ammo), at(39.2, P + 0.12, -5.2), 0.2),
         (Pickup(PickupKind::FirstAid), at(34.0, P + 0.1, -6.6), 0.0),

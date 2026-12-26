@@ -409,7 +409,7 @@ impl Dressing {
         }
     }
 
-    /// What keeps the station running: humming cabinets, pipes, spares, and an engine.
+    /// What keeps the station running: humming cabinets, pipes, spares, an engine and a horn.
     fn technical(&mut self, x: f32) {
         let side = self.side();
         let door = DoorStyle::Garage;
@@ -428,6 +428,8 @@ impl Dressing {
         // Before the door, for it to come out straight.
         let engine = floor + Vec3::new(side * 1.9, 0.0, BACK - 1.1);
         self.find(PropKind::Engine, engine, FRAC_PI_2);
+        let horn = floor + Vec3::new(side * 2.74, 0.0, BACK - 1.0);
+        self.find(PropKind::Horn, horn, FRAC_PI_2);
         // Cabinets along the back wall, their lights on.
         let cabinets = 2 + self.rng.pick(2);
         for i in 0..cabinets {

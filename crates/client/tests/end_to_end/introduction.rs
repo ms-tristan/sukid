@@ -198,7 +198,7 @@ fn a_player_leaves_the_introduction_in_its_train_and_another_gets_its_own() {
     };
     let (engine, _) = engine(&mut harness).expect("an engine");
     let out = (place.rotation() * Vec3::X).dot(site.along(Vec3::NEG_X));
-    let seat = place.to_world(train::engine_seat().unwrap());
+    let seat = place.to_world(train::seat(PropKind::Engine).unwrap());
     let (entity, _) = harness.server_player(ada).unwrap();
     let floor = Vec3::new(2.0, train::layout().floor(), 0.0);
     let world = harness.server.world_mut();
@@ -259,7 +259,7 @@ fn a_player_leaves_the_introduction_in_its_train_and_another_gets_its_own() {
         let place = cars(h, Some(a)).into_iter().find(|(car, _)| *car == own);
         let engines = h.props(Some(a), PropKind::Engine);
         place.is_some_and(|(_, place)| {
-            (engines.iter()).any(|(_, at)| train::on_engine_mount(&place, *at))
+            (engines.iter()).any(|(_, at)| train::is_seated(PropKind::Engine, place.to_local(*at)))
         })
     });
     // A newcomer has it all to do.

@@ -92,10 +92,12 @@ pub enum MountKind {
     Battery,
     /// Where a crew leaves what it brings back.
     Cargo,
+    /// What warns who is on the track: on a bracket outside, on the car's front end.
+    Horn,
 }
 
-/// A place in the car where a part is mounted: the room it gives, standing on the floor at
-/// `center`.
+/// A place on the car where a part is mounted: the room it gives, standing on the floor (or its bracket)
+/// at `center`.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 pub struct Mount {
     pub kind: MountKind,
@@ -125,6 +127,10 @@ pub struct CarLayout {
     /// Where its couplers' faces are, the rear one first: another car's meets them there.
     pub couplers: Vec<Vec3>,
     pub mounts: Vec<Mount>,
+    /// Where a driver works it at each of its ends, the rear one first: the pivots of its brake's levers,
+    /// and the buttons of its horn.
+    pub brakes: Vec<Vec3>,
+    pub buttons: Vec<Vec3>,
 }
 
 impl CarLayout {

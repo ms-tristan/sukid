@@ -15,6 +15,7 @@ mod death;
 mod decals;
 mod doors;
 mod draw_distance;
+mod driving;
 mod effects;
 mod emotes;
 mod first_person;
@@ -22,6 +23,7 @@ mod flames;
 mod gestures;
 mod glass;
 mod grips;
+mod handles;
 mod held_items;
 mod hitmarker;
 mod horde;
@@ -165,6 +167,7 @@ pub(crate) fn plugin(app: &mut App) {
         swings::plugin,
         vehicles::plugin,
         trains::plugin,
+        driving::plugin,
         switches::plugin,
         surprises::plugin,
         introduction::plugin,

@@ -143,6 +143,7 @@
         (kind: HeavyCrate, position: (0.0, 0.70000005, 10.0), yaw: 0.0),
         (kind: SteelBlock, position: (4.0, 0.6, 10.0), yaw: 0.2),
         (kind: Engine, position: (7.0, 0.6, 10.0), yaw: 0.0),
+        (kind: Horn, position: (7.0, 0.35, 12.0), yaw: 0.0),
         (kind: Decoration(Armchair), position: (9.0, 0.6, 10.0), yaw: 3.1415927),
         (kind: Decoration(StandingLamp), position: (10.5, 0.9, 10.0), yaw: 0.0),
         (kind: Decoration(PottedPlant), position: (11.5, 0.6, 10.0), yaw: 0.0),

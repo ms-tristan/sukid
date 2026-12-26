@@ -23,7 +23,8 @@ use super::render::{self, Stands};
 use super::textures;
 use super::world;
 use super::{
-    carried_lamps, coronas, decals, effects, flames, spray, swings, switches, trains, vehicles,
+    carried_lamps, coronas, decals, driving, effects, flames, spray, swings, switches, trains,
+    vehicles,
 };
 use crate::AppState;
 use bevy::camera::visibility::RenderLayers;
@@ -70,7 +71,7 @@ impl Plugin for ScenePlugin {
             spray::plugin,
             (swings::plugin, mirrors::plugin),
             vehicles::plugin,
-            trains::plugin,
+            (trains::plugin, driving::plugin),
             switches::plugin,
         ));
         // What the game hides, an editor shows.

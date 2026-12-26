@@ -7,7 +7,8 @@
 //! swing ([`Doorway::leaf`]), which both sides compute alike.
 //!
 //! Players open a door by picking it up, as they would an item: the server finds the door aimed
-//! at, and swings it away from them. A locked door doesn't move: it rattles ([`DoorKnocks`]).
+//! at, and swings it away from them. Its handle turns first
+//! ([`DoorTries`], [`DoorStyle::latch`]). A locked door doesn't move: it rattles.
 
 use std::sync::LazyLock;
 
@@ -47,11 +48,12 @@ impl Ease for DoorSwing {
     }
 }
 
-/// How many times players tried a locked door: every client rattles it once per try.
+/// How many times players turned the handle of the door while it was shut, wrapping round: every client
+/// turns it once per try. A locked door only rattles.
 #[derive(
     Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect,
 )]
-pub struct DoorKnocks(pub u8);
+pub struct DoorTries(pub u8);
 
 /// What a door is made of: its size, how far and how fast it swings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -116,6 +118,17 @@ impl DoorStyle {
             Self::Entrance | Self::Hatch => 2.4,
             Self::Garage => 1.6,
             Self::Blast => 0.75,
+        }
+    }
+
+    /// How long its handle takes to let it go, in seconds: then it swings.
+    pub const fn latch(self) -> f32 {
+        match self {
+            Self::Flat | Self::Plank | Self::Glazed => 0.12,
+            Self::Entrance => 0.16,
+            Self::Garage | Self::Hatch => 0.28,
+            // A wheel, which draws its bolts.
+            Self::Blast => 0.7,
         }
     }
 

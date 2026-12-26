@@ -9,7 +9,8 @@
 //! platform, and stops there.
 //!
 //! An engine set on a car's mount drives its train by itself, as fast as its lever says (see
-//! [`driven`]): faster than any hand, so it never eases onto a platform; its driver stops it there.
+//! [`driven`]): faster than any hand, so it never eases onto a platform; its driver stops it there, with its
+//! lever, or shorter with the brakes (see [`braked`]).
 //!
 //! A newcomer's train arrives by itself, through the tunnels, to couple to the trains of the
 //! players it joins: fast, then braking to meet them gently (see [`arriving`]).
@@ -44,6 +45,9 @@ pub const FULL_SPEED: f32 = 8.0;
 /// ...and how hard it pulls, in newtons: a car alone gets going at 0.6 m/s², four at a quarter of
 /// that. A train slows down with its brakes, at [`BRAKING`], however long.
 const ENGINE_FORCE: f32 = 0.6 * CAR_MASS;
+/// How hard a train brakes with its brakes on, in meters per second squared: from full ahead, it stands
+/// some twelve meters further, its wheels locked.
+pub const HARD_BRAKING: f32 = 2.6;
 
 /// How fast a train arriving to couple goes `left` meters short of the trains it couples to: at
 /// full speed, then braking in time to meet them at [`COUPLING_SPEED`].
@@ -122,6 +126,13 @@ pub fn driven(rails: &Track, cars: u8, engines: u8, run: Run, speed: f32, dt: f3
         approach(run.speed, speed, rate * dt),
         dt,
     )
+}
+
+/// A train of `cars` cars `dt` seconds later, its brakes on: they stop it, and hold it against any engine
+/// and any hand.
+pub fn braked(rails: &Track, cars: u8, run: Run, dt: f32) -> Run {
+    let speed = approach(run.speed, 0.0, HARD_BRAKING * dt);
+    rolled(rails, cars, run.middle, speed, dt)
 }
 
 /// A train of `cars` cars from `middle` at `speed` for `dt` seconds: stopped where the track ends.

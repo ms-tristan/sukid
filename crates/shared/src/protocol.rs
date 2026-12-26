@@ -7,7 +7,7 @@
 
 use crate::aim::{Aim, Aiming, Gaze};
 use crate::chat::{ChatChannel, ChatLine, SendChat};
-use crate::doors::{Door, DoorKnocks, DoorSwing};
+use crate::doors::{Door, DoorSwing, DoorTries};
 use crate::emotes::{Emote, PlayEmote};
 use crate::explosions::{EventChannel, Explosion};
 use crate::hits::HitConfirmed;
@@ -150,12 +150,12 @@ impl Plugin for ProtocolPlugin {
         app.component::<Pats>().replicate();
 
         // Doors are swung by the server alone: every client interpolates them, like props. Which
-        // door it is never changes; a rattle of a locked one is shown as it comes, like a pat.
+        // door it is never changes; a turn of its handle is shown as it comes, like a pat.
         app.component::<Door>().replicate_once();
         app.component::<DoorSwing>()
             .replicate()
             .add_linear_interpolation();
-        app.component::<DoorKnocks>().replicate();
+        app.component::<DoorTries>().replicate();
         // Trains' cars are placed and their doors slid by the server alone: every client
         // interpolates them, like doors. Which car it is never changes.
         app.component::<crate::train::Car>().replicate_once();
@@ -165,8 +165,10 @@ impl Plugin for ProtocolPlugin {
         app.component::<crate::train::CarDoors>()
             .replicate()
             .add_linear_interpolation();
-        // Where an engine's lever stands, shown as it comes.
+        // Where an engine's lever stands, what a driver worked and what a horn sounded, shown as it comes.
         app.component::<crate::train::Lever>().replicate();
+        app.component::<crate::train::CarControls>().replicate();
+        app.component::<crate::train::Blasts>().replicate();
         // Which way the junctions' switches are set: one component for all of them.
         app.component::<crate::train::Points>().replicate();
         app.component::<crate::horde::Horde>().replicate();

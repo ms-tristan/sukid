@@ -134,7 +134,8 @@ impl Look {
             ),
             Self::Fire => (Color::srgb(1.0, 0.55, 0.18), Some(Texture::Flash), true),
             Self::Flash => (Color::srgb(1.0, 0.9, 0.6), Some(Texture::Flash), true),
-            Self::Spark => (Color::srgb(1.0, 0.8, 0.35), Some(Texture::Glow), true),
+            // Hotter than white: a few centimetres of it must be seen from across a station.
+            Self::Spark => (Color::linear_rgb(5.0, 2.7, 0.7), Some(Texture::Glow), true),
             Self::Tracer => (Color::srgba(0.82, 0.82, 0.8, 0.8), None, false),
             Self::Shard => (Color::srgb(0.75, 0.85, 0.95), Some(Texture::Glow), true),
             Self::Mist => (
@@ -657,6 +658,40 @@ impl Effects<'_, '_> {
         }
     }
 
+    /// `count` sparks streaming `back` (a unit vector) out of `at`, low over the rail, white-hot where they
+    /// leave it: a wheel its brake locked, thrown behind it the harder the faster the train still goes,
+    /// `speed` meters per second.
+    pub fn grind(&mut self, at: Vec3, back: Vec3, speed: f32, count: usize) {
+        for _ in 0..count {
+            let way = self.scatter(back + Vec3::Y * 0.3, 0.35);
+            let (thrown, lifetime, width) = (
+                self.rng().range(0.3, 1.0) * (5.0 + speed),
+                self.rng().range(0.2, 0.65),
+                // Its glow fades towards its edges: what is seen of it is a third as wide.
+                self.rng().range(0.06, 0.12),
+            );
+            self.spawn_sprite(
+                at,
+                Sprite {
+                    // Drawn as long as the eye sees it go.
+                    facing: Facing::Axis(way),
+                    stretch: (thrown * 0.12 / width).max(2.0),
+                    velocity: way * thrown,
+                    acceleration: Vec3::NEG_Y * GRAVITY * 0.3,
+                    ..Sprite::new(Look::Spark, (width, width * 0.4), lifetime)
+                },
+            );
+        }
+        let (size, spin) = (self.rng().range(0.4, 0.8), self.rng().range(0.0, TAU));
+        self.spawn_sprite(
+            at,
+            Sprite {
+                spin,
+                ..Sprite::new(Look::Flash, (size, size * 0.3), 0.07)
+            },
+        );
+    }
+
     /// A tongue of fire out of a burning wreck whose middle is `at`, as big as `strength` (1 when
     /// the fire starts), and now and then soot rising from it.
     pub fn flame(&mut self, at: Vec3, strength: f32) {
@@ -765,6 +800,22 @@ impl Effects<'_, '_> {
                 spin,
                 spin_speed: 0.3,
                 ..Sprite::new(Look::Mist, (size, size * 2.2), lifetime)
+            },
+        );
+    }
+
+    /// The air a horn blows out of `at`, along `ahead` (a unit vector).
+    pub fn breath(&mut self, at: Vec3, ahead: Vec3) {
+        let velocity = self.scatter(ahead, 0.18) * self.rng().range(3.0, 5.0);
+        let (lifetime, spin) = (self.rng().range(0.25, 0.45), self.rng().range(0.0, TAU));
+        self.spawn_sprite(
+            at,
+            Sprite {
+                velocity,
+                drag: 4.0,
+                spin,
+                spin_speed: 1.0,
+                ..Sprite::new(Look::Mist, (0.05, 0.4), lifetime)
             },
         );
     }

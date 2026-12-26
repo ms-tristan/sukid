@@ -39,7 +39,7 @@ cargo run -p sukid_shared --example tunnel_modules [-- map]  # lays out the tunn
 cargo run -p sukid_shared --example tunnel_modules -- introduction  # rebuilds the introduction's level
 cargo run -p sukid_shared --example tunnel_network -- <seed> <dir>  # a network from a seed: SVG + map
 cargo run -p sukid_server -- --seed 3                        # grows a network, Kedrovy over a station
-blender -b --factory-startup --python tools/blender/fixtures/build.py [-- names]  # fixtures, train_car
+blender -b --factory-startup --python tools/blender/fixtures/build.py [-- names]  # fixtures, doors, handles, train_car
 cargo test --workspace                        # unit + end-to-end (real sockets on localhost)
 cargo test -p sukid_client --test end_to_end  # end-to-end only
 cargo clippy --workspace --all-targets -- -D warnings
@@ -174,8 +174,12 @@ down from `u16::MAX`, the map's up from 0. A newcomer's train arrives to couple 
 block (`trains::arrival`); coupled trains run as one `Block`, their cars keeping their names
 (passengers know them by them). A car's end doors (`CarDoors::ends`) are open only onto a car
 coupled there, so nobody walks out of a train's ends; a player crossing a gangway rides the next
-car at once (`player::move_players`). An engine is a prop (`PropKind::Engine`): set on a car's mount, the server holds it there (`trains::seat_engines`) and
-it drives the block as its `Lever` says (`motion::driven`); grabbed, it comes off. At a junction, the
+car at once (`player::move_players`). An engine is a prop (`PropKind::Engine`): set on a car's mount, the server holds it there (`trains::seat_props`) and
+it drives the block as its `Lever` says (`motion::driven`); grabbed, it comes off. So does a horn
+(`PropKind::Horn`) on the bracket outside its front. What a driver works inside (the brake, the horn's button, an end
+door's handle) is a `Control` of the car's layout (`train/controls.rs`), aimed at by the same `used_control` on
+both sides, done by `trains/controls.rs` to the whole block and shown by `game/driving.rs`: its counters
+(`CarControls`, `Blasts`) say what to show, never when. At a junction, the
 way on is its switch's (`train/switch.rs`), set by a lever by the track: the server moves trains
 on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are all straight on.
 - **The mission's engine is one of the map's** (`server/mission.rs`): a map places engines where one may
@@ -228,6 +232,9 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   obstacles of every body's movement (players and creatures) and stop blows and paint, not shots. Using one is the
   pick-up press (`doors::used`; nearest of an item and a door wins). Locked doors never swing; a
   swinging leaf stops at creatures and at players it would pin to a wall, and pushes other players.
+  Each try of a shut door is counted (`DoorTries`), and the leaf waits for its latch (`DoorStyle::latch`): clients
+  turn the handle meanwhile (`game/handles.rs`), and jerk it if the door stays shut. A handle is a model of its
+  own, `handle_<style>`, built around its spindle, which `game/doors.rs` (`handle`) hangs on the leaf.
 - **Paint is the server's, kept on what it's on.** A spray can's use is aimed like any item's
   (`combat.rs`, lag-compensated) and made a `Splat` there by `server/paint.rs`: an entity of its
   own, replicated once, in the frame of what it's on (a car, a prop, a body, or the `Canvas` for
@@ -400,7 +407,7 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
 - `tools/generate_textures.py`: regenerates the PNG files in `crates/client/assets/textures`.
 - `tools/generate_button_font.py`: regenerates `SukidButtons.ttf`, the gamepad symbols. Text that
   names gamepad buttons is written through `ui::GlyphText`.
-- `tools/blender/fixtures/`: builds the fixtures and the doors' leaves (see the rule above).
+- `tools/blender/fixtures/`: builds the fixtures, the doors' leaves and their handles (see the rule above).
 - `crates/shared/examples/tunnel_modules.rs`: laid the tunnel modules out once (the editor is their
   source since, but the introduction's, which it still builds) and writes `maps/tunnels.ron`, which `crates/shared/tests/tunnels.rs` walks.
 - `crates/shared/examples/kedrovy.rs`: laid Kedrovy out once, before it was broken apart and its
@@ -423,6 +430,7 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   (run it after the character's scripts), `tools/blender/zombie.py` the zombies (`zombie.glb`), `bodies.py` what
   the three share. Their materials are zones, coloured in `client/src/game/outfits.rs`: the character itself
   (`character.glb`) is only the source of the clips.
-- `tools/blender/items.py`: builds the weapons and the supplies (`models/items/*.glb`), each at the size of its
+- `tools/blender/items.py`: builds the weapons, the supplies, the engine and the horn (`models/items/*.glb`; what moves
+  on one is a model of its own, a `Piece` of `models.rs`), each at the size of its
   collider, its zones listed in `client/src/game/models.rs` (`modelled`), where hands go in `held_items.rs`.
 - `crates/server/Dockerfile`: packages a prebuilt `server` binary (CI passes it as the context).

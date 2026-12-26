@@ -73,7 +73,7 @@ cats and zombies live in the city.
   ramps slide players down on their own. Jumping towards a wall within reach climbs onto it, also
   by catching its ledge during a jump. Both are predicted like the rest of the movement.
 - **Doors.** Doors swing open away from whoever uses them, stop players, creatures, props and
-  shots, and some are locked (they rattle). A gate opening towards its user pushes them aside.
+  shots, and some are locked: their handle jerks, and they rattle. A gate opening towards its user pushes them aside.
   See [Playing](#playing).
 - **Glass, swings and vehicles.** Windows and windscreens, the trains' too, break where shots and
   blows go through them and around blasts, for everyone. A broken window lets through whoever climbs
@@ -96,7 +96,8 @@ cats and zombies live in the city.
   through the tunnels, braking, and couples to the others' into one block, which players walk
   through from car to car. Players pull a train by hand along the track, its front leading
   through the bends, and it stops at the middle of a platform; an engine, brought down from the town
-  over a station, dragged onto a car's mount drives it by itself as its lever says. At a junction,
+  over a station, dragged onto a car's mount drives it by itself as its lever says, a brake stops it in a shower of
+  sparks, and a horn set on its front sounds from inside. At a junction,
   they set the switch by a lever beside the track, whose rails slide over; and the
   armchairs, lamps and gnomes of Kedrovy's flats decorate it. Who rides it, inside or on its roof, walks,
   runs, jumps and crouches there as on the ground; who steps off a moving train keeps its speed,
@@ -205,7 +206,7 @@ button.
 | Strike with what is in hand, or bare hands | <kbd>F</kbd> |
 | Drag a prop, with empty hands | Hold left click |
 | Pet a cat, with empty hands | Left click it |
-| Pick up the item aimed at, open or close the door, pull the lever, switch the lamp / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
+| Pick up the item aimed at, open or close the door, pull the lever, brake the train, sound its horn, switch the lamp / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
 | Revive a downed teammate | Hold <kbd>E</kbd> on its body |
 | Select a hotbar slot | <kbd>1</kbd> to <kbd>5</kbd>, or the wheel |
 | Chat: open the line, send it / close it | <kbd>T</kbd>, then <kbd>Enter</kbd> / <kbd>Esc</kbd> |
@@ -291,7 +292,9 @@ whatever its height.
 **Doors** open with the pick-up button (<kbd>E</kbd>), aimed at within reach: a door opens away
 from you (a garage's gate and a shelter's armoured door only open one way), and the same button
 shuts it. Nothing goes through a door: players, creatures, props and blows stop at it (shots go through), and a door
-doesn't swing through someone standing in its way, it waits. A locked door rattles and stays shut.
+doesn't swing through someone standing in its way, it waits. Its handle turns first, then its latch lets it
+go: a lever pressed and let go of, a gate's bar thrown, a shelter's wheel spun. A locked door's handle only
+jerks, the leaf shudders and rattles, and it stays shut, as one that something blocks does.
 Low doors are crouched through: a crouching or sliding player stays down where there's no room to
 stand, and a jump stops under a ceiling instead of going through it.
 
@@ -609,7 +612,7 @@ follows them down.
 `city/tunnel/dressing.rs`, which furnishes each station a map places from the map's seed and where
 it stands, so that no two look alike and both sides build the same one. Between the benches,
 against the back wall, up to three **rooms**: a restroom, a technical room (humming cabinets, and an
-engine if the map places none, see [The mission](#the-mission)), the staff's (a table at the window, a bunk, a radio or a television left on), each behind
+engine if the map places none, see [The mission](#the-mission), and a train's horn), the staff's (a table at the window, a bunk, a radio or a television left on), each behind
 a door that opens, or a newspaper kiosk; their walls' materials, side and furniture change. Around
 the benches, bins, line maps, posters, stopped clocks and fire cabinets. Few things are to be
 found there: one bin in three holds a can of paint, rounds or a first aid kit, and there may be a
@@ -653,7 +656,7 @@ with the server.
 
 ```sh
 cargo run -p sukid_server -- --map crates/shared/maps/tunnels.ron   # a train in the side station
-blender -b --factory-startup --python tools/blender/fixtures/build.py -- train_car train_door
+blender -b --factory-startup --python tools/blender/fixtures/build.py -- train_car train_door train_brake train_button train_handle
 ```
 
 A train is one or more **cars** (`crates/shared/src/train/`), each an entity of its own and a
@@ -663,7 +666,8 @@ front along its yaw) that everything of the car is laid out in. That layout,
 from the same calls: the walls, floor and roof that collide, the doorways, the lamps, the inner
 room, the couplers at both ends, the gangway in each end wall, and the marked places where parts go
 (an engine, its batteries, what a crew brings back), against its sides, clear of the lane between
-its gangways (a test keeps them there). Its bogies and couplers are modelled in Sculta
+its gangways (a test keeps them there), the bracket of a horn outside, on its front, and at each end a
+driver's brake lever and horn button. Its bogies and couplers are modelled in Sculta
 (`meshes/train_*.sculta`). The car fits the room the tunnels leave a train (`tunnel::car`): 20 m
 over its couplers, 3.1 m wide, its roof 4 m and its floor 1.1 m over the rails, level with a
 platform; a test checks it.
@@ -713,8 +717,8 @@ server alone knows (`trains::get_up`); then it gets up, 1.6 s in which it doesn'
 (`Traversal::Waking`), playing the get-up clip everyone sees, and the car creaks. The world comes
 out of the black, then out of the grey, a few seconds longer than that. Until it is out of the black, creatures
 neither notice it nor hurt it. A car rolls louder and higher the faster it goes, its
-wheels clacking over each joint of the rails, an engine whose lever is set hums, and side doors
-hiss open and slide shut. A braking arrival squeals and
+wheels clacking over each joint of the rails, an engine whose lever is set hums, its flywheel turning,
+and side doors hiss open and slide shut, their handles turned. A braking arrival squeals and
 throws sparks under its wheels (a client sees it by how fast the car goes, faster than hands push
 one), and two cars coupling (a newcomer's, or players' trains that meet) clank, throw sparks and shake the camera of whoever stands near (a
 client sees it by a car's front end door opening). A train stopped dead, by the end of the track or
@@ -761,8 +765,8 @@ standing where the ways part is brushed by those that pass on the other.
 **Engines.** An engine (`PropKind::Engine`, 100 kg) is a prop, which players look for up in the town
 (see [The mission](#the-mission)); on a map without a town, one lies in every technical room of the
 stations. Players drag it as they drag a heavy crate, into a car through its doors (pulled by an end, it goes in end first).
-Set down on the car's engine mount (`train::on_engine_mount`), the server holds it there,
-turned as the car and riding it (`trains::seat_engines`), one a car. Its `Lever` stands at reverse, stop, slow or full ahead
+Set down on the car's engine mount (`train::is_seated`), the server holds it there,
+turned as the car and riding it (`trains::seat_props`), one a car. Its `Lever` stands at reverse, stop, slow or full ahead
 (-3, 0, 3 or 8 m/s): the pick-up press on the engine moves it a notch towards the end of it aimed
 at, front or rear, and clients lean it and clunk. While a lever is off stop, the block is driven
 (`motion::driven`): pulled towards the average of its engines' levers, 0.6 m/s² a car alone and
@@ -771,6 +775,17 @@ driver stops it there). At stop, the engines hold the block still, unless player
 hand. Grabbed, an engine comes off its mount in the hands
 of who grabs it, its lever back at stop; a train faster than a hand that loses its last engine
 brakes down to a walking pace. It needs no battery yet.
+
+**Brake and horn.** At each end of a car, right of the gangway, a driver finds a red lever and a green button, worked
+with the pick-up press (`train::used_control`, for both sides). The **brake** locks the wheels of the whole
+block (`CarControls::brake`), whatever its engines do: it stops at 2.6 m/s², twice as hard as an engine lets
+it, and holds until a lever is pulled again, so nobody pulls it by hand meanwhile. A red lamp says it is on.
+Its wheels squeal and throw sparks behind them, away from where the train goes, which light the tunnel. The
+**horn** (`PropKind::Horn`, 8 kg) is a prop: one lies in every technical room, one by the introduction's engine.
+Held up to the bracket outside, over the right marker lamp of a car's front, it stays on it, as an engine on its mount.
+Any button of the block sounds all its horns (`Blasts`), once every 2 s: heard far down the tunnels, by creatures
+too (110 m). Without one, the button only clicks, and says where the horn goes. The handles of an end door which
+nothing is coupled to turn for nothing (`server/trains/controls.rs`, `client/game/driving.rs`).
 
 **Decorations.** Players decorate their trains with props (`decorations::DecorationKind`): an
 armchair, a standing lamp, a potted plant, a teddy bear, a garden gnome. One of each is at
@@ -783,7 +798,7 @@ switch (it lights what is around it, and stays off in a save). `PropKind::usage`
 both sides: the server's `uses.rs` does it, and the client turns the crosshair into a ring over what can be used and
 says what the press would do, as the thing stands.
 
-**Saves.** The server saves each player's train (`server::saves`): the engine on its mount, the
+**Saves.** The server saves each player's train (`server::saves`): the engine on its mount, the horn on its bracket, the
 decorations and whatever else lies in its car, the paint on all of it and on the car, and what the
 player carries, if it is aboard a train. It is given back when a player of the same name joins, on
 any map with track. Saved every 10 s if something changed, when the player leaves and when the
@@ -902,7 +917,7 @@ palette of its own for every zone.
   `sounds/tunnel/`, through a tunnel's longer, darker reverb (voices echo more too); places that make a sound of their own (a
   transformer, a boiler house, a radio, dripping water, a tunnel's draught, a fire) loop it where
   they are, louder the closer one stands. Between the street and the tunnels, through the ground,
-  hardly anything carries (`THROUGH_THE_GROUND`). Doors creak open, shut, and rattle when locked. Props knock, clank or thud when they hit something:
+  hardly anything carries (`THROUGH_THE_GROUND`). Doors' handles click, a shelter's wheel grinds, and doors creak open, shut, and rattle when locked. Props knock, clank or thud when they hit something:
   the client hears it from how they move (`game/impact_sounds.rs`), the server sends nothing more;
   one grabbed and dragged over the ground scrapes on it, louder and higher the faster it slides.
   Creatures are heard the same way, from what they do: pigeons coo and clatter off, cats meow,
@@ -962,9 +977,9 @@ blender -b --factory-startup --python tools/blender/robot.py
 # And the zombies and the Listener, on it too:
 blender -b --factory-startup --python tools/blender/zombie.py
 blender -b --factory-startup --python tools/blender/listener.py
-# What players hold and take (weapons, the ammunition tin, the first aid case), all or some of them:
+# What players hold and take (weapons, the ammunition tin, the first aid case), the trains' engine and horn, all or some:
 blender -b --factory-startup --python tools/blender/items.py -- rifle ammo
-# The fixtures (buildings, street furniture, trees) and the doors' leaves, all or some of them:
+# The fixtures (buildings, street furniture, trees), the doors' leaves and their handles, all or some of them:
 blender -b --factory-startup --python tools/blender/fixtures/build.py -- panel_block garages
 # A map as players see it, from places listed in a file, without playing it:
 cargo run -p sukid_client --example photo -- crates/shared/maps/kedrovy.sukmap shots.ron out/
@@ -1273,7 +1288,8 @@ crates/
 │   ├── train/        the trains' cars: their frames, their layout (`trains/car.ron`), their doors,
 │   │                 how they collide and stop shots; `rail.rs` where a car stands on the track,
 │   │                 `motion.rs` how a train moves along it, pulled by hand, `switch.rs` the
-│   │                 junctions' switches, set by hand
+│   │                 junctions' switches, set by hand, `controls.rs` what a driver works: the brake,
+│   │                 the horn's button, the end doors' handles
 │   ├── terrain.rs    the relief: a grid of heights (centimeters) and what each cell is painted with
 │   ├── relief.rs     the whole ground: the terrain and the towns' finer terrains laid over it
 │   ├── pose.rs       how a thing of the map stands (position, yaw, pitch, roll, scale) and
@@ -1327,7 +1343,7 @@ crates/
 │   ├── doors.rs      hangs the map's doors, swings them, never through a body it can't push aside
 │   ├── trains.rs     puts the map's trains' cars on the rails, moves them as players pull them,
 │   │                 opens their doors for who uses them, slides them, never shut on a body, sets
-│   │                 the junctions' switches
+│   │                 the junctions' switches; trains/controls.rs: their brakes and horns
 │   ├── saves.rs      players' trains and what they carry, saved to files and given back
 │   ├── glass.rs      the broken panes, and which panes a shot or a blast breaks
 │   ├── paint.rs      the splats of spray cans, in the frame of what they land on, paint in the eyes
@@ -1386,8 +1402,8 @@ crates/
     ├── screen.rs     the 448-line picture, composite-video pass, death and hurt
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
     │                 creatures, thumbnails of them
-    ├── game/         city (and the fixtures' materials), doors, rain and snow, the spray of
-    │                 waterfalls, glass, mirrors, swings, vehicles, trains, the horde's signs, the streets' surprises, players, creatures
+    ├── game/         city (and the fixtures' materials), doors, their handles, rain and snow, the spray of
+    │                 waterfalls, glass, mirrors, swings, vehicles, trains, what drives them (driving), the horde's signs, the streets' surprises, players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
     │                 wounds, hitmarker, effects (gunfire, explosions), marks (bullet holes, blood on walls), flames, blows (melee), decals, paint (splats,
@@ -1409,7 +1425,7 @@ crates/
         │               climb clips by tools/blender/traversal_clips.py, its get-up clip by
         │               tools/blender/wake_clips.py; the players' robot, on its skeleton, by
         │               tools/blender/robot.py, zombies by tools/blender/zombie.py, and the Listener by
-        │               tools/blender/listener.py; weapons and supplies, in items/, by tools/blender/items.py)
+        │               tools/blender/listener.py; weapons, supplies, the engine and the horn, in items/, by tools/blender/items.py)
         ├── shaders/    the world's material (retro.wesl) and the screen pass (screen.wesl)
         └── fonts/      the interface's fonts (SIL Open Font License, see the OFL files), and the
                         gamepad symbols, made by tools/generate_button_font.py
@@ -1468,12 +1484,14 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   replay presses (a pistol fires once per press). What the use does to the world, picking up,
   throwing and taking supplies are decided by the server.
 - **Doors.** The server hangs one entity per doorway the arena lists (`Door`, its place there),
-  swings it (`DoorSwing`, interpolated by every client like a prop) and counts the tries of a
-  locked one (`DoorKnocks`). Where a leaf is follows from its doorway and its swing, so the owner's
+  swings it (`DoorSwing`, interpolated by every client like a prop) once its latch has let it go, and
+  counts how many times it was tried while shut (`DoorTries`): clients turn its handle each time, and jerk it
+  if it stays shut. Where a leaf is follows from its doorway and its swing, so the owner's
   prediction collides with the door it sees; a moving door may be mispredicted, like a prop.
 - **Trains.** The server spawns one entity per car of every train the arena stands on its rails,
   and of every player's own (`Car`, its train and its place in it), places it (`CarPlace`, its frame) and slides its doors
-  (`CarDoors`, its end doors too), both interpolated by every client. Where its walls and leaves are follows from
+  (`CarDoors`, its end doors too), both interpolated by every client; what a driver worked in it is `CarControls`,
+  shown as it comes. Where its walls and leaves are follows from
   them and the car's layout, which both sides embed, so the owner's prediction collides with the
   car it sees. A train's motion is the server's alone: a player pulls it by grabbing a car as it
   grabs a prop (`Grabbed`, on the car), so it may be mispredicted against a moving one, like against

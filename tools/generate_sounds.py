@@ -343,7 +343,13 @@ def main():
     # door or a gate groaning on its hinges.
     write("door_open.wav", reverb(faded(recorded("door_creak")[: int(1.6 * SAMPLE_RATE)], 0.0, 0.3), 0.1), peak=0.4)
     write("door_close.wav", reverb(resampled(recorded("wood_thud"), 0.75), 0.15), peak=0.55)
-    write("door_rattle.wav", reverb(faded(recorded("doorknob_rattle"), 0.0, 0.1), 0.12), peak=0.45)
+    # A locked one is shaken hard enough for its leaf to knock in its frame.
+    shaken = mix(faded(recorded("doorknob_rattle"), 0.0, 0.1), scaled(lowpass(recorded("wood_thud"), 0.6), 0.5), offsets=[0.0, 0.12])
+    write("door_rattle.wav", reverb(shaken, 0.12), peak=0.55)
+    # A handle pressed down, its bolt drawn; the wheel of a shelter's door spun, squeaking.
+    write("door_handle.wav", reverb(faded(recorded("door_unlatch"), 0.005, 0.06), 0.1, seconds=0.25), peak=0.4)
+    spun = faded(resampled(highpass(recorded("winch_ratchet"), 0.95), 0.8), 0.0, 0.08)
+    write("door_wheel.wav", reverb(spun, 0.18, seconds=0.4), peak=0.45)
     write(
         "door_heavy.wav",
         reverb(
@@ -359,6 +365,13 @@ def main():
     # A train arriving brakes hard: steel squealing on steel, wavering, over the hiss of the brake
     # blocks, fading as it slows down.
     write("train_brakes.wav", reverb(faded(highpass(recorded("train_brakes"), 0.97), 0.3, 0.6), 0.2), peak=0.5)
+    # The same as a loop, for as long as a brake lever is pulled: steel on steel, without the rumble of
+    # the train it was recorded on. The air let out as the lever goes over.
+    squeal = highpass(highpass(recorded("train_brakes")[int(0.15 * SAMPLE_RATE): int(2.4 * SAMPLE_RATE)], 0.85), 0.85)
+    write_one("train_squeal.wav", seamless(squeal, len(squeal), fade_seconds=0.5), peak=0.6)
+    write("train_air.wav", reverb(faded(recorded("train_air"), 0.0, 0.5), 0.12), peak=0.5)
+    # A train's horn, its two chimes together, lower than the one recorded: its bells are bigger.
+    write("train_horn.wav", reverb(faded(resampled(recorded("train_horn"), 0.86), 0.0, 0.5), 0.15), peak=0.9)
     # Two cars coupling: the heavy thump of the buffers, the ring of their steel, then the latch
     # dropping home.
     write("train_coupling.wav", reverb(resampled(recorded("metal_slam"), 0.75), 0.25), peak=0.9)

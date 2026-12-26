@@ -1,7 +1,7 @@
 //! What props and items look like.
 //!
-//! Models are assembled from simple shapes, but those of what players hold and take, which are Blender's
-//! ([`modelled`]). They're only looks: collisions follow the prop's
+//! Models are assembled from simple shapes, but those of what players hold and take and of what drives
+//! a train, which are Blender's ([`modelled`]). They're only looks: collisions follow the prop's
 //! [definition](sukid_shared::props::PropDefinition), which is the same on every side.
 
 use super::render::{Lighting, RetroMaterial, RetroWorld};
@@ -69,6 +69,12 @@ const BAND: Look = Look::textured(Color::srgb(0.95, 0.74, 0.18), Texture::Paint)
 const COPPER: Look = Look::textured(Color::linear_rgb(2.6, 1.2, 0.6), Texture::Iron);
 const ENAMEL: Look = Look::textured(Color::srgb(0.98, 0.96, 0.88), Texture::Paint);
 const CROSS: Look = Look::textured(Color::srgb(0.86, 0.12, 0.09), Texture::Paint);
+// What drives a train: a workshop's enamel, cast iron, a hot exhaust, rubber, a dial's face.
+const MACHINE: Look = Look::textured(Color::srgb(0.44, 0.62, 0.5), Texture::Paint);
+const CAST: Look = Look::textured(Color::linear_rgb(1.5, 1.42, 1.3), Texture::Iron);
+const EXHAUST: Look = Look::textured(Color::linear_rgb(1.7, 0.95, 0.62), Texture::Iron);
+const RUBBER: Look = Look::flat(Color::srgb(0.12, 0.12, 0.125));
+const DIAL: Look = Look::flat(Color::srgb(0.93, 0.9, 0.8));
 // What trains are decorated with: worn fabric, fur, clay, leaves, a lampshade lit from inside.
 const FABRIC: Look = Look::textured(Color::srgb(0.55, 0.22, 0.2), Texture::Canvas);
 const CUSHION: Look = Look::textured(Color::srgb(0.8, 0.62, 0.4), Texture::Canvas);
@@ -252,14 +258,78 @@ fn band(width: f32, height: f32, y: f32, look: Look) -> Part {
     Part::cuboid(Vec3::new(width, height, width), Vec3::Y * y, look)
 }
 
-/// The props with a Blender model (`models/items/<name>.glb`, by `tools/blender/items.py`), and what
-/// its zones are made of, in the order the file has them.
-fn modelled(kind: PropKind) -> Option<(&'static str, &'static [(&'static str, Look)])> {
-    const STEEL: (&str, Look) = ("steel", BLUED);
-    const BRIGHT: (&str, Look) = ("bright", WORN);
-    const BORE: (&str, Look) = ("bore", Look::flat(Color::BLACK));
-    const CLOTH: (&str, Look) = ("cloth", TAPE);
+/// What a zone of a Blender model is made of, by the zone's name.
+type Zone = (&'static str, Look);
+
+/// Blender models (`models/items/<name>.glb`, by `tools/blender/items.py`): their names, and what their
+/// zones are made of, in the order the file has them.
+mod zones {
+    use super::*;
+    pub const STEEL: Zone = ("steel", BLUED);
+    pub const BRIGHT: Zone = ("bright", WORN);
+    pub const BORE: Zone = ("bore", Look::flat(Color::BLACK));
+    pub const CLOTH: Zone = ("cloth", TAPE);
+    pub const PAINT: Zone = ("paint", MACHINE);
+    pub const ENAMELLED: Zone = ("red", LACQUER);
+    pub const BRASS: Zone = ("brass", super::BRASS);
+    pub const COPPER: Zone = ("copper", super::COPPER);
+}
+
+/// What moves on a prop: a model of its own, around its pivot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Piece {
+    /// The flywheel an engine turns, around `z`.
+    EngineWheel,
+    /// The lever of an engine, upright at stop, thrown along `x`.
+    EngineLever,
+    /// The bells of a horn, from where its chambers let the air out, along `x`.
+    HornBells,
+}
+
+impl Piece {
+    #[cfg(test)]
+    const ALL: [Self; 3] = [Self::EngineWheel, Self::EngineLever, Self::HornBells];
+
+    fn model(self) -> (&'static str, &'static [Zone]) {
+        use zones::*;
+        const MOVED: &[Zone] = &[STEEL, BRIGHT, ENAMELLED];
+        match self {
+            Self::EngineWheel => ("engine_wheel", MOVED),
+            Self::EngineLever => ("engine_lever", MOVED),
+            Self::HornBells => ("horn_bells", &[BRASS, BORE, STEEL]),
+        }
+    }
+
+    pub fn load(self, world: &mut World) -> Vec<PartAssets> {
+        let (name, zones) = self.model();
+        load(name, zones, world)
+    }
+}
+
+/// The props with a Blender model.
+fn modelled(kind: PropKind) -> Option<(&'static str, &'static [Zone])> {
+    use zones::{BORE, BRIGHT, CLOTH, STEEL};
     Some(match kind {
+        PropKind::Engine => {
+            let zones = &[
+                zones::PAINT,
+                ("cast", CAST),
+                STEEL,
+                BRIGHT,
+                zones::ENAMELLED,
+                zones::BRASS,
+                zones::COPPER,
+                ("rust", EXHAUST),
+                ("rubber", RUBBER),
+                ("dial", DIAL),
+                BORE,
+            ];
+            ("engine", zones)
+        }
+        PropKind::Horn => {
+            let zones = &[zones::PAINT, STEEL, BRIGHT, zones::BRASS, zones::COPPER];
+            ("horn", zones)
+        }
         PropKind::Item(ItemKind::Rifle) => {
             let zones = &[
                 STEEL,
@@ -285,8 +355,8 @@ fn modelled(kind: PropKind) -> Option<(&'static str, &'static [(&'static str, Lo
                 ("tin", TIN),
                 ("band", BAND),
                 STEEL,
-                ("brass", BRASS),
-                ("copper", COPPER),
+                zones::BRASS,
+                zones::COPPER,
                 CLOTH,
             ];
             ("ammo", zones)
@@ -331,19 +401,6 @@ fn parts(kind: PropKind) -> Vec<Part> {
             band(1.11, 0.14, 0.0, YELLOW),
         ],
         PropKind::SteelBlock => vec![Part::whole(kind, STEEL)],
-        // A traction motor: its casing ribbed, its terminal box, the plate its lever stands on
-        // (the lever leans as it stands: see `super::trains`).
-        PropKind::Engine => vec![
-            Part::whole(kind, DARK_STEEL),
-            Part::cuboid(Vec3::new(0.05, 0.87, 0.67), Vec3::X * -0.35, STEEL),
-            Part::cuboid(Vec3::new(0.05, 0.87, 0.67), Vec3::X * 0.05, STEEL),
-            Part::cuboid(Vec3::new(0.25, 0.14, 0.3), Vec3::new(-0.3, 0.49, 0.0), RED),
-            Part::cuboid(
-                Vec3::new(0.4, 0.02, 0.14),
-                Vec3::new(0.25, 0.435, 0.0),
-                YELLOW,
-            ),
-        ],
         PropKind::Samovar => samovar(),
         // Its door faces `+Z`: a dial, a handle, hinges, a maker's plate.
         PropKind::Strongbox => vec![
@@ -380,7 +437,9 @@ fn parts(kind: PropKind) -> Vec<Part> {
         PropKind::Decoration(decoration) => decoration_parts(decoration),
         // Modelled (see `modelled`).
         PropKind::Item(ItemKind::Bat | ItemKind::Hammer | ItemKind::Pistol | ItemKind::Rifle)
-        | PropKind::Pickup(_) => Vec::new(),
+        | PropKind::Pickup(_)
+        | PropKind::Engine
+        | PropKind::Horn => Vec::new(),
         // Upright, its nozzle facing `-Z`: where it sprays from is `held_items::NOZZLE`.
         PropKind::Item(ItemKind::Spray(paint)) => {
             let paint = Look::flat(super::paint::color(paint));
@@ -713,7 +772,7 @@ fn decoration_parts(decoration: DecorationKind) -> Vec<Part> {
     }
 }
 
-/// An engine's lever, from its pivot up: its shaft and its knob.
+/// The lever of a junction's switch, from its pivot up: its shaft and its knob.
 pub(super) fn lever() -> Vec<Part> {
     vec![
         Part::cylinder(0.02, 0.4, Vec3::Y * 0.2, DARK_STEEL),
@@ -742,6 +801,17 @@ pub(super) fn cable() -> Vec<Part> {
     vec![Part::cylinder(0.025, 1.0, Vec3::Y * 0.5, DARK_STEEL)]
 }
 
+/// The lamp over a train's brake, facing out along `x`: red once it is on.
+pub(super) fn warning_lamp() -> Vec<Part> {
+    let across = Quat::from_rotation_z(FRAC_PI_2);
+    let glass = Look::flat(Color::srgb(0.95, 0.12, 0.07));
+    vec![
+        Part::cylinder(0.022, 0.016, Vec3::ZERO, glass)
+            .rotated(across)
+            .finish(Finish::Glowing),
+    ]
+}
+
 /// One of its blades, from its heel along `x`: a rail worn bright, a hair over the others it meets.
 pub(super) fn switch_blade() -> Vec<Part> {
     use sukid_shared::city::tunnel::{BLADE, RAIL_TOP};
@@ -750,11 +820,8 @@ pub(super) fn switch_blade() -> Vec<Part> {
     vec![Part::cuboid(size, middle, STEEL)]
 }
 
-/// Where an engine's lever stands on it: on its plate, in the engine's frame.
-pub(super) const LEVER_PIVOT: Vec3 = Vec3::new(0.25, 0.445, 0.0);
-
 /// The meshes of a Blender model, one a zone, and their materials.
-fn load(name: &str, zones: &[(&str, Look)], world: &mut World) -> Vec<PartAssets> {
+fn load(name: &str, zones: &[Zone], world: &mut World) -> Vec<PartAssets> {
     (zones.iter().enumerate())
         .map(|(primitive, &(_, look))| {
             let mesh = GltfAssetLabel::Primitive { mesh: 0, primitive };
@@ -875,7 +942,8 @@ mod tests {
     #[test]
     fn the_modelled_have_the_zones_of_their_files() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/models/items");
-        for (name, zones) in PropKind::all().filter_map(modelled) {
+        let props = PropKind::all().filter_map(modelled);
+        for (name, zones) in props.chain(Piece::ALL.map(Piece::model)) {
             let names = material_names(&folder.join(format!("{name}.glb")));
             let expected: Vec<_> = zones.iter().map(|(zone, _)| *zone).collect();
             assert_eq!(names, expected, "{name}");

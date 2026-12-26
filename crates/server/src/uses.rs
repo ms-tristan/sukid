@@ -4,6 +4,7 @@
 use crate::items::pick_up_items;
 use crate::players::PlayerActionSystems;
 use bevy::prelude::*;
+use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Orientation, Position};
 use sukid_shared::train::{self, CarPlace, Lever};
 use sukid_shared::uses::{SwitchedOff, Usage};
@@ -37,7 +38,7 @@ fn move_levers(
         if let Ok((position, orientation, lever)) = engines.get(used.prop)
             && cars
                 .iter()
-                .any(|place| train::on_engine_mount(place, position.0))
+                .any(|place| train::is_seated(PropKind::Engine, place.to_local(position.0)))
         {
             let ahead = (orientation.0.inverse() * (used.at - position.0)).x > 0.0;
             let lever = lever.copied().unwrap_or_default().moved(ahead);

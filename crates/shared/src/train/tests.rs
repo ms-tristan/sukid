@@ -121,10 +121,15 @@ fn players_fit_through_its_doors_and_stand_in_it() {
     assert!(high.y - low.y > player::HEIGHT + 0.3, "headroom");
     assert!(high.z - low.z > 4.0 * player::RADIUS, "its aisle");
     // Any kind of part has its place.
-    for kind in [MountKind::Engine, MountKind::Battery, MountKind::Cargo] {
+    for kind in [
+        MountKind::Engine,
+        MountKind::Battery,
+        MountKind::Cargo,
+        MountKind::Horn,
+    ] {
         assert!(layout.mounts.iter().any(|mount| mount.kind == kind));
     }
-    for mount in &layout.mounts {
+    for mount in (layout.mounts.iter()).filter(|mount| mount.kind != MountKind::Horn) {
         let (a, b) = (
             mount.center - mount.size / 2.0,
             mount.center + mount.size / 2.0,
@@ -573,19 +578,97 @@ fn an_engine_drives_its_train_as_its_lever_says_and_brakes_it() {
 
 #[test]
 fn an_engine_set_on_its_mount_sits_there_clear_of_the_lane() {
+    let seat = seat(PropKind::Engine).unwrap();
+    assert!(is_seated(PropKind::Engine, seat));
+    // Its box stands on the floor, out of the lane between the gangways.
+    let half = PropKind::Engine.definition().shape.size() / 2.0;
+    assert!((seat.y - half.y - layout().floor()).abs() < 1e-4);
+    assert!(seat.z - half.z >= layout().gangway.width / 2.0);
+    // Off the mount, in the aisle, it is just lying there.
+    assert!(!is_seated(PropKind::Engine, seat.with_z(0.0)));
+    // Nothing else goes there.
+    assert!(!is_seated(PropKind::Crate, seat) && !is_seated(PropKind::Horn, seat));
+}
+
+#[test]
+fn a_horn_sits_on_its_bracket_between_its_car_and_the_next() {
+    let seat = seat(PropKind::Horn).unwrap();
+    assert!(is_seated(PropKind::Horn, seat) && !inside(seat));
+    let half = PropKind::Horn.definition().shape.size() / 2.0;
+    // Out of the car's front, short of its coupler's face, where the next car starts.
+    assert!(seat.x - half.x >= layout().inside.1.x + 0.08);
+    assert!(seat.x + half.x < layout().couplers[1].x);
+    // On the bracket: nothing of the car is in it, and something is right under it.
+    let meets = |low: Vec3, high: Vec3| {
+        (layout().solids.iter()).any(|solid| {
+            let half = solid.size / 2.0;
+            (solid.center - half).cmplt(high).all() && (solid.center + half).cmpgt(low).all()
+        })
+    };
+    assert!(!meets(seat - half + 1e-3, seat + half - 1e-3));
+    assert!(meets(seat - half - Vec3::Y * 0.01, seat + half));
+}
+
+#[test]
+fn a_driver_works_what_it_aims_at_from_inside_the_car() {
+    let arena = Arena::new(&crate::map::Map::empty(Vec2::splat(100.0)));
     let place = CarPlace {
         position: Vec3::new(5.0, 1.0, -3.0),
         yaw: 0.7,
         speed: 0.0,
     };
-    let seat = engine_seat().unwrap();
-    assert!(on_engine_mount(&place, place.to_world(seat)));
-    // Its box stands on the floor, out of the lane between the gangways.
-    let half = crate::props::PropKind::Engine.definition().shape.size() / 2.0;
-    assert!((seat.y - half.y - layout().floor()).abs() < 1e-4);
-    assert!(seat.z - half.z >= layout().gangway.width / 2.0);
-    // Off the mount, in the aisle, it is just lying there.
-    assert!(!on_engine_mount(&place, place.to_world(seat.with_z(0.0))));
+    let used = |from: Vec3, at: Vec3, doors, nearer| {
+        let (eye, at) = (place.to_world(from), place.to_world(at));
+        used_control(&arena, place, doors, eye, (at - eye).normalize(), nearer)
+            .map(|(control, _)| control)
+    };
+    let shut = CarDoors::default();
+    for (end, way) in [(0, -1.0), (1, 1.0)] {
+        let eye = Vec3::new(way * 8.0, 2.6, 0.2);
+        let (brake, button) = (layout().brakes[end], layout().buttons[end]);
+        assert_eq!(used(eye, brake, shut, None), Some(Control::Brake(end)));
+        // Its grip too, up.
+        let grip = brake + Vec3::Y * 0.4;
+        assert_eq!(used(eye, grip, shut, None), Some(Control::Brake(end)));
+        assert_eq!(used(eye, button, shut, None), Some(Control::Button(end)));
+        let door = layout().end_leaves(end)[0];
+        assert_eq!(used(eye, door, shut, None), Some(Control::EndDoor(end)));
+        // Open onto the next car, there is nothing to try.
+        let open = CarDoors {
+            ends: [true; 2],
+            ..shut
+        };
+        assert_eq!(used(eye, door, open, None), None);
+        // Behind a prop, from the middle of the car, or through its wall from the track.
+        assert_eq!(used(eye, brake, shut, Some(0.5)), None);
+        assert_eq!(used(eye.with_x(0.0), brake, shut, None), None);
+        assert_eq!(used(brake + Vec3::X * way * 1.5, brake, shut, None), None);
+    }
+}
+
+#[test]
+fn brakes_stop_a_train_shorter_than_its_engine_does_and_hold_it() {
+    let rails = straight_then_bend(Vec3::ZERO, 200.0);
+    let full = motion::Run {
+        middle: RailPlace {
+            stretch: 0,
+            along: 40.0,
+        },
+        speed: motion::FULL_SPEED,
+    };
+    let after = |step: &dyn Fn(motion::Run) -> motion::Run| {
+        let mut run = full;
+        while run.speed > 0.0 {
+            run = step(run);
+        }
+        run.middle.along - full.middle.along
+    };
+    let braked = after(&|run| motion::braked(&rails, 4, run, DT));
+    let eased = after(&|run| motion::driven(&rails, 4, 1, run, 0.0, DT));
+    assert!((10.0..14.0).contains(&braked), "{braked}");
+    assert!(braked < eased / 2.0 + 1.0, "{braked}, {eased}");
+    let still = motion::Run { speed: 0.0, ..full };
+    assert_eq!(motion::braked(&rails, 1, still, DT), still);
 }
 
 #[test]
