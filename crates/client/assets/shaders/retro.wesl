@@ -358,6 +358,42 @@ fn upright(n: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(0.0, 1.0, 0.0);
 }
 
+// The light around what floats at `p` (smoke, snow, dust), whatever way it faces. Worked out at its corners:
+// there are many such things, small or soft, one over the other.
+fn light_in_the_air(p: vec3<f32>) -> vec3<f32> {
+    var light = mix(world.ground.rgb, world.sky.rgb, 0.6) + world.sun.rgb * 0.35;
+    for (var i = 0u; i < u32(world.counts.x); i++) {
+        light += lamp_in_the_air(world.moving[i], p);
+    }
+    let cell = vec2<i32>(floor((p.xz - map.grid.xy) / map.grid.z));
+    let row = i32(map.grid.w);
+    if cell.x >= 0 && cell.x < row && cell.y >= 0 && cell.y < i32(map.size.x) {
+        let first = u32(cell.y * row + cell.x) * (LAMPS_PER_CELL / 4u);
+        for (var i = 0u; i < LAMPS_PER_CELL; i++) {
+            let index = map.cells[first + i / 4u][i % 4u];
+            if index == 0u {
+                break;
+            }
+            light += lamp_in_the_air(map.lamps[index - 1u], p);
+        }
+    }
+    return light;
+}
+
+fn lamp_in_the_air(lamp: Lamp, p: vec3<f32>) -> vec3<f32> {
+    let to_lamp = lamp.at.xyz - p;
+    let distance = length(to_lamp);
+    if distance >= lamp.at.w {
+        return vec3<f32>(0.0);
+    }
+    face = to_lamp / max(distance, 1e-3);
+    let bright = reach(lamp, distance, dot(-face, lamp.aim.xyz)) * power(lamp);
+    if bright < 0.01 {
+        return vec3<f32>(0.0);
+    }
+    return lamp.color.rgb * (0.8 * bright * unshadowed(lamp, p));
+}
+
 @vertex
 fn vertex(v: Vertex) -> Varyings {
     var out: Varyings;
@@ -383,6 +419,9 @@ fn vertex(v: Vertex) -> Varyings {
     out.tint = u.color.rgb;
     out.shelter = u.color.a;
 }
+    if material.lighting == 4u {
+        out.tint *= light_in_the_air(position);
+    }
     out.uv = vec2<f32>(0.0);
 @if(VERTEX_UVS_A)
     out.uv = u.uv + material.scroll * globals.time;
@@ -460,7 +499,7 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     var shine = vec3<f32>(0.0);
     if material.lighting == 2u {
         lit = bulb(p, lit);
-    } else {
+    } else if material.lighting < 2u {
         let itself = material.lighting == 0u;
         let sheltered = in.shelter > 0.5;
         let underground = in.shelter > 1.5;

@@ -286,8 +286,9 @@ and sound" in the README.
   hidden behind a ledge), a cone, and dark between it and the next. A station gets its line's colours
   (`dressing/hall.rs`), drawn only: what bodies meet stays the module's.
 - **Effects are sprites** of `game/effects.rs` (smoke, flashes, fire, sparks, tracers), fading in
-  steps through a few `RetroMaterial`s, and marks on the ground are `game/decals.rs`: no particle
-  systems nor alpha animation per entity.
+  steps through a few `RetroMaterial`s, marks on the ground are `game/decals.rs`, and those on what is drawn
+  (holes, blood on a wall) `game/marks.rs`: no particle systems nor alpha animation per entity. What floats
+  (smoke, snow, dust) is `Lighting::Airborne`; a light of a moment is `Effects::light`.
 - **Time of day:** `Atmosphere` gives the sun, the sky, the haze and the lamps' hours; nothing is baked for a
   moment. A vertex's alpha says where it is: 0 in the open, 1 under a roof (`render::shelter`), 2 underground
   (`render::below_ground`: what a tunnel module builds under the ground, which the time of day doesn't change).

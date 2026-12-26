@@ -54,8 +54,8 @@ cats and zombies live in the city.
   newcomers too; a player sprayed in the face, looking at the can, has paint over its screen for a
   few seconds, and comes back from the dead clean.
 - **Guns and supplies.** A pistol and an automatic rifle, fed from magazines and reloaded from the
-  rounds carried (both predicted), with a muzzle flash, a bullet's trail and smoke out of the
-  barrel. Boxes of rounds and first aid kits lie around, and come back after being taken.
+  rounds carried (both predicted), with a muzzle flash that lights the place, a bullet's trail, smoke
+  out of the barrel, the case thrown out, and holes where rounds land. Boxes of rounds and first aid kits lie around, and come back after being taken.
 - **Down, not out.** While a teammate stands, a player without health goes down instead of dying: a
   ragdoll that keeps what it carries, talks and turns its head to look around. Teammates see its name
   over its body, drag it to safety or hide it like any prop, and revive it by holding the pick-up
@@ -857,6 +857,8 @@ palette of its own for every zone.
   passes from one to the other as it goes down (`atmosphere::Depth`). Rain is streaks and snow is flakes in
   a box around the camera (`game/rain.rs`, one mesh each, rewritten every frame), each falling where it is in the
   world (walking doesn't carry them along), each with a loop whose volume follows it; none falls under a roof.
+  Underground, dust hangs in the air the same way. What floats takes the light of the lamps around it
+  (`Lighting::Airborne`): flakes shine under a street lamp and are dark away from it, as smoke is.
   The snow on the ground is a value of the atmosphere that the shader reads: it whitens the surfaces facing up
   in the open, slowly settling and melting (`SkyClock::cover`), or staying for good on a map that keeps its
   snow, like Kedrovy's winter night.
@@ -895,8 +897,11 @@ palette of its own for every zone.
   hiss and purr under pats, zombies groan, drag their feet and snarl as they strike.
 - **Gunfire and explosions.** Effects of the time, in `game/effects.rs`: sprites turned to the
   camera that fade in steps (muzzle flashes, smoke out of the barrel, fire, sparks), a pale trail
-  racing from the muzzle to what was hit, a puff of dust there, debris and a scorch mark. Guns are
-  recorded shots with the slapback of the street; a blast shakes the camera.
+  racing from the muzzle to what was hit, spent cases, dust and chips off a wall, sparks off metal, debris and a
+  scorch mark. A flash and a blast are lamps of a moment (`Blink`), which light what is around with its shadows.
+  Bullets leave holes (`game/marks.rs`): a ray looks for what is drawn where the shot stopped, and the hole goes
+  where that goes, a car or a barrel. Guns are recorded shots with the slapback of the street; a blast shakes the
+  camera.
 - **Blows** (`game/melee.rs`). Clubs swing across and back, a hammer comes down, fists take turns, a gun's
   butt goes forward: the wrists follow a few places seen from the eyes, by inverse kinematics. The air
   whistles, lower for what is heavy; where the blow lands, wood knocks, metal clangs, a wall gives dust,
@@ -907,8 +912,9 @@ palette of its own for every zone.
 - **Interface in game.** The ammunition counter bounces when a shot or a reload changes it, blinks
   red when the gun is empty, and counts picked-up rounds into the total; the list of players is a
   framed panel like the menus'.
-- **Wounds.** A player or a creature whose health drops bleeds: drops of blood (feathers from a
-  pigeon) spurt away from the camera, stain the ground for half a minute, and a wet thud is heard.
+- **Wounds.** A creature whose health drops bleeds: a mist and drops of blood (feathers from a
+  pigeon) spurt away from the camera, stain the ground and the wall behind for a while, a pool spreads under who
+  dies, and a wet thud is heard. A player, a robot, sheds oil and sparks.
   The client sees it from the replicated `Health` (`game/wounds.rs`).
 - **Voice** is what a PS2 headset gave: 8 kHz, compressed with the console's 4-bit PS-ADPCM. It's
   played from the speaker's mouth with the street's reverb, like the world's sounds, and the
@@ -1362,7 +1368,7 @@ crates/
     │                 waterfalls, glass, swings, vehicles, trains, the horde's signs, the streets' surprises, players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
-    │                 wounds, hitmarker, effects (gunfire, explosions), flames, blows (melee), decals, paint (splats,
+    │                 wounds, hitmarker, effects (gunfire, explosions), marks (bullet holes, blood on walls), flames, blows (melee), decals, paint (splats,
     │                 paint in the eyes), death screen, camera, own body
     │                 seen in first person (first_person), aiming,
     │                 input, HUD, ammunition counter, player list, item wheel, vibrations, hands

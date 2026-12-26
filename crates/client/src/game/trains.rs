@@ -570,7 +570,7 @@ fn crash(
         for eighth in 0..16 {
             let side =
                 Quat::from_rotation_y(eighth as f32 * core::f32::consts::FRAC_PI_4) * Vec3::X;
-            effects.impact(position + side * (0.4 + 1.1 * strength), -side);
+            effects.impact(position + side * (0.4 + 1.1 * strength), side, false);
         }
         jolt.feel(position, strength);
         let volume = listener

@@ -97,6 +97,8 @@ pub(super) enum Lighting {
     Fullbright = 2,
     /// A glow (corona): at full brightness, and out of the haze.
     Glow = 3,
+    /// What floats: smoke, snow, dust. Lit by all that is around it, whatever way it faces.
+    Airborne = 4,
 }
 
 /// The material of everything in the world: a texture times a tint times the light (see the

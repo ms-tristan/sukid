@@ -9,8 +9,7 @@
 //! gun. The arms are posed after the clips, before the transforms are propagated, so the item and
 //! the hands never lag behind each other.
 //!
-//! Shots are seen and heard: the muzzle flashes, a trail races to what was hit, smoke comes out of
-//! the barrel (see [`super::effects`]). A can of paint is held out like a pistol, in one hand, and
+//! Shots are seen (see [`shots`]) and heard. A can of paint is held out like a pistol, in one hand, and
 //! hisses a mist of its colour at each splat. Blows are in [`super::melee`].
 
 use super::GameState;
@@ -38,6 +37,9 @@ use sukid_shared::items::{AmmoKind, ItemKind, LastUse, UseKind, UseStyle};
 use sukid_shared::player;
 use sukid_shared::props::{PropCaster, PropKind};
 use sukid_shared::protocol::{Health, Position, Stance};
+
+mod shots;
+use shots::Shot;
 
 /// How much a throat shakes the hand as it screams, in radians, and for how long, in seconds; how
 /// much it shakes the camera, and how far, in meters.
@@ -78,7 +80,7 @@ const RELOAD_SOUND: f32 = 1.125;
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        (show_held_items, show_uses)
+        (show_held_items, shots::fire, show_uses)
             .chain()
             .run_if(in_state(AppState::InGame)),
     );
@@ -119,6 +121,8 @@ pub(super) struct ShownUse {
     pose: Option<(Pose, f32)>,
     /// How many blows were shown.
     struck: u32,
+    /// A shot whose fire is still to be shown.
+    fired: Option<Shot>,
 }
 
 struct UseAnimation {
@@ -151,6 +155,8 @@ struct Gun {
     support: Vec3,
     magazine: Vec3,
     rack: Vec3,
+    /// Where its spent cases fly out, to its right.
+    port: Vec3,
     /// Where the right wrist holds it while aiming, from the eyes, in the space of the view (its
     /// `-Z` is where the player looks, `+X` its right): on the right of the line of sight and low
     /// enough for the top of the gun to stay under the crosshair, a rifle closer than a pistol.
@@ -174,11 +180,12 @@ fn gun(item: Option<ItemKind>) -> Option<Gun> {
             support: Vec3::new(-0.06, -0.09, 0.09),
             magazine: Vec3::new(-0.02, -0.13, 0.1),
             rack: Vec3::new(-0.04, 0.06, 0.1),
+            port: Vec3::new(0.02, 0.062, -0.01),
             sight: Vec3::new(0.07, -0.18, -0.42),
             reach: 0.45,
             inwards: 0.1,
             recoil: (0.35, 0.16),
-            flash: 0.3,
+            flash: 0.34,
             sound: SoundEffect::PistolShot,
         }),
         ItemKind::Rifle => Some(Gun {
@@ -186,11 +193,12 @@ fn gun(item: Option<ItemKind>) -> Option<Gun> {
             support: Vec3::new(-0.04, -0.04, -0.17),
             magazine: Vec3::new(-0.02, -0.15, -0.06),
             rack: Vec3::new(-0.06, 0.07, 0.05),
+            port: Vec3::new(0.025, 0.075, -0.02),
             sight: Vec3::new(0.1, -0.2, -0.36),
             reach: 0.24,
             inwards: 0.04,
             recoil: (0.12, 0.09),
-            flash: 0.42,
+            flash: 0.5,
             sound: SoundEffect::RifleShot,
         }),
     }
@@ -265,6 +273,7 @@ fn show_held_items(
                 direction: Vec3::NEG_Z,
                 pose: None,
                 struck: 0,
+                fired: None,
             });
             commands.entity(hand.0).insert(ShownItem::default());
         }
@@ -376,20 +385,19 @@ pub(super) fn show_uses(
                 PlaySound::new(SoundEffect::Reload).with_speed(RELOAD_SOUND / duration)
             }
             (UseMotion::Recoil { .. }, Some((item, gun))) => {
-                let hand_transform = hands.get(hand.0).ok();
-                let muzzle = handle(item) + gun.muzzle;
-                let from = hand_transform.map_or(eye, |hand| hand.transform_point(muzzle));
                 // As far as the server would judge it: the first prop, player or wall.
                 let length = props.shot_length(eye, direction, usage.range);
                 let body = first_body(&bodies, entity, eye, direction, length);
-                let to = eye + direction * body.unwrap_or(length);
-                effects.tracer(from, to);
-                effects.muzzle_flash(from, direction, gun.flash);
-                effects.gun_smoke(from, direction, hand.0, muzzle);
-                // Bodies bleed instead (see `wounds`); a shot into the sky hits nothing.
-                if body.is_none() && length < usage.range {
-                    effects.impact(to, direction);
-                }
+                shown.fired = Some(Shot {
+                    item,
+                    gun,
+                    eye,
+                    to: eye + direction * body.unwrap_or(length),
+                    // Bodies bleed instead (see `wounds`); a shot into the sky hits nothing.
+                    marks: body.is_none() && length < usage.range,
+                });
+                // Up at once, even from the hip: its fire is seen where it is.
+                shown.weight = 1.0;
                 if is_local {
                     commands.trigger(Rumble::Shot);
                 }
@@ -895,6 +903,7 @@ mod tests {
             direction: Vec3::NEG_Z,
             pose: None,
             struck: 0,
+            fired: None,
         };
         let aim = Vec3::new(0.0, -0.2, -1.0).normalize();
         assert_eq!(

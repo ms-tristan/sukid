@@ -34,6 +34,7 @@ mod introduction;
 mod item_icons;
 mod item_wheel;
 mod lamp_shadows;
+mod marks;
 mod materials;
 mod melee;
 mod models;
@@ -144,7 +145,7 @@ pub(crate) fn plugin(app: &mut App) {
     .add_plugins((
         (coronas::plugin, carried_lamps::plugin),
         rain::plugin,
-        decals::plugin,
+        (decals::plugin, marks::plugin),
         effects::plugin,
         flames::plugin,
         impact_sounds::plugin,
