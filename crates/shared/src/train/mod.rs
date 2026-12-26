@@ -531,12 +531,18 @@ pub fn seat(kind: PropKind) -> Option<Vec3> {
     Some(mounts(kind).next()?.center + Vec3::Y * height / 2.0)
 }
 
+/// How far out of a mount's room a prop let go of is still taken, in meters: one held up from the
+/// track hangs against the bracket's edge rather than over it.
+const SLACK: f32 = 0.15;
+
 /// Whether a prop of `kind` whose middle is at `local`, a point of a car's frame, is on its mount:
-/// within the room the mount gives, where the car takes it.
+/// within the room the mount gives, or nearly, where the car takes it; never through its walls.
 pub fn is_seated(kind: PropKind, local: Vec3) -> bool {
     mounts(kind).any(|mount| {
         let low = mount.center - mount.size * Vec3::new(0.5, 0.0, 0.5);
-        local.cmpge(low).all() && local.cmple(low + mount.size).all()
+        local.cmpge(low - SLACK).all()
+            && local.cmple(low + mount.size + SLACK).all()
+            && inside(local) == inside(mount.center)
     })
 }
 

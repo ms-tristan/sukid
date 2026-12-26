@@ -81,7 +81,7 @@ fn a_driver_sounds_the_horn_and_brakes_the_train_which_everyone_sees() {
         LinearVelocity::ZERO,
         AngularVelocity::ZERO,
     ));
-    let before_it = bracket + ahead * 1.4;
+    let before_it = bracket + ahead * 1.8;
     harness.teleport(a, peer_a, before_it.with_y(place.position.y + 0.5));
     harness.run_for(Duration::from_millis(500));
     let lies = harness.server_prop(horn);
@@ -89,7 +89,7 @@ fn a_driver_sounds_the_horn_and_brakes_the_train_which_everyone_sees() {
     let grab = harness.aiming_at(a, peer_a, lies).holding(Actions::USE);
     harness.send(a, grab);
     harness.run_until("A to hold the horn", |h| h.holder(horn) == Some(peer_a));
-    let lift = harness.aiming_at(a, peer_a, bracket + Vec3::Y * 0.4);
+    let lift = harness.aiming_at(a, peer_a, bracket + Vec3::Y * 0.2);
     harness.send(a, lift.holding(Actions::USE));
     harness.run_until("A to lift the horn to its bracket", |h| {
         train::is_seated(PropKind::Horn, place.to_local(h.server_prop(horn)))

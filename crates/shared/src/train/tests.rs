@@ -595,6 +595,10 @@ fn a_horn_sits_on_its_bracket_between_its_car_and_the_next() {
     let seat = seat(PropKind::Horn).unwrap();
     assert!(is_seated(PropKind::Horn, seat) && !inside(seat));
     let half = PropKind::Horn.definition().shape.size() / 2.0;
+    // Held against the edge of the bracket, it is taken; inside, against the wall behind it, it isn't.
+    assert!(is_seated(PropKind::Horn, seat + Vec3::new(0.4, -0.25, 0.0)));
+    let behind = seat.with_x(layout().inside.1.x - half.x);
+    assert!(!is_seated(PropKind::Horn, behind), "{behind}");
     // Out of the car's front, short of its coupler's face, where the next car starts.
     assert!(seat.x - half.x >= layout().inside.1.x + 0.08);
     assert!(seat.x + half.x < layout().couplers[1].x);
