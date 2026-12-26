@@ -19,13 +19,18 @@ const SHAKE_DISTANCE: f32 = BLAST_RADIUS * 4.0;
 const SCORCH_LIFETIME: f32 = 40.0;
 /// How bright a blast lights the place, compared to a street lamp, how far, in meters, and for how long, in
 /// seconds.
-const GLARE: (f32, f32, f32) = (9.0, 26.0, 0.45);
+const GLARE: Glare = Glare {
+    brightness: 9.0,
+    range: 26.0,
+    burns: 0.0,
+    dies: 0.45,
+};
 
 impl Effects<'_, '_> {
     /// A barrel going off at `at`: a flash, a ball of fire, a column of soot, pieces of the barrel
     /// and sparks flying, and a scorch mark left on the ground.
     pub fn explosion(&mut self, at: Vec3) {
-        self.light(at + Vec3::Y * 0.6, GLARE);
+        self.light(at + Vec3::Y * 0.6, GLARE, None);
         self.spawn_sprite(
             at,
             Sprite::new(Look::Flash, (BLAST_RADIUS * 0.9, BLAST_RADIUS * 1.1), 0.12),

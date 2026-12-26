@@ -273,7 +273,8 @@ and nap; a running player within 7 m, or a zombie, sends them running. Walk up t
 hands and click it to pet it: each click is a pat, which everyone sees. **Zombies** (80) come from the
 ends of the avenues and walk after the player who comes near; within reach, they
 strike (15 health points). They go and see what makes a noise near them, too. They walk at 3 m/s: a walking player outpaces them, a player who stops
-doesn't. Items, falls of props and falls hurt creatures like players; the dead
+doesn't. Who is shut in a train standing at a platform sees them spread along it and beat on its windows
+(`server/npcs/siege.rs`); the glass holds, and they come in if the doors open. Items, falls of props and falls hurt creatures like players; the dead
 leave a ragdoll, and a creature appears again, out of sight, half a minute later.
 
 Slides and climbs are tried out in the **training yard**, on the east of the square. A slide from a
@@ -394,7 +395,7 @@ station without a way out: nothing comes from the tunnels.
 ## Noise and surprises
 
 Whatever is loud is heard (`server/npcs/noise.rs`): a shot 60 m away, the Listener's throat 70, a blast 90, a crash of trains 60, a
-broken pane, a rolling train 30, a prop that falls 16, a voice 14, never from the streets to the tunnels nor
+broken pane, a rolling train 30, a prop that falls and fists on a train's window 16, a voice 14, never from the streets to the tunnels nor
 back. A zombie that hears one goes and looks around there, half a minute at most: a bottle thrown leads it away.
 
 - **The Listener** (`server/npcs/listener.rs`) waits in Kedrovy's boiler house. Blind, it hears who runs 18 m
@@ -894,11 +895,12 @@ palette of its own for every zone.
   the client hears it from how they move (`game/impact_sounds.rs`), the server sends nothing more;
   one grabbed and dragged over the ground scrapes on it, louder and higher the faster it slides.
   Creatures are heard the same way, from what they do: pigeons coo and clatter off, cats meow,
-  hiss and purr under pats, zombies groan, drag their feet and snarl as they strike.
+  hiss and purr under pats, zombies groan, drag their feet, snarl as they strike and beat on trains' windows.
 - **Gunfire and explosions.** Effects of the time, in `game/effects.rs`: sprites turned to the
   camera that fade in steps (muzzle flashes, smoke out of the barrel, fire, sparks), a pale trail
   racing from the muzzle to what was hit, spent cases, dust and chips off a wall, sparks off metal, debris and a
-  scorch mark. A flash and a blast are lamps of a moment (`Blink`), which light what is around with its shadows.
+  scorch mark. A flash and a blast are lamps of a moment (`Blink`), which light what is around with its shadows; a
+  burst's burns steadily, for photosensitive players.
   Bullets leave holes (`game/marks.rs`): a ray looks for what is drawn where the shot stopped, and the hole goes
   where that goes, a car or a barrel. Guns are recorded shots with the slapback of the street; a blast shakes the
   camera.
@@ -1312,7 +1314,7 @@ crates/
 │   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, blasts, drowning,
 │   │                 first aid, deaths and respawns, with combat/: reviving the downed, or losing them
 │   ├── npcs/         creatures: senses, noises, behaviors (pigeon, cat, zombie, listener, and how
-│   │                 the last two hunt), locomotion, population, petting, the horde
+│   │                 the last two hunt, and the siege of a train), locomotion, population, petting, the horde
 │   ├── ragdolls.rs   the bodies of the dead: jointed props, put to sleep once still
 │   ├── level.rs      spawns the props the map lists, and what lies in its stations (`dressing::finds`)
 │   ├── mission.rs    the engine to find in the town, and the pack it draws midway

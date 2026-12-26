@@ -314,10 +314,29 @@ struct Debris {
 
 /// Something that burns for a moment lights the place, and dies down.
 #[derive(Component, Debug)]
-struct Blink {
-    brightness: f32,
+pub(super) struct Blink {
+    glare: Glare,
     age: f32,
-    lifetime: f32,
+    /// The hand holding the gun whose fire it is.
+    pub hand: Option<Entity>,
+}
+
+impl Blink {
+    /// Burns again: the next round of a burst.
+    pub fn renew(&mut self) {
+        self.age = 0.0;
+    }
+}
+
+/// How something lights the place for a moment.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Glare {
+    /// How many times as much as a street lamp, and how far, in meters.
+    pub brightness: f32,
+    pub range: f32,
+    /// How long it burns before it dies down, and how long that takes, in seconds.
+    pub burns: f32,
+    pub dies: f32,
 }
 
 /// How long debris stays where it landed, in seconds.
@@ -381,26 +400,25 @@ impl Effects<'_, '_> {
         (direction + noise * spread).normalize_or(Vec3::Y)
     }
 
-    /// Lights the place around `at` for `lifetime` seconds, as far as `range` meters, `brightness` times
-    /// as much as a street lamp.
-    fn light(&mut self, at: Vec3, (brightness, range, lifetime): (f32, f32, f32)) {
+    /// Lights the place around `at` for a moment: the fire of the gun in `hand`, if it's one.
+    pub fn light(&mut self, at: Vec3, glare: Glare, hand: Option<Entity>) {
         let lamp = Lamp {
-            brightness,
+            brightness: glare.brightness,
             // Its own light, day and night, and no bulb to see.
             glow: None,
             underground: true,
             key: Some(0),
             color: Vec3::new(1.0, 0.66, 0.3),
-            ..Lamp::new(&Transform::IDENTITY, 1.0, range, LampKind::Flame)
+            ..Lamp::new(&Transform::IDENTITY, 1.0, glare.range, LampKind::Flame)
         };
         self.commands.spawn((
             Name::new("Light of a flash"),
             Carries(vec![lamp]),
             Transform::from_translation(at),
             Blink {
-                brightness,
+                glare,
                 age: 0.0,
-                lifetime,
+                hand,
             },
             DespawnOnExit(AppState::InGame),
         ));
@@ -410,7 +428,6 @@ impl Effects<'_, '_> {
     /// the front, and a tongue of fire along the barrel seen from the side. `size` is its width.
     pub fn muzzle_flash(&mut self, at: Vec3, direction: Vec3, size: f32) {
         let lifetime = 0.055;
-        self.light(at + direction * 0.25, (size * 0.6, 8.0, 0.07));
         for (ahead, look, width) in [(0.15, Look::Fire, 1.35), (0.25, Look::Flash, 0.85)] {
             let (spin, width) = (
                 self.rng().range(0.0, TAU),
@@ -535,7 +552,6 @@ impl Effects<'_, '_> {
     pub fn impact(&mut self, at: Vec3, normal: Vec3, metal: bool) {
         self.dust(at, -normal);
         let sparks = if metal {
-            self.light(at + normal * 0.1, (0.6, 4.0, 0.06));
             9
         } else {
             for _ in 0..5 {
@@ -821,13 +837,13 @@ fn blink(
     mut commands: Commands,
 ) {
     for (entity, mut blink, mut lamps) in &mut lights {
-        if blink.age >= blink.lifetime {
+        let left = (blink.glare.burns + blink.glare.dies - blink.age) / blink.glare.dies;
+        if left <= 0.0 {
             commands.entity(entity).despawn();
             continue;
         }
-        let left = 1.0 - blink.age / blink.lifetime;
         for lamp in &mut lamps.0 {
-            lamp.brightness = blink.brightness * left * left;
+            lamp.brightness = blink.glare.brightness * left.min(1.0).powi(2);
         }
         // Seen for a frame at least, however slow.
         blink.age += time.delta_secs();

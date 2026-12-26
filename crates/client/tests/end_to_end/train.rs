@@ -8,7 +8,8 @@
 //! station's technical room, behind a door. Dragged by an end, it turns and comes in through a doorway. A train
 //! runs with its doors open; who steps off it keeps its speed, who rides its roof rides it, until a
 //! tunnel's mouth smashes it. At a junction, a player sets the switch by its lever, not under a
-//! train, which goes that way, and pushes the switch over coming back.
+//! train, which goes that way, and pushes the switch over coming back. A zombie beats on the windows of the
+//! car its prey is shut in, until its doors open.
 
 use bevy::prelude::*;
 use core::time::Duration;
@@ -1250,5 +1251,55 @@ fn a_running_train_throws_and_hurts_the_player_it_hits() {
             && h.crashes(a)
                 .iter()
                 .any(|crash| crash.position.distance(track) < 2.0)
+    });
+}
+
+#[test]
+fn a_zombie_beats_on_the_windows_of_the_train_its_prey_is_shut_in() {
+    use sukid_shared::npc::{Activity, NpcKind};
+    let mut map = line();
+    map.creatures.push(sukid_shared::map::Creature {
+        kind: NpcKind::Zombie,
+        pose: Pose::at(Vec3::new(60.0, 0.0, 0.0)),
+    });
+    let mut harness = Harness::with_map(map);
+    let (a, peer_a) = harness.join();
+    let car = Car { train: 0, index: 0 };
+    harness.run_until("A to see the train", |h| {
+        place_of(h, Some(a), car).is_some()
+    });
+    let place = place_of(&mut harness, None, car).unwrap();
+    let aboard = FramePosition {
+        car: Some(car),
+        feet: Vec3::new(0.0, layout().floor(), 0.0),
+    };
+    let (player, _) = harness.server_player(peer_a).unwrap();
+    let world = harness.server.world_mut();
+    world
+        .entity_mut(player)
+        .insert((Position(place.to_world(aboard.feet)), aboard));
+    let (zombie, _) = harness.creatures(None, NpcKind::Zombie)[0];
+    harness.place(zombie, Vec3::new(41.0, PLATFORM_HEIGHT, 3.5));
+    let side = sukid_shared::city::tunnel::car::WIDTH / 2.0;
+    harness.run_until("A to see the zombie beat on its car", |h| {
+        let at = h.creatures(Some(a), NpcKind::Zombie);
+        h.creature::<Activity>(Some(a), NpcKind::Zombie) == Some(Activity::Pound)
+            && at
+                .iter()
+                .all(|(_, at)| (side..side + 0.8).contains(&place.to_local(*at).z.abs()))
+    });
+    harness.run_for(Duration::from_secs(1));
+    assert_eq!(harness.client_health(a, peer_a), Some(MAX_HEALTH));
+
+    let (entity, mut doors) = {
+        let world = harness.server.world_mut();
+        let mut cars = world.query::<(Entity, &Car, &CarDoors)>();
+        let (entity, _, doors) = cars.iter(world).find(|(_, at, _)| **at == car).unwrap();
+        (entity, *doors)
+    };
+    doors.sides = [1.0; 2];
+    harness.server.world_mut().entity_mut(entity).insert(doors);
+    harness.run_until("A to see it stop, and come for the doors", |h| {
+        h.creature::<Activity>(Some(a), NpcKind::Zombie) == Some(Activity::Walk)
     });
 }

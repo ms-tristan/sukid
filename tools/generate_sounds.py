@@ -304,6 +304,14 @@ def main():
     # A zombie: a low, rough groan, and the snarl of its blow with the swish of its arm.
     write("zombie_groan.wav", reverb(resampled(recorded("zombie_groan"), 0.9), 0.15), peak=0.45)
     write("zombie_strike.wav", reverb(recorded("zombie_gargle"), 0.12), peak=0.45)
+    # Its fists on a train's window: a dull blow the sheet metal rings of, and the glass rattling in its frame.
+    blow = mix(
+        normalize(resampled(recorded("wood_thud"), 0.85), 0.8),
+        normalize(faded(resampled(recorded("metal_slam"), 0.85)[: int(0.4 * SAMPLE_RATE)], 0.0, 0.3), 0.4),
+        normalize(faded(resampled(recorded("doorknob_rattle"), 1.3)[: int(0.35 * SAMPLE_RATE)], 0.0, 0.2), 0.7),
+        offsets=[0.0, 0.05, 0.03],
+    )
+    write("zombie_pound.wav", reverb(blow, 0.14), peak=0.55)
     # The horde, far down a tunnel: many of them groaning at once, low and drawn out, their highs lost
     # on the way.
     groan = recorded("zombie_groan")

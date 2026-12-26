@@ -190,7 +190,8 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   without one, the clock doesn't run. A zombie down on a track goes up by the stairs it finds in the
   arena: a new station needs stairs from its track (a test walks them all).
 - **Zombies notice who comes near** (`npcs/zombie.rs`), and only packs and the horde
-  (`Zombie::hunter`) know where players are. Over a network, creatures live in its towns.
+  (`Zombie::hunter`) know where players are. Over a network, creatures live in its towns. Whose prey is shut in
+  a train beats on its windows (`npcs/siege.rs`, `Activity::Pound`), which never breaks them.
 - **Noise is a message** (`npcs/noise.rs`): what is loud writes a `Noise` (where, how far it carries), which
   creatures hear through `Crowd::heard`, on their side of the ground. It gives a place, never a player: a zombie
   that goes and looks isn't a `hunter`. A new loud thing writes one. The Listener (`npcs/listener.rs`) knows of

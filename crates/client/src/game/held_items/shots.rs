@@ -5,7 +5,7 @@
 //! hangs at the hip until it fires.
 
 use super::{Gun, ShownUse, handle};
-use crate::game::effects::Effects;
+use crate::game::effects::{Blink, Effects, Glare};
 use crate::game::marks::Marks;
 use crate::game::players::Hand;
 use bevy::prelude::*;
@@ -21,10 +21,20 @@ pub(super) struct Shot {
     pub marks: bool,
 }
 
+/// How a shot lights the place, for a flash a meter wide. It burns until the next round of a burst, which
+/// lights it steadily: the whole picture never flashes many times a second, for photosensitive players.
+const GLARE: Glare = Glare {
+    brightness: 0.6,
+    range: 8.0,
+    burns: 0.12,
+    dies: 0.12,
+};
+
 /// Shows the shots of the last frame.
 pub(super) fn fire(
     mut players: Query<(&mut ShownUse, &Hand)>,
     hands: Query<&GlobalTransform>,
+    mut lights: Query<(&mut Blink, &mut Transform)>,
     mut effects: Effects,
     mut marks: Marks,
 ) {
@@ -40,6 +50,24 @@ pub(super) fn fire(
         let direction = (shot.to - shot.eye).normalize_or(Vec3::NEG_Z);
         effects.tracer(from, shot.to);
         effects.muzzle_flash(from, direction, shot.gun.flash);
+        let ahead = from + direction * 0.25;
+        let lit = lights
+            .iter_mut()
+            .find(|(light, _)| light.hand == Some(hand.0));
+        if let Some((mut light, mut place)) = lit {
+            light.renew();
+            place.translation = ahead;
+        } else {
+            let brightness = GLARE.brightness * shot.gun.flash;
+            effects.light(
+                ahead,
+                Glare {
+                    brightness,
+                    ..GLARE
+                },
+                Some(hand.0),
+            );
+        }
         effects.gun_smoke(from, direction, hand.0, muzzle);
         effects.spent_case(
             place.transform_point(handle(shot.item) + shot.gun.port),

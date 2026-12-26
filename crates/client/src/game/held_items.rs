@@ -575,7 +575,7 @@ impl Arm<'_, '_, '_, '_> {
     }
 
     /// Where the joints of an arm are: its shoulder, upper arm and forearm.
-    fn joints(&self, bones: &ArmBones) -> Option<[Transform; 3]> {
+    pub fn joints(&self, bones: &ArmBones) -> Option<[Transform; 3]> {
         let shoulder = self.compose(&bones.chain)?;
         let upper_arm = shoulder.mul_transform(*self.transforms.get(bones.upper_arm).ok()?);
         let forearm = upper_arm.mul_transform(*self.transforms.get(bones.forearm).ok()?);

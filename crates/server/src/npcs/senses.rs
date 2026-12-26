@@ -13,6 +13,7 @@ use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::player;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{PlayerId, Position};
+use sukid_shared::train::{self, CarDoors, CarPlace, Side};
 
 /// A prop moving faster than this is something to watch out for, in meters per second: thrown,
 /// kicked or falling.
@@ -23,6 +24,8 @@ const RUNNING_SPEED: f32 = (player::WALK_SPEED + player::RUN_SPEED) / 2.0;
 
 /// How near a scream a creature must be to flee it, in meters.
 const FRIGHTENING: f32 = 18.0;
+/// Below this speed, in meters per second, a train stands.
+const STANDING: f32 = 0.3;
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Crowd>();
@@ -37,6 +40,7 @@ pub(crate) struct Crowd {
     noises: Vec<(Noise, bool)>,
     /// Where the Listener's throat screams, and whether it is underground.
     screams: Vec<(Vec3, bool)>,
+    cars: Vec<(CarPlace, CarDoors)>,
 }
 
 /// Someone, or something, a creature may react to.
@@ -114,6 +118,22 @@ impl Crowd {
             .find(|(at, underground)| near(*at) && me.arena.is_underground(me.feet) == *underground)
             .map(|(at, _)| *at)
     }
+
+    /// The car near `feet` that `prey` is shut in, if any: it stands, with no door open on their side.
+    pub fn shelter(&self, feet: Vec3, prey: Vec3) -> Option<&CarPlace> {
+        let shut = |(place, doors): &&(CarPlace, CarDoors)| {
+            let side = if place.to_local(feet).z < 0.0 {
+                Side::Left
+            } else {
+                Side::Right
+            };
+            place.speed.abs() < STANDING
+                && place.is_near(feet)
+                && place.holds(prey + Vec3::Y * player::HEIGHT / 2.0)
+                && doors.side(side) <= train::SHUT
+        };
+        self.cars.iter().find(shut).map(|(place, _)| place)
+    }
 }
 
 pub(super) fn sense(
@@ -124,6 +144,7 @@ pub(super) fn sense(
     players: Query<(Entity, &Position, &Motion, &Life, &Vitals), With<PlayerId>>,
     creatures: Query<(Entity, &Npc, &Position, &Motion, &Life)>,
     props: Query<(Entity, &Position, &LinearVelocity), With<PropKind>>,
+    cars: Query<(&CarPlace, &CarDoors)>,
 ) {
     let heard = noises.read();
     crowd.noises.clear();
@@ -131,6 +152,8 @@ pub(super) fn sense(
     crowd.screams.clear();
     let screams = screams.read();
     (crowd.screams).extend(screams.map(|&Scream(at)| (at, arena.is_underground(at))));
+    crowd.cars.clear();
+    (crowd.cars).extend(cars.iter().map(|(&place, &doors)| (place, doors)));
     crowd.creatures.clear();
     let players = players
         .iter()
@@ -176,6 +199,12 @@ impl Crowd {
     /// The same, with a throat screaming on the surface.
     pub fn with_scream(mut self, at: Vec3) -> Self {
         self.screams.push((at, false));
+        self
+    }
+
+    /// The same, with a car standing or running there.
+    pub fn with_car(mut self, place: CarPlace, doors: CarDoors) -> Self {
+        self.cars.push((place, doors));
         self
     }
 

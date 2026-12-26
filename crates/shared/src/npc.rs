@@ -215,6 +215,8 @@ pub enum Activity {
     Fly,
     /// Attacking whoever it's after.
     Strike,
+    /// Beating on the windows of the train whoever it's after is shut in.
+    Pound,
 }
 
 impl Activity {
