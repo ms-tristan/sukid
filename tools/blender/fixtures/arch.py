@@ -225,6 +225,54 @@ def stairs(f, start, yaw, width, steps, mat="concrete", rise=RISE, run=RUN, soff
                   tilt=(0.0, pitch), hide=("top",))
 
 
+def steel_stairs(f, start, yaw, width, steps, rise, run, paint="metal_blue", rail=None, wall_rail=None,
+                 rail_from=3, top=None):
+    """A flight of steel going up along local +x from `start`, as `stairs`: two painted stringers cut level
+    with the floor and the landing, a plate a step, open between them, its nosing worn bright. A tube to hold
+    on the side `rail` names (-1 or 1, along local z) stands on posts from step `rail_from` and stops bodies;
+    at `wall_rail` (its local z) another runs along a wall, on brackets, up to the height `top` (a ceiling)."""
+    pitch, length = rise / run, steps * run
+    with f.at(*start, yaw=yaw):
+        # Seen from the side: over the treads' backs, under their fronts.
+        side = [(0.0, 0.0), (0.12, 0.0), (length, steps * rise - 0.12 * pitch), (length, steps * rise),
+                (length - run, steps * rise), (0.0, rise)]
+        n = len(side)
+        for z in (-width / 2.0, width / 2.0 - 0.035):
+            points = [(x, y, z) for x, y in side] + [(x, y, z + 0.035) for x, y in side]
+            faces = [tuple(reversed(range(n))), tuple(range(n, 2 * n))]
+            faces += [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
+            f.mesh(paint, points, faces)
+        for i in range(steps):
+            tread, x = (i + 1) * rise, i * run
+            f.box("metal_grey", (x + run / 2.0, tread - 0.02, 0.0), (run + 0.04, 0.04, width - 0.07))
+            f.box("metal_yellow", (x - 0.01, tread - 0.012, 0.0), (0.03, 0.03, width - 0.07))
+        thickness, lip = 0.3, max(rise / 2.0, pitch * 0.42 - 0.2)
+        f.slope((length / 2.0, steps * rise / 2.0 + lip - thickness / 2.0, 0.0), (length, thickness, width),
+                0.0, steps * rise)
+        # Over the noses, from the middle of a step.
+        nose = lambda step: ((step + 0.5) * run, (step + 1) * rise)
+        if rail:
+            z, height = rail * (width / 2.0 - 0.02), 0.95
+            count = max(1, round((steps - 1 - rail_from) * run / 1.2))
+            posts = [nose(rail_from + (steps - 1 - rail_from) * k / count) for k in range(count + 1)]
+            for x, y in posts:
+                f.tube("metal_yellow", (x, y - 0.1, z), (x, y + height, z), 0.022, sides=6)
+            (x0, y0), (x1, y1) = posts[0], posts[-1]
+            for up, radius in ((height, 0.028), (height * 0.5, 0.016)):
+                f.tube("metal_yellow", (x0 - 0.04, y0 + up - 0.04 * pitch, z), (x1, y1 + up, z), radius, sides=6)
+            for (x0, y0), (x1, y1) in zip(posts, posts[1:]):
+                f.solid(((x0 + x1) / 2.0, (y0 + y1 + height) / 2.0, z), (x1 - x0, y1 - y0 + height, 0.06))
+        if wall_rail:
+            z, height = wall_rail, 0.85
+            x0, y0 = nose(0)
+            x1 = length if top is None else min(length, x0 + (top - y0 - height) / pitch)
+            y1 = y0 + (x1 - x0) * pitch
+            f.tube("metal_yellow", (x0, y0 + height, z), (x1, y1 + height, z), 0.026, sides=6)
+            for k in range(3):
+                x, y = x0 + (x1 - x0) * (0.08 + 0.42 * k), y0 + (y1 - y0) * (0.08 + 0.42 * k) + height
+                f.box("metal_grey", (x, y - 0.05, z + math.copysign(0.04, z)), (0.03, 0.03, 0.09))
+
+
 def railing(f, a, b, y, height=0.95, mat="metal_dark", rail="wood_dark", posts=0.9, solid=True,
             clip=False, rise=0.0, bars=True):
     """A railing from `a` to `b` (points (x, z)) standing on height `y` at `a` and `y + rise` at

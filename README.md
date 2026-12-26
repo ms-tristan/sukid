@@ -940,6 +940,8 @@ blender -b --factory-startup --python tools/blender/listener.py
 blender -b --factory-startup --python tools/blender/fixtures/build.py -- panel_block garages
 # A map as players see it, from places listed in a file, without playing it:
 cargo run -p sukid_client --example photo -- crates/shared/maps/kedrovy.sukmap shots.ron out/
+# The game itself, its interface included, played by a scene from a file, without a window:
+cargo run -p sukid_client --example play -- scene.ron out/
 ```
 
 A **fixture** is a model and its layout written by the same script (`tools/blender/fixtures/`):
@@ -1273,7 +1275,8 @@ crates/
 │   ├── tunnels/      the tunnel modules, maps of parts built into both binaries
 │   ├── trains/       car.ron, the layout of a train's car, written by tools/blender/fixtures
 │   └── examples/     kedrovy.rs, which laid Kedrovy out; break_apart.rs, which breaks a map's
-│                     fixtures into parts; tunnel_modules.rs, which laid the tunnel modules out, and
+│                     fixtures into parts; refit.rs, which brings a rebuilt fixture to a map where
+│                     it was broken apart; tunnel_modules.rs, which laid the tunnel modules out, and
 │                     still builds the introduction (`tunnel_modules/introduction.rs`)
 ├── server/     headless, authoritative server
 │   ├── network.rs    netcode server, token endpoint, links, graceful shutdown

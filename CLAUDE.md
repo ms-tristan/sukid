@@ -32,7 +32,9 @@ cargo run -p sukid_editor                     # map editor; `-- <map>` opens a .
 cargo run -p sukid_server -- --map crates/shared/maps/kedrovy.sukmap   # the winter map
 cargo run -p sukid_server -- --map crates/shared/maps/outpost.ron      # a station under a snowfield
 cargo run -p sukid_client --example photo -- <map> <shots.ron> <dir>  # look at a map, no input
+cargo run -p sukid_client --example play -- <scene.ron> <dir>  # play a scene off screen, pictures of it
 cargo run -p sukid_shared --example break_apart -- <map> [kinds]      # fixtures into parts
+cargo run -p sukid_shared --example refit -- <map> <Kind> <x> <z> old.ron [--write]  # a rebuilt fixture, in parts
 cargo run -p sukid_shared --example tunnel_modules [-- map]  # lays out the tunnel modules, maps/tunnels.ron
 cargo run -p sukid_shared --example tunnel_modules -- introduction  # rebuilds the introduction's level
 cargo run -p sukid_shared --example tunnel_network -- <seed> <dir>  # a network from a seed: SVG + map

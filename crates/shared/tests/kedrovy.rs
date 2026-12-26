@@ -328,6 +328,39 @@ fn the_stairwell_of_the_block_climbs() {
 }
 
 #[test]
+fn the_steel_stairs_lead_somewhere() {
+    let arena = Arena::new(&kedrovy());
+    // The militia's post: from its door to the foot of the stairs, up, and into the lookout.
+    let post = Vec3::new(-75.0, D, -10.5);
+    let foot = go(
+        &arena,
+        built(post + Vec3::new(1.3, 0.15, 1.6)),
+        Vec2::NEG_X,
+        1.0 * S,
+        Actions::NONE,
+    );
+    let top = then(&arena, &foot, Vec2::NEG_Y, 1.6 * S, Actions::NONE);
+    assert!(near(&top, high(D + 3.03)), "the post's stairs: {top:?}");
+    let out = then(&arena, &top, Vec2::X, 0.6 * S, Actions::NONE);
+    let desk = then(&arena, &out, Vec2::Y, 1.5 * S, Actions::NONE);
+    assert!(
+        near(&desk, high(D + 3.03)) && desk.position.z > high(post.z + 1.0),
+        "into the lookout: {desk:?}"
+    );
+    // The boiler house: from the hall to the stairs, up, and along the catwalk to its far end.
+    let boiler = Vec3::new(37.5, D, -32.5);
+    let hall = built(boiler + Vec3::new(-0.4, 0.15, -4.5));
+    let foot = go(&arena, hall, Vec2::X, 1.2 * S, Actions::NONE);
+    let top = then(&arena, &foot, Vec2::NEG_Y, 3.0 * S, Actions::NONE);
+    assert!(near(&top, high(D + 3.8)), "the boilers' stairs: {top:?}");
+    let end = then(&arena, &top, Vec2::NEG_X, 4.5 * S, Actions::NONE);
+    assert!(
+        near(&end, high(D + 3.8)) && end.position.x < high(boiler.x - 9.0),
+        "along the catwalk: {end:?}"
+    );
+}
+
+#[test]
 fn the_parkour_routes_of_the_readme_go_through() {
     let arena = Arena::new(&kedrovy());
     let climb = Actions::JUMP;

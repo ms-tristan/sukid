@@ -817,7 +817,10 @@ mod tests {
         for (name, map) in everything_with_lamps() {
             for lamp in city_lamps(&map) {
                 let away = lamp.glow.map_or(0.0, |bulb| bulb.distance(lamp.position));
-                assert!(away < OUT_OF_THE_BULB + 1e-3, "{name}: {away} m from its bulb");
+                assert!(
+                    away < OUT_OF_THE_BULB + 1e-3,
+                    "{name}: {away} m from its bulb"
+                );
             }
         }
     }
