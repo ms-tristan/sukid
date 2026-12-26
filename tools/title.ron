@@ -1,0 +1,10 @@
+// The picture behind the main menu (assets/textures/title.png): see the commands of the README.
+// Of those it takes, the last ones have the dead at arm's length: pick the best.
+(map: "crates/shared/maps/tunnels.ron", window: (1592, 896), steps: [
+    Wait(3.0), To((375.0, 0.0, -93.6)), Wait(0.6), Look((386.0, 2.7, -97.6)), Wait(1.5), Bare,
+    Creature(Zombie, (382.0, 0.0, -94.4)), Creature(Zombie, (384.5, 0.0, -96.6)),
+    Creature(Zombie, (387.0, 0.0, -94.9)), Creature(Zombie, (391.0, 0.0, -93.9)),
+    Creature(Zombie, (393.0, 0.0, -96.2)), Creature(Zombie, (398.0, 0.0, -95.2)),
+    Wait(1.4), Picture("a"), Wait(0.12), Picture("b"), Wait(0.12), Picture("c"), Wait(0.12),
+    Picture("d"), Wait(0.12), Picture("e"), Wait(0.12), Picture("f"), Wait(0.12), Picture("g"), Wait(0.4),
+])

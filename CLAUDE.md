@@ -315,11 +315,17 @@ and sound" in the README.
   Lighten heavy models with a script in `tools/blender/`, not by hand.
 - **The picture is 448 lines** (`screen.rs`), world and interface alike, stretched smoothly with
   an optional composite filter. Keep the authentic resolution the default.
-- **Interface:** laid out on a 448-line canvas (sizes in `px` are lines of that picture). Use the
-  `ui.rs` helpers: `raised`/`sunken` bevelled boxes with gradients, `hard_shadow`, framed panels,
-  square corners, `palette` colors, `DISPLAY_FONT` for titles and big figures, a hard text shadow.
-  No rounded "web" widgets, flat fills or blurred shadows. Text stays readable at 448 lines
-  (body 14 to 17 px, captions 11 to 12).
+- **Interface:** laid out on a 448-line canvas (sizes in `px` are lines of that picture), printed as the
+  world is: plates of ink, text the colour of paper, thin lines, square corners. Use the `ui.rs` helpers
+  (`flat`, `panel`, `sheet` for a menu that is a screen of its own) and the `palette` alone: amber (`ACCENT`)
+  is for the one thing that matters, red (`ERROR`) only warns. Colours blend in linear light: a wash of paper is
+  a few percent. `DISPLAY_FONT` for titles and big figures. No bevels, gradients, rounded "web" widgets nor blurred
+  shadows. Text stays readable at 448 lines (body 14 to 17 px, captions 11 to 12), over snow as in a tunnel: in
+  game, it sits on a `PLATE`.
+- **The HUD keeps to the bottom corners** (`hud.rs`: `MARGIN`, `Hud`): health and chat on the left, what is in hand
+  on the right, the middle and the top for the world. A new part goes with one of those, has `Hud` (it goes while
+  paused), and is looked at on snow, in a tunnel, with a gamepad and in 16:9 and 16:10 (`play`). The death screen
+  (`death.rs`) is as the user wants it: leave it alone.
 - **Loops of the world are a `WorldLoop`** (`audio.rs`), whose volume is set as it should be heard: it has a
   player only while it can be. Never a looping `AudioPlayer` by hand: the audio thread mixes silent and paused
   ones too, and dozens make it late (`Buffer underrun`). A spatial one has a `SpatialAudioSink`, not an `AudioSink`.

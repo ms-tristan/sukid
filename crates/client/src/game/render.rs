@@ -11,6 +11,7 @@
 
 use super::atmosphere::{Atmosphere, Depth, lamp_color};
 use super::camera::Viewer;
+use super::item_icons::STUDIO;
 use super::lamp_shadows;
 use super::print::Zone;
 use super::textures::Texture;
@@ -556,7 +557,11 @@ fn light_the_moment(
     let bodies: Vec<[Vec4; 2]> = bodies.into_iter().map(|(_, b)| b).take(BODIES).collect();
     // The carried ones, the brightest nearest to the camera first.
     let mut moving: Vec<&Lamp> = carried.0.iter().filter(|l| l.brightness > 0.0).collect();
-    let far = |lamp: &Lamp| lamp.position.distance(eye);
+    // The icons' studio is as far as can be, and only lit until they are drawn: first.
+    let far = |lamp: &Lamp| match lamp.position.y < STUDIO.y / 2.0 {
+        true => 0.0,
+        false => lamp.position.distance(eye),
+    };
     moving.sort_by(|a, b| far(a).total_cmp(&far(b)));
     moving.truncate(MOVING);
     let moving: Vec<[Vec4; LAMP]> = moving.into_iter().map(|l| l.data(None)).collect();

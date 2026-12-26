@@ -16,7 +16,7 @@ use bevy::input_focus::tab_navigation::{TabGroup, TabIndex};
 use bevy::input_focus::{AutoFocus, FocusCause, FocusedInput, InputFocus, InputFocusVisible};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::text::{EditableText, EditableTextFilter};
+use bevy::text::{EditableText, EditableTextFilter, LineHeight};
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{Activate, Button, SelectedTab, ValueChange, observe};
 use sukid_shared::names::{MAX_NAME_CHARS, PlayerName};
@@ -25,7 +25,10 @@ use sukid_shared::names::{MAX_NAME_CHARS, PlayerName};
 const MAX_HOST_LEN: usize = 253;
 /// The height of a section, whatever it shows: the menu doesn't change size when switching, and
 /// the list of servers scrolls in it.
-const SECTION_HEIGHT: f32 = 140.0;
+const SECTION_HEIGHT: f32 = 150.0;
+/// The picture behind the menu, a view of the game: `cargo run -p sukid_client --example play` takes
+/// it from `tools/title.ron`. As tall as the game's own picture, it is never stretched.
+const BACKDROP: &str = "textures/title.png";
 
 pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<FormError>()
@@ -109,17 +112,39 @@ struct FormError(Option<String>);
 
 fn spawn_menu(
     mut commands: Commands,
+    assets: Res<AssetServer>,
     server: Res<ServerAddress>,
     settings: Res<Settings>,
     section: Res<CurrentSection>,
     mut form_error: ResMut<FormError>,
 ) {
     form_error.0 = None;
+    // On its own: it stays behind the settings, which hide the menu. The menu's ink covers what a
+    // picture as tall as the screen leaves bare on the left of a wide one.
+    commands.spawn((
+        Name::new("Backdrop"),
+        DespawnOnExit(AppState::Menu),
+        Node {
+            justify_content: JustifyContent::End,
+            overflow: Overflow::clip(),
+            ..ui::screen()
+        },
+        GlobalZIndex(-1),
+        BackgroundColor(palette::INK),
+        children![(
+            ImageNode::new(assets.load(BACKDROP)),
+            Node {
+                height: percent(100),
+                aspect_ratio: Some(16.0 / 9.0),
+                flex_shrink: 0.0,
+                ..default()
+            },
+        )],
+    ));
     let screen = commands
         .spawn((
             DespawnOnExit(AppState::Menu),
             ui::screen(),
-            BackgroundColor(palette::BACKGROUND),
             TabGroup::new(0),
             CoveredBySettings,
             observe(submit_on_enter),
@@ -128,9 +153,14 @@ fn spawn_menu(
     let panel = commands
         .spawn((
             ChildOf(screen),
-            ui::panel(),
+            ui::sheet(),
             children![
-                ui::title("SUKID"),
+                (
+                    Text::new("SUKID"),
+                    TextFont::from_font_size(62.0).with_font(ui::DISPLAY_FONT),
+                    TextColor(palette::TEXT),
+                    LineHeight::RelativeToFont(1.1),
+                ),
                 ui::caption("Your name"),
                 (
                     ui::text_input(&settings.name, MAX_NAME_CHARS),
@@ -177,10 +207,9 @@ fn spawn_menu(
                     flex_grow: 1.0,
                     // Lets the list scroll rather than push the menu.
                     min_height: px(0),
-                    border: px(2).all(),
                     ..default()
                 },
-                ui::sunken(palette::FIELD),
+                BackgroundColor(palette::FIELD),
                 children![(LanList, ui::scroll_area())],
             ),
         ],
@@ -376,10 +405,10 @@ fn lan_row(server: &LanServer) -> impl Bundle {
         Node {
             flex_direction: FlexDirection::Column,
             padding: UiRect::axes(px(8), px(2)),
-            border: px(2).all(),
+            border: px(1).all(),
             ..default()
         },
-        ui::sunken(palette::FIELD),
+        ui::flat(palette::FIELD, palette::LINE),
         children![
             (
                 Node {

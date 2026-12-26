@@ -3,7 +3,7 @@
 //! Each returns a bundle to spawn; how widgets then react to the mouse, the keyboard and the pad is
 //! in the sibling modules, so that a screen only describes its layout.
 
-use super::style::{DISPLAY_FONT, hard_shadow, palette, raised, sunken, text_shadow};
+use super::style::{DISPLAY_FONT, NO_SHADOW, flat, palette, text_shadow};
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::picking::Pickable;
 use bevy::picking::hover::Hovered;
@@ -26,7 +26,7 @@ pub(crate) fn screen() -> Node {
     }
 }
 
-/// A column of widgets, in a framed box.
+/// A column of widgets on a panel of ink, under an amber rule.
 pub(crate) fn panel() -> impl Bundle {
     panel_of_width(px(300))
 }
@@ -45,21 +45,39 @@ fn panel_of_width(width: Val) -> (Node, impl Bundle) {
             width,
             max_width: percent(96),
             flex_direction: FlexDirection::Column,
-            row_gap: px(5),
-            padding: UiRect::axes(px(16), px(12)),
-            border: px(2).all(),
+            row_gap: px(6),
+            padding: UiRect::axes(px(18), px(12)),
+            border: px(2).top(),
             ..default()
         },
-        (
-            BackgroundGradient::from(LinearGradient::to_bottom(vec![
-                ColorStop::auto(palette::PANEL_TOP),
-                ColorStop::auto(palette::PANEL_BOTTOM),
-            ])),
-            BorderColor::all(palette::FRAME),
-            // A black line around the frame, and the panel's shadow.
-            Outline::new(px(1), px(0), Color::BLACK),
-            hard_shadow(5.0),
-        ),
+        flat(palette::PANEL, palette::ACCENT),
+    )
+}
+
+/// The column of a menu that is a screen of its own, on the left: the ink fades into what is
+/// behind, which the rest of the picture shows.
+pub(crate) fn sheet() -> impl Bundle {
+    const LEFT: f32 = 40.0;
+    const COLUMN: f32 = 236.0;
+    const WIDTH: f32 = 480.0;
+    let ink = |opacity| palette::INK.with_alpha(opacity);
+    (
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(0),
+            width: px(WIDTH),
+            height: percent(100),
+            flex_direction: FlexDirection::Column,
+            justify_content: JustifyContent::Center,
+            row_gap: px(6),
+            padding: UiRect::new(px(LEFT), px(WIDTH - LEFT - COLUMN), px(10), px(10)),
+            ..default()
+        },
+        BackgroundGradient::from(LinearGradient::to_right(vec![
+            ColorStop::new(ink(0.96), percent(0)),
+            ColorStop::new(ink(0.9), percent(55)),
+            ColorStop::new(ink(0.0), percent(100)),
+        ])),
     )
 }
 
@@ -82,15 +100,9 @@ pub(crate) fn scroll_area() -> impl Bundle {
 
 pub(crate) fn title(text: &str) -> impl Bundle {
     (
-        Text::new(text),
-        TextFont::from_font_size(34.0).with_font(DISPLAY_FONT),
-        TextColor(palette::TITLE),
-        text_shadow(2.0),
-        Node {
-            margin: px(2).bottom(),
-            align_self: AlignSelf::Center,
-            ..default()
-        },
+        Text::new(text.to_uppercase()),
+        TextFont::from_font_size(30.0).with_font(DISPLAY_FONT),
+        TextColor(palette::TEXT),
     )
 }
 
@@ -150,10 +162,10 @@ pub(crate) fn text_input(initial_value: &str, max_characters: usize) -> impl Bun
         },
         Node {
             padding: UiRect::axes(px(8), px(4)),
-            border: px(2).all(),
+            border: px(1).all(),
             ..default()
         },
-        sunken(palette::FIELD),
+        flat(palette::FIELD, palette::LINE),
         TabIndex(0),
         focus_ring(),
     )
@@ -188,13 +200,13 @@ impl ButtonStyle {
         }
     }
 
-    /// How it looks in a state: fields are always sunken, buttons sink when pressed.
+    /// How it looks in a state.
     pub(super) fn look(
         self,
         hovered: bool,
         pressed: bool,
         disabled: bool,
-    ) -> (BackgroundGradient, BorderColor) {
+    ) -> (BackgroundColor, BorderColor) {
         let [normal, hover, press] = self.colors();
         let color = match (disabled, pressed, hovered) {
             (true, _, _) => palette::DISABLED,
@@ -202,10 +214,20 @@ impl ButtonStyle {
             (false, false, true) => hover,
             (false, false, false) => normal,
         };
-        if pressed || self == Self::Field {
-            sunken(color)
-        } else {
-            raised(color)
+        flat(
+            color,
+            match self {
+                Self::Primary => color,
+                Self::Secondary | Self::Field => palette::LINE,
+            },
+        )
+    }
+
+    /// The colour of its text and its shadow: ink on amber.
+    fn text(self) -> (TextColor, TextShadow) {
+        match self {
+            Self::Primary => (TextColor(palette::INK), NO_SHADOW),
+            Self::Secondary | Self::Field => (TextColor(palette::TEXT), text_shadow(1.0)),
         }
     }
 }
@@ -232,18 +254,15 @@ fn styled_button(label: &str, style: ButtonStyle) -> impl Bundle {
         TabIndex(0),
         focus_ring(),
         Node {
-            margin: px(5).top(),
-            padding: UiRect::axes(px(12), px(4)),
-            justify_content: JustifyContent::Center,
-            border: px(2).all(),
+            padding: UiRect::axes(px(10), px(3)),
+            border: px(1).all(),
             ..default()
         },
         style.look(false, false, false),
-        hard_shadow(3.0),
         children![(
             Text::new(label),
             TextFont::from_font_size(17.0),
-            TextColor(palette::TEXT),
+            style.text(),
         )],
     )
 }
@@ -261,7 +280,7 @@ pub(crate) fn field_button(text: &str, width: Val) -> impl Bundle {
             height: px(24),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
-            border: px(2).all(),
+            border: px(1).all(),
             ..default()
         },
         ButtonStyle::Field.look(false, false, false),
@@ -306,7 +325,7 @@ pub(crate) fn stepper() -> impl Bundle {
             padding: UiRect::horizontal(px(6)),
             justify_content: JustifyContent::SpaceBetween,
             align_items: AlignItems::Center,
-            border: px(2).all(),
+            border: px(1).all(),
             ..default()
         },
         ButtonStyle::Field.look(false, false, false),
@@ -327,7 +346,7 @@ fn arrow_glyph(glyph: &str) -> impl Bundle {
     (
         Text::new(glyph),
         TextFont::from_font_size(15.0).with_font(DISPLAY_FONT),
-        TextColor(palette::ACCENT_HOVERED),
+        TextColor(palette::ACCENT),
     )
 }
 
@@ -354,21 +373,20 @@ pub(crate) fn toggle() -> impl Bundle {
             (
                 ToggleTrack,
                 Node {
-                    width: px(36),
-                    height: px(18),
-                    padding: px(1).all(),
-                    border: px(2).all(),
+                    width: px(32),
+                    height: px(16),
+                    padding: px(2).all(),
+                    border: px(1).all(),
                     ..default()
                 },
-                sunken(palette::FIELD),
+                flat(palette::FIELD, palette::LINE),
                 children![(
                     Node {
-                        width: px(14),
-                        height: px(12),
-                        border: px(2).all(),
+                        width: px(12),
+                        height: percent(100),
                         ..default()
                     },
-                    raised(palette::TEXT_MUTED),
+                    BackgroundColor(palette::TEXT),
                 )],
             ),
             (
@@ -402,20 +420,43 @@ pub(crate) fn slider(value: f32, range: RangeInclusive<f32>, step: f32) -> impl 
         Node {
             // With the room left for the value on the right, as wide as the other controls.
             width: px(120),
-            height: px(12),
+            // Taller than its line: that is what the mouse can grab.
+            height: px(14),
+            padding: UiRect::vertical(px(5)),
             margin: px(50).right(),
-            border: px(2).all(),
             ..default()
         },
-        sunken(palette::FIELD),
         children![
+            (
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: px(5),
+                    width: percent(100),
+                    height: px(4),
+                    ..default()
+                },
+                BackgroundColor(palette::FIELD_HOVERED),
+                Pickable::IGNORE,
+            ),
             (
                 SliderFill,
                 Node {
                     height: percent(100),
+                    justify_content: JustifyContent::End,
                     ..default()
                 },
-                raised(palette::ACCENT).0,
+                BackgroundColor(palette::ACCENT),
+                children![(
+                    // The knob, over the end of the fill.
+                    Node {
+                        width: px(4),
+                        height: px(12),
+                        margin: UiRect::new(px(0), px(-2), px(-4), px(0)),
+                        flex_shrink: 0.0,
+                        ..default()
+                    },
+                    BackgroundColor(palette::TEXT),
+                )],
             ),
             (
                 Text::default(),
@@ -426,7 +467,7 @@ pub(crate) fn slider(value: f32, range: RangeInclusive<f32>, step: f32) -> impl 
                 Node {
                     position_type: PositionType::Absolute,
                     left: percent(100),
-                    top: px(-6),
+                    top: px(-3),
                     margin: px(10).left(),
                     ..default()
                 },
@@ -443,13 +484,11 @@ pub(crate) fn tab_list() -> impl Bundle {
             activation: TabActivation::Automatic,
         },
         Node {
-            column_gap: px(3),
-            padding: px(4).bottom(),
             margin: px(4).bottom(),
-            border: px(2).bottom(),
+            border: px(1).bottom(),
             ..default()
         },
-        BorderColor::all(palette::FRAME),
+        BorderColor::all(palette::LINE),
     )
 }
 
@@ -462,10 +501,10 @@ pub(crate) fn tab(label: &str) -> impl Bundle {
             flex_grow: 1.0,
             padding: UiRect::axes(px(6), px(3)),
             justify_content: JustifyContent::Center,
-            border: px(2).all(),
+            border: px(2).bottom(),
             ..default()
         },
-        raised(palette::SECONDARY),
+        flat(Color::NONE, Color::NONE),
         children![(
             Text::new(label),
             TextFont::from_font_size(15.0),

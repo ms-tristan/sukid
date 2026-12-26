@@ -15,13 +15,20 @@
 //! ])
 //! ```
 //!
+//! With `menu: true`, nobody joins: the steps play in the main menu. `window: (1592, 896)` plays in a
+//! window of that size (16:10 otherwise), and `Bare` takes the interface away for the pictures that
+//! follow.
+//!
 //! The settings are the player's own: set `XDG_CONFIG_HOME` to a folder of its own for the defaults, and
 //! `ALSA_CONFIG_PATH=/dev/null` for silence.
 
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::input::ButtonState;
-use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
+use bevy::input::gamepad::{
+    GamepadConnection, GamepadConnectionEvent, RawGamepadButtonChangedEvent, RawGamepadEvent,
+};
+use bevy::input::keyboard::{Key, KeyboardInput, NativeKey, NativeKeyCode};
 use bevy::input::mouse::{MouseButtonInput, MouseMotion};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
@@ -36,7 +43,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use sukid_client::connection::{JoinServer, ServerAddress};
 use sukid_client::scene::Viewer;
-use sukid_client::{AppState, ClientNetworkPlugin, ClientPlugin, assets};
+use sukid_client::{ClientNetworkPlugin, ClientPlugin, assets};
 use sukid_server::{Population, ServerListenAddr, ServerPlugin, ServerSettings};
 use sukid_shared::arena::Arena;
 use sukid_shared::inventory::{Carried, Inventory, SelectedSlot};
@@ -48,8 +55,6 @@ use sukid_shared::pack::MapPack;
 use sukid_shared::player::MAX_HEALTH;
 use sukid_shared::protocol::{FramePosition, Health, PlayerId, Position, Traversal};
 
-/// The window it plays in, the user's shape: 16:10.
-const WINDOW: UVec2 = UVec2::new(1434, 896);
 /// How the mouse turns the camera, in radians per pixel (`camera.rs`), at the default sensitivity.
 const SENSITIVITY: f32 = 0.003;
 /// The name the player joins with, and its companions'.
@@ -61,7 +66,18 @@ struct Scene {
     /// Creatures the server spawns by itself: none, unless it says so.
     #[serde(default)]
     population: Option<String>,
+    /// Whether it stays in the main menu.
+    #[serde(default)]
+    menu: bool,
+    /// The size of the window it plays in.
+    #[serde(default = "laptop")]
+    window: UVec2,
     steps: Vec<Step>,
+}
+
+/// A laptop's shape: 16:10.
+fn laptop() -> UVec2 {
+    UVec2::new(1434, 896)
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -73,6 +89,8 @@ enum Step {
     Look(Vec3),
     Hold(Button),
     Let(Button),
+    /// Types a text on the keyboard.
+    Type(String),
     /// What it carries, and the rounds in each.
     Give(Vec<(ItemKind, u16)>),
     /// Its health, from 0 to 1.
@@ -81,6 +99,8 @@ enum Step {
     Creature(NpcKind, Vec3),
     /// Another player joins, and stands there.
     Friend(String, Vec3),
+    /// Takes the interface away, for good.
+    Bare,
     Picture(String),
 }
 
@@ -88,6 +108,7 @@ enum Step {
 enum Button {
     Key(KeyCode),
     Mouse(MouseButton),
+    Pad(GamepadButton),
 }
 
 /// What the server is asked to do between two of its updates.
@@ -119,8 +140,27 @@ struct Play {
     wait: f32,
 }
 
+/// Whether the scene stays in the main menu.
+#[derive(Resource)]
+struct Stays(bool);
+
 #[derive(Resource)]
 struct Film(Handle<Image>);
+
+/// The gamepad in the player's hands.
+#[derive(Resource)]
+struct Pad(Entity);
+
+fn plug_in(mut pads: MessageWriter<GamepadConnectionEvent>, mut commands: Commands) {
+    let pad = commands.spawn_empty().id();
+    let connection = GamepadConnection::Connected {
+        name: "Xbox".into(),
+        vendor_id: None,
+        product_id: None,
+    };
+    pads.write(GamepadConnectionEvent::new(pad, connection));
+    commands.insert_resource(Pad(pad));
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -174,7 +214,7 @@ fn main() {
         DefaultPlugins
             .set(WindowPlugin {
                 primary_window: Some(Window {
-                    resolution: WindowResolution::new(WINDOW.x, WINDOW.y),
+                    resolution: WindowResolution::new(scene.window.x, scene.window.y),
                     ..default()
                 }),
                 ..default()
@@ -200,14 +240,18 @@ fn main() {
         out: PathBuf::from(out),
         wait: 0.0,
     })
-    .add_systems(Startup, move |mut commands: Commands| {
-        commands.trigger(JoinServer {
-            server: address.clone(),
-            name: PlayerName::new(PLAYER).expect("a name"),
-        });
-    })
+    .add_systems(Startup, plug_in)
     .add_systems(PostStartup, film)
-    .add_systems(First, go_on.run_if(in_state(AppState::InGame)));
+    .add_systems(First, go_on);
+    if !scene.menu {
+        app.add_systems(Startup, move |mut commands: Commands| {
+            commands.trigger(JoinServer {
+                server: address.clone(),
+                name: PlayerName::new(PLAYER).expect("a name"),
+            });
+        });
+    }
+    app.insert_resource(Stays(scene.menu));
     app.run();
 }
 
@@ -248,12 +292,13 @@ fn server(pack: MapPack, npcs: Population) -> App {
 /// Puts what the window would show in a picture.
 fn film(
     cameras: Query<(Entity, &Name), With<Camera>>,
+    window: Single<&Window, With<PrimaryWindow>>,
     mut images: ResMut<Assets<Image>>,
     mut commands: Commands,
 ) {
     let film = images.add(Image::new_target_texture(
-        WINDOW.x,
-        WINDOW.y,
+        window.physical_width(),
+        window.physical_height(),
         TextureFormat::Rgba8UnormSrgb,
         None,
     ));
@@ -274,6 +319,10 @@ fn film(
 fn go_on(
     time: Res<Time>,
     film: Res<Film>,
+    stays: Res<Stays>,
+    pad: Res<Pad>,
+    // Not the picture itself, which is a node of the window's.
+    interface: Query<Entity, (With<Node>, Without<ChildOf>, Without<UiTargetCamera>)>,
     server: Res<Server>,
     mut play: ResMut<Play>,
     camera: Option<Single<&Transform, With<Viewer>>>,
@@ -282,12 +331,14 @@ fn go_on(
     mut keys: MessageWriter<KeyboardInput>,
     mut buttons: MessageWriter<MouseButtonInput>,
     mut mouse: MessageWriter<MouseMotion>,
+    mut pads: MessageWriter<RawGamepadEvent>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let Some(camera) = camera else {
+    // The world isn't there yet.
+    if camera.is_none() && !stays.0 {
         return;
-    };
+    }
     play.wait -= time.delta_secs();
     while play.wait <= 0.0 {
         let Some(step) = play.steps.next() else {
@@ -308,6 +359,10 @@ fn go_on(
                     window: *window,
                 });
             }
+            Button::Pad(button) => {
+                let value = f32::from(u8::from(state == ButtonState::Pressed));
+                pads.write(RawGamepadButtonChangedEvent::new(pad.0, button, value).into());
+            }
             Button::Mouse(button) => {
                 buttons.write(MouseButtonInput {
                     button,
@@ -324,6 +379,9 @@ fn go_on(
                 });
             }),
             Step::Look(at) => {
+                let Some(camera) = &camera else {
+                    continue;
+                };
                 let (yaw, pitch, _) = camera.rotation.to_euler(EulerRot::YXZ);
                 let way = at - camera.translation;
                 let to_yaw = (-way.x).atan2(-way.z);
@@ -340,6 +398,23 @@ fn go_on(
             }
             Step::Hold(button) => press(button, ButtonState::Pressed),
             Step::Let(button) => press(button, ButtonState::Released),
+            Step::Type(text) => {
+                for letter in text.chars() {
+                    keys.write(KeyboardInput {
+                        key_code: KeyCode::Unidentified(NativeKeyCode::Unidentified),
+                        logical_key: Key::Character(letter.to_string().into()),
+                        state: ButtonState::Pressed,
+                        text: Some(letter.to_string().into()),
+                        repeat: false,
+                        window: *window,
+                    });
+                }
+            }
+            Step::Bare => {
+                for root in &interface {
+                    commands.entity(root).despawn();
+                }
+            }
             Step::Give(items) => server.order(move |host| {
                 let mut inventory = Inventory::default();
                 for (item, rounds) in items {

@@ -4,7 +4,7 @@ use super::SettingsMenu;
 use super::bindings::BindingCapture;
 use crate::microphone::{InputDevices, Microphone};
 use crate::settings::{Action, InputButton, Settings};
-use crate::ui::{self, CONTROL_WIDTH, StepChoice, ValueText, palette};
+use crate::ui::{CONTROL_WIDTH, StepChoice, ValueText, palette};
 use bevy::prelude::*;
 
 pub(super) fn plugin(app: &mut App) {
@@ -33,7 +33,7 @@ pub(super) fn spawn_meter(commands: &mut Commands, row: Entity) {
                 height: percent(100),
                 ..default()
             },
-            ui::raised(palette::HEALTH).0,
+            BackgroundColor(palette::GOOD),
             MicrophoneMeter,
         ))
         .id();
@@ -42,12 +42,10 @@ pub(super) fn spawn_meter(commands: &mut Commands, row: Entity) {
             ChildOf(row),
             Node {
                 width: CONTROL_WIDTH,
-                height: px(14),
-                padding: px(1).all(),
-                border: px(2).all(),
+                height: px(6),
                 ..default()
             },
-            ui::sunken(palette::FIELD),
+            BackgroundColor(palette::FIELD_HOVERED),
         ))
         .add_child(level);
 }

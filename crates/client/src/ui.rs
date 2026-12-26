@@ -16,12 +16,12 @@ mod navigation;
 mod style;
 mod widgets;
 
-pub(crate) use glyphs::GlyphText;
-pub(crate) use style::{DISPLAY_FONT, hard_shadow, palette, raised, sunken, text_shadow};
+pub(crate) use glyphs::{GlyphText, KeyHints};
+pub(crate) use style::{DISPLAY_FONT, flat, palette, text_shadow};
 pub(crate) use widgets::{
     BackButton, ButtonStyle, CONTROL_WIDTH, StepChoice, ValueText, button, caption, field_button,
-    focus_ring, label, panel, row, screen, scroll_area, secondary_button, slider, stepper, tab,
-    tab_list, text_input, title, toggle, wide_panel,
+    focus_ring, label, panel, row, screen, scroll_area, secondary_button, sheet, slider, stepper,
+    tab, tab_list, text_input, title, toggle, wide_panel,
 };
 
 use bevy::prelude::*;

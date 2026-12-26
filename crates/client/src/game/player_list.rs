@@ -8,7 +8,7 @@ use super::GameState;
 use super::players::{name_color, player_color};
 use crate::AppState;
 use crate::settings::{Action, InputButton, Settings};
-use crate::ui::{self, DISPLAY_FONT, palette};
+use crate::ui::{self, palette};
 use bevy::picking::Pickable;
 use bevy::prelude::*;
 use core::time::Duration;
@@ -75,16 +75,10 @@ fn spawn(mut commands: Commands) {
                 flex_direction: FlexDirection::Column,
                 row_gap: px(4),
                 padding: UiRect::axes(px(14), px(10)),
-                border: px(2).all(),
+                border: px(2).top(),
                 ..default()
             },
-            BackgroundGradient::from(LinearGradient::to_bottom(vec![
-                ColorStop::auto(palette::PANEL_TOP),
-                ColorStop::auto(palette::PANEL_BOTTOM),
-            ])),
-            BorderColor::all(palette::FRAME),
-            Outline::new(px(1), px(0), Color::BLACK),
-            ui::hard_shadow(5.0),
+            ui::flat(palette::PANEL, palette::ACCENT),
             children![
                 (
                     Node {
@@ -93,15 +87,7 @@ fn spawn(mut commands: Commands) {
                         column_gap: px(16),
                         ..default()
                     },
-                    children![
-                        (
-                            Text::new("PLAYERS"),
-                            TextFont::from_font_size(28.0).with_font(DISPLAY_FONT),
-                            TextColor(palette::TITLE),
-                            ui::text_shadow(2.0),
-                        ),
-                        (Count, ui::caption("")),
-                    ],
+                    children![ui::title("Players"), (Count, ui::caption("")),],
                 ),
                 (
                     Rows,
@@ -204,11 +190,10 @@ fn row(entry: &Entry) -> impl Bundle {
         Node {
             align_items: AlignItems::Center,
             column_gap: px(6),
-            padding: UiRect::axes(px(6), px(1)),
-            border: px(1).all(),
+            padding: UiRect::axes(px(8), px(2)),
             ..default()
         },
-        ui::sunken(if entry.is_local {
+        BackgroundColor(if entry.is_local {
             palette::FIELD_HOVERED
         } else {
             palette::FIELD
@@ -216,12 +201,11 @@ fn row(entry: &Entry) -> impl Bundle {
         children![
             (
                 Node {
-                    width: px(10),
-                    height: px(10),
-                    border: px(1).all(),
+                    width: px(4),
+                    height: px(12),
                     ..default()
                 },
-                ui::raised(player_color(entry.peer)),
+                BackgroundColor(player_color(entry.peer)),
             ),
             (
                 Text::new(entry.name.clone()),
@@ -236,7 +220,7 @@ fn row(entry: &Entry) -> impl Bundle {
             (
                 Text::new(you),
                 TextFont::from_font_size(11.0),
-                TextColor(palette::TITLE),
+                TextColor(palette::TEXT_MUTED),
             ),
             (
                 Text::new(latency),
@@ -249,9 +233,9 @@ fn row(entry: &Entry) -> impl Bundle {
 
 fn latency_color(millis: u16) -> Color {
     if millis <= GOOD_LATENCY {
-        palette::HEALTH
+        palette::GOOD
     } else if millis <= FAIR_LATENCY {
-        palette::TITLE
+        palette::ACCENT
     } else {
         palette::ERROR
     }
@@ -263,9 +247,9 @@ mod tests {
 
     #[test]
     fn latencies_are_colored_by_how_good_they_are() {
-        assert_eq!(latency_color(12), palette::HEALTH);
-        assert_eq!(latency_color(GOOD_LATENCY), palette::HEALTH);
-        assert_eq!(latency_color(120), palette::TITLE);
+        assert_eq!(latency_color(12), palette::GOOD);
+        assert_eq!(latency_color(GOOD_LATENCY), palette::GOOD);
+        assert_eq!(latency_color(120), palette::ACCENT);
         assert_eq!(latency_color(400), palette::ERROR);
     }
 }

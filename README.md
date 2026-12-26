@@ -143,7 +143,7 @@ cats and zombies live in the city.
   with. Buildings break apart into their parts (each wall, door, lamp, collider), moved, turned and
   sized one by one or by group. It saves the map the server loads. See [Map editor](#map-editor).
 - **PS2-era look and sound.** 448-line picture, small palettized textures, a film's light and colours,
-  low-poly models, ADPCM-crunched sounds and a chunky console-style interface.
+  low-poly models, ADPCM-crunched sounds and an interface printed in the same inks.
   See [Look and sound](#look-and-sound).
 - **Gamepad support.** PlayStation, Xbox and Nintendo pads, shown with their own buttons: a
   rebindable layout, an item wheel, vibrations, and prompts in the menus.
@@ -229,7 +229,7 @@ Names have 1 to 16 letters, digits, spaces and `_-.'`; two players with the same
 apart with a number. In the chat, `/wave`, `/cheer`, `/point`, `/shrug` and `/dance` play an emote,
 `/help` lists them. Moving, jumping, aiming or using something ends an emote. Voice carries 40 m, as
 far as the other sounds; the microphone is only opened the first time push to talk is held, and
-closed when leaving the server. While you talk, a microphone lights up next to the hotbar with your
+closed when leaving the server. While you talk, a microphone lights up beside your health with your
 voice's level (red if the microphone can't be opened). *Settings → Audio* chooses the microphone and its volume, shows its
 level while push to talk is held (to test it, nothing is sent from the menu), and *Voice chat* turns
 the voice chat off altogether.
@@ -304,7 +304,7 @@ column, left/right in a row), <kbd>Enter</kbd>/<kbd>Space</kbd> activate,
 
 A gamepad works as soon as it's plugged in, next to the keyboard and mouse; it's ignored while the
 game's window isn't focused. While it's the last
-thing you touched, the hotbar becomes a small wheel in the bottom right corner and the interface
+thing you touched, the hotbar becomes a small wheel in its corner and the interface
 names its buttons instead of keys. The game tells PlayStation, Xbox and Nintendo pads apart by
 their maker, or their name for pads made by others, and shows their symbols or letters; unknown
 ones are named like Xbox pads (so are pads emulating one). In the menus, a bar or a line says what
@@ -825,8 +825,10 @@ palette of its own for every zone.
   filter. *Video → Resolution* can draw them at the window's
   resolution instead.
 - **Interface.** It's laid out on a 448-line canvas, so it's as big as on a TV, in the style of
-  the games of the time: raised, bevelled boxes with gradients, hard shadows, framed panels, a bold
-  display font (`ui/style.rs`). It isn't drawn in the window, so the mouse reaches it through a virtual
+  the world it covers: plates of ink the picture shows through, text the colour of paper, thin lines, one
+  amber accent (a lamp's) for what matters, red for what warns, a bold display font for titles and
+  figures (`ui/style.rs`). The main menu opens on a picture of the game (`textures/title.png`, taken by
+  playing `tools/title.ron`). It isn't drawn in the window, so the mouse reaches it through a virtual
   pointer.
 - **One light for everything.** One material draws the world, still or moving (`game/render.rs`,
   `retro.wesl`), lit per pixel by the same rule: the sky's light, the sun or the moon with its shadow
@@ -911,9 +913,14 @@ palette of its own for every zone.
 - **Fires.** A barrel's, the memorial's, a boiler's: fixtures say where with boxes of the `flame`
   material, which `game/flames.rs` draws as a looping sprite standing up to the camera (flat, in a
   hole), embers flying off it.
-- **Interface in game.** The ammunition counter bounces when a shot or a reload changes it, blinks
+- **Interface in game.** What is read at a glance is in the bottom corners, one margin from the edges
+  (`game/hud.rs`): health on the left, under the chat; on the right the slots, and over them the gun in
+  hand, whose name gives way to what to do about it (reload, find rounds). What a blow took stays red
+  on the health for a moment before it goes; low, it is all red, and amber while it mends. What can be done with
+  what the player looks at is written under the crosshair, its key in amber. All of it goes while the game
+  is paused. The ammunition counter bounces when a shot or a reload changes it, blinks
   red when the gun is empty, and counts picked-up rounds into the total; the list of players is a
-  framed panel like the menus'.
+  panel like the menus'.
 - **Wounds.** A creature whose health drops bleeds: a mist and drops of blood (feathers from a
   pigeon) spurt away from the camera, stain the ground and the wall behind for a while, a pool spreads under who
   dies, and a wet thud is heard. A player, a robot, sheds oil and sparks.
@@ -954,6 +961,9 @@ blender -b --factory-startup --python tools/blender/fixtures/build.py -- panel_b
 cargo run -p sukid_client --example photo -- crates/shared/maps/kedrovy.sukmap shots.ron out/
 # The game itself, its interface included, played by a scene from a file, without a window:
 cargo run -p sukid_client --example play -- scene.ron out/
+# The picture behind the main menu, with `(video: (screen_filter: Off))` for settings; then halve the best one:
+cargo run -p sukid_client --example play -- tools/title.ron out/
+magick out/e.png -filter Box -resize 796x448 -colors 256 PNG8:crates/client/assets/textures/title.png
 ```
 
 A **fixture** is a model and its layout written by the same script (`tools/blender/fixtures/`):
@@ -1352,7 +1362,7 @@ crates/
     ├── connection.rs connection lifecycle (token request, connect, disconnect)
     ├── menu.rs       main menu: the name, then the local network or a direct connection
     ├── host_help.rs  the LAN panel's "?": how to host a game, per system
-    ├── menu_prompts.rs   with a gamepad, the bar saying which buttons do what in the menus
+    ├── menu_prompts.rs   with a gamepad, the line saying which buttons do what in the menus
     ├── gamepad.rs    gamepads, with gamepad/: pad styles and button names, which device is in
     │                 use, sticks, menus (typed as keys), ignored without focus
     ├── discovery.rs  looks for servers on the local network while in the menu
@@ -1361,7 +1371,7 @@ crates/
     │                     bindings, their navigation, confirmation dialogs, microphone
     ├── audio.rs      sound effects: files, volumes, playback
     ├── microphone.rs records the chosen microphone, lists the devices
-    ├── ui.rs         the interface (Bevy's headless widgets), with ui/: style (palette, bevels,
+    ├── ui.rs         the interface (Bevy's headless widgets), with ui/: style (palette,
     │                 fonts), widgets, gamepad symbols in text, navigation, feedback (looks, sounds)
     ├── screen.rs     the 448-line picture, composite-video pass, death and hurt
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
@@ -1380,7 +1390,7 @@ crates/
     └── assets/
         ├── textures/   world textures, fur and feathers, the petting hand, blood, smoke, flashes,
         │               scorch marks, generated by tools/generate_textures.py (from the photos
-        │               of tools/textures/sources/ for the main surfaces)
+        │               of tools/textures/sources/ for the main surfaces), and the main menu's picture
         ├── sounds/     WAV sounds and ambience, generated by tools/generate_sounds.py from the
         │               recordings of tools/sounds/sources/, `tunnel/`
         │               the world's sounds as heard down a tunnel

@@ -1,4 +1,4 @@
-//! The text chat: the last lines in the top left, under the life bar, and a line to type on.
+//! The text chat: the last lines in the bottom left, over the player's health, and a line to type on.
 //!
 //! The chat key opens the line (the player stands still meanwhile); Enter sends it, Escape closes
 //! it. A message starting with a slash is a command: `/wave` and the other emotes, or `/help`. Lines
@@ -6,6 +6,8 @@
 
 use super::GameState;
 use super::emotes::RequestEmote;
+use super::hotbar::SLOT_SIZE;
+use super::hud::{Hud, MARGIN};
 use super::players::name_color;
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect};
@@ -98,13 +100,14 @@ struct ShownLine(f32);
 fn spawn_chat(mut commands: Commands) {
     commands.spawn((
         Name::new("Chat"),
+        Hud,
         DespawnOnExit(AppState::InGame),
         ChatBox,
         Node {
             position_type: PositionType::Absolute,
-            left: px(10),
-            // Under the life bar.
-            top: px(32),
+            left: px(MARGIN),
+            // Over the health: the lines go up as they come.
+            bottom: px(MARGIN + SLOT_SIZE + 8.0),
             width: px(300),
             max_width: percent(60),
             flex_direction: FlexDirection::Column,
@@ -114,7 +117,8 @@ fn spawn_chat(mut commands: Commands) {
             ChatLines,
             Node {
                 flex_direction: FlexDirection::Column,
-                row_gap: px(1),
+                // Each line's plate as wide as its text.
+                align_items: AlignItems::Start,
                 ..default()
             },
         )],
@@ -175,7 +179,11 @@ fn show_lines(
                 ShownLine(line.at),
                 Text::default(),
                 TextFont::from_font_size(FONT_SIZE),
-                ui::text_shadow(1.0),
+                Node {
+                    padding: UiRect::axes(px(8), px(1)),
+                    ..default()
+                },
+                BackgroundColor(palette::PLATE),
                 ChildOf(*column),
             ));
             for (part, color) in &line.parts {
@@ -222,13 +230,15 @@ fn spawn_input(chat_box: Single<Entity, With<ChatBox>>, mut commands: Commands) 
             Node {
                 align_items: AlignItems::Center,
                 column_gap: px(6),
-                margin: px(3).top(),
+                margin: px(4).top(),
+                padding: px(8).left(),
                 ..default()
             },
+            BackgroundColor(palette::PANEL),
             children![(
-                Text::new("Say:"),
+                Text::new("Say"),
                 TextFont::from_font_size(FONT_SIZE),
-                TextColor(palette::TITLE),
+                TextColor(palette::ACCENT),
             )],
         ))
         .id();
@@ -245,7 +255,7 @@ fn spawn_input(chat_box: Single<Entity, With<ChatBox>>, mut commands: Commands) 
         .insert(Node {
             flex_grow: 1.0,
             padding: UiRect::axes(px(6), px(2)),
-            border: px(2).all(),
+            border: px(1).all(),
             ..default()
         });
 }

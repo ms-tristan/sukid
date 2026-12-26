@@ -8,7 +8,7 @@
 //!   echo.
 //! - How loud each player talks is kept on it ([`Talking`]): the head moves with it (see
 //!   [`super::gestures`]), and that's how the others see who speaks.
-//! - While the key is held, a microphone lights up next to the hotbar, with the level of the
+//! - While the key is held, a microphone lights up beside the player's health, with the level of the
 //!   voice beside it ([`TalkIcon`]); it turns red if the microphone can't be opened.
 
 mod stream;
@@ -16,14 +16,14 @@ mod stream;
 use super::GameState;
 use super::atmosphere::Depth;
 use super::camera::PlayerCamera;
-use super::hotbar;
+use super::hotbar::SLOT_SIZE;
+use super::hud::{MARGIN, VITALS_WIDTH};
 use super::players::{LocalPlayer, PlayerVisuals};
 use crate::AppState;
 use crate::audio::{SPATIAL_SCALE, distance_volume};
-use crate::gamepad::ActiveGamepad;
 use crate::microphone::{Microphone, loudness};
 use crate::settings::{Action, AudioSettings, InputButton, Settings};
-use crate::ui::{self, palette};
+use crate::ui::palette;
 use bevy::audio::{AddAudioSource, AudioSinkPlayback, SpatialScale, Volume};
 use bevy::picking::Pickable;
 use bevy::prelude::*;
@@ -59,7 +59,6 @@ pub(super) fn plugin(app: &mut App) {
             quiet_down,
             set_voice_volumes,
             show_talk_icon,
-            place_talk_icon,
         )
             .chain()
             .run_if(in_state(AppState::InGame)),
@@ -161,7 +160,7 @@ fn transmit(
     }
 }
 
-/// The microphone next to the hotbar (see [`talk_icon_position`]), shown while the player talks.
+/// The microphone beside the player's health, shown while the player talks.
 #[derive(Component)]
 struct TalkIcon;
 
@@ -173,9 +172,9 @@ struct TalkLevel;
 #[derive(Component)]
 struct MicrophonePart;
 
-const ICON_GAP: f32 = 8.0;
+const ICON_GAP: f32 = 3.0;
 /// How tall the level is when the voice is at its loudest, in pixels.
-const LEVEL_HEIGHT: f32 = 28.0;
+const LEVEL_HEIGHT: f32 = 24.0;
 
 fn spawn_talk_icon(mut commands: Commands) {
     // A PS2 headset's microphone, drawn in blocks: the head, its cradle, the stand.
@@ -188,7 +187,6 @@ fn spawn_talk_icon(mut commands: Commands) {
                 ..default()
             },
             BackgroundColor(palette::TEXT),
-            ui::hard_shadow(1.0),
             Pickable::IGNORE,
         )
     };
@@ -215,19 +213,16 @@ fn spawn_talk_icon(mut commands: Commands) {
         DespawnOnExit(AppState::InGame),
         Node {
             position_type: PositionType::Absolute,
-            bottom: px(10),
-            width: px(hotbar::SLOT_SIZE),
-            height: px(hotbar::SLOT_SIZE),
-            border: px(2).all(),
-            column_gap: px(3),
+            left: px(MARGIN + VITALS_WIDTH + ICON_GAP),
+            bottom: px(MARGIN),
+            width: px(SLOT_SIZE),
+            height: px(SLOT_SIZE),
+            column_gap: px(4),
             justify_content: JustifyContent::Center,
-            align_items: AlignItems::End,
-            padding: px(3).bottom(),
+            align_items: AlignItems::Center,
             ..default()
         },
-        ui::raised(palette::SECONDARY),
-        Outline::new(px(1), px(0), Color::BLACK),
-        ui::hard_shadow(2.0),
+        BackgroundColor(palette::PLATE),
         Visibility::Hidden,
         Pickable::IGNORE,
         children![
@@ -247,7 +242,7 @@ fn spawn_talk_icon(mut commands: Commands) {
                     align_items: AlignItems::End,
                     ..default()
                 },
-                BackgroundColor(palette::FIELD),
+                BackgroundColor(palette::FIELD_HOVERED),
                 Pickable::IGNORE,
                 children![(
                     TalkLevel,
@@ -256,31 +251,12 @@ fn spawn_talk_icon(mut commands: Commands) {
                         height: percent(0),
                         ..default()
                     },
-                    BackgroundColor(palette::HEALTH),
+                    BackgroundColor(palette::GOOD),
                     Pickable::IGNORE,
                 )],
             ),
         ],
     ));
-}
-
-/// Where the microphone goes, from the left or the right of the screen: beside the hotbar, or,
-/// with a gamepad, beside the small wheel that replaces it in the corner.
-fn talk_icon_position(gamepad: bool) -> (Val, Val, Val) {
-    if gamepad {
-        let right = 10.0 + hotbar::MINI_SIZE.x + ICON_GAP;
-        (Val::Auto, px(right), px(0))
-    } else {
-        // Right of the hotbar, which is centered.
-        (percent(50), Val::Auto, px(hotbar::WIDTH / 2.0 + ICON_GAP))
-    }
-}
-
-fn place_talk_icon(device: Res<ActiveGamepad>, mut icon: Single<&mut Node, With<TalkIcon>>) {
-    let (left, right, margin) = talk_icon_position(device.0.is_some());
-    if icon.left != left || icon.right != right || icon.margin.left != margin {
-        (icon.left, icon.right, icon.margin.left) = (left, right, margin);
-    }
 }
 
 /// Shows the microphone while the voice goes out, red if it can't, with the voice's level.
@@ -308,7 +284,7 @@ fn show_talk_icon(
     let color = if microphone.failed() {
         palette::ERROR
     } else {
-        palette::HEALTH
+        palette::GOOD
     };
     for (background, border) in &mut parts {
         if let Some(mut background) = background {
