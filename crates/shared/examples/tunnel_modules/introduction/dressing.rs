@@ -908,11 +908,11 @@ pub(super) fn depot(kit: &mut Kit) {
         Vec3::new(-1.0, -0.7, 0.0),
         &Light {
             kind: LampKind::Signal,
-            ..Light::bulb(190_000.0, 5.0)
+            ..Light::bulb(80_000.0, 5.0)
         },
     );
-    // Under the gallery, a lamp that fails over what was put away there.
-    kit.tube_light(Vec3::new(88.8, G - 0.3, 5.4), false, 7.0, true);
+    // Before the cross painted by that door, a plain lamp under the gallery: red light wouldn't show it.
+    kit.tube_light(Vec3::new(95.6, G - 0.3, 5.7), true, 8.0, false);
     for (k, (x, z)) in [(82.0, 7.2), (82.0, 6.6), (82.1, 6.9), (82.05, 7.2)]
         .into_iter()
         .enumerate()
