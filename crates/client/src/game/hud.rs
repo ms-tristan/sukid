@@ -126,10 +126,13 @@ fn spawn_hud(mut commands: Commands) {
         Text::default(),
         TextFont::from_font_size(11.0),
         TextColor(palette::TEXT_MUTED),
+        BackgroundColor(palette::PLATE),
         Node {
             position_type: PositionType::Absolute,
             right: px(MARGIN),
             top: px(8),
+            padding: UiRect::horizontal(px(5)),
+            display: Display::None,
             ..default()
         },
     ));
@@ -152,14 +155,21 @@ fn update_stats(
     diagnostics: Res<DiagnosticsStore>,
     client: Single<&PingManager, With<Client>>,
     players: Query<(), With<PlayerId>>,
-    mut text: Single<&mut Text, With<Stats>>,
+    stats: Single<(&mut Text, &mut Node), With<Stats>>,
 ) {
     let fps = diagnostics
         .get(&FrameTimeDiagnosticsPlugin::FPS)
         .and_then(|fps| fps.smoothed());
-    let stats = format_stats(&settings.hud, fps, players.iter().count(), client.rtt());
-    if text.0 != stats {
-        text.0 = stats;
+    let shown = format_stats(&settings.hud, fps, players.iter().count(), client.rtt());
+    let (mut text, mut node) = stats.into_inner();
+    if text.0 != shown {
+        // Without its plate either, when nothing is shown.
+        node.display = if shown.is_empty() {
+            Display::None
+        } else {
+            Display::Flex
+        };
+        text.0 = shown;
     }
 }
 
