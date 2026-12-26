@@ -407,6 +407,8 @@ pub(super) fn city_lamps(map: &Map) -> Vec<Lamp> {
 /// How many of each the shader has room for (see retro.wesl): the bodies standing in the light, the
 /// lamps something carries, the lamps whose glow is seen in the air, and those lighting a cell.
 const BODIES: usize = 16;
+/// How many of them the shader rules out at once.
+const GROUP: usize = 4;
 const MOVING: usize = 24;
 const GLOWING: usize = 16;
 const LAMPS_PER_CELL: usize = 12;
@@ -554,7 +556,8 @@ fn light_the_moment(
         })
         .collect();
     bodies.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-    let bodies: Vec<[Vec4; 2]> = bodies.into_iter().map(|(_, b)| b).take(BODIES).collect();
+    let mut bodies: Vec<[Vec4; 2]> = bodies.into_iter().map(|(_, b)| b).take(BODIES).collect();
+    gather(&mut bodies);
     // The carried ones, the brightest nearest to the camera first.
     let mut moving: Vec<&Lamp> = carried.0.iter().filter(|l| l.brightness > 0.0).collect();
     // The icons' studio is as far as can be, and only lit until they are drawn: first.
@@ -648,9 +651,31 @@ fn world_data(
         data.resize(full, Vec4::ZERO);
     };
     list(bodies.concat(), BODIES * 2);
+    list(bodies.chunks(GROUP).map(around).collect(), BODIES / GROUP);
     list(moving.concat(), MOVING * LAMP);
     list(glowing.concat(), GLOWING * LAMP);
     data.into_iter().map(|v| v.to_array()).collect()
+}
+
+/// Puts bodies near one another in the same group.
+fn gather(bodies: &mut [[Vec4; 2]]) {
+    bodies.sort_unstable_by(|[a, _], [b, _]| a.x.total_cmp(&b.x));
+    for half in bodies.chunks_mut(BODIES / 2) {
+        half.sort_unstable_by(|[a, _], [b, _]| a.z.total_cmp(&b.z));
+    }
+}
+
+/// What stands around a group of bodies, their shadows' soft edges included (see retro.wesl's `groups`).
+fn around(bodies: &[[Vec4; 2]]) -> Vec4 {
+    let middle = bodies.iter().map(|[foot, _]| foot.xz()).sum::<Vec2>() / bodies.len() as f32;
+    bodies.iter().fold(
+        middle.extend(0.0).extend(f32::MIN),
+        |group, [foot, tall]| {
+            let radius = foot.xz().distance(middle) + foot.w * 1.35;
+            let top = foot.y + tall.x.max(2.0 * foot.w) - foot.w;
+            middle.extend(group.z.max(radius)).extend(group.w.max(top))
+        },
+    )
 }
 
 /// The data of retro.wesl's `Lamps`: the lamps of the map, and for each cell of the ground those
@@ -791,7 +816,28 @@ mod tests {
         assert_eq!(below[1][..3], [0.0; 3], "no sun");
         assert_eq!(below[2], open[4], "the sky underground is the zone's");
         assert_eq!(open[6][3], 1.0, "the snow is told");
-        assert_eq!(open.len(), 9 + BODIES * 2 + (MOVING + GLOWING) * LAMP);
+        assert_eq!(
+            open.len(),
+            9 + BODIES * 2 + BODIES / GROUP + (MOVING + GLOWING) * LAMP
+        );
+    }
+
+    #[test]
+    fn a_group_holds_the_bodies_near_one_another() {
+        let body = |x: f32, z: f32| [Vec4::new(x, 1.0, z, 0.3), Vec4::new(1.8, 0.0, 0.0, 0.0)];
+        // Two crowds, listed in turn.
+        let mut bodies: Vec<_> = (0..8)
+            .map(|i| body((i % 2) as f32 * 20.0 + i as f32 * 0.1, 0.0))
+            .collect();
+        gather(&mut bodies);
+        for group in bodies.chunks(GROUP) {
+            let bounds = around(group);
+            assert!(bounds.z < 1.0, "{bounds}");
+            for [foot, _] in group {
+                assert!(foot.xz().distance(bounds.xy()) + foot.w < bounds.z);
+                assert!((bounds.w - 2.5).abs() < 1e-5, "its axis's top: {bounds}");
+            }
+        }
     }
 
     #[test]

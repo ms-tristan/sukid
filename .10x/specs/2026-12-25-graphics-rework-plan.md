@@ -80,7 +80,10 @@ Lamps' shadows are cast when a map loads: 20 ms for the town's 25 lamps, up to 1
 421 (four seeds hold 403 to 440; there is room for 1,024, and past that a lamp doesn't light). The train's car went
 from 2,716 triangles to 12,092.
 
-Still to measure: frame times of a release build in a window, with other players and a horde.
+Sixteen zombies around the player took the world's pass from 7.6 to 19 ms, every lamp asking every body for its shadow
+in every pixel. Bodies are ruled out four at a time and not at all looked for in light too faint to show it: 12 ms.
+
+Still to measure: frame times of a release build in a window.
 
 ## What constrains it
 

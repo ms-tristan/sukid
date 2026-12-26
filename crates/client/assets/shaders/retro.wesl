@@ -54,6 +54,8 @@ struct World {
     counts: vec4<f32>,
     // Bodies: (foot, radius), (height, 0, 0, 0).
     bodies: array<vec4<f32>, 32>,
+    // What stands around each four of them: (west, north, radius, the height nothing passes).
+    groups: array<vec4<f32>, 4>,
     // The lamps something carries, then those whose glow is seen.
     moving: array<Lamp, 24>,
     glowing: array<Lamp, 16>,
@@ -215,22 +217,37 @@ fn apart(near: f32, radius: f32, itself: bool) -> f32 {
 // there: each body is an upright capsule, whose shadow softens with the distance.
 fn past_bodies(p: vec3<f32>, to_light: vec3<f32>, distance: f32, itself: bool) -> f32 {
     var lit = 1.0;
+    let b = to_light.y;
+    let flat = max(1.0 - b * b, 1e-3);
+    // The way to the light, seen from above.
+    let level = sqrt(flat);
+    let way = to_light.xz / level;
     let bodies = u32(world.counts.z);
-    for (var i = 0u; i < bodies; i++) {
-        let foot = world.bodies[2u * i];
-        let radius = foot.w;
-        let height = max(world.bodies[2u * i + 1u].x - 2.0 * radius, 0.0);
-        let low = foot.xyz + vec3<f32>(0.0, radius, 0.0) - p;
-        // The nearest points of the ray and of the capsule's axis (which is upright).
-        let b = to_light.y;
-        let d = dot(to_light, low);
-        let flat = max(1.0 - b * b, 1e-3);
-        let up = clamp((b * d - low.y) / flat, 0.0, height);
-        let along = clamp(d + b * up, 0.0, distance);
-        let gap = length(low + vec3<f32>(0.0, up, 0.0) - to_light * along);
-        let near = length(low + vec3<f32>(0.0, clamp(-low.y, 0.0, height), 0.0));
-        let soft = radius * 0.35 + along * 0.09;
-        lit *= mix(1.0, smoothstep(radius - soft, radius + soft, gap), apart(near, radius, itself));
+    for (var first = 0u; first < bodies; first += 4u) {
+        // Most are nowhere near it, and this is asked of every lamp for every pixel: four at a time, to its
+        // side, behind, past the light, or under it.
+        let group = world.groups[first / 4u];
+        let away = group.xy - p.xz;
+        let widest = group.z + distance * 0.09;
+        let ahead = dot(away, way);
+        if abs(away.x * way.y - away.y * way.x) > widest || ahead < -widest || ahead > distance * level + widest
+            || (b > 0.0 && (ahead - widest) * b > (group.w - p.y + widest) * level) {
+            continue;
+        }
+        for (var i = first; i < min(first + 4u, bodies); i++) {
+            let foot = world.bodies[2u * i];
+            let radius = foot.w;
+            let height = max(world.bodies[2u * i + 1u].x - 2.0 * radius, 0.0);
+            let low = foot.xyz + vec3<f32>(0.0, radius, 0.0) - p;
+            // The nearest points of the ray and of the capsule's axis (which is upright).
+            let d = dot(to_light, low);
+            let up = clamp((b * d - low.y) / flat, 0.0, height);
+            let along = clamp(d + b * up, 0.0, distance);
+            let gap = length(low + vec3<f32>(0.0, up, 0.0) - to_light * along);
+            let near = length(low + vec3<f32>(0.0, clamp(-low.y, 0.0, height), 0.0));
+            let soft = radius * 0.35 + along * 0.09;
+            lit *= mix(1.0, smoothstep(radius - soft, radius + soft, gap), apart(near, radius, itself));
+        }
     }
     return lit;
 }
@@ -308,8 +325,10 @@ fn lamp_light(lamp: Lamp, p: vec3<f32>, normal: vec3<f32>, eye: vec3<f32>, itsel
     var direct = 0.0;
     if facing > 0.0 {
         direct = bright * unshadowed(lamp, p);
-        if direct > 0.002 {
-            direct *= past_bodies(p, l, distance, itself);
+        // Nobody's shadow is seen in a light this faint.
+        let seen = smoothstep(0.03, 0.09, direct * facing);
+        if seen > 0.0 {
+            direct *= mix(1.0, past_bodies(p, l, distance, itself), seen);
         }
     }
     lit.diffuse = lamp.color.rgb * (direct * facing + bounce);
