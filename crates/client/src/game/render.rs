@@ -14,6 +14,7 @@ use super::camera::Viewer;
 use super::item_icons::STUDIO;
 use super::lamp_shadows;
 use super::print::Zone;
+use super::reflections::{self, Reflections};
 use super::textures::Texture;
 use crate::AppState;
 use crate::settings::Settings;
@@ -36,6 +37,9 @@ use sukid_shared::map::Map;
 const SHADER: &str = "shaders/retro.wesl";
 /// The brightness of the city's street lamps, which other lamps are compared to.
 const STREET_LAMP_INTENSITY: f32 = 350_000.0;
+/// How polished glass is, and nothing else: it shows what is before it (see retro.wesl's `before_glass`).
+pub(super) const GLASS: f32 = 1.0;
+
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Air>()
         .init_resource::<Atmosphere>()
@@ -134,6 +138,12 @@ pub(crate) struct RetroMaterial {
     map: Handle<ShaderBuffer>,
     #[texture(5, filterable = false)]
     lamp_shadows: Handle<Image>,
+    /// What the nearest panes of glass show (see [`Reflections`]).
+    #[texture(6)]
+    #[sampler(8)]
+    first_reflection: Handle<Image>,
+    #[texture(7)]
+    second_reflection: Handle<Image>,
     alpha_mode: AlphaMode,
 }
 
@@ -166,6 +176,11 @@ impl RetroMaterial {
 
     pub fn with_scroll(self, scroll: Vec2) -> Self {
         Self { scroll, ..self }
+    }
+
+    /// Whether it is glass, and shows what is before it.
+    pub(super) fn is_glass(&self) -> bool {
+        self.gloss >= GLASS && self.lighting <= Lighting::Still as u32
     }
 }
 
@@ -446,6 +461,8 @@ pub(super) struct RetroWorld {
     buffer: Handle<ShaderBuffer>,
     map_buffer: Handle<ShaderBuffer>,
     lamp_shadows: Handle<Image>,
+    /// What the panes of two planes show (see [`Reflections`]).
+    pub reflections: [Handle<Image>; 2],
     /// The lamps of the map, in the order of the shadows' tiles.
     lamps: Vec<Lamp>,
 }
@@ -462,6 +479,7 @@ impl FromWorld for RetroWorld {
             &[],
             &[],
             &[],
+            &Reflections::default().data(Vec3::ZERO),
         );
         let buffer = buffers.add(ShaderBuffer::new(empty, usage));
         // No map yet before joining a game: no lamps.
@@ -473,10 +491,13 @@ impl FromWorld for RetroWorld {
             TextureFormat::R32Float,
             usage,
         ));
+        let mut images = world.resource_mut::<Assets<Image>>();
+        let reflections = core::array::from_fn(|_| images.add(reflections::picture()));
         Self {
             buffer,
             map_buffer,
             lamp_shadows,
+            reflections,
             lamps: Vec::new(),
         }
     }
@@ -537,7 +558,7 @@ fn light_the_moment(
     depth: Res<Depth>,
     zone: Res<Zone>,
     carried: Res<CarriedLamps>,
-    power: Res<LampPower>,
+    (power, reflections): (Res<LampPower>, Res<Reflections>),
     settings: Option<Res<Settings>>,
     eye: Option<Single<&GlobalTransform, With<Viewer>>>,
     standing: Query<(&Stands, &GlobalTransform)>,
@@ -585,6 +606,7 @@ fn light_the_moment(
         &bodies,
         &moving,
         &glowing,
+        &reflections.data(eye),
     );
     if let Some(mut buffer) = buffers.get_mut(&world.buffer) {
         *buffer = ShaderBuffer::new(data, RenderAssetUsages::RENDER_WORLD);
@@ -604,8 +626,24 @@ impl RetroWorld {
             world: self.buffer.clone(),
             map: self.map_buffer.clone(),
             lamp_shadows: self.lamp_shadows.clone(),
+            first_reflection: self.reflections[0].clone(),
+            second_reflection: self.reflections[1].clone(),
             alpha_mode: AlphaMode::Opaque,
         }
+    }
+
+    /// Glass, seen through as much as its `tint` is.
+    pub fn glass(&self, tint: Color, lighting: Lighting) -> RetroMaterial {
+        let clear = tint.alpha() < 1.0;
+        RetroMaterial {
+            gloss: GLASS,
+            ..self.material(tint, lighting)
+        }
+        .with_alpha_mode(if clear {
+            AlphaMode::Blend
+        } else {
+            AlphaMode::Opaque
+        })
     }
 }
 
@@ -619,6 +657,7 @@ fn world_data(
     bodies: &[[Vec4; 2]],
     moving: &[[Vec4; LAMP]],
     glowing: &[[Vec4; LAMP]],
+    reflections: &[Vec4],
 ) -> Vec<[f32; 4]> {
     let mood = &zone.0;
     let below = depth.0;
@@ -656,6 +695,7 @@ fn world_data(
     list(bodies.chunks(GROUP).map(around).collect(), BODIES / GROUP);
     list(moving.concat(), MOVING * LAMP);
     list(glowing.concat(), GLOWING * LAMP);
+    data.extend(reflections);
     data.into_iter().map(|v| v.to_array()).collect()
 }
 
@@ -804,7 +844,7 @@ mod tests {
 
     fn sky_data(depth: f32, atmosphere: &Atmosphere) -> Vec<[f32; 4]> {
         let zone = Zone::default();
-        world_data(atmosphere, Depth(depth), &zone, 1.0, &[], &[], &[])
+        world_data(atmosphere, Depth(depth), &zone, 1.0, &[], &[], &[], &[])
     }
 
     #[test]

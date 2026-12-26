@@ -54,12 +54,12 @@ pub(super) fn plugin(app: &mut App) {
 /// The face of a mirror, in the world.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub(super) struct Mirror {
-    center: Vec3,
+    pub center: Vec3,
     /// Out of the glass, towards who looks in it.
-    normal: Vec3,
-    up: Vec3,
+    pub normal: Vec3,
+    pub up: Vec3,
     /// How wide and how high it is.
-    size: Vec2,
+    pub size: Vec2,
 }
 
 impl Mirror {
@@ -190,7 +190,29 @@ impl CameraProjection for Through {
 
 /// The camera that draws what a mirror shows.
 #[derive(Component)]
-struct Behind(Entity);
+pub(super) struct Behind(Entity);
+
+/// A camera behind some glass, which draws what is seen in it on `picture`: before the world is, and only
+/// once it is switched on.
+pub(super) fn behind_glass(picture: Handle<Image>) -> impl Bundle {
+    (
+        Camera3d::default(),
+        Camera {
+            // Before what the glass is seen in.
+            order: -1,
+            is_active: false,
+            ..default()
+        },
+        RenderTarget::Image(picture.into()),
+        // As the world's own camera (see `camera`), but for the print: it's inked once.
+        Hdr,
+        Tonemapping::None,
+        DebandDither::Disabled,
+        Msaa::Off,
+        NoIndirectDrawing,
+        RenderLayers::from_layers(&[0, LAYER]),
+    )
+}
 
 /// Gives each new mirror its glass, and the camera behind it.
 fn hang(
@@ -226,25 +248,11 @@ fn hang(
                 Name::new("Mirror camera"),
                 CityPart,
                 DespawnOnExit(AppState::InGame),
-                Camera3d::default(),
-                Camera {
-                    // Before what the mirror is seen in.
-                    order: -1,
-                    is_active: false,
-                    ..default()
-                },
-                RenderTarget::Image(image.into()),
+                behind_glass(image),
                 Projection::custom(Through {
                     glass: Rect::from_center_size(Vec2::ZERO, mirror.size),
                     away: 1.0,
                 }),
-                // As the world's own camera (see `camera`), but for the print: it's inked once.
-                Hdr,
-                Tonemapping::None,
-                DebandDither::Disabled,
-                Msaa::Off,
-                NoIndirectDrawing,
-                RenderLayers::from_layers(&[0, LAYER]),
             ))
             .id();
         commands.entity(entity).insert((
@@ -260,35 +268,34 @@ fn hang(
 
 /// Puts the camera of the nearest mirror seen where the eye is mirrored in it, once the eye is where
 /// it will be this frame.
-fn look_through(
+pub(super) fn look_through(
     viewer: Option<Single<(&Transform, &Frustum), (With<Viewer>, Without<Mirror>)>>,
-    mirrors: Query<(&Mirror, &Behind, &Visibility)>,
+    mirrors: Query<(&Mirror, &Behind)>,
     arena: Option<Res<Arena>>,
     mut cameras: Query<(&mut Camera, &mut Transform, &mut Projection), Without<Viewer>>,
 ) {
     let seen = viewer.and_then(|viewer| {
         let (eye, frustum) = (viewer.0.translation, viewer.1);
         (mirrors.iter())
-            .filter(|(mirror, _, visibility)| {
+            .filter(|(mirror, _)| {
                 // The frustum is the last frame's: a little wider, for an eye that turns.
                 let around = Sphere {
                     center: mirror.center.into(),
                     radius: mirror.size.length() / 2.0 + 1.0,
                 };
-                **visibility != Visibility::Hidden
-                    && mirror.center.distance(eye) < SEEN_FROM
+                mirror.center.distance(eye) < SEEN_FROM
                     && frustum.intersects_sphere(&around, false)
                     && arena
                         .as_ref()
                         .is_none_or(|arena| in_sight(arena, eye, mirror))
             })
-            .filter_map(|(mirror, behind, _)| Some((mirror, behind.0, mirror.camera(eye)?)))
+            .filter_map(|(mirror, behind)| Some((mirror, behind.0, mirror.camera(eye)?)))
             .min_by(|a, b| {
                 let far = |mirror: &Mirror| mirror.center.distance_squared(eye);
                 far(a.0).total_cmp(&far(b.0))
             })
     });
-    for (_, behind, _) in &mirrors {
+    for (_, behind) in &mirrors {
         let Ok((mut camera, mut place, mut projection)) = cameras.get_mut(behind.0) else {
             continue;
         };
@@ -304,7 +311,7 @@ fn look_through(
 }
 
 /// Whether no wall hides the whole of `mirror` from `eye`: its middle, or one of its corners.
-fn in_sight(arena: &Arena, eye: Vec3, mirror: &Mirror) -> bool {
+pub(super) fn in_sight(arena: &Arena, eye: Vec3, mirror: &Mirror) -> bool {
     let place = mirror.place();
     [
         (0.0, 0.0),

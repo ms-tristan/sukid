@@ -8,6 +8,9 @@
 //! of the time, sprites fade in steps: each one takes one of a few materials of decreasing opacity.
 
 mod explosions;
+mod shards;
+
+pub(super) use shards::{Shard, crack, with_edges};
 
 use super::PresentationSystems;
 use super::camera::Viewer;
@@ -54,7 +57,7 @@ pub(super) fn sprites(app: &mut App) {
     app.init_resource::<EffectAssets>();
     app.add_systems(
         Update,
-        (animate, fly_streaks)
+        (animate, fly_streaks, shards::fall)
             .chain()
             .run_if(in_state(AppState::InGame)),
     );
@@ -86,7 +89,7 @@ enum Look {
     Tracer,
     /// White spray rising where water falls.
     Mist,
-    /// A glint of broken glass.
+    /// A glint of glass dust.
     Shard,
     /// The red mist out of a wound.
     Blood,
@@ -169,6 +172,8 @@ struct EffectAssets {
     /// A chip of what a bullet hits, and a spent case.
     chip: (Handle<Mesh>, Handle<RetroMaterial>),
     case: (Handle<Mesh>, Handle<RetroMaterial>),
+    /// A piece of glass (see [`shards`]).
+    shard: (Handle<Mesh>, Handle<RetroMaterial>),
     scorch: Handle<RetroMaterial>,
 }
 
@@ -212,6 +217,7 @@ impl FromWorld for EffectAssets {
             .material(Color::linear_rgb(3.4, 2.3, 0.9), Lighting::Moving)
             .with_texture(texture(Some(Texture::Iron)))
             .with_finish_of(Some(Texture::Iron));
+        let glass = world_materials.glass(Color::srgba(0.62, 0.72, 0.78, 0.4), Lighting::Moving);
         let mut materials = world.resource_mut::<Assets<RetroMaterial>>();
         let looks = looks
             .into_iter()
@@ -220,6 +226,7 @@ impl FromWorld for EffectAssets {
         let debris = [materials.add(wood), materials.add(iron)];
         let scorch = materials.add(scorch);
         let (rubble, brass) = (materials.add(rubble), materials.add(brass));
+        let glass = materials.add(glass);
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
         Self {
             quad: meshes.add(Rectangle::new(1.0, 1.0)),
@@ -231,6 +238,7 @@ impl FromWorld for EffectAssets {
                 meshes.add(Cylinder::new(0.0045, 0.024).mesh().resolution(6)),
                 brass,
             ),
+            shard: (meshes.add(shards::piece_mesh()), glass),
             scorch,
         }
     }
@@ -369,6 +377,7 @@ pub(super) struct Effects<'w, 's> {
     assets: Res<'w, EffectAssets>,
     decals: Res<'w, DecalMesh>,
     arena: Res<'w, Arena>,
+    viewer: Option<Single<'w, 's, &'static GlobalTransform, With<Viewer>>>,
     rng: Local<'s, Option<Rng>>,
     pub(super) commands: Commands<'w, 's>,
 }
@@ -751,33 +760,6 @@ impl Effects<'_, '_> {
                 ..Sprite::new(Look::Spark, (0.035, 0.015), lifetime)
             },
         );
-    }
-
-    /// A pane breaking: shards falling from all over it, glinting. `half` is half its size along
-    /// its sides, turned by `yaw`.
-    pub fn shatter(&mut self, center: Vec3, half: Vec3, yaw: f32) {
-        let turn = Quat::from_rotation_y(yaw);
-        let count = (half.x * half.y * 30.0).clamp(8.0, 26.0) as usize;
-        for _ in 0..count {
-            let rng = self.rng();
-            let local = Vec3::new(
-                rng.range(-half.x, half.x),
-                rng.range(-half.y, half.y),
-                rng.range(-half.z, half.z),
-            );
-            let (lifetime, size) = (rng.range(0.5, 1.1), rng.range(0.05, 0.12));
-            let velocity = self
-                .scatter(turn * Vec3::Z * if local.z < 0.0 { -1.0 } else { 1.0 }, 1.2)
-                * self.rng().range(0.8, 3.0);
-            self.spawn_sprite(
-                center + turn * local,
-                Sprite {
-                    velocity,
-                    acceleration: Vec3::NEG_Y * GRAVITY,
-                    ..Sprite::new(Look::Shard, (size, size * 0.6), lifetime)
-                },
-            );
-        }
     }
 
     /// A puff of spray thrown up where water falls, `across` meters either side of `at` along

@@ -248,7 +248,9 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   with it; what is `Pane::backed` (a curtain, a shut door, a mirror's board) stays shut. A car's are bits of its own
   `CarDoors::broken`, whose panes `car.ron` lists. Shots ask `Arena::stops_shot` and
   `train::stops_shot` (through glass and what is thinner than `obstacles::PIERCED`); everything else,
-  `raycast` and `nearest`. Drowning is a death of `combat.rs`. A vehicle's wear is the server's (`Wear`);
+  `raycast` and `nearest`. How a pane breaks is each client's: what sets its `Glass` broken (`game/glass.rs`) leaves
+  its teeth in its frame, and `Effects::shatter` drops the rest. Its pieces, teeth and whole panes have the same
+  vertex attributes and kind of `DrawDistance`, or the first to break waits for its pipeline. Drowning is a death of `combat.rs`. A vehicle's wear is the server's (`Wear`);
   it goes off through `explosions::detonate`, as barrels do, and stays `Wrecked`. Swings are the
   clients' alone (no rule depends on them).
 - **The terrain is the surface's floor, not the underground's.** Inside a tunnel module's box and
@@ -287,7 +289,9 @@ and sound" in the README.
   their own shadows. Nothing bakes light nor fakes a shadow on the side: what moves gets `Stands`, what can be
   seen through casts none. Light sources are `Fullbright` (near a lamp, they take its colour and go out with
   it), glows `Glow`, a mirror `Mirror` (`game/mirrors.rs`: a camera behind the glass, on `RenderLayers` 0 and its own,
-  without `Viewer` nor the print; what only mirrors show, the player's own head, is on that layer). Don't add `StandardMaterial` lighting, Bevy lights, nor a second kind of shadow.
+  without `Viewer` nor the print; what only mirrors show, the player's own head, is on that layer). Glass is
+  `RetroWorld::glass`, whose gloss of 1 makes it reflect (`game/reflections.rs`: at most one picture drawn, every other
+  frame, for the two nearest planes of glass). Don't add `StandardMaterial` lighting, Bevy lights, nor a second kind of shadow.
 - **The look is `print.rs`.** A zone's inks, air, exposure and lamps' colours are its `Mood`, two colours set
   against each other: tune them there, not in materials. What the picture does after the world is drawn
   (mirrors, corners, inks, bands, lines) is `print.wesl`, one pass; the picture's alpha says how far each pixel is

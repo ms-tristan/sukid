@@ -51,6 +51,7 @@ mod players;
 pub(crate) mod print;
 mod props;
 mod rain;
+mod reflections;
 mod render;
 mod rumble;
 pub mod scene;
@@ -163,7 +164,7 @@ pub(crate) fn plugin(app: &mut App) {
     ))
     .add_plugins(paint::plugin)
     .add_plugins((
-        (glass::plugin, mirrors::plugin),
+        (glass::plugin, mirrors::plugin, reflections::plugin),
         swings::plugin,
         vehicles::plugin,
         trains::plugin,

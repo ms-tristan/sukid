@@ -110,8 +110,7 @@ pub(super) fn named_surfaces(s: &mut SurfaceMaker) -> HashMap<&'static str, Surf
         .collect();
     let clear = s
         .world
-        .material(Color::srgba(0.5, 0.6, 0.72, 0.32), Lighting::Still)
-        .with_alpha_mode(AlphaMode::Blend);
+        .glass(Color::srgba(0.5, 0.6, 0.72, 0.32), Lighting::Still);
     named.insert("glass_clear", s.add(clear, Lighting::Still, None));
     named
 }

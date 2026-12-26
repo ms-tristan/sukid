@@ -5,6 +5,7 @@
 use super::doors::with_projected_uvs;
 use super::effects::Effects;
 use super::materials::material_look;
+use super::mirrors::Mirror;
 use super::render::{Lighting, RetroMaterial, RetroWorld};
 use super::textures::TextureLibrary;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
@@ -63,9 +64,8 @@ pub(super) fn plugin(app: &mut App) {
         (
             prepare_models,
             dress,
-            wreck,
-            // Its flames are effects, which stand on the map: none before it arrives.
-            burn.run_if(resource_exists::<Arena>),
+            // Broken glass and flames are effects, which stand on the map: none before it arrives.
+            (wreck, burn).chain().run_if(resource_exists::<Arena>),
         )
             .chain(),
     );
@@ -140,9 +140,7 @@ fn prepare_models(
                         };
                         let image = texture.map(|texture| textures.get(texture));
                         let new = if glass {
-                            world
-                                .material(Color::srgb(0.32, 0.38, 0.44), Lighting::Moving)
-                                .with_texture(None)
+                            world.glass(Color::srgb(0.32, 0.38, 0.44), Lighting::Moving)
                         } else {
                             world
                                 .material(tint, lighting)
@@ -205,10 +203,17 @@ fn dress(
     }
 }
 
-/// A vehicle that went off while seen: its glass goes, the rest burns black, and it burns.
+/// A vehicle that went off while seen: its glass breaks, the rest burns black, and it burns.
 fn wreck(
     mut vehicles: Query<(Entity, &mut Dressed, &Children), With<Wrecked>>,
-    mut parts: Query<(&VehiclePart, &mut MeshMaterial3d<RetroMaterial>)>,
+    mut parts: Query<(
+        &VehiclePart,
+        &mut MeshMaterial3d<RetroMaterial>,
+        &GlobalTransform,
+        &Mesh3d,
+    )>,
+    meshes: Res<Assets<Mesh>>,
+    mut effects: Effects,
     mut commands: Commands,
 ) {
     for (entity, mut dressed, children) in &mut vehicles {
@@ -217,10 +222,23 @@ fn wreck(
         }
         dressed.wrecked = true;
         for &child in children {
-            if let Ok((part, mut material)) = parts.get_mut(child) {
+            if let Ok((part, mut material, place, mesh)) = parts.get_mut(child) {
                 match &part.0 {
                     Some(burnt) => material.0 = burnt.clone(),
-                    None => commands.entity(child).despawn(),
+                    None => {
+                        // Its windows are one mesh: each breaks, by its outer face.
+                        let windows = (meshes.get(&mesh.0))
+                            .map(|mesh| Mirror::of_mesh(mesh, &place.compute_transform()));
+                        let middle = place.translation();
+                        for window in windows.into_iter().flatten() {
+                            let out = window.normal;
+                            if out.with_y(0.0).dot(window.center - middle) > 0.0 {
+                                let half = (window.size / 2.0).extend(0.0);
+                                effects.shatter(window.center, half, out.x.atan2(out.z), None);
+                            }
+                        }
+                        commands.entity(child).despawn();
+                    }
                 }
             }
         }

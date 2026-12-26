@@ -18,6 +18,7 @@ use super::npcs::CreatureModels;
 use super::print;
 pub use super::print::{Zone, press};
 use super::props::standing;
+use super::reflections;
 pub use super::render::Air;
 use super::render::{self, Stands};
 use super::textures;
@@ -69,7 +70,7 @@ impl Plugin for ScenePlugin {
             effects::sprites,
             flames::plugin,
             spray::plugin,
-            (swings::plugin, mirrors::plugin),
+            (swings::plugin, mirrors::plugin, reflections::plugin),
             vehicles::plugin,
             (trains::plugin, driving::plugin),
             switches::plugin,

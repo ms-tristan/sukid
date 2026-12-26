@@ -18,7 +18,7 @@ struct Retro {
     lighting: u32,
     alpha_cutoff: f32,
     scroll: vec2<f32>,
-    // How polished it is, from 0 (plaster) to 1 (a waxed floor).
+    // How polished it is, from 0 (plaster) up: 1 is glass, which shows what is before it.
     gloss: f32,
     // How much a texture's light and dark stand out as relief.
     relief: f32,
@@ -31,6 +31,14 @@ struct Lamp {
     color: vec4<f32>,
     aim: vec4<f32>,
     more: vec4<f32>,
+}
+
+// What the panes of a plane show of the world before them (see reflections.rs): where in its picture what is
+// seen at a point of the glass is, the plane, facing the eye, and how much of it is shown.
+struct Reflection {
+    clip_from_world: mat4x4<f32>,
+    plane: vec4<f32>,
+    shown: vec4<f32>,
 }
 
 // What changes from frame to frame.
@@ -59,6 +67,9 @@ struct World {
     // The lamps something carries, then those whose glow is seen.
     moving: array<Lamp, 24>,
     glowing: array<Lamp, 16>,
+    reflections: array<Reflection, 2>,
+    // The camera's place: what is seen from elsewhere, in a mirror, has no such picture.
+    eye: vec4<f32>,
 }
 
 // The map's lamps and, for each cell of the ground, the few that light it: (west, north, the cells' size, how
@@ -76,6 +87,9 @@ struct Lamps {
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var<storage, read> world: World;
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var<storage, read> map: Lamps;
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var lamp_shadows: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(6) var first_reflection: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(7) var second_reflection: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(8) var reflection_sampler: sampler;
 
 // The side of a lamp's tile in the shadow atlas (lamp_shadows.rs), and how many a row.
 const TILE: f32 = 48.0;
@@ -504,6 +518,40 @@ fn mirror(uv: vec2<f32>, p: vec3<f32>, shown: vec3<f32>, distance: f32) -> vec4<
     return vec4<f32>(seen, select(distance * distance / 256.0, behind, behind > 0.0));
 }
 
+// What a pane shows at `p` of what is before it, and how much of it is a picture: of the nearest panes, the world
+// itself, waving a little as old glass does; of the others, the light there, from the sky or the ground.
+fn before_glass(p: vec3<f32>, eye: vec3<f32>, shelter: f32) -> vec4<f32> {
+    let way = reflect(-eye, face);
+    var seen = mix(world.ground.rgb, world.fog.rgb, smoothstep(-0.35, 0.0, way.y));
+    seen = mix(seen, world.sky.rgb, smoothstep(0.1, 0.8, way.y));
+    seen += world.sun.rgb * (6.0 * pow(max(dot(way, world.sun_direction.xyz), 0.0), 600.0));
+    if shelter > 1.5 {
+        seen = mix(world.below_ground.rgb, world.below_sky.rgb, 0.5 + 0.5 * way.y);
+    } else if shelter > 0.5 {
+        seen *= 0.4;
+    }
+    var pictured = 0.0;
+    if distance(view.world_position, world.eye.xyz) < 0.02 {
+        for (var i = 0; i < 2; i++) {
+            let one = world.reflections[i];
+            let off = dot(one.plane.xyz, p) - one.plane.w;
+            if one.shown.x <= 0.0 || dot(one.plane.xyz, face) < 0.995 || abs(off) > 0.1 {
+                continue;
+            }
+            let at = one.clip_from_world * vec4<f32>(p - one.plane.xyz * off, 1.0);
+            let wave = vec2<f32>(noise(p * 2.7), noise(p * 2.7 + 31.0)) - 0.5;
+            let uv = at.xy / at.w * vec2<f32>(0.5, -0.5) + 0.5 + wave * 0.012;
+            var picture = textureSampleLevel(first_reflection, reflection_sampler, uv, 0.0).rgb;
+            if i == 1 {
+                picture = textureSampleLevel(second_reflection, reflection_sampler, uv, 0.0).rgb;
+            }
+            seen = mix(seen, picture, one.shown.x);
+            pictured = max(pictured, one.shown.x);
+        }
+    }
+    return vec4<f32>(seen, pictured);
+}
+
 @fragment
 fn fragment(in: Varyings) -> @location(0) vec4<f32> {
 @if(VISIBILITY_RANGE_DITHER)
@@ -511,7 +559,7 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
         discard;
     }
     let texel = textureSample(base_texture, base_sampler, in.uv);
-    let colour = texel * material.tint;
+    var colour = texel * material.tint;
     if material.alpha_cutoff > 0.0 && colour.a < material.alpha_cutoff {
         discard;
     }
@@ -596,6 +644,19 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
             }
         }
         lit = base * light + shine;
+        if gloss >= 1.0 {
+            // The more it is seen from the side, the more it shows of what is before it, and the less of what
+            // is behind. A broken edge (more than white) is nearly solid, and pale whatever the glass is.
+            let share = 0.2 + 0.75 * pow(1.0 - max(dot(flat, eye), 0.0), 4.0);
+            let seen = before_glass(p, eye, in.shelter);
+            let solid = select(min(colour.a * in.tint.r, 0.9), 1.0, material.tint.a >= 1.0);
+            base = select(base, vec3<f32>(0.6, 0.68, 0.7), in.tint.r > 1.0);
+            let clear = (1.0 - solid) * (1.0 - share);
+            lit = base * light * solid * (1.0 - share) + seen.rgb * share + shine * (1.0 - seen.a);
+            // Blended, it is multiplied by its opacity.
+            lit /= 1.0 - clear;
+            colour.a = 1.0 - clear;
+        }
     }
     // Seen through, what is behind has its own haze already.
     let haze = clamp((distance - world.haze.x) / (world.haze.y - world.haze.x), 0.0, 1.0) * world.haze.z;
