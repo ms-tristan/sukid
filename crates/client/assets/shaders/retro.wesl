@@ -326,7 +326,7 @@ fn lamp_light(lamp: Lamp, p: vec3<f32>, normal: vec3<f32>, eye: vec3<f32>, itsel
     if facing > 0.0 {
         direct = bright * unshadowed(lamp, p);
         // Nobody's shadow is seen in a light this faint.
-        let seen = smoothstep(0.03, 0.09, direct * facing);
+        let seen = smoothstep(0.01, 0.03, direct * facing);
         if seen > 0.0 {
             direct *= mix(1.0, past_bodies(p, l, distance, itself), seen);
         }

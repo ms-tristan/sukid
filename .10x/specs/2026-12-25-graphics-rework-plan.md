@@ -81,7 +81,7 @@ Lamps' shadows are cast when a map loads: 20 ms for the town's 25 lamps, up to 1
 from 2,716 triangles to 12,092.
 
 Sixteen zombies around the player took the world's pass from 7.6 to 19 ms, every lamp asking every body for its shadow
-in every pixel. Bodies are ruled out four at a time and not at all looked for in light too faint to show it: 12 ms.
+in every pixel. Bodies are ruled out four at a time and not at all looked for in light too faint to show it: 13 ms.
 
 Still to measure: frame times of a release build in a window.
 
