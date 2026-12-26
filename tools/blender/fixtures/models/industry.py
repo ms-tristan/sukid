@@ -163,10 +163,15 @@ def booth(f):
          inner="paint_cream", ends=True)
     window(f, (x0, z1), (x0, z0), glass, 0.12, frame="paint_cream", pane="glass_clear", sill=None,
            inner_sill=None, mullions=2)
-    door = Opening(0.5, 1.45, H_FLOOR, H_FLOOR + 2.0, True)
+    # As wide as the street's, with a guard of steel at its jamb: what is hauled through topples, and would
+    # wedge askew in a narrower one, or stop flat against a square corner. Its open leaf is the other guard.
+    door = Opening(0.5, 1.56, H_FLOOR, H_FLOOR + 2.15, True)
     wall(f, (x0, z0), (x1, z0), H_FLOOR, H_FLOOR + 2.6, 0.12, [door], outer="paint_cream",
          inner="paint_cream", ends=True)
-    hang(f, (x0, z0), (x1, z0), door, "Plank", frame="paint_cream")
+    hang(f, (x0, z0), (x1, z0), door, "Entrance", frame="paint_cream")
+    with f.at(door.x1 + 0.1, H_FLOOR, z0 - 0.16, math.pi / 4):
+        f.block("metal_yellow", (0, 0.45, 0), (0.29, 0.9, 0.03))
+        f.tube("metal_yellow", (0.14, 0, 0), (0.14, 0.95, 0), 0.03, sides=6)
     slab(f, x0, x1, z0, z1, H_FLOOR + 2.75, 0.15, top="concrete_dark", bottom="whitewash")
     # Along the glass: the way out of the hall goes through here, from one door to the other, and
     # what is hauled out of it has to pass.
