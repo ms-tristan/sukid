@@ -938,6 +938,8 @@ blender -b --factory-startup --python tools/blender/robot.py
 # And the zombies and the Listener, on it too:
 blender -b --factory-startup --python tools/blender/zombie.py
 blender -b --factory-startup --python tools/blender/listener.py
+# What players hold and take (weapons, the ammunition tin, the first aid case), all or some of them:
+blender -b --factory-startup --python tools/blender/items.py -- rifle ammo
 # The fixtures (buildings, street furniture, trees) and the doors' leaves, all or some of them:
 blender -b --factory-startup --python tools/blender/fixtures/build.py -- panel_block garages
 # A map as players see it, from places listed in a file, without playing it:
@@ -1379,7 +1381,7 @@ crates/
         │               climb clips by tools/blender/traversal_clips.py, its get-up clip by
         │               tools/blender/wake_clips.py; the players' robot, on its skeleton, by
         │               tools/blender/robot.py, zombies by tools/blender/zombie.py, and the Listener by
-        │               tools/blender/listener.py)
+        │               tools/blender/listener.py; weapons and supplies, in items/, by tools/blender/items.py)
         ├── shaders/    the world's material (retro.wesl) and the screen pass (screen.wesl)
         └── fonts/      the interface's fonts (SIL Open Font License, see the OFL files), and the
                         gamepad symbols, made by tools/generate_button_font.py

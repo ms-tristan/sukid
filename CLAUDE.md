@@ -412,4 +412,6 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   (run it after the character's scripts), `tools/blender/zombie.py` the zombies (`zombie.glb`), `bodies.py` what
   the three share. Their materials are zones, coloured in `client/src/game/outfits.rs`: the character itself
   (`character.glb`) is only the source of the clips.
+- `tools/blender/items.py`: builds the weapons and the supplies (`models/items/*.glb`), each at the size of its
+  collider, its zones listed in `client/src/game/models.rs` (`modelled`), where hands go in `held_items.rs`.
 - `crates/server/Dockerfile`: packages a prebuilt `server` binary (CI passes it as the context).

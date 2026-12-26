@@ -147,9 +147,9 @@ class Body:
         self.tube(zone, rings, across, sides=sides, caps=(True, True))
 
 
-def bake_shade(body, reach=0.28, alpha=1.0):
+def bake_shade(body, reach=0.28, alpha=1.0, lift=0.006):
     """The shade the body casts on itself, in its vertices: how much of what is around each is open,
-    from a fixed sphere of directions, as far as `reach`. Their `alpha` is the shelter the game's
+    from a fixed sphere of directions, `lift` over it and as far as `reach`. Their `alpha` is the shelter the game's
     material reads (0: lit as whoever stands there)."""
     bm = body.bm
     bm.normal_update()
@@ -161,7 +161,7 @@ def bake_shade(body, reach=0.28, alpha=1.0):
         r = math.sqrt(1 - z * z)
         rays.append(Vector((math.cos(golden * k) * r, math.sin(golden * k) * r, z)))
     for vert in bm.verts:
-        start = vert.co + vert.normal * 0.006
+        start = vert.co + vert.normal * lift
         facing = [ray for ray in rays if ray.dot(vert.normal) > 0.1]
         open_ = sum(tree.ray_cast(start, ray, reach)[0] is None for ray in facing) / max(len(facing), 1)
         shade = vert[body.shade].x * (0.3 + 0.7 * open_)
@@ -194,9 +194,9 @@ def lay_textures(mesh, metres):
             uv[loop].uv = (u / metres, v / metres)
 
 
-def export(body, armature, name, angle=65, metres=None):
-    """Writes the body to `characters/<name>.glb`: smooth but where its faces turn by more than `angle`
-    degrees, its textures laid every `metres`, if it has some."""
+def built(body, name, angle=65, metres=None):
+    """The body as an object of the scene: smooth but where its faces turn by more than `angle` degrees,
+    its textures laid every `metres`, if it has some."""
     mesh = bpy.data.meshes.new(name)
     body.bm.to_mesh(mesh)
     body.bm.free()
@@ -207,24 +207,33 @@ def export(body, armature, name, angle=65, metres=None):
         lay_textures(mesh, metres)
     made = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(made)
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+    mesh.set_sharp_from_angle(angle=math.radians(angle))
+    triangles = sum(len(poly.vertices) - 2 for poly in mesh.polygons)
+    print(f"{name}: {triangles} triangles")
+    return made
+
+
+def write(path, **options):
+    """Writes the scene to a `.glb`, the shade in its vertices' colours."""
+    bpy.ops.export_scene.gltf(
+        filepath=str(path),
+        export_format="GLB",
+        export_yup=True,
+        export_vertex_color="NAME",
+        export_vertex_color_name="shade",
+        export_all_vertex_colors=False,
+        **options,
+    )
+
+
+def export(body, armature, name, angle=65, metres=None):
+    """Writes the body to `characters/<name>.glb`, on its skeleton (see `built`)."""
+    made = built(body, name, angle, metres)
     for bone in armature.data.bones:
         made.vertex_groups.new(name=bone.name)
     made.parent = armature
     made.matrix_parent_inverse = armature.matrix_world.inverted()
     made.modifiers.new("Armature", "ARMATURE").object = armature
-    for poly in mesh.polygons:
-        poly.use_smooth = True
-    mesh.set_sharp_from_angle(angle=math.radians(angle))
-
-    triangles = sum(len(poly.vertices) - 2 for poly in mesh.polygons)
-    print(f"{name}: {triangles} triangles")
-    bpy.ops.export_scene.gltf(
-        filepath=str(MODELS / "characters" / f"{name}.glb"),
-        export_format="GLB",
-        export_animations=True,
-        export_skins=True,
-        export_yup=True,
-        export_vertex_color="NAME",
-        export_vertex_color_name="shade",
-        export_all_vertex_colors=False,
-    )
+    write(MODELS / "characters" / f"{name}.glb", export_animations=True, export_skins=True)

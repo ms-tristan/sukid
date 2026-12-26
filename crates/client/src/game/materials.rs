@@ -114,25 +114,25 @@ pub(super) fn named_surfaces(s: &mut SurfaceMaker) -> HashMap<&'static str, Surf
     named
 }
 
+/// The names of the materials of a `.glb` file, from its JSON chunk.
+#[cfg(test)]
+pub(super) fn material_names(path: &std::path::Path) -> Vec<String> {
+    let bytes = std::fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    let length = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    let json: serde_json::Value = serde_json::from_slice(&bytes[20..20 + length]).unwrap();
+    json["materials"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|material| material["name"].as_str().map(str::to_owned))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use sukid_shared::city::FixtureKind;
     use sukid_shared::doors::DoorStyle;
-
-    /// The names of the materials of a `.glb` file, from its JSON chunk.
-    fn material_names(path: &std::path::Path) -> Vec<String> {
-        let bytes =
-            std::fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-        let length = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
-        let json: serde_json::Value = serde_json::from_slice(&bytes[20..20 + length]).unwrap();
-        json["materials"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|material| material["name"].as_str().map(str::to_owned))
-            .collect()
-    }
 
     #[test]
     fn every_material_of_the_fixtures_is_known() {
