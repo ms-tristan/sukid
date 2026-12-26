@@ -10,31 +10,28 @@
 //! creaks.
 //!
 //! A car rolls louder and higher the faster it goes, its wheels clacking over each joint of the
-//! rails; an engine driving one hums as its lever stands. A train arriving squeals and throws
+//! rails. A train arriving squeals and throws
 //! sparks under its wheels as it brakes; two cars coupling clank, throw sparks and shake whoever
 //! stands near, as a car's end doors open onto its gangway (their leaves are only drawn shut).
 //!
 //! A car's glass is drawn from its layout, a pane at a time: hidden once the server says it is broken,
 //! and shown shattering. A train hitting something ([`Crash`]) booms, throws sparks and dust, and
 //! shakes whoever is near.
-//!
-//! An engine's lever leans the further ahead it stands, and clunks as it moves.
 
 use super::PresentationSystems;
 use super::camera::{CameraShake, PlayerCamera};
 use super::carried_lamps::Carries;
 use super::doors::with_projected_uvs;
 use super::draw_distance::DrawDistance;
+use super::driving::{self, Post};
 use super::effects::Effects;
+use super::handles::DoorHandle;
 use super::materials::material_look;
-use super::models::{self, LEVER_PIVOT, ModelStyle, PartAssets};
 use super::players::LocalPlayer;
 use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld, hash};
 use super::rumble::Rumble;
 use super::textures::TextureLibrary;
-use crate::audio::{
-    PlaySound, SoundEffect, TRAIN_MOTOR, TRAIN_ROLLING, WorldLoop, distance_volume,
-};
+use crate::audio::{PlaySound, SoundEffect, TRAIN_ROLLING, WorldLoop, distance_volume};
 use crate::screen::ScreenEffects;
 use crate::settings::{AudioSettings, Settings};
 use bevy::ecs::system::SystemParam;
@@ -47,10 +44,9 @@ use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::car;
 use sukid_shared::config::TICK_DURATION;
 use sukid_shared::player::{DAZED_TICKS, GET_UP_TICKS};
-use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{FramePosition, Position, Traversal};
 use sukid_shared::train::motion::{ARRIVAL_SPEED, COUPLING_SPEED, FULL_SPEED, PUSH_SPEED};
-use sukid_shared::train::{self, Block, Car, CarDoors, CarPlace, Crash, Lever, SHUT, Side, layout};
+use sukid_shared::train::{self, Block, Car, CarDoors, CarPlace, Crash, SHUT, Side, layout};
 
 /// How long a player takes to get up, in seconds: then the mouse has the view again...
 const WAKING: f32 = GET_UP_TICKS as f32 * TICK_DURATION.as_secs_f32();
@@ -75,31 +71,36 @@ const SPEED_SMOOTHING: f32 = 0.15;
 /// How often a braking train squeals again, and throws sparks, in seconds.
 const SQUEAL_EVERY: f32 = 3.4;
 const SPARKS_EVERY: f32 = 0.05;
-/// How far an engine's lever leans a notch, in radians: upright at stop, towards its front ahead.
-const LEVER_LEAN: f32 = 0.35;
 /// How long a rail is, in meters: a car's wheels clack over a joint each time it goes this far.
 const RAIL_LENGTH: f32 = 12.5;
 /// Below this speed, in meters per second, a car's wheels roll too slowly to clack.
 const CLACKING_SPEED: f32 = 0.5;
-/// How long an engine's hum takes to come and go as its lever moves, in seconds.
-const MOTOR_EASING: f32 = 0.8;
+/// Where the handle of a leaf is: over the car's floor, and from the edge that meets the other leaf, in
+/// meters; how far it turns, in radians, and how long that takes, in seconds.
+const HANDLE: f32 = 0.98;
+const HANDLE_EDGE: f32 = 0.075;
+const HANDLE_TURN: f32 = 0.75;
+const HANDLE_LATCH: f32 = 0.12;
 /// How loud a car's wheels roll at full speed, over the rest of the world's sounds.
 const ROLLING: f32 = 1.2;
 
 /// The parts of a model: each mesh with its material.
 type Parts = Vec<(Handle<Mesh>, Handle<RetroMaterial>)>;
 
-/// The car's and the leaf's models: their files, then, once loaded, their parts.
+/// The models of the car, of a leaf of its doors, and of what moves in it: their files, then, once loaded,
+/// their parts.
 #[derive(Resource)]
 struct TrainModels {
-    car: Handle<Gltf>,
-    leaf: Handle<Gltf>,
+    files: [Handle<Gltf>; 5],
     parts: Option<TrainParts>,
 }
 
 struct TrainParts {
     car: Parts,
     leaf: Parts,
+    brake: Parts,
+    button: Parts,
+    handle: Parts,
     /// The panes of its windows, in the layout's order, and a leaf's.
     windows: Vec<Handle<Mesh>>,
     leaf_pane: Handle<Mesh>,
@@ -131,10 +132,6 @@ struct Dressed {
 #[derive(Component)]
 struct Rolling;
 
-/// An engine's hum, and how loud it is now, out of 1.
-#[derive(Component, Default)]
-struct Motor(f32);
-
 /// A leaf of a car's doors: the doorway of the car's layout, and which of its two leaves.
 #[derive(Component, Clone, Copy)]
 struct Leaf {
@@ -142,22 +139,11 @@ struct Leaf {
     which: usize,
 }
 
-/// The pivot of an engine's lever, which leans as the lever stands.
-#[derive(Component)]
-struct LeverPivot;
-
-/// Marks the engines whose lever is drawn.
-#[derive(Component)]
-struct LeverDrawn;
-
-/// The meshes and materials of an engine's lever.
-#[derive(Resource)]
-struct LeverModel(Vec<PartAssets>);
-
-impl FromWorld for LeverModel {
-    fn from_world(world: &mut World) -> Self {
-        Self(models::prepare(models::lever(), world))
-    }
+/// A handle of a car's doors, on a side of it or at an end: they are turned together.
+#[derive(Component, Clone, Copy, PartialEq)]
+pub(super) enum CarHandle {
+    Side(Entity, Side),
+    End(Entity, usize),
 }
 
 /// A leaf of a car's end door, at its rear (0) or its front (1): which of its two leaves.
@@ -177,7 +163,7 @@ pub(super) fn plugin(app: &mut App) {
             // Effects need the map; the editor's scene shakes no camera.
             (hear_doors, break_glass, brake, crash).run_if(resource_exists::<Arena>),
             // Only the game plays loops: an editor's scene has no sound settings.
-            (start_rolling, roll, hum_engines)
+            (start_rolling, roll)
                 .run_if(resource_exists::<Arena>.and_then(resource_exists::<Settings>)),
             turn_with_car,
             // Only the game wakes: an editor's scene has no screen to fade.
@@ -189,70 +175,12 @@ pub(super) fn plugin(app: &mut App) {
         PostUpdate,
         place_cars.in_set(PresentationSystems::SyncTransforms),
     );
-    app.init_resource::<LeverModel>();
-    app.add_systems(Update, (draw_levers, lean_levers).chain());
-}
-
-/// Gives every engine shown its lever.
-fn draw_levers(
-    engines: Query<(Entity, &PropKind), (With<Visibility>, Without<LeverDrawn>)>,
-    model: Res<LeverModel>,
-    mut commands: Commands,
-) {
-    for (engine, kind) in &engines {
-        if *kind != PropKind::Engine {
-            continue;
-        }
-        let pivot = commands
-            .spawn((
-                ChildOf(engine),
-                LeverPivot,
-                Transform::from_translation(LEVER_PIVOT),
-                Visibility::default(),
-            ))
-            .id();
-        models::attach(&mut commands, pivot, &model.0, &ModelStyle::default());
-        commands.entity(engine).insert(LeverDrawn);
-    }
-}
-
-/// Leans every engine's lever as it stands, with a clunk when it moves.
-fn lean_levers(
-    levers: Query<(Ref<Lever>, &GlobalTransform)>,
-    mut pivots: Query<(&ChildOf, &mut Transform, Ref<LeverPivot>)>,
-    listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
-    mut commands: Commands,
-) {
-    for (parent, mut pivot, drawn) in &mut pivots {
-        let Ok((lever, engine)) = levers.get(parent.parent()) else {
-            continue;
-        };
-        if !lever.is_changed() && !drawn.is_added() {
-            continue;
-        }
-        pivot.rotation = Quat::from_rotation_z(-f32::from(lever.0) * LEVER_LEAN);
-        if drawn.is_added() {
-            continue;
-        }
-        let at = engine.translation();
-        let volume = listener
-            .as_ref()
-            .map_or(0.0, |listener| distance_volume(listener.translation(), at));
-        if volume > 0.0 {
-            commands.trigger(
-                PlaySound::new(SoundEffect::ImpactMetal)
-                    .at(at)
-                    .with_volume(volume * 0.5)
-                    .with_speed(1.4),
-            );
-        }
-    }
 }
 
 fn load_models(assets: Res<AssetServer>, mut commands: Commands) {
     commands.insert_resource(TrainModels {
-        car: assets.load("models/fixtures/train_car.glb"),
-        leaf: assets.load("models/fixtures/train_door.glb"),
+        files: ["car", "door", "brake", "button", "handle"]
+            .map(|name| assets.load(format!("models/fixtures/train_{name}.glb"))),
         parts: None,
     });
 }
@@ -270,9 +198,7 @@ fn prepare_models(
     world: Res<RetroWorld>,
     textures: Res<TextureLibrary>,
 ) {
-    let loaded = [&models.car, &models.leaf]
-        .iter()
-        .all(|file| assets.is_loaded_with_dependencies(*file));
+    let loaded = (models.files.iter()).all(|file| assets.is_loaded_with_dependencies(file));
     if models.parts.is_some() || !loaded {
         return;
     }
@@ -324,8 +250,7 @@ fn prepare_models(
         }
         parts
     };
-    let car = parts_of(&models.car);
-    let leaf = parts_of(&models.leaf);
+    let [car, leaf, brake, button, handle] = models.files.each_ref().map(&mut parts_of);
     let glass = world
         .material(Color::srgba(0.32, 0.4, 0.46, 0.45), Lighting::Moving)
         .with_alpha_mode(AlphaMode::Blend);
@@ -333,6 +258,9 @@ fn prepare_models(
     models.parts = Some(TrainParts {
         car,
         leaf,
+        brake,
+        button,
+        handle,
         windows: layout().panes.iter().map(&mut pane).collect(),
         leaf_pane: pane(&layout().leaf_pane),
         glass: materials.add(glass),
@@ -355,6 +283,21 @@ fn end_leaf_transform(leaf: EndLeaf) -> Transform {
     let sign = if leaf.end == 0 { -1.0 } else { 1.0 };
     Transform::from_translation(layout().end_leaves(leaf.end)[leaf.which])
         .with_rotation(Quat::from_rotation_y(sign * core::f32::consts::FRAC_PI_2))
+}
+
+fn draw_parts(on: &mut ChildSpawnerCommands, parts: &Parts) {
+    for (mesh, material) in parts {
+        on.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone())));
+    }
+}
+
+/// How the handle by the edge of a leaf at `edge`, from its middle, lies: its lever away from that edge.
+fn handle_lies(edge: f32) -> Quat {
+    Quat::from_rotation_y(if edge > 0.0 {
+        0.0
+    } else {
+        core::f32::consts::PI
+    })
 }
 
 /// Puts its model and its leaves on every car that has none, once the models are ready.
@@ -392,36 +335,51 @@ fn dress(
                 DrawDistance::of_size(car::LENGTH),
             ))
             .with_children(|car| {
-                for (mesh, material) in &parts.car {
-                    car.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone())));
-                }
+                draw_parts(car, &parts.car);
                 for (index, (mesh, pane)) in parts.windows.iter().zip(&layout().panes).enumerate() {
                     car.spawn(glass(entity, index, mesh, pane.center));
                 }
                 // The leaves' panes come after the windows', in the order they are spawned here.
                 let mut index = parts.windows.len();
-                let mut draw = |leaf: &mut ChildSpawnerCommands| {
-                    for (mesh, material) in &parts.leaf {
-                        leaf.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone())));
-                    }
+                let mut draw = |leaf: &mut ChildSpawnerCommands, door: CarHandle, edge: f32| {
+                    draw_parts(leaf, &parts.leaf);
                     let at = layout().leaf_pane.center;
                     leaf.spawn(glass(entity, index, &parts.leaf_pane, at));
                     index += 1;
+                    let handle = DoorHandle::new(HANDLE_TURN, HANDLE_LATCH, handle_lies(edge));
+                    let at = Vec3::new(edge, HANDLE - layout().leaf.y / 2.0, 0.0);
+                    let at = Transform::from_translation(at).with_rotation(handle_lies(edge));
+                    leaf.spawn((door, handle, at, Visibility::default()))
+                        .with_children(|handle| draw_parts(handle, &parts.handle));
                 };
                 for door in 0..layout().doors.len() {
                     for which in 0..2 {
                         let at = Leaf { door, which };
+                        let side = layout().doors[door].side;
+                        let edge = if which == 0 { 1.0 } else { -1.0 } * side.sign();
+                        let edge = edge * (layout().leaf.x / 2.0 - HANDLE_EDGE);
                         car.spawn((at, leaf_transform(at, *doors), Visibility::default()))
-                            .with_children(&mut draw);
+                            .with_children(|leaf| draw(leaf, CarHandle::Side(entity, side), edge));
                     }
                 }
                 for end in 0..2 {
                     for which in 0..2 {
                         let at = EndLeaf { end, which };
+                        let edge = if which == end { 1.0 } else { -1.0 };
+                        let edge = edge * (layout().gangway.width / 4.0 - HANDLE_EDGE);
                         car.spawn((at, end_leaf_transform(at), Visibility::default()))
-                            .with_children(&mut draw);
+                            .with_children(|leaf| draw(leaf, CarHandle::End(entity, end), edge));
                     }
                 }
+                driving::fit_post(car, entity, |on, part| {
+                    draw_parts(
+                        on,
+                        match part {
+                            Post::Brake => &parts.brake,
+                            Post::Button => &parts.button,
+                        },
+                    );
+                });
             });
     }
 }
@@ -451,16 +409,17 @@ fn place_cars(
 }
 
 /// How loud a train's sound at `at` is for a listener at `listener`: heard further than the rest.
-fn train_volume(listener: Vec3, at: Vec3) -> f32 {
+pub(super) fn train_volume(listener: Vec3, at: Vec3) -> f32 {
     (1.0 - listener.distance(at) / TRAIN_HEARING).max(0.0)
 }
 
 /// A side's doors that start opening hiss open, those that start closing shut, heard from their
-/// middle doorway. A car whose front end door opens has just coupled to the car ahead: they clank,
+/// middle doorway, their handles turned. A car whose front end door opens has just coupled to the car ahead: they clank,
 /// throw sparks and shake whoever stands near.
 fn hear_doors(
     listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
-    mut cars: Query<(&CarPlace, &CarDoors, &mut Dressed)>,
+    mut cars: Query<(Entity, &CarPlace, &CarDoors, &mut Dressed)>,
+    mut handles: Query<(&CarHandle, &mut DoorHandle)>,
     mut jolt: Jolt,
     mut effects: Effects,
     mut commands: Commands,
@@ -468,7 +427,7 @@ fn hear_doors(
     let Some(listener) = listener else {
         return;
     };
-    for (place, doors, mut dressed) in &mut cars {
+    for (car, place, doors, mut dressed) in &mut cars {
         let heard = dressed.heard;
         if heard == *doors {
             continue;
@@ -509,6 +468,11 @@ fn hear_doors(
             } else {
                 continue;
             };
+            for (_, mut handle) in
+                (handles.iter_mut()).filter(|(which, _)| **which == CarHandle::Side(car, side))
+            {
+                handle.press();
+            }
             let at = place.to_world(Vec3::new(0.0, 2.0, side.sign() * car::WIDTH / 2.0));
             let volume = distance_volume(listener.translation(), at);
             if volume > 0.0 {
@@ -520,7 +484,7 @@ fn hear_doors(
 
 /// Shakes the local player, for what jolts the train.
 #[derive(SystemParam)]
-struct Jolt<'w, 's> {
+pub(super) struct Jolt<'w, 's> {
     player: Query<'w, 's, &'static Transform, LocalPlayer>,
     shake: Option<ResMut<'w, CameraShake>>,
     commands: Commands<'w, 's>,
@@ -528,7 +492,7 @@ struct Jolt<'w, 's> {
 
 impl Jolt<'_, '_> {
     /// The less, the further the player is from `at`: `strength` there, out of 1.
-    fn feel(&mut self, at: Vec3, strength: f32) {
+    pub fn feel(&mut self, at: Vec3, strength: f32) {
         let (Ok(player), Some(shake)) = (self.player.single(), &mut self.shake) else {
             return;
         };
@@ -644,41 +608,6 @@ fn roll(
     }
 }
 
-/// An engine hums while its lever stands off the stop (it does only seated on a car), higher a
-/// notch further; the hum comes and goes as the lever moves.
-#[allow(clippy::type_complexity)]
-fn hum_engines(
-    time: Res<Time>,
-    assets: Res<AssetServer>,
-    settings: Res<Settings>,
-    global: Res<GlobalVolume>,
-    listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
-    new: Query<Entity, (With<Lever>, Without<Motor>)>,
-    mut engines: Query<(&Lever, &GlobalTransform, &mut Motor, &mut WorldLoop)>,
-    mut commands: Commands,
-) {
-    for engine in &new {
-        commands
-            .entity(engine)
-            .insert((Motor::default(), WorldLoop::new(assets.load(TRAIN_MOTOR))));
-    }
-    let Some(listener) = listener else {
-        return;
-    };
-    let gain = effects_gain(&settings, &global);
-    let ease = 1.0 - (-time.delta_secs() / MOTOR_EASING).exp();
-    for (lever, at, mut motor, mut world_loop) in &mut engines {
-        let on = f32::from(u8::from(lever.0 != 0));
-        motor.0 += (on - motor.0) * ease;
-        if (on - motor.0).abs() < 0.01 {
-            motor.0 = on;
-        }
-        let volume = gain * motor.0 * train_volume(listener.translation(), at.translation()) * 1.3;
-        let notch = f32::from(lever.0.unsigned_abs());
-        world_loop.set(volume, 0.8 + 0.15 * notch + 0.1 * motor.0);
-    }
-}
-
 /// Measures how fast every car goes, as this client sees it. One braking from an arrival's speed
 /// squeals now and then and throws sparks under its wheels, until it has nearly stopped.
 fn brake(
@@ -750,10 +679,11 @@ fn brake(
             }
         }
         if spark {
-            // At the wheels of both bogies, on either rail.
+            // Behind the wheels of both bogies, on either rail.
+            let back = place.rotation() * Vec3::X * -place.speed.signum();
             for x in [-car::BOGIES / 2.0, car::BOGIES / 2.0] {
                 for z in [-0.75, 0.75] {
-                    effects.sparks(place.to_world(Vec3::new(x, 0.1, z)), 1);
+                    effects.grind(place.to_world(Vec3::new(x, 0.1, z)), back, speed, 1);
                 }
             }
         }

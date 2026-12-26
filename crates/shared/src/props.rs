@@ -116,6 +116,8 @@ pub enum PropKind {
     SteelBlock,
     /// What drives a train's car once set on its mount (see [`crate::train::Lever`]).
     Engine,
+    /// What a driver warns with, once set on the bracket of a car's front (see [`crate::train::Blasts`]).
+    Horn,
     /// Warms who stays by it (see [`crate::samovar`]).
     Samovar,
     /// A safe, which blows and blasts wear down until its door gives: two make short work of it,
@@ -180,7 +182,7 @@ pub enum PlayerContact {
 
 impl PropKind {
     /// Every kind of prop, besides the items and the bodies.
-    pub const BASIC: [Self; 9] = [
+    pub const BASIC: [Self; 10] = [
         Self::Crate,
         Self::Barrel,
         Self::Ball,
@@ -188,6 +190,7 @@ impl PropKind {
         Self::HeavyCrate,
         Self::SteelBlock,
         Self::Engine,
+        Self::Horn,
         Self::Samovar,
         Self::Strongbox,
     ];
@@ -307,6 +310,16 @@ impl PropKind {
                 mass: 100.0,
                 friction: 0.2,
                 restitution: 0.0,
+            },
+            // Light enough to be lifted onto its bracket.
+            Self::Horn => PropDefinition {
+                label: "Train horn",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(0.36, 0.3, 0.42),
+                },
+                mass: 8.0,
+                friction: 0.6,
+                restitution: 0.1,
             },
             // Dragged as the engine is, and as easily through a doorway.
             Self::Samovar => PropDefinition {

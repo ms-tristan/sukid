@@ -2,8 +2,9 @@
 //! they aim at. What using items does is in [`crate::combat`].
 //!
 //! Picking up is also how players use what they aim at: a door nearer than any prop opens or
-//! closes instead (see [`crate::doors`]), a junction's lever sets its switch the other way, and a prop
-//! that has a use does what it does (see [`crate::uses`]).
+//! closes instead (see [`crate::doors`]), a junction's lever sets its switch the other way, a train's
+//! brake or horn does its work (see [`crate::trains`]), and a prop that has a use does what it does (see
+//! [`crate::uses`]).
 //!
 //! None of it is predicted by clients, as it depends on props, which only the server simulates.
 //! A gun keeps the rounds left in it when it's put back in the world ([`Loaded`]).
@@ -14,14 +15,14 @@ use crate::players::{JustPressed, Motion, PlayerActionSystems};
 use crate::props::PropSpawn;
 use crate::ragdolls::Bodies;
 use crate::saves::{Kept, is_carried_away};
-use crate::trains::{DoorTargets, Switches, use_car_doors};
+use crate::trains::{DoorTargets, Switches, Worked, use_car_doors};
 use crate::uses::Used;
 use bevy::math::ops;
 use bevy::prelude::*;
 use core::f32::consts::TAU;
 use lightyear::prelude::input::native::ActionState;
 use sukid_shared::arena::Arena;
-use sukid_shared::doors::{self, Door, DoorKnocks, DoorSwing};
+use sukid_shared::doors::{self, Door, DoorSwing, DoorTries};
 use sukid_shared::introduction::{Levers, used_lever};
 use sukid_shared::inventory::{Carried, Inventory, SelectedSlot};
 use sukid_shared::life::Life;
@@ -79,12 +80,13 @@ pub(crate) fn pick_up_items(
     grabbed: Query<&Grabbed>,
     loaded: Query<&Loaded>,
     arena: Res<Arena>,
-    mut doors: Query<(Entity, &Door, &DoorSwing, &mut Opening, &mut DoorKnocks)>,
+    mut doors: Query<(Entity, &Door, &DoorSwing, &mut Opening, &mut DoorTries)>,
     mut cars: Query<(Entity, &CarPlace, &CarDoors, &mut DoorTargets)>,
     mut switches: Switches,
     mut levers: Query<&mut Levers>,
     mut heals: MessageWriter<Heal>,
     mut uses: MessageWriter<Used>,
+    mut works: MessageWriter<Worked>,
     mut commands: Commands,
 ) {
     // Despawning is deferred: two players must not pick up the same item on the same tick.
@@ -126,6 +128,17 @@ pub(crate) fn pick_up_items(
                 continue;
             }
         }
+        let control = (cars.iter())
+            .filter_map(|(car, place, car_doors, _)| {
+                let (control, distance) =
+                    train::used_control(&arena, *place, *car_doors, eye, direction, nearer)?;
+                Some((Worked { car, control }, distance))
+            })
+            .min_by(|(_, a), (_, b)| a.total_cmp(b));
+        if let Some((worked, _)) = control {
+            works.write(worked);
+            continue;
+        }
         let door = doors::used(
             &arena,
             doors.iter().filter_map(|(entity, door, swing, ..)| {
@@ -136,10 +149,10 @@ pub(crate) fn pick_up_items(
             nearer,
         );
         if let Some(entity) = door {
-            if let Ok((_, door, swing, mut opening, mut knocks)) = doors.get_mut(entity)
+            if let Ok((_, door, swing, mut opening, mut tries)) = doors.get_mut(entity)
                 && let Some(doorway) = arena.doors().get(usize::from(door.0))
             {
-                use_door(doorway, *swing, &mut opening, &mut knocks, eye);
+                use_door(doorway, *swing, &mut opening, &mut tries, eye);
             }
             continue;
         }

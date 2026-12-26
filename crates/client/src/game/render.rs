@@ -100,6 +100,8 @@ pub(super) enum Lighting {
     Glow = 3,
     /// What floats: smoke, snow, dust. Lit by all that is around it, whatever way it faces.
     Airborne = 4,
+    /// A mirror: its texture is what it shows, lit and hazy already (see `mirrors`).
+    Mirror = 5,
 }
 
 /// The material of everything in the world: a texture times a tint times the light (see the
@@ -954,9 +956,8 @@ mod tests {
                     .map(|lamp| (name.clone(), lamp.kind)),
             );
         }
-        // The shop's fridge, there and in Kedrovy, and the day through the hole over the grave.
-        let expected =
-            ["shop", "Introduction", "kedrovy"].map(|name| (name.to_owned(), LampKind::Tube));
+        // The shop's fridge, there and in Kedrovy.
+        let expected = ["shop", "kedrovy"].map(|name| (name.to_owned(), LampKind::Tube));
         assert_eq!(dark, expected);
     }
 

@@ -144,6 +144,13 @@ fn a_player_climbs_out_of_the_shelter() {
     });
     assert!(shut.is_err(), "through the glass");
     walker.arena.set_broken(BrokenPanes(vec![u64::MAX; 4]));
+    // The mirror beside it hangs on the wall: broken, it opens nothing.
+    let mirror = std::panic::catch_unwind(|| {
+        let mut other = Walker::at(Vec3::new(123.0, SHELTER, 1.87));
+        other.arena.set_broken(BrokenPanes(vec![u64::MAX; 4]));
+        other.leap(Vec2::new(120.75, 1.87), 1.4, SHELTER + 0.95);
+    });
+    assert!(mirror.is_err(), "through the mirror");
     walker.go(Vec2::new(122.2, 0.0), Actions::NONE);
     walker.leap(Vec2::new(120.75, 0.0), 1.4, SHELTER + 0.95);
     walker.go(Vec2::new(119.4, 0.0), Actions::NONE);

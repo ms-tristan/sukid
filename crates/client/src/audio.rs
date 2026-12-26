@@ -46,8 +46,10 @@ const AMBIENCES: [&str; 2] = ["sounds/ambience_city.wav", "sounds/ambience_winte
 /// What loops in the background down in the tunnels.
 const UNDERGROUND: &str = "sounds/ambience_tunnel.wav";
 const RAIN: &str = "sounds/rain.wav";
-/// A car's wheels rolling, and an engine's hum: loops the trains play as they go.
+/// A car's wheels rolling, their squeal as the brakes lock them, and an engine's hum: loops the trains play
+/// as they go.
 pub(crate) const TRAIN_ROLLING: &str = "sounds/train_rolling.wav";
+pub(crate) const TRAIN_SQUEAL: &str = "sounds/train_squeal.wav";
 pub(crate) const TRAIN_MOTOR: &str = "sounds/train_motor.wav";
 /// The introduction's hoist as it sets the car down: a loop.
 pub(crate) const HOIST: &str = "sounds/hoist.wav";
@@ -165,6 +167,10 @@ pub(crate) enum SoundEffect {
     DoorRattle,
     /// A heavy steel door or a gate moved: a long creak.
     DoorHeavy,
+    /// A door's handle turned, its latch let go.
+    DoorHandle,
+    /// The wheel of an armoured door, drawing its bolts.
+    DoorWheel,
     /// A pane of glass broke.
     GlassBreak,
     /// A train arriving braked hard.
@@ -179,6 +185,10 @@ pub(crate) enum SoundEffect {
     TrainDoorOpen,
     /// A car's side doors shut.
     TrainDoorClose,
+    /// Air let out of a train's brakes.
+    TrainAir,
+    /// A train's horn.
+    TrainHorn,
     /// A can of paint sprayed.
     Spray,
     /// A can of paint taken in hand: its ball rattles.
@@ -186,7 +196,7 @@ pub(crate) enum SoundEffect {
 }
 
 impl SoundEffect {
-    const ALL: [Self; 56] = [
+    const ALL: [Self; 60] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -234,6 +244,8 @@ impl SoundEffect {
         Self::DoorClose,
         Self::DoorRattle,
         Self::DoorHeavy,
+        Self::DoorHandle,
+        Self::DoorWheel,
         Self::GlassBreak,
         Self::Brakes,
         Self::Coupling,
@@ -241,6 +253,8 @@ impl SoundEffect {
         Self::Horde,
         Self::TrainDoorOpen,
         Self::TrainDoorClose,
+        Self::TrainAir,
+        Self::TrainHorn,
         Self::Spray,
         Self::SprayRattle,
     ];
@@ -295,6 +309,8 @@ impl SoundEffect {
             Self::DoorClose => "sounds/door_close.wav",
             Self::DoorRattle => "sounds/door_rattle.wav",
             Self::DoorHeavy => "sounds/door_heavy.wav",
+            Self::DoorHandle => "sounds/door_handle.wav",
+            Self::DoorWheel => "sounds/door_wheel.wav",
             Self::GlassBreak => "sounds/glass_break.wav",
             Self::Brakes => "sounds/train_brakes.wav",
             Self::Coupling => "sounds/train_coupling.wav",
@@ -302,6 +318,8 @@ impl SoundEffect {
             Self::Horde => "sounds/horde.wav",
             Self::TrainDoorOpen => "sounds/train_door_open.wav",
             Self::TrainDoorClose => "sounds/train_door_close.wav",
+            Self::TrainAir => "sounds/train_air.wav",
+            Self::TrainHorn => "sounds/train_horn.wav",
             Self::Spray => "sounds/spray.wav",
             Self::SprayRattle => "sounds/spray_rattle.wav",
         }
@@ -363,13 +381,17 @@ impl SoundEffect {
             | Self::DoorClose
             | Self::DoorRattle
             | Self::DoorHeavy
+            | Self::DoorHandle
+            | Self::DoorWheel
             | Self::GlassBreak
             | Self::Brakes
             | Self::Coupling
             | Self::RailClack
             | Self::Horde
             | Self::TrainDoorOpen
-            | Self::TrainDoorClose => SoundCategory::Effects,
+            | Self::TrainDoorClose
+            | Self::TrainAir
+            | Self::TrainHorn => SoundCategory::Effects,
         }
     }
 }
@@ -799,6 +821,7 @@ mod tests {
                     RAIN,
                     TRAIN_ROLLING,
                     TRAIN_MOTOR,
+                    TRAIN_SQUEAL,
                     HOIST,
                     PROP_SCRAPE,
                 ])

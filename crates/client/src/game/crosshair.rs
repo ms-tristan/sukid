@@ -114,12 +114,18 @@ fn update(
         | Target::Creature(_)
         | Target::Switch(_)
         | Target::Lever
+        | Target::Brake(_)
+        | Target::HornButton(_)
         | Target::Usable(..)
         | Target::Grabbing => palette::ACCENT,
     };
     let is_usable = matches!(
         *target,
-        Target::Usable(..) | Target::Switch(_) | Target::Lever
+        Target::Usable(..)
+            | Target::Switch(_)
+            | Target::Lever
+            | Target::Brake(_)
+            | Target::HornButton(true)
     );
     let size = px(if is_usable { RING } else { SIZE });
     let (border, node) = &mut *crosshair;
@@ -259,12 +265,31 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
         Target::Lever => {
             return format!("[{}]", settings.bindings.label(Action::PickUp, device));
         }
-        Target::EmptyMount { in_town } => {
-            let place = match in_town {
+        Target::Brake(is_on) => {
+            let (stands, does) = match is_on {
+                true => ("on", "Let it off"),
+                false => ("off", "Brake"),
+            };
+            let press = settings.bindings.label(Action::PickUp, device);
+            return format!("Train brake, {stands}\n[{press}] {does}");
+        }
+        Target::HornButton(true) => {
+            let press = settings.bindings.label(Action::PickUp, device);
+            return format!("Train horn\n[{press}] Sound it");
+        }
+        Target::HornButton(false) => {
+            return "Horn button\nNo horn on the bracket outside, on the front".to_owned();
+        }
+        Target::EmptyMount { kind, in_town } => {
+            let place = match in_town && kind == PropKind::Engine {
                 true => "up in the town",
                 false => "in a station's technical room",
             };
-            return format!("Engine mount, empty\nThere must be an engine left {place}");
+            let (mount, part) = match kind {
+                PropKind::Horn => ("Horn bracket", "a horn"),
+                _ => ("Engine mount", "an engine"),
+            };
+            return format!("{mount}, empty\nThere must be {part} left {place}");
         }
         Target::Nothing | Target::Grabbing => return String::new(),
     };

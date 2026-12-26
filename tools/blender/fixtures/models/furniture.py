@@ -4,6 +4,8 @@ not. Every function takes the fixture first, then where the piece stands."""
 
 import math
 
+from kit import Fixture
+
 
 def sofa(f, x, z, yaw=0.0, mat="fabric", length=2.0):
     """A folding sofa: seat, back, two wooden arms."""
@@ -241,3 +243,41 @@ def jars(f, x, y, z, count=4):
         f.cylinder("glass_clear", (x + i * 0.12, y, z), 0.045, 0.16, sides=6)
         f.cylinder("needles", (x + i * 0.12, y + 0.01, z), 0.035, 0.1, sides=6)
         f.cylinder("metal_grey", (x + i * 0.12, y + 0.16, z), 0.045, 0.015, sides=6)
+
+
+def mirror(f, x, z, yaw=0.0):
+    """A full-length mirror on the wall behind it (-z): a dark frame under a stepped cornice, a brass
+    lamp over it for who looks in it. Its glass shows the world (the client's `mirrors.rs`), and
+    breaks."""
+    w, low, high = 0.66, 0.2, 1.74
+    wood, middle, side = "wood_dark", (low + high) / 2, w / 2 + 0.045
+    with f.at(x, 0, z, yaw):
+        # The board the glass is on: one box for who walks into it.
+        f.box("planks", (0, 1.0, 0.015), (w + 0.16, 1.7, 0.03), hide=("north",))
+        f.solid((0, 1.0, 0.04), (w + 0.2, 2.0, 0.08))
+        f.box("mirror", (0, middle, 0.036), (w, high - low, 0.012), hide=("north",))
+        for end in (-1, 1):
+            f.box(wood, (end * side, middle, 0.04), (0.09, high - low + 0.02, 0.08), hide=("north",))
+            f.box("brass", (end * (w / 2 - 0.006), middle, 0.05), (0.012, high - low, 0.02))
+        for y, inner in ((low, 0.006), (high, -0.006)):
+            f.box("brass", (0, y + inner, 0.05), (w, 0.012, 0.02))
+        # The plinth, the cornice and its steps.
+        f.box(wood, (0, 0.05, 0.06), (w + 0.26, 0.1, 0.12), hide=("north", "bottom"))
+        f.box(wood, (0, 0.145, 0.045), (w + 0.18, 0.1, 0.09), hide=("north",))
+        for y, wide, high_, deep in ((1.79, 0.18, 0.1, 0.09), (1.86, 0.28, 0.05, 0.13),
+                                     (1.92, -0.1, 0.07, 0.08), (1.975, -0.34, 0.05, 0.06)):
+            f.box(wood, (0, y, deep / 2), (w + wide, high_, deep), hide=("north",))
+        # The lamp: an arm out of the cornice, a hood, its bulb along it.
+        f.box("brass", (0, 1.93, 0.14), (0.025, 0.025, 0.16))
+        f.box("brass", (0, 1.935, 0.24), (0.44, 0.05, 0.09))
+        f.box("bulb", (0, 1.9, 0.24), (0.38, 0.025, 0.045), hide=("top",))
+        f.lamp((0, 1.72, 0.42), "Bulb", 85_000.0, 4.5)
+
+
+def mirror_alone():
+    f = Fixture("mirror")
+    mirror(f, 0.0, 0.0)
+    return f
+
+
+FIXTURES = {"mirror": mirror_alone}

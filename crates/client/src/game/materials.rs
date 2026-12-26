@@ -63,6 +63,8 @@ const MATERIALS: &[(&str, [f32; 3], Option<Texture>, Lighting)] = &[
     ("flame", [1.0, 0.62, 0.2], None, Lighting::Fullbright),
     ("neon_red", [1.0, 0.24, 0.2], None, Lighting::Fullbright),
     ("screen", [0.58, 0.72, 0.92], None, Lighting::Fullbright),
+    // A mirror's edges: its face shows the world (see `mirrors`).
+    ("mirror", [0.5, 0.56, 0.6], None, Lighting::Still),
     ("leather", [0.44, 0.2, 0.17], Some(Texture::Fabric), Lighting::Still),
     ("brass", [0.86, 0.68, 0.3], Some(Texture::Paint), Lighting::Still),
 ];

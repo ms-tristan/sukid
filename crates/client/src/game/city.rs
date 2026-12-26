@@ -12,6 +12,7 @@ use super::flames::Fires;
 use super::glass::PaneVisual;
 use super::imported::{Imports, mesh_of};
 use super::materials::named_surfaces;
+use super::mirrors::Mirror;
 use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld, city_lamps};
 use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
@@ -281,6 +282,7 @@ fn build_city(
         marks: Vec::new(),
         waters: Vec::new(),
         panes: Vec::new(),
+        mirrors: Vec::new(),
         swings: Vec::new(),
         underground: false,
         fires: Fires::default(),
@@ -811,6 +813,8 @@ struct CityCanvas {
     waters: Vec<Water>,
     /// The panes of glass, each drawn on its own (it breaks), by their place among the arena's.
     panes: Vec<(usize, Vec<(Material, [Vec3; 4])>)>,
+    /// The mirrors of the fixtures placed whole: they don't break, as their windows don't.
+    mirrors: Vec<Mirror>,
     /// The swings, drawn moving (see `swings`).
     swings: Vec<Swing>,
     /// Whether what is drawn now is underground (see [`Canvas::underground`]).
@@ -913,6 +917,17 @@ impl CityCanvas {
         for (index, faces) in core::mem::take(&mut self.panes) {
             let mut parts: HashMap<Material, Batch> = HashMap::new();
             for (material, corners) in faces {
+                if material == Material::Mirror
+                    && let Some(mirror) = Mirror::between(corners)
+                {
+                    commands.spawn((
+                        CityPart,
+                        DespawnOnExit(AppState::InGame),
+                        PaneVisual(index),
+                        mirror,
+                    ));
+                    continue;
+                }
                 let metres = self.palette.by_name(material.name()).metres;
                 parts
                     .entry(material)
@@ -931,6 +946,9 @@ impl CityCanvas {
                     MeshMaterial3d(surface.material.clone()),
                 ));
             }
+        }
+        for mirror in self.mirrors {
+            commands.spawn((CityPart, DespawnOnExit(AppState::InGame), mirror));
         }
         for corona in self.lamps.iter().filter_map(Corona::lamp) {
             commands.spawn((CityPart, DespawnOnExit(AppState::InGame), corona));
@@ -985,6 +1003,9 @@ impl Canvas for CityCanvas {
             if name == Material::Flame.name() {
                 self.fires.add_mesh(&mesh, &transform);
                 continue;
+            }
+            if name == Material::Mirror.name() {
+                self.mirrors.extend(Mirror::of_mesh(&mesh, &transform));
             }
             let surface = self.palette.by_name(&name).clone();
             self.add(surface, &mesh, &transform);

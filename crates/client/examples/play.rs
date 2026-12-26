@@ -15,6 +15,9 @@
 //! ])
 //! ```
 //!
+//! After `Aboard`, places are those of the car the player is in, `x` towards its front: to look at what is
+//! in a train, wherever the server stood it.
+//!
 //! With `menu: true`, nobody joins: the steps play in the main menu. `window: (1592, 896)` plays in a
 //! window of that size (16:10 otherwise), and `Bare` takes the interface away for the pictures that
 //! follow.
@@ -22,6 +25,7 @@
 //! The settings are the player's own: set `XDG_CONFIG_HOME` to a folder of its own for the defaults, and
 //! `ALSA_CONFIG_PATH=/dev/null` for silence.
 
+use avian3d::prelude::{AngularVelocity, LinearVelocity, Position as BodyPosition};
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::input::ButtonState;
@@ -53,7 +57,9 @@ use sukid_shared::names::PlayerName;
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::pack::MapPack;
 use sukid_shared::player::MAX_HEALTH;
+use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{FramePosition, Health, PlayerId, Position, Traversal};
+use sukid_shared::train::CarPlace;
 
 /// How the mouse turns the camera, in radians per pixel (`camera.rs`), at the default sensitivity.
 const SENSITIVITY: f32 = 0.003;
@@ -97,6 +103,10 @@ enum Step {
     Hurt(f32),
     /// Puts a creature there: the next of its kind among those the server has.
     Creature(NpcKind, Vec3),
+    /// Puts a prop there, at rest: the next of its kind among those the server has.
+    Prop(PropKind, Vec3),
+    /// From here on, places are in the frame of the car nearest to the player.
+    Aboard,
     /// Another player joins, and stands there.
     Friend(String, Vec3),
     /// Takes the interface away, for good.
@@ -117,7 +127,7 @@ type Order = Box<dyn FnOnce(&mut Host) + Send>;
 struct Host {
     server: App,
     friends: Vec<App>,
-    /// The creatures the scene has placed.
+    /// The creatures and the props the scene has placed.
     placed: Vec<Entity>,
 }
 
@@ -138,6 +148,8 @@ struct Play {
     out: PathBuf,
     /// How long until the next step, in seconds.
     wait: f32,
+    /// Whether places are in the frame of a car.
+    aboard: bool,
 }
 
 /// Whether the scene stays in the main menu.
@@ -239,6 +251,7 @@ fn main() {
         steps: scene.steps.into_iter(),
         out: PathBuf::from(out),
         wait: 0.0,
+        aboard: false,
     })
     .add_systems(Startup, plug_in)
     .add_systems(PostStartup, film)
@@ -325,7 +338,7 @@ fn go_on(
     interface: Query<Entity, (With<Node>, Without<ChildOf>, Without<UiTargetCamera>)>,
     server: Res<Server>,
     mut play: ResMut<Play>,
-    camera: Option<Single<&Transform, With<Viewer>>>,
+    (camera, cars): (Option<Single<&Transform, With<Viewer>>>, Query<&CarPlace>),
     window: Single<Entity, With<PrimaryWindow>>,
     developing: Query<(), With<Screenshot>>,
     mut keys: MessageWriter<KeyboardInput>,
@@ -371,14 +384,39 @@ fn go_on(
                 });
             }
         };
+        let ridden = camera.as_ref().filter(|_| play.aboard).and_then(|camera| {
+            let away = |car: &&CarPlace| car.position.distance(camera.translation);
+            cars.iter().min_by(|a, b| away(a).total_cmp(&away(b)))
+        });
+        let place = |at: Vec3| ridden.map_or(at, |car| car.to_world(at));
         match step {
             Step::Wait(seconds) => play.wait = seconds,
-            Step::To(at) => server.order(move |host| {
-                host.player(PLAYER, |player| {
-                    player.insert((Position(at), FramePosition::world(at), Traversal::Free));
+            Step::Aboard => play.aboard = true,
+            Step::To(at) => {
+                let at = place(at);
+                server.order(move |host| {
+                    host.player(PLAYER, |player| {
+                        player.insert((Position(at), FramePosition::world(at), Traversal::Free));
+                    });
                 });
-            }),
+            }
+            Step::Prop(kind, at) => {
+                let at = place(at);
+                server.order(move |host| {
+                    let world = host.server.world_mut();
+                    let mut props = world.query::<(Entity, &PropKind)>();
+                    let next = (props.iter(world))
+                        .find(|(entity, known)| **known == kind && !host.placed.contains(entity))
+                        .map(|(entity, _)| entity);
+                    if let Some(entity) = next {
+                        let still = (LinearVelocity::ZERO, AngularVelocity::ZERO);
+                        world.entity_mut(entity).insert((BodyPosition(at), still));
+                        host.placed.push(entity);
+                    }
+                });
+            }
             Step::Look(at) => {
+                let at = place(at);
                 let Some(camera) = &camera else {
                     continue;
                 };

@@ -8,6 +8,7 @@
 //! player only, still see it whole.
 
 use super::held_items::ArmPoseSystems;
+use super::mirrors::ReflectedHead;
 use super::players::{GestureBones, LocalPlayer};
 use super::{PresentationSystems, camera::PlayerCamera};
 use crate::AppState;
@@ -65,12 +66,26 @@ fn face_the_view(
     }
 }
 
-/// Shrinks the head of the local player's body, once the clips and gestures have posed it.
-fn hide_own_head(player: Query<&GestureBones, LocalPlayer>, mut transforms: Query<&mut Transform>) {
-    let Ok(bones) = player.single() else {
+/// A head's place, its scale what it was before it was hidden.
+pub(super) fn whole(head: Transform) -> Transform {
+    head.with_scale(Vec3::ONE)
+}
+
+/// Shrinks the head of the local player's body, once the clips and gestures have posed it, and poses
+/// the one its mirrors show.
+fn hide_own_head(
+    player: Query<(&GestureBones, Option<&ReflectedHead>), LocalPlayer>,
+    mut transforms: Query<&mut Transform>,
+) {
+    let Ok((bones, reflected)) = player.single() else {
         return;
     };
-    if let Ok(mut head) = transforms.get_mut(bones.head) {
-        head.scale = Vec3::splat(HIDDEN);
+    let Ok(mut head) = transforms.get_mut(bones.head) else {
+        return;
+    };
+    let posed = whole(*head);
+    head.scale = Vec3::splat(HIDDEN);
+    if let Some(mut head) = reflected.and_then(|twin| transforms.get_mut(twin.0).ok()) {
+        *head = posed;
     }
 }

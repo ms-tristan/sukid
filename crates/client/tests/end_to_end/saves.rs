@@ -1,5 +1,5 @@
 //! Saves: a player finds its train again as it left it, after it left the game and after the server
-//! stopped, the engine on its mount, its decorations, the paint on them and on the car, and what it
+//! stopped, the engine on its mount, the horn on its bracket, its decorations, the paint on them and on the car, and what it
 //! carried aboard, and none of it stays behind.
 
 use avian3d::prelude::{LinearVelocity, Position as BodyPosition};
@@ -71,7 +71,7 @@ fn paint_on(h: &mut Harness, client: Option<usize>, on: Entity) -> Vec<(Vec3, Pa
         .collect()
 }
 
-/// Waits for a client to see the train it left: an engine on its mount, one painted gnome at
+/// Waits for a client to see the train it left: an engine on its mount, a horn on its bracket, one painted gnome at
 /// `gnome`, a lamp switched off, the paint on its car, and the bat it carried.
 fn finds_its_train(h: &mut Harness, client: usize, peer: PeerId, gnome: Vec3) {
     h.run_until("the player to find its train as it left it", |h| {
@@ -86,7 +86,10 @@ fn finds_its_train(h: &mut Harness, client: usize, peer: PeerId, gnome: Vec3) {
         else {
             return false;
         };
-        train::on_engine_mount(&place, place.to_world(*engine))
+        let is_horn_on = (h.props(world, PropKind::Horn).iter())
+            .any(|(_, at)| train::is_seated(PropKind::Horn, place.to_local(*at)));
+        is_horn_on
+            && train::is_seated(PropKind::Engine, *engine)
             && at.distance(gnome) < 0.05
             && h.world_mut(world).get::<SwitchedOff>(*lamp).is_some()
             && paint_on(h, world, *painted) == [(Vec3::Y * 0.2, Paint::Blue)]
@@ -110,7 +113,8 @@ fn a_player_finds_its_train_as_it_left_it() {
     let (car, place) = car_of(&mut harness, None, peer).unwrap();
     let floor = Vec3::new(3.0, layout().floor() + 0.25, 0.3);
     for (kind, at) in [
-        (PropKind::Engine, train::engine_seat().unwrap()),
+        (PropKind::Engine, train::seat(PropKind::Engine).unwrap()),
+        (PropKind::Horn, train::seat(PropKind::Horn).unwrap()),
         (GNOME, floor),
         (LAMP, floor + Vec3::new(1.5, 0.55, 0.0)),
     ] {
@@ -150,6 +154,7 @@ fn a_player_finds_its_train_as_it_left_it() {
     harness.run_until("A's train to go with what is in it", |h| {
         h.server_player(peer).is_none()
             && h.props(None, PropKind::Engine).is_empty()
+            && h.props(None, PropKind::Horn).is_empty()
             && h.props(None, GNOME).is_empty()
             && h.props(None, PropKind::Item(ItemKind::Bat)).is_empty()
     });

@@ -8,12 +8,14 @@
 
 use super::camera::PlayerCamera;
 use super::players::LocalPlayer;
+use super::trains::ridden;
 use crate::AppState;
 use bevy::ecs::system::SystemParam;
 use bevy::math::ops;
 use bevy::prelude::*;
 use sukid_shared::aim::Aim;
 use sukid_shared::arena::Arena;
+use sukid_shared::city::tunnel;
 use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::introduction::{Levers, used_lever};
 use sukid_shared::life::Life;
@@ -22,8 +24,10 @@ use sukid_shared::npc::{NpcCaster, NpcHit, petted};
 use sukid_shared::obstacles;
 use sukid_shared::player;
 use sukid_shared::props::{Grabbed, PropCaster, PropHit, PropKind};
-use sukid_shared::protocol::{PlayerId, Position, Stance};
-use sukid_shared::train::{self, CarDoors, CarPlace, Points, used_switch};
+use sukid_shared::protocol::{FramePosition, PlayerId, Position, Stance};
+use sukid_shared::train::{
+    self, Car, CarControls, CarDoors, CarPlace, Control, Points, used_control, used_switch,
+};
 use sukid_shared::uses::{SwitchedOff, Usage};
 
 /// Where the player aims when there's nothing under the crosshair, in meters.
@@ -45,9 +49,13 @@ pub(super) enum Target {
     Lever,
     /// A prop that can be used, within reach.
     Usable(PropHit, Use),
-    /// An engine mount with nothing on it, and whether the engine to find is up in a town (see the
-    /// server's `mission.rs`), or down in the stations.
-    EmptyMount { in_town: bool },
+    /// The brake of a train, within reach, on or off.
+    Brake(bool),
+    /// The button of its horn, within reach, and whether the train has one.
+    HornButton(bool),
+    /// The mount of an engine or a horn with nothing on it, and whether the engine to find is up in a town
+    /// (see the server's `mission.rs`), or down in the stations.
+    EmptyMount { kind: PropKind, in_town: bool },
     /// The player already holds a prop.
     Grabbing,
 }
@@ -109,7 +117,7 @@ pub(super) fn first_body(
 /// Works out where the local player aims.
 #[derive(SystemParam)]
 pub(super) struct Aiming<'w, 's> {
-    camera: Query<'w, 's, &'static Transform, With<PlayerCamera>>,
+    camera: Query<'w, 's, (&'static Transform, &'static PlayerCamera)>,
     player: Query<
         'w,
         's,
@@ -117,20 +125,30 @@ pub(super) struct Aiming<'w, 's> {
             Entity,
             &'static PlayerId,
             &'static Position,
+            &'static FramePosition,
             &'static Stance,
         ),
         LocalPlayer,
     >,
+    rides: Query<'w, 's, (&'static Car, &'static CarPlace)>,
     grabbed: Query<'w, 's, &'static Grabbed>,
     props: PropCaster<'w, 's>,
     doors: Query<'w, 's, (Entity, &'static Door, &'static DoorSwing)>,
     arena: Res<'w, Arena>,
     bodies: Bodies<'w, 's>,
     creatures: NpcCaster<'w, 's>,
-    cars: Query<'w, 's, (&'static CarPlace, &'static CarDoors)>,
+    cars: Query<
+        'w,
+        's,
+        (
+            &'static CarPlace,
+            &'static CarDoors,
+            Option<&'static CarControls>,
+        ),
+    >,
     points: Query<'w, 's, &'static Points>,
     levers: Query<'w, 's, &'static Levers>,
-    states: Query<'w, 's, (&'static Position, Has<SwitchedOff>), With<PropKind>>,
+    states: Query<'w, 's, (&'static PropKind, &'static Position, Has<SwitchedOff>)>,
     map: Res<'w, Map>,
 }
 
@@ -139,7 +157,7 @@ impl Aiming<'_, '_> {
     pub fn aim(&self) -> Option<Aim> {
         let (camera, eye) = self.viewpoints()?;
         let (me, ..) = self.player.single().ok()?;
-        let crosshair = Crosshair::new(camera, eye);
+        let crosshair = Crosshair::new(&camera, eye);
         let point = match self.held_distance() {
             // The held prop follows the crosshair: it must not be what the player aims at.
             Some(distance) => crosshair.point_at_distance(distance),
@@ -147,7 +165,7 @@ impl Aiming<'_, '_> {
                 &self.props,
                 &self.bodies,
                 &self.creatures,
-                self.door_distance(&crosshair),
+                self.wall_distance(&crosshair),
                 me,
             ),
         };
@@ -167,6 +185,7 @@ impl Aiming<'_, '_> {
             Some(creature) => Target::Creature(creature),
             None => (self.switch(eye, aim, prop.map(|prop| prop.distance)))
                 .or_else(|| self.lever(eye, aim, prop.map(|prop| prop.distance)))
+                .or_else(|| self.control(eye, aim, prop.map(|prop| prop.distance)))
                 .or(prop.map(|prop| match self.usage(prop) {
                     Some(usage) => Target::Usable(prop, usage),
                     None => Target::Prop(prop),
@@ -179,32 +198,70 @@ impl Aiming<'_, '_> {
     /// What using a prop would do, if it can be used now: an engine, only on a car's mount.
     fn usage(&self, prop: PropHit) -> Option<Use> {
         let usage = prop.kind.usage()?;
-        let (position, is_off) = self.states.get(prop.entity).ok()?;
+        let (_, position, is_off) = self.states.get(prop.entity).ok()?;
         match usage {
             Usage::Lever => (self.cars.iter())
-                .any(|(place, _)| train::on_engine_mount(place, position.0))
+                .any(|(place, ..)| train::is_seated(prop.kind, place.to_local(position.0)))
                 .then_some(Use::MoveLever),
             Usage::Switch if is_off => Some(Use::SwitchOn),
             Usage::Switch => Some(Use::SwitchOff),
         }
     }
 
-    /// The engine mount of the car the player is in, if it looks at it, no prop in front of it.
+    /// The engine mount of the car the player is in, or the horn's on the front of one it isn't, if it
+    /// looks at it, no prop in front of it.
     fn empty_mount(&self, eye: Vec3, aim: Aim) -> Option<Target> {
-        let (place, _) = self.cars.iter().find(|(place, _)| place.holds(eye))?;
-        train::cast_engine_mount(place, eye, aim.direction(), player::REACH)?;
+        let direction = aim.direction();
+        let (place, kind) = self.cars.iter().find_map(|(place, ..)| {
+            let kind = match place.holds(eye) {
+                true => PropKind::Engine,
+                false => PropKind::Horn,
+            };
+            train::cast_mount(kind, place, eye, direction, player::REACH)?;
+            Some((place, kind))
+        })?;
         // The introduction leaves it to be found.
         let introduction = self.arena.introduction();
         if introduction.is_some_and(|site| site.contains(place.position)) {
             return None;
         }
         let in_town = (self.map.props.iter()).any(|prop| prop.kind == PropKind::Engine);
-        Some(Target::EmptyMount { in_town })
+        Some(Target::EmptyMount { kind, in_town })
+    }
+
+    /// The brake or the horn's button the player aims at, nearer than the prop it does, if any.
+    fn control(&self, eye: Vec3, aim: Aim, prop: Option<f32>) -> Option<Target> {
+        let direction = aim.direction();
+        let (place, brake, control, _) = (self.cars.iter())
+            .filter_map(|(place, doors, controls)| {
+                let (control, distance) =
+                    used_control(&self.arena, *place, *doors, eye, direction, prop)?;
+                Some((place, controls?.brake, control, distance))
+            })
+            .min_by(|(.., a), (.., b)| a.total_cmp(b))?;
+        match control {
+            Control::Brake(_) => Some(Target::Brake(brake)),
+            Control::Button(_) => Some(Target::HornButton(self.has_horn(place))),
+            Control::EndDoor(_) => None,
+        }
+    }
+
+    /// Whether a horn is set on the train of the car at `place`, as far as this client can tell.
+    // shortcut: any train as near as the longest reaches counts, ask the server if trains stand closer.
+    fn has_horn(&self, place: &CarPlace) -> bool {
+        let reach = 4.0 * tunnel::car::LENGTH;
+        (self.states.iter())
+            .filter(|(kind, ..)| **kind == PropKind::Horn)
+            .any(|(kind, at, _)| {
+                (self.cars.iter())
+                    .filter(|(car, ..)| car.position.distance(place.position) < reach)
+                    .any(|(car, ..)| train::is_seated(*kind, car.to_local(at.0)))
+            })
     }
 
     /// The switch whose lever the player aims at, nearer than the prop it does, if any.
     fn switch(&self, eye: Vec3, aim: Aim, prop: Option<f32>) -> Option<Target> {
-        let index = used_switch(&self.arena, self.cars.iter(), eye, aim.direction(), prop)?;
+        let index = used_switch(&self.arena, self.near(), eye, aim.direction(), prop)?;
         let side = self.arena.rails().switches().get(index)?.side as i8;
         let set = self.points.iter().any(|points| points.is_set(index));
         Some(Target::Switch(if set { side } else { 0 }))
@@ -214,29 +271,49 @@ impl Aiming<'_, '_> {
     fn lever(&self, eye: Vec3, aim: Aim, prop: Option<f32>) -> Option<Target> {
         let levers = *self.levers.single().ok()?;
         let direction = aim.direction();
-        used_lever(&self.arena, levers, self.cars.iter(), eye, direction, prop)?;
+        used_lever(&self.arena, levers, self.near(), eye, direction, prop)?;
         Some(Target::Lever)
     }
 
-    /// The camera, as it was when the player last saw the crosshair, and the player's eyes.
-    fn viewpoints(&self) -> Option<(&Transform, Vec3)> {
-        let camera = self.camera.single().ok()?;
-        let (_, _, feet, stance) = self.player.single().ok()?;
-        Some((camera, player::eye_position(feet.0, *stance)))
+    /// The cars, which may be in front of what the player aims at.
+    fn near(&self) -> impl Iterator<Item = (&CarPlace, &CarDoors)> + Clone {
+        (self.cars.iter()).map(|(place, doors, _)| (place, doors))
     }
 
-    /// How far along the crosshair's line the first door is, if any: a closed door is aimed at,
-    /// not what stands behind it (the eyes are a little off the camera: aiming beyond the door
-    /// would aim from them past its edge).
-    fn door_distance(&self, crosshair: &Crosshair) -> Option<f32> {
-        doors::nearest(
+    /// The camera, as it was when the player last saw the crosshair, and the player's eyes. A passenger's
+    /// are both where its car is now: at full speed it goes on by the width of a lever between the last
+    /// tick, the last picture and this one.
+    fn viewpoints(&self) -> Option<(Transform, Vec3)> {
+        let (camera, view) = self.camera.single().ok()?;
+        let (_, _, position, frame, stance) = self.player.single().ok()?;
+        let mut camera = *camera;
+        let mut feet = position.0;
+        if let Some(car) = ridden(frame, &self.rides) {
+            feet = car.to_world(frame.feet);
+            camera.translation += feet - view.feet;
+        }
+        Some((camera, player::eye_position(feet, *stance)))
+    }
+
+    /// How far along the crosshair's line the first door or wall of a train is, if any: a closed door is
+    /// aimed at, not what stands behind it (the eyes are a little off the camera: aiming beyond the door
+    /// would aim from them past its edge, and beyond a car's wall, past what is on it).
+    fn wall_distance(&self, crosshair: &Crosshair) -> Option<f32> {
+        let (start, direction) = (crosshair.start, crosshair.direction);
+        let cars = (self.cars.iter())
+            .filter(|(place, ..)| place.is_near(start))
+            .filter_map(|(place, ..)| {
+                train::opaque_wall(*place, start, direction, MAX_AIM_DISTANCE)
+            });
+        let door = doors::nearest(
             self.doors.iter(),
             self.arena.doors(),
-            crosshair.start,
-            crosshair.direction,
+            start,
+            direction,
             MAX_AIM_DISTANCE,
         )
-        .map(|(_, distance)| distance)
+        .map(|(_, distance)| distance);
+        cars.chain(door).min_by(f32::total_cmp)
     }
 
     /// How far from its eyes the player holds a prop, if it does.
@@ -268,18 +345,18 @@ impl Crosshair {
         }
     }
 
-    /// The first point of the line on a prop, a player (but `me`), a creature, a door (`door`
-    /// meters along it) or the city.
+    /// The first point of the line on a prop, a player (but `me`), a creature, a door or a
+    /// train's wall (`wall` meters along it) or the city.
     fn point_on_surface(
         &self,
         props: &PropCaster,
         bodies: &Bodies,
         creatures: &NpcCaster,
-        door: Option<f32>,
+        wall: Option<f32>,
         me: Entity,
     ) -> Vec3 {
         let length = props.line_length(self.start, self.direction, MAX_AIM_DISTANCE);
-        let length = door.map_or(length, |door| door.min(length));
+        let length = wall.map_or(length, |wall| wall.min(length));
         let length = first_body(bodies, me, self.start, self.direction, length).unwrap_or(length);
         let length = creatures
             .cast(self.start, self.direction, length, 0.0)
@@ -365,5 +442,53 @@ mod tests {
         assert!(on_ground.distance(ground) < 1e-3, "{on_ground}");
         let nothing = point(camera.looking_at(Vec3::new(0.6, 9.0, 0.0), Vec3::Y));
         assert!(nothing.length() > 50.0, "{nothing}");
+    }
+
+    #[test]
+    fn a_passenger_aims_at_the_same_thing_however_far_its_car_has_gone() {
+        use bevy::ecs::system::RunSystemOnce;
+        use lightyear::prelude::{Controlled, PeerId};
+        use sukid_shared::map::LoadMap;
+        use sukid_shared::props::PropPlugin;
+
+        let feet = Vec3::new(-8.0, 1.15, 0.6);
+        let eyes_to_camera = Vec3::new(0.02, 0.05, 0.03);
+        // Drawn at the origin, its last tick a little further, and now further still.
+        let viewpoints = |gone: f32| {
+            let mut app = App::new();
+            app.add_plugins(PropPlugin);
+            LoadMap(Map::empty(Vec2::splat(100.0))).apply(app.world_mut());
+            let place = CarPlace {
+                position: Vec3::X * gone,
+                yaw: 0.0,
+                speed: 8.0,
+            };
+            app.world_mut().spawn((Car { train: 1, index: 0 }, place));
+            app.world_mut().spawn((
+                (super::super::players::PlayerVisuals, Controlled),
+                PlayerId(PeerId::Netcode(1)),
+                Position(feet + Vec3::X * gone * 0.5),
+                FramePosition {
+                    car: Some(Car { train: 1, index: 0 }),
+                    feet,
+                },
+                Stance::default(),
+            ));
+            let eye = player::eye_position(feet, Stance::default());
+            let at = Transform::from_translation(eye + eyes_to_camera);
+            let camera = app.world_mut().spawn((PlayerCamera::default(), at)).id();
+            let mut view = app.world_mut().get_mut::<PlayerCamera>(camera).unwrap();
+            view.feet = feet;
+            app.world_mut()
+                .run_system_once(|aiming: Aiming| aiming.viewpoints())
+                .unwrap()
+                .unwrap()
+        };
+        for gone in [0.0, 0.25] {
+            let (camera, eye) = viewpoints(gone);
+            let feet = feet + Vec3::X * gone;
+            assert!(eye.distance(player::eye_position(feet, Stance::default())) < 1e-4);
+            assert!((camera.translation - eye).distance(eyes_to_camera) < 1e-4);
+        }
     }
 }

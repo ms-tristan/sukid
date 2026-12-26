@@ -12,6 +12,7 @@ use super::city;
 pub use super::city::{CityBuilt, ShowMarks};
 use super::doors;
 use super::item_icons;
+use super::mirrors;
 use super::models::{self, Look, ModelStyle, Models, Part, PartAssets, PartShape};
 use super::npcs::CreatureModels;
 use super::print;
@@ -22,7 +23,8 @@ use super::render::{self, Stands};
 use super::textures;
 use super::world;
 use super::{
-    carried_lamps, coronas, decals, effects, flames, spray, swings, switches, trains, vehicles,
+    carried_lamps, coronas, decals, driving, effects, flames, spray, swings, switches, trains,
+    vehicles,
 };
 use crate::AppState;
 use bevy::camera::visibility::RenderLayers;
@@ -67,9 +69,9 @@ impl Plugin for ScenePlugin {
             effects::sprites,
             flames::plugin,
             spray::plugin,
-            swings::plugin,
+            (swings::plugin, mirrors::plugin),
             vehicles::plugin,
-            trains::plugin,
+            (trains::plugin, driving::plugin),
             switches::plugin,
         ));
         // What the game hides, an editor shows.

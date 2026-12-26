@@ -1,8 +1,10 @@
-"""Builds what players hold and take: crates/client/assets/models/items/<name>.glb.
+"""Builds what players hold and take, and what drives a train: crates/client/assets/models/items/<name>.glb.
 
 What is left in the tunnels of an army's stores and a depot's tools: an assault rifle with a wooden
 stock and its bakelite magazine, an officer's pistol, a bat wound in barbed wire, a gang's sledgehammer,
-a tin of cartridges, a first aid case.
+a tin of cartridges, a first aid case. And what a train is fitted with: a workshop's diesel and its generator on
+a skid, a pair of air horns. What moves of them is a model of its own, around its pivot: the flywheel and the
+lever of the engine, the bells of the horns.
 
 Written in the game's axes, in meters: a gun's barrel along `-z`, `y` up, `x` to its right; a club's head up.
 Where the hands go is in `client/src/game/held_items.rs` (`gun`), and what each zone is made of in
@@ -63,6 +65,13 @@ class Item(Body):
     def wire(self, zone, points, width, depth=None, sides=4, across=Vector((1, 0, 0))):
         """A bent strip or a wire through `points`."""
         self.tube(zone, [(G(*p), width, depth or width, FREE) for p in points], across, sides=sides, caps=(True, True))
+
+    def spun(self, zone, foot, tip, profile, sides=12, caps=(True, True), both=False):
+        """What a lathe turns, lying from `foot` to `tip`: `(how far between them, radius)`. `both` builds
+        its inside too, for what is hollow."""
+        foot, tip = G(*foot), G(*tip)
+        across = (tip - foot).orthogonal()
+        self.tube(zone, [(foot.lerp(tip, t), r, r, FREE) for t, r in profile], across, sides=sides, caps=caps, both=both)
 
     def turned(self, zone, profile, sides=10, wide=1.0):
         """What a lathe turns, upright: `(y, radius)`, `wide` times as wide along `x`."""
@@ -249,6 +258,185 @@ def first_aid(item):
     item.wire("steel", [(-0.06, -0.006, 0.142), (-0.06, -0.01, 0.158), (0.06, -0.01, 0.158), (0.06, -0.006, 0.142)], 0.005, sides=5, across=Vector((0, 0, 1)))
 
 
+def engine(item):
+    """A three-cylinder diesel and the generator it turns, 1.1 m long, its lever's stand over the generator. Its
+    side along `-z` is the one players see, set on a car's mount: its belt, its pump, its dials."""
+    # The skid it is dragged on: two channels turned up at their ends, and what ties them.
+    for s in (-1, 1):
+        item.slab("steel", [(s * 0.235, -0.425), (s * 0.315, -0.425), (s * 0.315, -0.35), (s * 0.235, -0.35)], 0.98, bevel=0.006)
+        for e in (-1, 1):
+            item.box("steel", (e * 0.515, -0.375, s * 0.275), (0.07, 0.075, 0.08), bevel=0.012)
+    for x in (-0.46, -0.05, 0.42):
+        item.box("steel", (x, -0.375, 0), (0.08, 0.05, 0.5), bevel=0.004, tone=0.8)
+    # The crankcase: its sump, its belly, its covers bolted on.
+    item.box("cast", (-0.1, -0.335, 0), (0.54, 0.09, 0.27), bevel=0.02)
+    item.box("paint", (-0.1, -0.185, 0), (0.6, 0.25, 0.38), bevel=0.018)
+    item.box("paint", (-0.1, -0.055, 0), (0.62, 0.03, 0.4), bevel=0.006, tone=0.9)
+    for s in (-1, 1):
+        for x in (-0.29, -0.1, 0.09):
+            item.box("cast", (x, -0.2, s * 0.193), (0.145, 0.15, 0.014), bevel=0.005)
+            for dx, dy in ((-0.055, 0.058), (0.055, 0.058), (0.0, -0.058)):
+                item.rod("bright", (x + dx, -0.2 + dy, s * 0.199), (x + dx, -0.2 + dy, s * 0.206), 0.008, sides=5)
+    # The cylinders: finned barrels, their heads, their rocker covers held down by a brass nut.
+    for x in (-0.29, -0.1, 0.09):
+        item.box("cast", (x, 0.06, 0), (0.135, 0.22, 0.22), bevel=0.02)
+        for k in range(6):
+            item.box("cast", (x, -0.015 + k * 0.03, 0), (0.168, 0.011, 0.27), bevel=0, tone=1.15)
+        item.box("steel", (x, 0.185, 0), (0.165, 0.05, 0.28), bevel=0.006)
+        item.box("red", (x, 0.243, 0), (0.12, 0.08, 0.22), bevel=0.02)
+        item.rod("brass", (x, 0.278, 0), (x, 0.3, 0), 0.016, sides=6, bevel=0.003)
+        for dz in (-0.12, 0.12):
+            item.rod("bright", (x + 0.062, 0.2, dz), (x + 0.062, 0.224, dz), 0.0095, sides=6)
+    # The pump along its side, a copper line to each injector, looped as they all are, and its filter.
+    item.box("steel", (-0.1, 0.005, -0.222), (0.36, 0.07, 0.06), bevel=0.008)
+    for x in (-0.24, -0.1, 0.04):
+        item.rod("brass", (x, 0.035, -0.222), (x, 0.064, -0.222), 0.014, sides=6, bevel=0.003)
+        head = x + (0.01 if x > -0.1 else -0.01 if x < -0.1 else 0) + (0.04 if x > 0 else -0.04 if x < -0.2 else 0)
+        item.wire("copper", [(x, 0.06, -0.222), (x, 0.11, -0.232), (x + 0.02, 0.15, -0.215), (head, 0.2, -0.17), (head, 0.215, -0.13)], 0.0055, sides=5)
+    item.spun("red", (0.145, -0.09, -0.235), (0.145, 0.03, -0.235), [(0, 0.03), (0.06, 0.038), (0.85, 0.038), (1, 0.03)], sides=10)
+    item.rod("steel", (0.145, 0.03, -0.235), (0.145, 0.05, -0.235), 0.044, sides=10, bevel=0.004)
+    # The exhaust, on the other side: a stub from each head into the manifold, up to a silencer lying behind.
+    for x in (-0.29, -0.1, 0.09):
+        item.wire("rust", [(x, 0.185, 0.12), (x, 0.185, 0.2), (x + 0.015, 0.21, 0.235)], 0.026, sides=7)
+    item.spun("rust", (-0.36, 0.215, 0.245), (0.15, 0.215, 0.245), [(0, 0.024), (0.03, 0.032), (0.97, 0.032), (1, 0.024)], sides=9)
+    item.wire("rust", [(-0.33, 0.22, 0.245), (-0.37, 0.28, 0.24), (-0.35, 0.345, 0.225)], 0.026, sides=7)
+    item.spun("rust", (-0.38, 0.352, 0.21), (0.06, 0.352, 0.21), [(0, 0.022), (0.04, 0.056), (0.12, 0.062), (0.88, 0.062), (0.96, 0.056), (1, 0.022)], sides=11)
+    for x in (-0.3, -0.03):
+        item.spun("steel", (x - 0.012, 0.352, 0.21), (x + 0.012, 0.352, 0.21), [(0, 0.0655), (1, 0.0655)], sides=11)
+    item.wire("rust", [(0.05, 0.352, 0.21), (0.1, 0.356, 0.21), (0.125, 0.39, 0.21), (0.125, 0.42, 0.21)], 0.022, sides=7)
+    # The radiator at its rear: a frame, its core, its cap, the hose to the first head.
+    item.box("steel", (-0.49, -0.07, 0), (0.05, 0.5, 0.46), bevel=0.01)
+    for e in (-1, 1):
+        item.box("bore", (-0.49 + e * 0.024, -0.07, 0), (0.008, 0.42, 0.38), bevel=0)
+        for k in range(11):
+            item.box("cast", (-0.49 + e * 0.027, -0.255 + k * 0.037, 0), (0.01, 0.007, 0.38), bevel=0, tone=1.2)
+    item.box("brass", (-0.49, 0.2, 0), (0.075, 0.06, 0.42), bevel=0.014)
+    item.rod("brass", (-0.49, 0.225, -0.12), (-0.49, 0.262, -0.12), 0.026, sides=8, bevel=0.005)
+    item.wire("rubber", [(-0.47, 0.2, 0.05), (-0.42, 0.225, 0.05), (-0.37, 0.2, 0.04)], 0.024, sides=7)
+    # The tank across its back, strapped over the radiator.
+    item.spun("red", (-0.445, 0.345, -0.27), (-0.445, 0.345, 0.13), [(0, 0.045), (0.02, 0.068), (0.05, 0.075), (0.95, 0.075), (0.98, 0.068), (1, 0.045)], sides=12)
+    for z in (-0.19, 0.05):
+        item.spun("steel", (-0.445, 0.345, z - 0.012), (-0.445, 0.345, z + 0.012), [(0, 0.078), (1, 0.078)], sides=12)
+        item.box("steel", (-0.445, 0.25, z), (0.03, 0.08, 0.024), bevel=0)
+    item.rod("brass", (-0.445, 0.41, -0.07), (-0.445, 0.424, -0.07), 0.024, sides=8, bevel=0.003)
+    # The generator it turns: a ribbed drum, its bell slotted, its feet.
+    item.spun("paint", (0.2, -0.15, 0), (0.47, -0.15, 0), [(0, 0.16), (0.03, 0.182), (0.97, 0.182), (1, 0.16)], sides=16)
+    for k in range(6):
+        x = 0.235 + k * 0.038
+        item.spun("paint", (x - 0.006, -0.15, 0), (x + 0.006, -0.15, 0), [(0, 0.194), (1, 0.194)], sides=16)
+    item.spun("cast", (0.47, -0.15, 0), (0.53, -0.15, 0), [(0, 0.172), (0.5, 0.165), (0.9, 0.12), (1, 0.06)], sides=16)
+    for k in range(8):
+        t = k * math.tau / 8
+        item.box("bore", (0.513, -0.15 + math.sin(t) * 0.12, math.cos(t) * 0.12), (0.03, 0.034, 0.034), bevel=0)
+    for s in (-1, 1):
+        item.box("cast", (0.335, -0.33, s * 0.12), (0.2, 0.07, 0.07), bevel=0.008)
+    # The belt, on its lane side: the crank's flywheel (a model of its own) to the generator's pulley.
+    big, small = ((-0.29, -0.2), 0.105), ((0.335, -0.15), 0.052)
+    for (x, y), r in (big, small):
+        item.rod("steel", (x, y, -0.18), (x, y, -0.292), 0.02, sides=8)
+    ring = []
+    dx, dy = small[0][0] - big[0][0], small[0][1] - big[0][1]
+    lean = math.atan2(dy, dx)
+    for ((x, y), r), start in ((small, lean - math.pi / 2), (big, lean + math.pi / 2)):
+        ring += [(x + math.cos(start + math.pi * k / 7) * r, y + math.sin(start + math.pi * k / 7) * r, -0.273) for k in range(8)]
+    ring.append(ring[0])
+    item.wire("rubber", ring, 0.004, 0.013, across=Vector((1, 0, 0)))
+    # The stand of its lever, over the generator: its dials, its lamp, its cables down to the generator.
+    item.box("steel", (0.29, 0.07, 0), (0.24, 0.12, 0.26), bevel=0.008)
+    item.box("paint", (0.29, 0.255, 0), (0.29, 0.29, 0.24), bevel=0.014)
+    item.box("steel", (0.29, 0.405, 0), (0.31, 0.022, 0.26), bevel=0.005)
+    for x, y, r in ((0.222, 0.3, 0.05), (0.345, 0.3, 0.05), (0.285, 0.185, 0.032)):
+        item.spun("bright", (x, y, -0.118), (x, y, -0.134), [(0, r), (0.7, r), (1, r * 0.9)], sides=14)
+        item.rod("dial", (x, y, -0.13), (x, y, -0.1352), r * 0.84, sides=14)
+        t = 0.6 + x * 9
+        item.slab("bore", [(-0.1366, y - 0.004), (-0.1358, y - 0.004), (-0.1358, y + 0.004), (-0.1366, y + 0.004)], 0.006, x=x, bevel=0)
+        item.wire("bore", [(x, y, -0.1364), (x + math.cos(t) * r * 0.68, y + math.sin(t) * r * 0.68, -0.1364)], 0.0028, 0.001, across=Vector((0, 0, 1)))
+    item.rod("red", (0.375, 0.185, -0.118), (0.375, 0.185, -0.136), 0.016, sides=8, bevel=0.004)
+    item.rod("brass", (0.197, 0.185, -0.118), (0.197, 0.185, -0.132), 0.013, sides=6, bevel=0.002)
+    for z, drop in ((-0.06, 0.0), (0.0, 0.02), (0.06, 0.0)):
+        item.wire("rubber", [(0.43, 0.2 - drop, z), (0.475, 0.19 - drop, z), (0.49, 0.1, z), (0.47, 0.0, z), (0.42, -0.01, z)], 0.012, sides=6)
+    # The quadrant its lever runs in: two arcs of brass on their feet.
+    for z in (-0.03, 0.03):
+        arc = [(0.25 + math.sin(t) * 0.12, 0.4 + math.cos(t) * 0.1, z) for t in (math.radians(d) for d in range(-84, 85, 14))]
+        item.wire("brass", arc, 0.009, 0.005, across=Vector((0, 0, 1)))
+    # A maker's plate, and an eye to lift it by.
+    item.box("brass", (-0.1, -0.058, -0.203), (0.13, 0.03, 0.006), bevel=0.001)
+    item.wire("bright", [(0.195, 0.12, 0.05), (0.195, 0.16, 0.05), (0.195, 0.175, 0.0), (0.195, 0.16, -0.05), (0.195, 0.12, -0.05)], 0.011, sides=6)
+
+
+def engine_wheel(item):
+    """The flywheel on its crank, turning around `z`: a heavy rim, five spokes, a hub."""
+    rim, z = 0.15, 0.022
+    profile = [(rim - 0.026, -z), (rim - 0.004, -z), (rim, -z + 0.004), (rim, z - 0.004), (rim - 0.004, z), (rim - 0.026, z), (rim - 0.026, -z)]
+    count = 20
+    rows = [[G(math.cos(t) * r, math.sin(t) * r, d) for r, d in profile] for t in (k * math.tau / count for k in range(count + 1))]
+    item.surface("steel", rows, [FREE] * len(rows), closed=False)
+    for k in range(5):
+        t = k * math.tau / 5
+        a, b = (math.cos(t) * 0.02, math.sin(t) * 0.02, 0), (math.cos(t) * 0.13, math.sin(t) * 0.13, 0)
+        item.wire("steel", [a, b], 0.013, 0.008, across=Vector((-math.sin(t), 0, math.cos(t))), sides=6)
+    item.rod("bright", (0, 0, -0.028), (0, 0, 0.026), 0.034, sides=10, bevel=0.006)
+    # A mark on its rim, to see it turn.
+    item.box("red", (rim - 0.013, 0, 0), (0.028, 0.034, 0.047), bevel=0.002)
+
+
+def engine_lever(item):
+    """Its lever, from its pivot up, thrown along `x`: a flat bar in the quadrant, its catch, its grip."""
+    item.rod("bright", (0, 0, -0.04), (0, 0, 0.04), 0.016, sides=8, bevel=0.003)
+    item.slab("steel", [(-0.017, -0.02), (0.017, -0.02), (0.017, 0.13), (0.011, 0.26), (-0.011, 0.26), (-0.017, 0.13)], 0.026, bevel=0.004)
+    item.turned("bright", [(0.25, 0.012), (0.255, 0.019), (0.268, 0.019), (0.273, 0.013)], sides=9)
+    item.turned("red", [(0.27, 0.014), (0.285, 0.021), (0.33, 0.024), (0.375, 0.021), (0.39, 0.024), (0.41, 0.026), (0.428, 0.02), (0.436, 0.008)], sides=11)
+    # The catch, squeezed with the grip, and its rod down to the notches.
+    item.wire("bright", [(0.017, 0.25, 0), (0.036, 0.275, 0), (0.04, 0.34, 0)], 0.007, 0.004, across=Vector((0, 1, 0)))
+    item.rod("bright", (0.024, 0.115, 0), (0.021, 0.256, 0), 0.0045, sides=5)
+
+
+# The foot of each bell of the horns, across: a long one, low, a shorter one, higher.
+BELLS = ((-0.1, 0.09, 1.0), (0.1, 0.075, 0.84))
+
+
+def horn(item):
+    """A pair of air horns facing `+x`, on the plate that hangs on a car's bracket: 0.36 m long, 0.42 wide."""
+    item.box("paint", (-0.168, 0, 0), (0.018, 0.28, 0.4), bevel=0.004)
+    for y in (-0.115, 0.115):
+        for z in (-0.175, 0.175):
+            item.rod("bright", (-0.16, y, z), (-0.148, y, z), 0.012, sides=6)
+    # What it stands on, and the grip it is carried by.
+    item.box("steel", (-0.09, -0.141, 0), (0.16, 0.016, 0.34), bevel=0.003)
+    for z in (-0.13, 0.13):
+        item.slab("steel", [(z - 0.008, -0.14), (z + 0.008, -0.14), (z + 0.008, -0.05), (z - 0.008, -0.05)], 0.12, x=-0.1, bevel=0.002)
+    item.wire("steel", [(-0.16, 0.1, -0.06), (-0.14, 0.142, -0.05), (-0.14, 0.142, 0.05), (-0.16, 0.1, 0.06)], 0.009, sides=6, across=Vector((1, 0, 0)))
+    for z, radius, _ in BELLS:
+        # The chamber where the air beats a steel sheet: two flanges bolted together.
+        r = radius * 0.78
+        item.spun("steel", (-0.155, 0, z), (-0.07, 0, z), [(0, r * 0.6), (0.12, r * 0.86), (0.4, r * 0.9), (0.42, r * 1.12), (0.72, r * 1.12), (0.74, r * 0.8), (0.95, r * 0.5), (1, r * 0.42)], sides=14)
+        for k in range(8):
+            t = (k + 0.5) * math.tau / 8
+            y, dz = math.sin(t) * r, math.cos(t) * r
+            item.rod("bright", (-0.128, y, z + dz), (-0.086, y, z + dz), 0.0062, sides=5)
+    # The air: a valve between them, its pipe, a tap.
+    item.wire("copper", [(-0.13, -0.03, -0.06), (-0.13, -0.075, -0.03), (-0.13, -0.075, 0.03), (-0.13, -0.03, 0.06)], 0.0095, sides=7)
+    item.box("brass", (-0.13, -0.075, 0), (0.04, 0.04, 0.045), bevel=0.006)
+    item.wire("copper", [(-0.13, -0.075, 0.0), (-0.13, -0.11, 0.0), (-0.16, -0.12, 0.0)], 0.0095, sides=7)
+
+
+def horn_bells(item):
+    """The bells of the horns, from where the chambers let them out: brass, flared, dark inside."""
+    for z, radius, long in BELLS:
+        y = 0.0
+        reach = 0.235 * long
+        outside = [(0.0, 0.022), (0.05, 0.019), (0.3, 0.021), (0.55, 0.029), (0.74, 0.043), (0.88, 0.063), (0.97, 0.086), (1.0, 0.093), (1.004, 0.0925)]
+        flare = radius / 0.093
+        item.spun("brass", (0, y, z), (reach, y, z), [(t, r * flare) for t, r in outside], sides=16, caps=(True, False))
+        inside = [(0.7, 0.036), (0.86, 0.056), (0.96, 0.08), (1.004, 0.0925)]
+        item.spun("brass", (0, y, z), (reach, y, z), [(t, r * flare) for t, r in inside], sides=16, caps=(False, False), both=True)
+        item.spun("bore", (0, y, z), (reach, y, z), [(0.68, 0.034 * flare), (0.705, 0.037 * flare)], sides=16)
+        for t in (0.07, 0.42):
+            item.spun("steel", (reach * t - 0.006, y, z), (reach * t + 0.006, y, z), [(0, 0.028 * flare), (1, 0.028 * flare)], sides=12)
+    # What braces them.
+    item.box("steel", (0.1, 0.0, 0.0), (0.012, 0.016, 0.16), bevel=0.002)
+
+
 ITEMS = {
     "rifle": (rifle, ["steel", "bright", "bore", "wood", "bakelite", "magazine", "cloth"]),
     "pistol": (pistol, ["steel", "bright", "bore", "bakelite"]),
@@ -256,6 +444,11 @@ ITEMS = {
     "hammer": (hammer, ["wood", "paint", "bright", "steel", "cloth"]),
     "ammo": (ammo, ["tin", "band", "steel", "brass", "copper", "cloth"]),
     "first_aid": (first_aid, ["enamel", "steel", "cross", "cloth"]),
+    "engine": (engine, ["paint", "cast", "steel", "bright", "red", "brass", "copper", "rust", "rubber", "dial", "bore"]),
+    "engine_wheel": (engine_wheel, ["steel", "bright", "red"]),
+    "engine_lever": (engine_lever, ["steel", "bright", "red"]),
+    "horn": (horn, ["paint", "steel", "bright", "brass", "copper"]),
+    "horn_bells": (horn_bells, ["brass", "bore", "steel"]),
 }
 
 names = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else list(ITEMS)
@@ -265,7 +458,7 @@ for name in names:
     item = Item(zones)
     build(item)
     # Shade reaches a third of what is held in a hand: lit as whoever holds it (alpha 0).
-    bake_shade(item, reach=0.06, alpha=0.0, lift=0.0012)
+    bake_shade(item, reach=0.2 if name == "engine" else 0.06, alpha=0.0, lift=0.0012)
     made = built(item, name, angle=40, metres=0.4)
     # Its flat faces stay flat: only the cut edges between them round the light.
     made.modifiers.new("Weighted", "WEIGHTED_NORMAL").keep_sharp = True

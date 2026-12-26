@@ -123,6 +123,8 @@ pub(super) struct PlayerCamera {
     zoom: f32,
     /// Where the head would be without the clips' bob, in the space of the player.
     steady_head: Option<Vec3>,
+    /// Where the player's feet were drawn as it was last placed: a train has moved on since.
+    pub feet: Vec3,
 }
 
 impl Default for PlayerCamera {
@@ -132,6 +134,7 @@ impl Default for PlayerCamera {
             pitch: -0.1,
             zoom: 0.0,
             steady_head: None,
+            feet: Vec3::ZERO,
         }
     }
 }
@@ -339,6 +342,7 @@ fn follow_local_player(
                 });
             // The body turns with the camera (see `first_person`): its space is the camera's yaw.
             let head = camera.follow_head(animated, settings.gameplay.head_bob, dt);
+            camera.feet = player.translation;
             camera.transform(player.translation, player.rotation, head)
         }
         // Until our player spawns, from the arena's center.

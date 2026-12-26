@@ -377,7 +377,7 @@ fn a_player_pulls_a_train_while_another_walks_in_it_uncorrected() {
 }
 
 /// Where a car stands, as a world sees it, if it knows it.
-fn place_of(harness: &mut Harness, client: Option<usize>, car: Car) -> Option<CarPlace> {
+pub(crate) fn place_of(harness: &mut Harness, client: Option<usize>, car: Car) -> Option<CarPlace> {
     let world = harness.world_mut(client);
     let mut query = world.query::<(&Car, &CarPlace)>();
     query
@@ -688,7 +688,7 @@ fn an_engine_set_on_its_mount_drives_the_train_as_its_lever_says() {
     // Brought into A's car, it lies in the aisle beside the mount. A walks to it, grabs it by the
     // middle of the side facing the mount (by its top, it would tip over) and drags it onto the
     // mount: it sits there, and A sees it.
-    let seat = train::engine_seat().unwrap();
+    let seat = train::seat(PropKind::Engine).unwrap();
     let aisle = seat.with_z(-0.6);
     let side = Vec3::Z * (PropKind::Engine.definition().shape.size().z / 2.0 - 0.01);
     harness.server.world_mut().entity_mut(entity).insert((
@@ -862,7 +862,7 @@ fn an_engine_dragged_by_its_end_turns_through_a_doorway() {
 
 /// A map's car at the back of the long line's station, room ahead to reach full speed before the
 /// tunnel, the station's engine on its mount; A seeing it. And the engine.
-fn car_at_the_back_of_the_station() -> (Harness, usize, PeerId, Car, Entity) {
+pub(crate) fn car_at_the_back_of_the_station() -> (Harness, usize, PeerId, Car, Entity) {
     use avian3d::prelude::{AngularVelocity, LinearVelocity, Position as BodyPosition};
     let mut map = long_line();
     map.elements.push(Element::Train(ParkedTrain {
@@ -879,7 +879,7 @@ fn car_at_the_back_of_the_station() -> (Harness, usize, PeerId, Car, Entity) {
     let place = place_of(&mut harness, None, car).unwrap();
     let (entity, ..) = engine(&mut harness, None).unwrap();
     harness.server.world_mut().entity_mut(entity).insert((
-        BodyPosition(place.to_world(train::engine_seat().unwrap())),
+        BodyPosition(place.to_world(train::seat(PropKind::Engine).unwrap())),
         LinearVelocity::ZERO,
         AngularVelocity::ZERO,
     ));
@@ -1071,7 +1071,7 @@ fn a_train_goes_the_way_a_player_sets_the_switch_and_pushes_it_over_coming_back(
     let place = place_of(&mut harness, None, car).unwrap();
     let (entity, ..) = engine(&mut harness, None).unwrap();
     harness.server.world_mut().entity_mut(entity).insert((
-        BodyPosition(place.to_world(train::engine_seat().unwrap())),
+        BodyPosition(place.to_world(train::seat(PropKind::Engine).unwrap())),
         LinearVelocity::ZERO,
         AngularVelocity::ZERO,
     ));
@@ -1166,7 +1166,7 @@ fn back_up(harness: &mut Harness, car: Car) {
     let (entity, ..) = engine(harness, None).unwrap();
     let front = place.to_world(Vec3::X).x - place.position.x;
     let back = Lever(if front > 0.0 { -2 } else { 2 });
-    let seat = place.to_world(train::engine_seat().unwrap());
+    let seat = place.to_world(train::seat(PropKind::Engine).unwrap());
     let world = harness.server.world_mut();
     world.entity_mut(entity).insert(BodyPosition(seat));
     harness.run_until("the engine to be on its mount", |h| {

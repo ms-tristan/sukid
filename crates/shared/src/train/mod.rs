@@ -17,17 +17,21 @@
 //! the track (see [`motion`]), and at a junction the way its switch is set to (see [`switch`]).
 //!
 //! An engine set on a car's mount drives its train ([`Lever`]): it stays a prop, which the server
-//! holds there, so players drag it in and out as they drag any other.
+//! holds there, so players drag it in and out as they drag any other. So does a horn, on the bracket of
+//! a car's front. A driver's post at each end of a car has its brake and the horn's button (see
+//! [`CarControls`]).
 //!
 //! A player in a car moves in its frame (see [`crate::protocol::FramePosition`]): where it stands there
 //! is what its client predicts, which a moving car never changes. Its doors only open at a stop,
 //! so players only step in or out of a car standing still.
 
+mod controls;
 mod layout;
 pub mod motion;
 pub mod rail;
 pub(crate) mod switch;
 
+pub use controls::{Blasts, CarControls, Control, used_control};
 pub use layout::{
     Block, CarDoorway, CarLamp, CarLayout, FILE as LAYOUT_FILE, Gangway, Mount, MountKind, Side,
     layout,
@@ -45,6 +49,7 @@ use crate::city::tunnel::car;
 use crate::glass::crossed;
 use crate::obstacles::{Obstacle, PIERCED};
 use crate::player;
+use crate::props::PropKind;
 
 /// How long a car's doors take to open or close, in seconds.
 pub const DOOR_TIME: f32 = 1.5;
@@ -410,6 +415,20 @@ pub fn stops_shot<'a, T>(
         .min_by(|(_, a), (_, b)| a.total_cmp(b))
 }
 
+/// How far a line from `origin` along `direction` (a unit vector) goes before what can't be seen through of
+/// the car at `place`, its glass and its leaves apart, within `range`.
+pub fn opaque_wall(place: CarPlace, origin: Vec3, direction: Vec3, range: f32) -> Option<f32> {
+    placed(place, &layout().solids, layout::solid_colliders())
+        .filter_map(|wall| {
+            let (at, turn) = (wall.position, wall.orientation);
+            let hit = wall
+                .collider
+                .cast_ray(at, turn, origin, direction, range, true)?;
+            Some(hit.0)
+        })
+        .min_by(f32::total_cmp)
+}
+
 /// The server tells clients a train hit something here, at this speed (in meters per second): the end
 /// of the track, another train, a creature on its way. For them to show, sound and shake it.
 #[derive(Message, Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -496,39 +515,47 @@ impl Lever {
     }
 }
 
-/// Where an engine sits on a car's mount, in the car's frame: its middle, on the floor.
-pub fn engine_seat() -> Option<Vec3> {
-    let mount = layout()
-        .mounts
-        .iter()
-        .find(|m| m.kind == MountKind::Engine)?;
-    let height = crate::props::PropKind::Engine.definition().shape.size().y;
-    Some(mount.center + Vec3::Y * height / 2.0)
+/// The mounts of a car a prop of `kind` is set on: an engine, a horn.
+fn mounts(kind: PropKind) -> impl Iterator<Item = &'static Mount> {
+    let mounted = match kind {
+        PropKind::Engine => Some(MountKind::Engine),
+        PropKind::Horn => Some(MountKind::Horn),
+        _ => None,
+    };
+    (layout().mounts.iter()).filter(move |mount| Some(mount.kind) == mounted)
 }
 
-/// Whether an engine whose middle is at `point` is on the mount of the car at `place`: within the
-/// room the mount gives, where the car takes it.
-pub fn on_engine_mount(place: &CarPlace, point: Vec3) -> bool {
-    let local = place.to_local(point);
-    layout()
-        .mounts
-        .iter()
-        .filter(|mount| mount.kind == MountKind::Engine)
-        .any(|mount| {
-            let low = mount.center - mount.size * Vec3::new(0.5, 0.0, 0.5);
-            local.cmpge(low).all() && local.cmple(low + mount.size).all()
-        })
+/// Where a prop of `kind` sits on its mount, in the car's frame: its middle.
+pub fn seat(kind: PropKind) -> Option<Vec3> {
+    let height = kind.definition().shape.size().y;
+    Some(mounts(kind).next()?.center + Vec3::Y * height / 2.0)
 }
 
-/// How far along the line from `origin` along `direction` (a unit vector) the engine mount of the car
-/// at `place` is, up to `range`: what tells who looks at it what goes there.
-pub fn cast_engine_mount(
+/// How far out of a mount's room a prop let go of is still taken, in meters: one held up from the
+/// track hangs against the bracket's edge rather than over it.
+const SLACK: f32 = 0.15;
+
+/// Whether a prop of `kind` whose middle is at `local`, a point of a car's frame, is on its mount:
+/// within the room the mount gives, or nearly, where the car takes it; never through its walls.
+pub fn is_seated(kind: PropKind, local: Vec3) -> bool {
+    mounts(kind).any(|mount| {
+        let low = mount.center - mount.size * Vec3::new(0.5, 0.0, 0.5);
+        local.cmpge(low - SLACK).all()
+            && local.cmple(low + mount.size + SLACK).all()
+            && inside(local) == inside(mount.center)
+    })
+}
+
+/// How far along the line from `origin` along `direction` (a unit vector) the mount of a prop of `kind`
+/// on the car at `place` is, up to `range`: what tells who looks at it what goes there.
+pub fn cast_mount(
+    kind: PropKind,
     place: &CarPlace,
     origin: Vec3,
     direction: Vec3,
     range: f32,
 ) -> Option<f32> {
-    let mount = (layout().mounts.iter()).find(|mount| mount.kind == MountKind::Engine)?;
+    let mount = mounts(kind).next()?;
     let middle = place.to_world(mount.center + Vec3::Y * mount.size.y / 2.0);
     Collider::cuboid(mount.size.x, mount.size.y, mount.size.z)
         .cast_ray(middle, place.rotation(), origin, direction, range, true)

@@ -215,7 +215,7 @@ impl Saves {
         paint(commands, car, &save.paint);
         for prop in &save.props {
             // Files are edited and damaged: the physics panics on what isn't a number.
-            let sound = train::inside(prop.at)
+            let sound = is_aboard(prop.kind, prop.at)
                 && prop.turn.is_normalized()
                 && SCALES.contains(&prop.scale)
                 && can_be_kept(prop.kind);
@@ -276,6 +276,12 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 }
 
 /// The bodies of the dead are held together by joints, and vehicles don't fit in a car.
+/// Whether a prop of `kind` at `at`, a point of a car's frame, goes with the car: in it, or on its mount, as
+/// a horn is on its front.
+fn is_aboard(kind: PropKind, at: Vec3) -> bool {
+    train::inside(at) || train::is_seated(kind, at)
+}
+
 fn can_be_kept(kind: PropKind) -> bool {
     !matches!(kind, PropKind::Body(_) | PropKind::Vehicle(_))
 }
@@ -341,7 +347,7 @@ impl Kits<'_, '_> {
         for (entity, kind, scale, (at, turn), loaded, grabbed, switched_off) in &self.props {
             let at = place.to_local(at.0);
             // The gangways of two cars overlap: each car keeps what is on its side.
-            let is_aboard = train::inside(at) && at.x.abs() < car::LENGTH / 2.0;
+            let is_aboard = is_aboard(*kind, at) && at.x.abs() < car::LENGTH / 2.0;
             // What another player holds stays with it.
             let is_held = grabbed.is_some_and(|grabbed| grabbed.by != id.0);
             if !is_aboard || is_held || !can_be_kept(*kind) {

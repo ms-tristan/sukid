@@ -7,12 +7,15 @@
 //! the light falls, went ahead, and stopped a few metres short.
 
 use super::*;
-use bevy::math::Quat;
+use bevy::math::{Quat, Vec3Swizzles};
 use sukid_shared::doors::DoorStyle;
 use sukid_shared::introduction::{
     BEAMS, CRADLES, DOORS, GALLERY as G, LEVERS, MACHINES as M, PLATFORM as P, SHELTER as S,
 };
 use sukid_shared::train::STAND;
+
+#[path = "introduction/dressing.rs"]
+mod dressing;
 
 /// How thick walls and floors are.
 const THICK: f32 = 0.5;
@@ -97,6 +100,14 @@ pub(super) fn lay_out() -> Kit {
     well(&mut kit);
     passage(&mut kit);
     home(&mut kit);
+    dressing::shelter(&mut kit);
+    dressing::well(&mut kit);
+    dressing::fan(&mut kit);
+    dressing::machines(&mut kit);
+    dressing::stairwell(&mut kit);
+    dressing::depot(&mut kit);
+    dressing::tunnel(&mut kit);
+    dressing::platform(&mut kit);
     for (at, yaw) in LEVERS {
         kit.part(
             at + Vec3::Y * STAND.y / 2.0,
@@ -300,12 +311,12 @@ impl Kit {
         );
     }
 
-    /// A yellow conduit through `points`: it leads from a lever to what it moves.
+    /// A steel conduit through `points`: it leads from a lever to what it moves.
     fn conduit(&mut self, points: &[Vec3]) {
         for leg in points.windows(2) {
             let (min, max) = (leg[0].min(leg[1]), leg[0].max(leg[1]));
             let half = Vec3::splat(0.045);
-            self.shown(min - half, max + half, Material::MetalYellow);
+            self.shown(min - half, max + half, Material::MetalGrey);
         }
     }
 
@@ -429,17 +440,17 @@ fn recess(kit: &mut Kit) {
         Material::Concrete,
     );
     // Dragged up it, then along the platform: the engine's trail.
-    for side in [-0.3, 0.3] {
+    for side in [-0.34, -0.27, 0.24, 0.33] {
         lies(
             kit,
             Vec3::new(0.0, 0.0, side),
-            Vec3::new(long - 0.4, 0.008, 0.14),
+            Vec3::new(long - 0.4, 0.008, 0.04),
             Material::Soot,
         );
         for (k, x) in [44.6, 42.3, 40.0, 37.9].into_iter().enumerate() {
             let at = Vec3::new(x, P + 0.004, middle.z - 0.1 * k as f32 + side);
-            let size = Vec3::new(1.7, 0.008, 0.14);
-            kit.block(at, -0.06, size, Material::Soot, false);
+            let size = Vec3::new(2.6 - 4.0 * side.abs(), 0.008, 0.035);
+            kit.block(at, 0.05, size, Material::Soot, false);
         }
     }
     let over = Vec3::new(36.4, HEIGHT, -3.4);
@@ -552,16 +563,6 @@ fn depot(kit: &mut Kit) {
             frame,
         );
     }
-    for (x, z, flicker) in [
-        (69.0, -5.0, false),
-        (76.0, -5.0, false),
-        (83.5, -5.6, false),
-        (91.0, -4.6, true),
-        (68.0, 5.0, false),
-        (84.0, 5.4, false),
-    ] {
-        kit.tube_light(Vec3::new(x, max.y, z), false, 16.0, flicker);
-    }
     // Pilasters, and the pipes along the wall.
     for i in 0..5 {
         let x = 65.0 + 7.6 * i as f32;
@@ -595,6 +596,22 @@ fn depot(kit: &mut Kit) {
     }
     let container = [Vec3::new(82.4, 0.0, -4.5), Vec3::new(85.6, 2.55, -2.7)];
     kit.mass(container[0], container[1], Material::Corrugated);
+    for k in 0..11 {
+        let x = 82.62 + 0.27 * k as f32;
+        kit.shown(
+            Vec3::new(x, 0.12, -4.53),
+            Vec3::new(x + 0.12, 2.43, -2.67),
+            Material::Corrugated,
+        );
+    }
+    for k in 0..6 {
+        let z = -4.3 + 0.25 * k as f32;
+        kit.shown(
+            Vec3::new(82.37, 0.12, z),
+            Vec3::new(85.63, 2.43, z + 0.11),
+            Material::Corrugated,
+        );
+    }
     for x in [82.4, 85.48] {
         for z in [-4.5, -2.82] {
             kit.shown(
@@ -606,15 +623,10 @@ fn depot(kit: &mut Kit) {
     }
     // Wheels off a bogie, on their axle, by the wall; a rack of tools; a board of keys.
     for x in [68.0, 69.6] {
-        for turn in 0..4 {
-            let tilt = Vec2::new(0.0, turn as f32 * FRAC_PI_4 / 2.0);
-            kit.tipped(
-                Vec3::new(x, 0.47, -5.9),
-                FRAC_PI_2,
-                tilt,
-                Vec3::new(0.82, 0.82, 0.13),
-                Material::Iron,
-            );
+        for (half, radius) in [(0.045, 0.52), (0.07, 0.46), (0.09, 0.14)] {
+            let hub = Vec3::new(x, 0.52, -5.9);
+            let half = Vec3::X * half;
+            kit.pipe(hub - half, hub + half, radius, Material::Iron);
         }
         kit.part(
             Vec3::new(x, 0.47, -5.9),
@@ -626,8 +638,8 @@ fn depot(kit: &mut Kit) {
         );
     }
     kit.shown(
-        Vec3::new(67.8, 0.4, -5.97),
-        Vec3::new(69.8, 0.54, -5.83),
+        Vec3::new(67.8, 0.45, -5.97),
+        Vec3::new(69.8, 0.59, -5.83),
         Material::Rust,
     );
     let rack = Vec3::new(74.0, 0.0, 7.0);
@@ -753,16 +765,8 @@ fn hoist(kit: &mut Kit) {
     let lever = LEVERS[1].0;
     // The drum in the cabin, its cable out along the beams, the conduit from the lever to it.
     let drum = Vec3::new(89.6, G + 0.75, 5.6);
-    for turn in 0..4 {
-        let tilt = Vec2::new(turn as f32 * FRAC_PI_4 / 2.0, 0.0);
-        kit.tipped(
-            drum,
-            FRAC_PI_2,
-            tilt,
-            Vec3::new(1.2, 0.78, 0.78),
-            Material::Iron,
-        );
-    }
+    let half = Vec3::Z * 0.6;
+    kit.pipe(drum - half, drum + half, 0.42, Material::Iron);
     for z in [-0.68, 0.68] {
         kit.mass(
             drum + Vec3::new(-0.5, -0.75, z - 0.06),
@@ -796,7 +800,7 @@ fn gallery(kit: &mut Kit) {
     kit.shown(
         min - Vec3::Z * 0.02,
         Vec3::new(max.x, G + 0.01, min.z + 0.12),
-        Material::MetalYellow,
+        Material::MetalGrey,
     );
     for x in [80.2, 86.0, 92.0, 97.2] {
         kit.mass(
@@ -908,7 +912,13 @@ fn stairwell(kit: &mut Kit) {
         Vec3::new(98.5, 0.0, -5.0),
         Material::Concrete,
     );
-    kit.slabs([min, max], Material::ConcreteDark, Material::Concrete);
+    // A hair short of the depot's end wall, whose face is its own.
+    let short = Vec3::X * 0.02;
+    kit.slabs(
+        [min + short, max],
+        Material::ConcreteDark,
+        Material::Concrete,
+    );
     let steps = 34;
     kit.stairs(
         Vec3::new(109.4, M, -7.05),
@@ -969,8 +979,10 @@ fn machines(kit: &mut Kit) {
     let (west, east, wall) = (min.x, max.x, Material::Concrete);
     // Above the machine room's floor, then under it: brick, older.
     let passage = [-1.5, 1.5, S, S + 2.6];
+    let (fan, half) = (dressing::FAN, dressing::FAN_HALF);
+    let blown = [fan.z - half, fan.z + half, fan.y - half, fan.y + half];
     for (bottom, top, material, holes) in [
-        (M - 0.3, max.y, wall, &[][..]),
+        (M - 0.3, max.y, wall, &[blown][..]),
         (S, M - 0.3, Material::Brick, &[passage][..]),
     ] {
         let room = [Vec3::new(west, bottom, min.z), Vec3::new(east, top, max.z)];
@@ -992,7 +1004,7 @@ fn machines(kit: &mut Kit) {
         wall,
     );
     kit.mass(
-        Vec3::new(98.0, M - 0.4, -5.5),
+        Vec3::new(98.02, M - 0.4, -5.5),
         Vec3::new(west, 3.0, -5.0),
         wall,
     );
@@ -1010,7 +1022,7 @@ fn machines(kit: &mut Kit) {
         kit.shown(
             Vec3::new(a.0, M, a.1),
             Vec3::new(b.0, M + 0.012, b.1),
-            Material::MetalYellow,
+            Material::MetalDark,
         );
     }
     // The cell, deeper than an arm is long.
@@ -1056,7 +1068,7 @@ fn machines(kit: &mut Kit) {
         junction,
         0.0,
         Vec3::new(0.3, 0.42, 0.2),
-        Material::MetalYellow,
+        Material::MetalGrey,
         false,
     );
     kit.block(
@@ -1076,35 +1088,6 @@ fn machines(kit: &mut Kit) {
             flicker: false,
         },
     );
-    // The fan, wide as a car, its blades still; the duct behind it is black.
-    let fan = Vec3::new(east - 0.02, -3.5, -2.2);
-    kit.block(fan, 0.0, Vec3::new(0.04, 2.9, 2.9), Material::Soot, false);
-    for (offset, size) in [
-        (Vec3::Y * 1.5, Vec3::new(0.3, 0.2, 3.2)),
-        (Vec3::Y * -1.5, Vec3::new(0.3, 0.2, 3.2)),
-        (Vec3::Z * 1.5, Vec3::new(0.3, 3.2, 0.2)),
-        (Vec3::Z * -1.5, Vec3::new(0.3, 3.2, 0.2)),
-    ] {
-        kit.block(fan + offset, 0.0, size, Material::MetalGrey, false);
-    }
-    for blade in 0..6 {
-        let turn = blade as f32 * PI / 3.0 + 0.2;
-        let out = Vec3::new(-0.12, turn.sin(), turn.cos()) * Vec3::new(1.0, 0.75, 0.75);
-        kit.tipped(
-            fan + out,
-            FRAC_PI_2,
-            Vec2::new(0.35, -turn),
-            Vec3::new(1.15, 0.42, 0.04),
-            Material::MetalDark,
-        );
-    }
-    kit.block(
-        fan - Vec3::X * 0.16,
-        0.0,
-        Vec3::new(0.3, 0.4, 0.4),
-        Material::MetalRed,
-        false,
-    );
     // Generators, long cold.
     kit.mass(
         Vec3::new(102.1, M, 0.4),
@@ -1116,21 +1099,6 @@ fn machines(kit: &mut Kit) {
         Vec3::new(103.46, M + 1.2, 2.5),
         Material::MetalDark,
     );
-    for z in [0.9, 1.5, 2.1] {
-        kit.block(
-            Vec3::new(103.48, M + 1.0, z),
-            0.0,
-            Vec3::new(0.03, 0.2, 0.2),
-            Material::PaintWhite,
-            false,
-        );
-    }
-    kit.shown(
-        Vec3::new(102.3, M + 1.5, 1.4),
-        Vec3::new(102.6, max.y, 1.7),
-        Material::Rust,
-    );
-    kit.tube_light(Vec3::new(107.0, max.y, 0.6), true, 11.0, true);
     kit.sound(fan - Vec3::X, AmbientSound::Draught);
 }
 
@@ -1264,26 +1232,7 @@ fn well(kit: &mut Kit) {
         Vec3::new(0.26, 0.32, 0.03),
         Material::Iron,
     );
-    // From the hole over it.
-    let hole = Vec3::new(109.2, M - 0.3, 3.2);
-    kit.part(
-        hole - Vec3::Y * 0.6,
-        0.0,
-        PartShape::Lamp {
-            kind: LampKind::Tube,
-            intensity: 420_000.0,
-            range: 12.0,
-            flicker: false,
-        },
-    );
-    // Pipes up the corner, a ladder that lost its rungs.
-    for (z, material) in [(4.75, Material::Rust), (4.4, Material::MetalGrey)] {
-        kit.shown(
-            Vec3::new(102.05, S, z - 0.1),
-            Vec3::new(102.3, M - 0.3, z + 0.1),
-            material,
-        );
-    }
+    // A ladder that lost its rungs.
     for z in [3.0, 3.5] {
         kit.shown(
             Vec3::new(102.02, S + 2.8, z - 0.03),
@@ -1316,18 +1265,10 @@ fn passage(kit: &mut Kit) {
         room[1] + Vec3::new(0.0, 0.4, THICK),
         Material::Concrete,
     );
-    // The pipe, and what it brought down with it.
-    let (low, high) = (S + 0.95, S + 1.62);
-    for turn in 0..3 {
-        let tilt = Vec2::new(turn as f32 * FRAC_PI_4 / 1.5, 0.0);
-        kit.tipped(
-            Vec3::new(116.75, (low + high) / 2.0, 0.0),
-            FRAC_PI_2,
-            tilt,
-            Vec3::new(3.0, 0.52, 0.52),
-            Material::Rust,
-        );
-    }
+    // The pipe, which one crawls under.
+    let low = S + 0.95;
+    let pipe = Vec3::new(116.75, low + 0.335, room[0].z);
+    kit.pipe(pipe, pipe.with_z(room[1].z), 0.335, Material::Rust);
     kit.part(
         Vec3::new(116.75, (low + room[1].y) / 2.0, 0.0),
         0.0,
@@ -1336,23 +1277,6 @@ fn passage(kit: &mut Kit) {
             clip: false,
         },
     );
-    for (k, (z, y, size)) in [
-        (-1.0, 1.95, Vec3::new(0.9, 0.7, 1.1)),
-        (0.1, 2.05, Vec3::new(0.8, 0.8, 1.2)),
-        (1.05, 1.9, Vec3::new(1.0, 0.7, 1.0)),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let tilt = Vec2::new(0.2 - 0.18 * k as f32, 0.15 * k as f32 - 0.1);
-        kit.tipped(
-            Vec3::new(116.75, S + y, z),
-            0.2 * k as f32,
-            tilt,
-            size,
-            Material::Concrete,
-        );
-    }
     // Pipes and cables along it.
     for (y, z, material) in [
         (2.2, 1.35, Material::Rust),
@@ -1367,8 +1291,7 @@ fn passage(kit: &mut Kit) {
         );
     }
     kit.sound(Vec3::new(115.4, S + 1.0, 0.5), AmbientSound::Drip);
-    kit.tube_light(Vec3::new(119.2, room[1].y, 0.0), true, 9.0, false);
-    kit.tube_light(Vec3::new(113.0, room[1].y, 0.0), true, 8.0, true);
+    dressing::passage(kit, room);
 }
 
 /// Where players wake, and where whoever made them lived.
@@ -1428,11 +1351,13 @@ fn home(kit: &mut Kit) {
             reverse: false,
         },
     );
+    // Beside the way out, dead ahead of who wakes: so that they see what they are.
+    kit.fixture(FixtureKind::Mirror, Vec3::new(min.x, S, 1.87), FRAC_PI_2);
     // The cradles, each its lamp and its cable; the first robot's, by the wall, is dark.
     for cradle in CRADLES {
-        cradle_at(kit, cradle, 0.0, true);
+        dressing::cradle(kit, cradle, 0.0, true);
     }
-    cradle_at(kit, Vec3::new(126.0, S + 0.55, 4.2), PI, false);
+    dressing::cradle(kit, Vec3::new(126.0, S + 0.55, 4.2), PI, false);
     kit.shown(
         Vec3::new(132.5, max.y - 0.35, -4.4),
         Vec3::new(132.9, max.y - 0.1, 4.4),
@@ -1572,62 +1497,4 @@ fn home(kit: &mut Kit) {
         Vec3::new(129.4, S + 0.012, 1.4),
         Material::Carpet,
     );
-    kit.tube_light(Vec3::new(129.8, max.y, 0.0), true, 10.0, false);
-}
-
-/// A cradle whose top's middle is `at`, its head along `yaw`, lit or not.
-fn cradle_at(kit: &mut Kit, at: Vec3, yaw: f32, lit: bool) {
-    let turned = |v: Vec3| at + Quat::from_rotation_y(yaw) * v;
-    let base = Vec3::new(2.2, 0.55, 1.1);
-    kit.block(
-        turned(-Vec3::Y * base.y / 2.0),
-        yaw,
-        base,
-        Material::MetalGrey,
-        true,
-    );
-    kit.block(
-        turned(Vec3::Y * 0.005),
-        yaw,
-        Vec3::new(1.9, 0.012, 0.8),
-        Material::Leather,
-        false,
-    );
-    for z in [-0.5, 0.5] {
-        kit.block(
-            turned(Vec3::new(0.0, 0.04, z)),
-            yaw,
-            Vec3::new(2.2, 0.1, 0.08),
-            Material::MetalYellow,
-            false,
-        );
-    }
-    let head = turned(Vec3::new(1.25, 0.2, 0.0));
-    kit.block(
-        head,
-        yaw,
-        Vec3::new(0.35, 1.5, 0.9),
-        Material::MetalDark,
-        true,
-    );
-    let glow = if lit {
-        Material::Screen
-    } else {
-        Material::Soot
-    };
-    kit.block(
-        turned(Vec3::new(1.06, 0.62, 0.0)),
-        yaw,
-        Vec3::new(0.03, 0.26, 0.5),
-        glow,
-        false,
-    );
-    let cable = turned(Vec3::new(1.25, 0.95, 0.3));
-    if lit {
-        kit.shown(
-            cable - Vec3::new(0.04, 0.0, 0.04),
-            Vec3::new(cable.x + 0.04, HOME[1].y - 0.1, cable.z + 0.04),
-            Material::Rubber,
-        );
-    }
 }

@@ -2,9 +2,13 @@
 //! sounds: opening, shutting, and the rattle of a locked one, heard from how they move.
 //!
 //! A door's leaf is a Blender model (`models/fixtures/door_<style>.glb`), lit as it
-//! moves, hung at its doorway (see [`sukid_shared::doors`]).
+//! moves, hung at its doorway (see [`sukid_shared::doors`]), and so is its handle
+//! (`handle_<style>.glb`), on both its faces (see [`super::handles`]). Used, the handle turns, and the door
+//! swings; or it doesn't: locked, the handle jerks and the leaf shudders, and so it does when a body keeps
+//! it shut.
 
 use super::city::surface_uv;
+use super::handles::{self, DoorHandle, JERKED};
 use super::materials::material_look;
 use super::render::{Lighting, RetroMaterial, RetroWorld};
 use super::textures::TextureLibrary;
@@ -13,34 +17,77 @@ use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
+use core::f32::consts::{FRAC_PI_2, PI};
 use std::collections::HashMap;
 use sukid_shared::arena::Arena;
-use sukid_shared::doors::{CLOSED, Door, DoorKnocks, DoorStyle, DoorSwing};
+use sukid_shared::city::FIXTURE_SCALE;
+use sukid_shared::doors::{CLOSED, Door, DoorStyle, DoorSwing, DoorTries};
+
+/// How long after its latch let it go a door that hasn't moved is held shut by something, in seconds:
+/// clients see it move a little after its handle.
+const HELD_SHUT: f32 = 0.4;
+/// How far the leaf of a door tried for nothing shudders, in radians, and how fast.
+const SHUDDER: f32 = 0.008;
+const SHUDDERS: f32 = 70.0;
+
+/// Where the spindle of a style's handle is on its leaf (from the foot of its hinged edge, at the size it
+/// was designed), how far it turns, in radians, and whether it stays so while the door is open.
+fn handle(style: DoorStyle) -> (Vec2, f32, bool) {
+    match style {
+        DoorStyle::Flat => (Vec2::new(0.8, 1.0), 0.75, false),
+        DoorStyle::Entrance => (Vec2::new(0.88, 1.08), 0.75, false),
+        DoorStyle::Glazed => (Vec2::new(0.955, 1.14), 0.75, false),
+        DoorStyle::Plank => (Vec2::new(0.78, 1.03), 1.2, false),
+        DoorStyle::Garage => (Vec2::new(1.14, 1.15), FRAC_PI_2, true),
+        DoorStyle::Hatch => (Vec2::new(0.76, 0.625), 1.2, true),
+        DoorStyle::Blast => (Vec2::new(0.55, 1.0), 1.5 * PI, true),
+    }
+}
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(Startup, load_models);
-    app.add_systems(Update, (prepare_models, spawn_visuals, hear_doors).chain());
+    app.add_systems(
+        Update,
+        (
+            prepare_models,
+            spawn_visuals,
+            try_doors,
+            hear_doors,
+            handles::turn,
+        )
+            .chain(),
+    );
     app.add_systems(PostUpdate, place_doors.before(TransformSystems::Propagate));
 }
 
-/// The leaves' models: their files, then, once loaded, their parts ready to draw.
+/// The parts of a model: each mesh with its material.
+type Parts = Vec<(Handle<Mesh>, Handle<RetroMaterial>)>;
+
+/// The leaves' models, then their handles': their files, then, once loaded, their parts ready to draw.
 #[derive(Resource)]
 struct DoorModels {
     files: Vec<Handle<Gltf>>,
-    parts: Option<Vec<Vec<(Handle<Mesh>, Handle<RetroMaterial>)>>>,
+    parts: Option<Vec<Parts>>,
 }
 
-/// Marks the doors whose leaf was given its model, and remembers how they were last heard.
+/// Marks the doors whose leaf was given its model, with their handle, and remembers how they were last
+/// heard.
 #[derive(Component)]
 struct DoorVisuals {
+    handle: Entity,
     swing: f32,
-    knocks: u8,
+    tries: u8,
+    /// How long ago its handle was last turned, in seconds, until it opens or is known to be held shut.
+    tried: Option<f32>,
+    /// How long it still shudders, in seconds.
+    shudders: f32,
 }
 
 fn load_models(assets: Res<AssetServer>, mut commands: Commands) {
-    let files = DoorStyle::ALL
-        .iter()
-        .map(|style| assets.load(format!("models/fixtures/door_{}.glb", style.name())))
+    let files = ["door", "handle"]
+        .into_iter()
+        .flat_map(|part| DoorStyle::ALL.map(|style| (part, style.name())))
+        .map(|(part, style)| assets.load(format!("models/fixtures/{part}_{style}.glb")))
         .collect();
     commands.insert_resource(DoorModels { files, parts: None });
 }
@@ -150,82 +197,187 @@ pub(super) fn with_projected_uvs(mut mesh: Mesh, metres: f32) -> Mesh {
 fn spawn_visuals(
     models: Res<DoorModels>,
     arena: Option<Res<Arena>>,
-    doors: Query<(Entity, &Door, &DoorSwing, Option<&DoorKnocks>), Without<DoorVisuals>>,
+    doors: Query<(Entity, &Door, &DoorSwing, Option<&DoorTries>), Without<DoorVisuals>>,
     mut commands: Commands,
 ) {
     let (Some(parts), Some(arena)) = (&models.parts, arena) else {
         return;
     };
-    for (entity, door, swing, knocks) in &doors {
+    for (entity, door, swing, tries) in &doors {
         let Some(doorway) = arena.doors().get(usize::from(door.0)) else {
             continue;
         };
-        commands
-            .entity(entity)
-            .insert((
-                DoorVisuals {
-                    swing: swing.0,
-                    knocks: knocks.map_or(0, |knocks| knocks.0),
-                },
-                leaf_transform(doorway.hinge, doorway.yaw + swing.0),
+        let style = doorway.style;
+        draw(&mut commands, entity, &parts[style as usize]);
+        let (spindle, turn, stays) = handle(style);
+        let mut moves = DoorHandle::new(turn, style.latch(), Quat::IDENTITY);
+        if stays && swing.0.abs() >= CLOSED {
+            moves = moves.thrown();
+        }
+        let at = (spindle * FIXTURE_SCALE).extend(0.0);
+        let handle = commands
+            .spawn((
+                ChildOf(entity),
+                moves,
+                Transform::from_translation(at),
                 Visibility::default(),
             ))
-            .with_children(|leaf| {
-                for (mesh, material) in &parts[doorway.style as usize] {
-                    leaf.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone())));
-                }
-            });
+            .id();
+        let model = &parts[DoorStyle::ALL.len() + style as usize];
+        draw(&mut commands, handle, model);
+        commands.entity(entity).insert((
+            DoorVisuals {
+                handle,
+                swing: swing.0,
+                tries: tries.map_or(0, |tries| tries.0),
+                tried: None,
+                shudders: 0.0,
+            },
+            leaf_transform(doorway.hinge, doorway.yaw + swing.0),
+            Visibility::default(),
+        ));
     }
+}
+
+fn draw(commands: &mut Commands, on: Entity, model: &Parts) {
+    commands.entity(on).with_children(|on| {
+        for (mesh, material) in model {
+            on.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone())));
+        }
+    });
 }
 
 fn leaf_transform(hinge: Vec3, yaw: f32) -> Transform {
     Transform::from_translation(hinge).with_rotation(Quat::from_rotation_y(yaw))
 }
 
-/// Turns the leaves to the swing the server says (interpolated).
+/// Turns the leaves to the swing the server says (interpolated); one that won't open shudders.
 fn place_doors(
     arena: Option<Res<Arena>>,
-    mut doors: Query<(&Door, &DoorSwing, &mut Transform), With<DoorVisuals>>,
+    mut doors: Query<(&Door, &DoorSwing, &DoorVisuals, &mut Transform)>,
 ) {
     let Some(arena) = arena else {
         return;
     };
-    for (door, swing, mut transform) in &mut doors {
+    for (door, swing, visuals, mut transform) in &mut doors {
         if let Some(doorway) = arena.doors().get(usize::from(door.0)) {
-            transform.set_if_neq(leaf_transform(doorway.hinge, doorway.yaw + swing.0));
+            let shudder = SHUDDER * visuals.shudders / JERKED;
+            let yaw = doorway.yaw + swing.0 + shudder * (visuals.shudders * SHUDDERS).sin();
+            transform.set_if_neq(leaf_transform(doorway.hinge, yaw));
         }
     }
 }
 
-/// A door that starts opening creaks or clicks, one that closes shuts, a locked one rattles.
-fn hear_doors(
+/// Turns the handle of a door used while it was shut, with its click; or jerks it if it is locked, or
+/// held shut by what stands in its way, and it rattles.
+fn try_doors(
+    time: Res<Time>,
     arena: Option<Res<Arena>>,
     listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
-    mut doors: Query<(&Door, &DoorSwing, Option<&DoorKnocks>, &mut DoorVisuals)>,
+    mut doors: Query<(&Door, &DoorSwing, &DoorTries, &mut DoorVisuals)>,
+    mut handles: Query<&mut DoorHandle>,
     mut commands: Commands,
 ) {
-    let (Some(arena), Some(listener)) = (arena, listener) else {
+    let Some(arena) = arena else {
         return;
     };
-    for (door, swing, knocks, mut heard) in &mut doors {
-        let knocks = knocks.map_or(0, |knocks| knocks.0);
-        let was_closed = heard.swing.abs() < CLOSED;
-        let is_closed = swing.0.abs() < CLOSED;
-        let knocked = knocks != heard.knocks;
-        if was_closed == is_closed && !knocked {
-            heard.swing = swing.0;
+    let dt = time.delta_secs();
+    for (door, swing, tries, mut visuals) in &mut doors {
+        let used = tries.0 != visuals.tries;
+        if !used && visuals.tried.is_none() && visuals.shudders <= 0.0 {
             continue;
         }
-        heard.swing = swing.0;
-        heard.knocks = knocks;
+        visuals.shudders = (visuals.shudders - dt).max(0.0);
+        visuals.tries = tries.0;
         let Some(doorway) = arena.doors().get(usize::from(door.0)) else {
             continue;
         };
         let style = doorway.style;
+        let is_shut = swing.0.abs() < CLOSED;
+        let tried = match used {
+            true => Some(0.0),
+            false => visuals.tried.map(|since| since + dt),
+        };
+        visuals.tried = tried.filter(|_| is_shut && !doorway.locked);
+        let held = tried.is_some_and(|since| since > style.latch() + HELD_SHUT) && is_shut;
+        let Ok(mut handle) = handles.get_mut(visuals.handle) else {
+            continue;
+        };
+        let (effect, loudness) = if (used && doorway.locked) || held {
+            visuals.tried = None;
+            visuals.shudders = JERKED;
+            handle.jerk();
+            (SoundEffect::DoorRattle, 1.0)
+        } else if used {
+            match self::handle(style) {
+                (.., true) => handle.throw(),
+                _ => handle.press(),
+            }
+            match style {
+                DoorStyle::Blast => (SoundEffect::DoorWheel, 1.0),
+                _ => (SoundEffect::DoorHandle, 0.8),
+            }
+        } else {
+            continue;
+        };
+        let (middle, _) = doorway.leaf(swing.0);
+        sound(
+            &mut commands,
+            listener.as_deref(),
+            style,
+            effect,
+            middle,
+            loudness,
+        );
+    }
+}
+
+/// A sound of a door of this style at `at`: metal sounds lower and longer than wood.
+fn sound(
+    commands: &mut Commands,
+    listener: Option<&&GlobalTransform>,
+    style: DoorStyle,
+    effect: SoundEffect,
+    at: Vec3,
+    loudness: f32,
+) {
+    let volume = listener.map_or(0.0, |listener| distance_volume(listener.translation(), at));
+    if volume > 0.0 {
+        commands.trigger(
+            PlaySound::new(effect)
+                .at(at)
+                .with_volume(volume * loudness)
+                .with_speed(if style.is_metal() { 0.85 } else { 1.0 }),
+        );
+    }
+}
+
+/// A door that starts opening creaks or clicks, one that closes shuts, its bolts drawn again.
+fn hear_doors(
+    arena: Option<Res<Arena>>,
+    listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
+    mut doors: Query<(&Door, &DoorSwing, &mut DoorVisuals)>,
+    mut handles: Query<&mut DoorHandle>,
+    mut commands: Commands,
+) {
+    let Some(arena) = arena else {
+        return;
+    };
+    for (door, swing, mut heard) in &mut doors {
+        let was_closed = heard.swing.abs() < CLOSED;
+        let is_closed = swing.0.abs() < CLOSED;
+        if heard.swing != swing.0 {
+            heard.swing = swing.0;
+        }
+        let Some(doorway) = arena.doors().get(usize::from(door.0)) else {
+            continue;
+        };
+        if was_closed == is_closed {
+            continue;
+        }
+        let style = doorway.style;
         let heavy = matches!(style, DoorStyle::Garage | DoorStyle::Blast);
-        let effect = if knocked {
-            SoundEffect::DoorRattle
-        } else if !is_closed && heavy {
+        let effect = if !is_closed && heavy {
             SoundEffect::DoorHeavy
         } else if !is_closed && doorway.locked {
             // Nobody opens it but by breaking it down.
@@ -235,17 +387,35 @@ fn hear_doors(
         } else {
             SoundEffect::DoorClose
         };
+        if is_closed
+            && handle(style).2
+            && let Ok(mut handle) = handles.get_mut(heard.handle)
+        {
+            handle.draw();
+        }
         let (middle, _) = doorway.leaf(swing.0);
-        let volume = distance_volume(listener.translation(), middle);
-        if volume > 0.0 {
-            // Metal sounds lower and longer than wood.
-            let speed = if style.is_metal() { 0.85 } else { 1.0 };
-            commands.trigger(
-                PlaySound::new(effect)
-                    .at(middle)
-                    .with_volume(volume)
-                    .with_speed(speed),
-            );
+        sound(
+            &mut commands,
+            listener.as_deref(),
+            style,
+            effect,
+            middle,
+            1.0,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_handle_is_on_its_leaf_near_the_edge_that_opens() {
+        for style in DoorStyle::ALL {
+            let (spindle, turn, _) = handle(style);
+            let size = style.size() / FIXTURE_SCALE;
+            assert!(spindle.x < size.x && spindle.y < size.y, "{style:?}");
+            assert!(spindle.x >= size.x / 2.0 && turn > 0.5, "{style:?}");
         }
     }
 }

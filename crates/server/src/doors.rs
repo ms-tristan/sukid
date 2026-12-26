@@ -1,8 +1,8 @@
 //! The doors of the map: the server hangs one in each doorway the arena lists, opens and closes
 //! them for the players who use them (see [`crate::items`]), and swings them, never through a
 //! body in their way. A player the leaf can push aside into free room doesn't stop it: the
-//! movement rules push it out (gates open outwards, towards whoever opens them). A locked door
-//! doesn't open: it rattles.
+//! movement rules push it out (gates open outwards, towards whoever opens them). Its handle turns
+//! before it swings. A locked door doesn't open: it rattles.
 //!
 //! A door is a kinematic body of the physics simulation, so props bump into it; players and
 //! creatures meet it through the movement rules (see [`sukid_shared::doors`]).
@@ -11,16 +11,17 @@ use avian3d::prelude::{Position as BodyPosition, RigidBody, Rotation as BodyRota
 use bevy::prelude::*;
 use lightyear::prelude::*;
 use sukid_shared::arena::Arena;
-use sukid_shared::doors::{CLOSED, Door, DoorKnocks, DoorSwing, Doorway};
+use sukid_shared::doors::{CLOSED, Door, DoorSwing, DoorTries, Doorway};
 use sukid_shared::life::Life;
 use sukid_shared::obstacles::{self, CONTACT_MARGIN};
 use sukid_shared::player::{self, PlayerMovementSystems};
 use sukid_shared::protocol::{Position, Stance};
 
-/// Where the server swings a door to.
+/// Where the server swings a door to, once its handle has turned: in how long, in seconds.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Opening {
     target: f32,
+    latch: f32,
 }
 
 impl Opening {
@@ -53,7 +54,7 @@ fn hang_doors(arena: Res<Arena>, doors: Query<Entity, With<Door>>, mut commands:
             Name::new("Door"),
             Door(index),
             DoorSwing(0.0),
-            DoorKnocks(0),
+            DoorTries(0),
             Opening::default(),
             Replicate::to_clients(NetworkTarget::All),
             InterpolationTarget::to_clients(NetworkTarget::All),
@@ -65,19 +66,25 @@ fn hang_doors(arena: Res<Arena>, doors: Query<Entity, With<Door>>, mut commands:
     }
 }
 
-/// What a player using a door does to it: opens it away from `from` (its eyes) if it is closed,
-/// closes it otherwise. A locked door rattles instead.
+/// What a player using a door does to it: turns its handle and opens it away from `from` (its eyes) if it
+/// is closed, closes it otherwise. A locked door rattles instead.
 pub(crate) fn use_door(
     doorway: &Doorway,
     swing: DoorSwing,
     opening: &mut Opening,
-    knocks: &mut DoorKnocks,
+    tries: &mut DoorTries,
     from: Vec3,
 ) {
+    let is_shut = swing.0.abs() < CLOSED && opening.target == 0.0;
+    if doorway.locked || is_shut {
+        tries.0 = tries.0.wrapping_add(1);
+    }
     if doorway.locked {
-        knocks.0 = knocks.0.wrapping_add(1);
-    } else if swing.0.abs() < CLOSED && opening.target == 0.0 {
+        return;
+    }
+    if is_shut {
         opening.swing(doorway, from);
+        opening.latch = doorway.style.latch();
     } else {
         opening.target = 0.0;
     }
@@ -89,7 +96,7 @@ fn swing_doors(
     arena: Res<Arena>,
     mut doors: Query<(
         &Door,
-        &Opening,
+        &mut Opening,
         &mut DoorSwing,
         &mut BodyPosition,
         &mut BodyRotation,
@@ -97,8 +104,12 @@ fn swing_doors(
     bodies: Query<(&Position, Option<&Stance>, &Life), Without<Door>>,
 ) {
     let dt = time.delta_secs();
-    for (door, opening, mut swing, mut body_position, mut body_rotation) in &mut doors {
+    for (door, mut opening, mut swing, mut body_position, mut body_rotation) in &mut doors {
         if swing.0 == opening.target {
+            continue;
+        }
+        if swing.0 == 0.0 && opening.latch > 0.0 {
+            opening.latch -= dt;
             continue;
         }
         let Some(doorway) = arena.doors().get(usize::from(door.0)) else {
@@ -161,23 +172,24 @@ mod tests {
     #[test]
     fn using_a_door_opens_it_away_then_closes_it() {
         let door = doorway(false);
-        let (mut opening, mut knocks) = (Opening::default(), DoorKnocks(0));
+        let (mut opening, mut tries) = (Opening::default(), DoorTries(0));
         let eye = Vec3::new(0.4, 1.6, 1.0);
-        use_door(&door, DoorSwing(0.0), &mut opening, &mut knocks, eye);
-        assert!(opening.target > 0.0);
-        use_door(&door, DoorSwing(0.5), &mut opening, &mut knocks, eye);
+        use_door(&door, DoorSwing(0.0), &mut opening, &mut tries, eye);
+        assert!(opening.target > 0.0 && opening.latch > 0.0);
+        use_door(&door, DoorSwing(0.5), &mut opening, &mut tries, eye);
         assert_eq!(opening.target, 0.0);
-        assert_eq!(knocks.0, 0);
+        // Its handle turned once: nobody turns it to shut it.
+        assert_eq!(tries.0, 1);
     }
 
     #[test]
     fn a_locked_door_only_rattles() {
         let door = doorway(true);
-        let (mut opening, mut knocks) = (Opening::default(), DoorKnocks(0));
+        let (mut opening, mut tries) = (Opening::default(), DoorTries(0));
         for _ in 0..3 {
-            use_door(&door, DoorSwing(0.0), &mut opening, &mut knocks, Vec3::Z);
+            use_door(&door, DoorSwing(0.0), &mut opening, &mut tries, Vec3::Z);
         }
         assert_eq!(opening.target, 0.0);
-        assert_eq!(knocks.0, 3);
+        assert_eq!(tries.0, 3);
     }
 }

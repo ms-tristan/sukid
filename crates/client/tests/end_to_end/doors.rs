@@ -1,11 +1,11 @@
 //! Doors: a closed door stops players; using it (the pick-up button) opens it, away from who used
-//! it, and everyone sees it swing; a locked one only rattles. A gate opens outwards even towards
+//! it, and everyone sees its handle turn and it swing; a locked one only rattles. A gate opens outwards even towards
 //! who opens it: it pushes them back.
 
 use bevy::prelude::*;
 use core::time::Duration;
 use sukid_shared::city::{Element, Fixture, FixtureKind};
-use sukid_shared::doors::{Door, DoorKnocks, DoorStyle, DoorSwing};
+use sukid_shared::doors::{Door, DoorStyle, DoorSwing, DoorTries};
 use sukid_shared::inventory::Inventory;
 use sukid_shared::items::ItemKind;
 use sukid_shared::map::Map;
@@ -35,14 +35,14 @@ fn post_and_substation() -> Map {
     map
 }
 
-/// The swing and the knocks of door `index`, as a world sees it.
+/// The swing and the tries of door `index`, as a world sees it.
 fn door(harness: &mut Harness, client: Option<usize>, index: u16) -> Option<(f32, u8)> {
     let world = harness.world_mut(client);
-    let mut doors = world.query::<(&Door, &DoorSwing, Option<&DoorKnocks>)>();
+    let mut doors = world.query::<(&Door, &DoorSwing, Option<&DoorTries>)>();
     doors
         .iter(world)
         .find(|(door, ..)| door.0 == index)
-        .map(|(_, swing, knocks)| (swing.0, knocks.map_or(0, |knocks| knocks.0)))
+        .map(|(_, swing, tries)| (swing.0, tries.map_or(0, |tries| tries.0)))
 }
 
 #[test]
@@ -95,6 +95,13 @@ fn players_open_doors_and_everyone_sees_them_swing() {
             .into_iter()
             .all(|world| door(h, world, 0).is_some_and(|(swing, _)| swing.abs() > 1.0))
     });
+    // Its handle was turned once: clients show it.
+    for world in [None, Some(a), Some(b)] {
+        assert_eq!(
+            door(&mut harness, world, 0).map(|(_, tries)| tries),
+            Some(1)
+        );
+    }
     // Then A walks in.
     harness.set_input(a, Vec2::NEG_X);
     harness.run_until("A to walk into the post", |h| {
@@ -114,7 +121,7 @@ fn players_open_doors_and_everyone_sees_them_swing() {
     harness.run_until("everyone to hear the locked door", |h| {
         [None, Some(a), Some(b)]
             .into_iter()
-            .all(|world| door(h, world, 1).is_some_and(|(_, knocks)| knocks == 1))
+            .all(|world| door(h, world, 1).is_some_and(|(_, tries)| tries == 1))
     });
     assert_eq!(
         door(&mut harness, None, 1).map(|(swing, _)| swing),

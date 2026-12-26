@@ -12,7 +12,10 @@
 //! either side of it part where they stand.
 //!
 //! An engine set on a car's mount drives its block as its lever says (see [`motion::driven`]):
-//! the server holds it there ([`seat_engines`]), a prop riding the car, until a player drags it off.
+//! the server holds it there ([`seat_props`]), a prop riding the car, until a player drags it off.
+//!
+//! So it holds a horn on the bracket of a car's front. A driver's brake stops the whole block, and holds it
+//! against its engines and any hand; one arriving brakes by itself (see [`controls`]).
 //!
 //! The junctions' switches are set by hand, a lever beside the track (see [`Switches`]), never under
 //! a train. The server's track ([`Line`]) goes the way they are set.
@@ -22,10 +25,15 @@
 //! doors open and shut whether it stands or moves, and it moves with them open: who is on it rides
 //! it, inside or on its roof, and who steps off keeps its speed (see `sukid_shared::player`).
 
+mod controls;
+
 use crate::grabs::{Holders, SLIP_DISTANCE, held_by};
 use crate::introduction::{Introduced, Introduction};
+use crate::items::pick_up_items;
 use crate::players::{Motion, PlayerActionSystems};
 use crate::saves::Saves;
+pub(crate) use controls::Worked;
+
 use avian3d::prelude::{
     AngularVelocity, Collider, LinearVelocity, Position as BodyPosition, RigidBody,
     Rotation as BodyRotation,
@@ -50,7 +58,7 @@ use sukid_shared::protocol::{
 use sukid_shared::train::motion::{self, Run};
 use sukid_shared::train::rail::{self, RailPlace, Track};
 use sukid_shared::train::{
-    self, Car, CarDoors, CarPlace, Crash, Lever, Points, SHUT, Side, layout,
+    self, Car, CarControls, CarDoors, CarPlace, Crash, Lever, Points, SHUT, Side, layout,
 };
 
 /// The track as its switches are set, which trains follow: the arena's has them all straight on.
@@ -207,6 +215,7 @@ pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<Named>();
     app.add_message::<Crash>();
     app.add_message::<Landed>();
+    app.add_message::<Worked>();
     app.add_systems(
         PreUpdate,
         park_trains.run_if(resource_exists_and_changed::<Arena>),
@@ -227,7 +236,7 @@ pub(crate) fn plugin(app: &mut App) {
                     run_trains,
                     ram_props,
                     open_gangways,
-                    seat_engines,
+                    seat_props,
                     get_up,
                 )
                     .chain()
@@ -236,6 +245,10 @@ pub(crate) fn plugin(app: &mut App) {
                 .before(PlayerMovementSystems),
             slide_doors.after(PlayerMovementSystems),
             (show_points, tell_crashes).after(PlayerActionSystems),
+            (controls::fit_horns, controls::work_controls)
+                .chain()
+                .in_set(PlayerActionSystems)
+                .after(pick_up_items),
         ),
     );
 }
@@ -371,6 +384,7 @@ fn spawn_train(
                     },
                     place,
                     CarDoors::default(),
+                    CarControls::default(),
                     DoorTargets::default(),
                     Replicate::to_clients(NetworkTarget::All),
                     InterpolationTarget::to_clients(NetworkTarget::All),
@@ -951,7 +965,7 @@ fn run_trains(
     mut cars: Query<(
         (Entity, &Car),
         &mut CarPlace,
-        &CarDoors,
+        &mut CarControls,
         &mut DoorTargets,
         Option<&Grabbed>,
         &mut BodyPosition,
@@ -979,14 +993,17 @@ fn run_trains(
         let hung = hung.get(entity).ok();
         let mass = f32::from(total) * motion::CAR_MASS;
         let mut force = 0.0;
-        // What the levers of the engines on its cars' mounts ask for.
+        // What the levers of the engines on its cars' mounts ask for, and whether its brakes are on.
         let mut levers = Vec::new();
-        for ((entity, car), place, _, _, grabbed, ..) in &cars {
+        let mut braked = false;
+        for ((entity, car), place, controls, _, grabbed, ..) in &cars {
             if block.index_of(*car).is_none() {
                 continue;
             }
+            braked |= controls.brake;
             let engine = engines.iter().find(|(kind, position, _)| {
-                **kind == PropKind::Engine && train::on_engine_mount(place, position.0)
+                **kind == PropKind::Engine
+                    && train::is_seated(PropKind::Engine, place.to_local(position.0))
             });
             levers.extend(engine.map(|(.., lever)| lever.copied().unwrap_or_default().speed()));
             let Some(grabbed) = grabbed else {
@@ -1026,6 +1043,7 @@ fn run_trains(
                     .map_or(still, |middle| Run { middle, speed })
             }
             None if hung.is_some() => still,
+            None if braked => motion::braked(&line, total, block.run, dt),
             None if driven => {
                 let speed = match engines {
                     0 => 0.0,
@@ -1082,12 +1100,25 @@ fn run_trains(
                 place.position.y += hung.0;
             }
         }
-        for ((_, car), mut place, _, _, _, mut position, mut rotation, mut linear, mut angular) in
-            &mut cars
+        for (
+            (_, car),
+            mut place,
+            mut controls,
+            _,
+            _,
+            mut position,
+            mut rotation,
+            mut linear,
+            mut angular,
+        ) in &mut cars
         {
             let Some(&next) = block.index_of(*car).and_then(|index| places.get(index)) else {
                 continue;
             };
+            // Coupled to a train whose brakes are on, a car's go on.
+            if controls.brake != braked {
+                controls.brake = braked;
+            }
             // From where it is to where it goes, over the tick; a turn the shortest way round.
             position.0 = place.position;
             rotation.0 = place.rotation();
@@ -1149,10 +1180,10 @@ fn show_points(line: Res<Line>, mut points: Query<&mut Points>) {
     }
 }
 
-/// Holds every engine on a car's mount there, turned as the car and riding it: one a car, the first
-/// there. Any other engine's lever goes back to stop, so that none drives off as it's set on.
+/// Holds every engine and every horn on a car's mount there, turned as the car and riding it: one of a kind
+/// a car, the first there. Any other engine's lever goes back to stop, so that none drives off as it's set on.
 #[allow(clippy::type_complexity)]
-fn seat_engines(
+fn seat_props(
     cars: Query<
         (
             Entity,
@@ -1164,7 +1195,7 @@ fn seat_engines(
         ),
         With<Car>,
     >,
-    mut engines: Query<
+    mut props: Query<
         (
             Entity,
             (&PropKind, &Position),
@@ -1178,18 +1209,17 @@ fn seat_engines(
     >,
     mut commands: Commands,
 ) {
-    let Some(seat) = train::engine_seat() else {
-        return;
-    };
     let mut taken = Vec::new();
     for (entity, (kind, position), (grabbed, lever), mut body, mut turn, mut linear, mut angular) in
-        &mut engines
+        &mut props
     {
-        if *kind != PropKind::Engine {
+        let Some(seat) = train::seat(*kind) else {
             continue;
-        }
+        };
         let car = cars.iter().find(|(car, place, ..)| {
-            grabbed.is_none() && !taken.contains(car) && train::on_engine_mount(place, position.0)
+            grabbed.is_none()
+                && !taken.contains(&(*car, *kind))
+                && train::is_seated(*kind, place.to_local(position.0))
         });
         let Some((car, _, car_body, car_turn, car_linear, car_angular)) = car else {
             if lever.is_some_and(|lever| lever.0 != 0) {
@@ -1197,7 +1227,7 @@ fn seat_engines(
             }
             continue;
         };
-        taken.push(car);
+        taken.push((car, *kind));
         // Where the physics has the car over this tick, moving as it does. A car standing still
         // leaves it asleep where it sits, so that it isn't sent again.
         let arm = car_turn.0 * seat;

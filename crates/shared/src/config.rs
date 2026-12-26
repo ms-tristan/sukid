@@ -35,10 +35,11 @@ pub const DISCOVERY_PORT: u16 = DEFAULT_PORT + 1;
 /// levers, decorations, where a prop is grabbed, cars' speeds, players' momentum, impacts, players'
 /// size, sleeping and getting up; 23: openings in the ground, stations with stairs to the surface; 27:
 /// downed players; 28: stations dressed from the map's seed; 29: junctions' switches set by hand; 30: the horde;
-/// 34: props switched off; 35: the stations' halls, signals; 36: zombies pounding on trains, steel stairs).
+/// 34: props switched off; 35: the stations' halls, signals; 36: zombies pounding on trains, steel stairs; 37:
+/// mirrors, the introduction dressed again, trains' brakes and horns, doors' handles).
 /// The map travels with it, so changing [`crate::map::Map`] or what it lists (elements, props)
 /// changes the wire format too.
-const PROTOCOL_REVISION: u32 = 36;
+const PROTOCOL_REVISION: u32 = 37;
 
 /// Identifies this version of the network protocol.
 ///
@@ -48,7 +49,13 @@ const PROTOCOL_REVISION: u32 = 36;
 /// misinterpreting each other's packets, and so do builds with different modules or cars (a map
 /// names them, both sides build them from their own copies). Lightyear
 /// additionally checks, once connected, that both sides registered the same protocol.
-pub const PROTOCOL_ID: u64 = fnv1a_64(
+///
+/// A static, not a constant, which every crate naming it would compute again.
+#[allow(
+    long_running_const_eval,
+    reason = "half a megabyte of modules is hashed: long, not endless"
+)]
+pub static PROTOCOL_ID: u64 = fnv1a_64(
     fnv1a_files(
         fnv1a_64(
             fnv1a_64(

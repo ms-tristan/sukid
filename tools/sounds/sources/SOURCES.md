@@ -87,3 +87,6 @@ the microphone he used; those that don't aren't clearly his.
 | `winch_ratchet.wav` | [MECHRtch-Blue Snowball Microphone_Winch, Wind Up, Squeaky, Mechanical_Nicholas Judy_TDC.flac](https://archive.org/details/Designers-Choice-Collection-Mechanical) | Nicholas A. Judy | 37.86 s, 0.5 s |
 | `brick.wav` | [CERMImpt-Samsung Galaxy Smartphone, CU_Brick, Drop_Nicholas Judy_TDC.flac](https://archive.org/details/Designers-Choice-Collection-Ceramics) | Nicholas A. Judy | 3.58 s, 0.5 s |
 | `stones.wav` | [ROCKCrsh-Samsung Galaxy Smartphone, CU_Small Stones, Kicked, X4_Nicholas Judy_TDC.flac](https://archive.org/details/Designers-Choice-Collection-Rocks) | Nicholas A. Judy | 7.2 s, 0.95 s |
+| `train_horn.wav` | [renfe 310 horn](https://freesound.org/people/Fercraft64/sounds/684652/) | Fercraft64 | 0.04 s, 2.05 s |
+| `train_air.wav` | [Train air release between cars - hit.wav](https://freesound.org/people/Singular_Estudio/sounds/136462/) | Singular_Estudio | 0.1 s, 1.6 s |
+| `door_unlatch.wav` | [Door_Unlatch_1](https://freesound.org/people/SignatureSoundsOrg/sounds/872999/) | SignatureSoundsOrg | 0.08 s, 0.36 s |

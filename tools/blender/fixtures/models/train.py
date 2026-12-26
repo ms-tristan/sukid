@@ -17,6 +17,9 @@ outer face along +z) riding outside the wall, which part along the car to open.
 Each end wall has a gangway: an opening onto the next car coupled there, a floor plate and
 bellows out to the coupler's face, where the next car's meet them. The game shuts it with two
 leaves while nothing is coupled there.
+
+What players work in it moves, so each is a model of its own around its pivot: the brake's lever
+(`train_brake.glb`), the horn's button (`train_button.glb`), a leaf's handle (`train_handle.glb`).
 """
 
 import math
@@ -58,6 +61,8 @@ GANGWAY_HEIGHT = 1.95
 SILL = FLOOR + 0.85
 WINDOW_TOP = FLOOR + 1.85
 
+HORN = -1.1  # across, where the horn goes on the front end
+
 BODY = "metal_blue"  # outside, below the windows
 BAND = "paint_blue"  # outside, the windows' band and above
 INSIDE = "paint_cream"
@@ -76,6 +81,8 @@ class Car:
         self.lamps = []
         self.couplers = []
         self.mounts = []
+        self.brakes = []
+        self.buttons = []
         self.panes = []
 
     def box(self, mat, center, size, hide=(), mats=None):
@@ -147,6 +154,11 @@ class Car:
         for kind, center, size in self.mounts:
             lines.append(f"        (kind: {kind}, center: {v(center)}, size: {v(size)}),")
         lines.append("    ],")
+        for name, controls in (("brakes", self.brakes), ("buttons", self.buttons)):
+            lines.append(f"    {name}: [")
+            for at in controls:
+                lines.append(f"        {v(at)},")
+            lines.append("    ],")
         lines.append(")")
         CAR_LAYOUT.parent.mkdir(parents=True, exist_ok=True)
         CAR_LAYOUT.write_text("\n".join(lines) + "\n")
@@ -311,6 +323,37 @@ def far_corner(c):
     c.box("red_light", (x + 0.102, FLOOR + 1.57, z + 0.08), (0.01, 0.03, 0.03))
 
 
+def driving_post(c, e):
+    """A driver's post on the end wall at the front (+1) or the rear (-1), right of the gangway: the plate
+    its brake's lever and its horn's button are on, and the pipe that takes the air to the horn."""
+    wall = HALF_LENGTH - WALL
+    at = lambda out, y, z: (e * (wall - out), FLOOR + y, z)
+    size = lambda out, y, z: (out, y, z)
+    words = lambda text, y, z, height: c.f.text(
+        "metal_dark", text, true(at(0.014, y, z)), height / SCALE, yaw=-e * math.pi / 2, depth=0.0)
+    c.box("metal_grey", at(0.006, 1.27, 1.03), size(0.012, 0.74, 0.66))
+    for y in (0.93, 1.61):
+        for z in (0.73, 1.33):
+            c.tube("metal_dark", at(0.01, y, z), at(0.02, y, z), 0.012)
+    # The brake: its box, the slot its lever comes down in, the ring of the lamp that says it is on.
+    c.box("metal_red", at(0.055, 1.12, 1.2), size(0.09, 0.24, 0.16))
+    c.box("metal_dark", at(0.101, 1.12, 1.2), size(0.004, 0.2, 0.05))
+    c.tube("brass", at(0.012, 1.4, 1.34), at(0.03, 1.4, 1.34), 0.03, sides=10)
+    words("ТОРМОЗ", 0.935, 1.2, 0.055)
+    c.brakes.append(at(0.09, 1.12, 1.2))
+    # The horn's button in its box, and its pipe: at the front, over the gangway to the horn.
+    c.box("metal_dark", at(0.035, 1.2, 0.86), size(0.05, 0.2, 0.16))
+    c.tube("brass", at(0.06, 1.2, 0.86), at(0.072, 1.2, 0.86), 0.055, sides=12)
+    words("ГУДОК", 1.035, 0.86, 0.055)
+    c.buttons.append(at(0.07, 1.2, 0.86))
+    top = CEILING - FLOOR - (0.13 if e > 0 else 0.0)
+    pipe = [at(0.03, 1.3, 0.93), at(0.03, top, 0.93)]
+    if e > 0:
+        pipe += [at(0.03, top, HORN), at(0.03, 0.68, HORN)]
+    for a, b in zip(pipe, pipe[1:]):
+        c.tube("brass", a, b, 0.012)
+
+
 def end(c, e):
     """The end wall at the front (+1) or the rear (-1): its gangway to the next car, its coupler,
     its marker lamps."""
@@ -354,6 +397,15 @@ def end(c, e):
     # What a body walking into the coupler meets.
     c.solid((e * (COUPLER - 0.25), 0.8, 0.0), (0.5, 0.3, 0.45))
     c.couplers.append((e * COUPLER, 0.8, 0.0))
+    driving_post(c, e)
+    if e > 0:
+        # The bracket a horn is set on, over the marker lamp, as deep as the coupler leaves room for.
+        top = FLOOR + 0.5
+        c.block("metal_grey", (HALF_LENGTH + 0.18, top - 0.015, HORN), (0.36, 0.03, 0.46))
+        for z in (HORN - 0.19, HORN + 0.19):
+            c.tube("metal_grey", (HALF_LENGTH, top - 0.2, z), (HALF_LENGTH + 0.3, top - 0.03, z), 0.014)
+        c.tube("brass", (HALF_LENGTH, top + 0.08, HORN), (HALF_LENGTH + 0.02, top + 0.08, HORN), 0.025, sides=8)
+        c.mount("Horn", (HALF_LENGTH + 0.19, top, HORN), (0.7, 0.7, 0.8))
 
 
 def car():
@@ -455,7 +507,46 @@ def train_door():
     return f
 
 
+def train_brake():
+    """The lever of the brake, from its pivot up as it stands released, coming down along -x."""
+    f = Fixture("train_brake")
+    m = lambda *p: true(p)
+    f.tube("metal_dark", m(0.0, 0.0, -0.024), m(0.0, 0.0, 0.024), 0.03 / SCALE, sides=10)
+    f.tube("metal_grey", m(0.0, 0.0, 0.0), m(-0.03, 0.12, 0.0), 0.014 / SCALE, sides=8)
+    f.tube("metal_grey", m(-0.03, 0.12, 0.0), m(-0.03, 0.3, 0.0), 0.014 / SCALE, sides=8)
+    f.tube("metal_dark", m(-0.03, 0.285, 0.0), m(-0.03, 0.305, 0.0), 0.022 / SCALE, sides=10)
+    f.tube("metal_red", m(-0.03, 0.3, 0.0), m(-0.03, 0.43, 0.0), 0.021 / SCALE, sides=10)
+    f.tube("metal_red", m(-0.03, 0.43, 0.0), m(-0.03, 0.445, 0.0), 0.014 / SCALE, sides=10)
+    return f
+
+
+def train_button():
+    """The button of the horn, pushed in along +x: a dome as wide as a palm."""
+    f = Fixture("train_button")
+    m = lambda *p: true(p)
+    f.tube("metal_grey", m(0.02, 0.0, 0.0), m(-0.012, 0.0, 0.0), 0.022 / SCALE, sides=10)
+    for a, b, radius in ((-0.01, -0.024, 0.046), (-0.024, -0.031, 0.038), (-0.031, -0.035, 0.024)):
+        f.tube("metal_green", m(a, 0.0, 0.0), m(b, 0.0, 0.0), radius / SCALE, sides=12)
+    return f
+
+
+def train_handle():
+    """The handle on both faces of a leaf of a car's doors, around its spindle: a lever lying towards -x."""
+    f = Fixture("train_handle")
+    m = lambda *p: true(p)
+    for side in (1.0, -1.0):
+        z = lambda out: side * (LEAF_THICKNESS / 2 + out)
+        f.tube("metal_dark", m(0.0, 0.0, z(0.0)), m(0.0, 0.0, z(0.006)), 0.034 / SCALE, sides=12)
+        f.tube("brass", m(0.0, 0.0, z(0.006)), m(0.0, 0.0, z(0.024)), 0.015 / SCALE, sides=8)
+        f.tube("brass", m(0.01, 0.0, z(0.024)), m(-0.12, 0.0, z(0.024)), 0.0105 / SCALE, sides=8)
+        f.tube("brass", m(-0.115, 0.0, z(0.024)), m(-0.13, -0.022, z(0.024)), 0.0105 / SCALE, sides=8)
+    return f
+
+
 FIXTURES = {
     "train_car": car,
     "train_door": train_door,
+    "train_brake": train_brake,
+    "train_button": train_button,
+    "train_handle": train_handle,
 }

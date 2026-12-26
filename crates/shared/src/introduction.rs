@@ -1,8 +1,7 @@
 //! The introduction: where new players wake, under a depot at the end of a network's first line
 //! (the module `tunnels/introduction.ron`, laid out by `examples/tunnel_modules/introduction.rs`).
 //! They climb out of a shelter, find a car hung over its track, set it down, push it to an engine,
-//! and drive it through what bars the line to the first station. Nothing says so: what matters is lit,
-//! and smeared with yellow by the robot that went first.
+//! and drive it through what bars the line to the first station. Nothing says so: what matters is lit.
 //!
 //! What lies there or moves is here, in the module's coordinates (its track runs from the station
 //! at the origin along `+x`): the server spawns it, the example builds around it.
@@ -79,56 +78,25 @@ pub const LAIR: [Vec3; 5] = [
     Vec3::new(101.0, 0.0, 4.2),
 ];
 
-/// What the first robot smeared on its way: where, which way its hand went, and its colour. It
-/// barred the lair's wall in red.
-pub const MARKS: [(Vec3, Vec3, Paint); 24] = {
-    use Paint::{Red, Yellow};
-    const fn at(x: f32, y: f32, z: f32) -> Vec3 {
-        Vec3::new(x, y, z)
+/// The cross the first robot barred the lair's wall with, in red: where each dab is, which way its
+/// hand went. Nothing else is painted: light alone says where to go.
+pub const CROSS: [(Vec3, Vec3); 5] = {
+    const fn dab(y: f32, z: f32) -> (Vec3, Vec3) {
+        (Vec3::new(98.0, y, z), Vec3::X)
     }
     [
-        // Its cradle, the way to the window, the pipe it crawled under.
-        (at(126.0, SHELTER + 0.55, 4.2), Vec3::NEG_Y, Yellow),
-        (at(125.6, SHELTER, 3.1), Vec3::NEG_Y, Yellow),
-        (at(123.4, SHELTER, 1.0), Vec3::NEG_Y, Yellow),
-        (at(121.0, SHELTER + 1.5, -1.5), Vec3::NEG_X, Yellow),
-        (at(117.1, SHELTER + 1.2, 0.5), Vec3::NEG_X, Yellow),
-        (at(113.0, SHELTER, -0.4), Vec3::NEG_Y, Yellow),
-        // The well's ledges.
-        (at(104.5, -9.2, 0.4), Vec3::NEG_X, Yellow),
-        (at(108.0, -8.8, -2.4), Vec3::X, Yellow),
-        (at(109.6, -7.6, 2.2), Vec3::Z, Yellow),
-        (at(107.5, MACHINES - 0.15, 3.4), Vec3::NEG_X, Yellow),
-        // The hole to the lever, the door it opens.
-        (at(105.25, MACHINES + 1.35, -3.4), Vec3::NEG_X, Yellow),
-        (at(109.1, MACHINES + 1.5, -5.0), Vec3::NEG_Z, Yellow),
-        // Up onto the shelves, and across the car.
-        (at(98.0, 1.5, -5.9), Vec3::X, Yellow),
-        (at(88.4, 0.8, -5.2), Vec3::NEG_X, Yellow),
-        (at(83.6, 2.55, -2.7), Vec3::NEG_Y, Yellow),
-        (at(83.5, GALLERY, 3.2), Vec3::NEG_Y, Yellow),
-        (at(85.9, GALLERY, 5.3), Vec3::NEG_Y, Yellow),
-        // A cross beside the lair's door.
-        (at(98.0, 1.9, 5.4), Vec3::X, Red),
-        (at(98.0, 1.3, 6.0), Vec3::X, Red),
-        (at(98.0, 1.6, 5.7), Vec3::X, Red),
-        (at(98.0, 1.9, 6.0), Vec3::X, Red),
-        (at(98.0, 1.3, 5.4), Vec3::X, Red),
-        // Along the tunnel.
-        (at(60.0, 1.4, -3.5), Vec3::NEG_Z, Yellow),
-        (at(50.6, 0.55, -2.6), Vec3::NEG_Y, Yellow),
+        dab(1.9, 5.4),
+        dab(1.3, 6.0),
+        dab(1.6, 5.7),
+        dab(1.9, 6.0),
+        dab(1.3, 5.4),
     ]
 };
-/// What it smeared on the car, in its frame: the mount it was bringing the engine to.
-pub const MOUNT_MARKS: [(Vec3, Vec3); 2] = [
-    (Vec3::new(-8.4, 1.12, 0.45), Vec3::NEG_Y),
-    (Vec3::new(-7.9, 2.2, 1.42), Vec3::Z),
-];
 
 /// What lies there when the server starts: a kind, where its middle is, its yaw.
 const PROPS: [(PropKind, Vec3, f32); 48] = {
     use PropKind::{
-        Barrel, Crate, Decoration, Engine, HeavyCrate, Item, Pickup, Plank, SteelBlock,
+        Barrel, Crate, Decoration, Engine, HeavyCrate, Horn, Item, Pickup, Plank, SteelBlock,
     };
     const fn at(x: f32, y: f32, z: f32) -> Vec3 {
         Vec3::new(x, y, z)
@@ -182,17 +150,13 @@ const PROPS: [(PropKind, Vec3, f32); 48] = {
         (Decoration(Decor::Radio), at(92.0, GALLERY + 1.05, 7.2), PI),
         // What the first robot carried to the platform, for the car.
         (Engine, ENGINE, 0.25),
+        (Horn, at(34.3, P + 0.17, -2.6), 0.5),
         (Item(ItemKind::Pistol), at(38.6, P + 0.05, -4.4), 0.8),
         (Pickup(PickupKind::Ammo), at(39.2, P + 0.12, -5.2), 0.2),
         (Pickup(PickupKind::FirstAid), at(34.0, P + 0.1, -6.6), 0.0),
         (
-            Item(ItemKind::Spray(Paint::Yellow)),
-            at(37.9, P + 0.12, -2.4),
-            0.0,
-        ),
-        (
             Item(ItemKind::Spray(Paint::Red)),
-            at(33.0, P + 0.12, -7.3),
+            at(37.9, P + 0.12, -2.4),
             0.0,
         ),
         (
