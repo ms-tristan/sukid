@@ -1,6 +1,8 @@
 # Graphics rework: the plan
 
-Status: phase 0 is built and tested on its branch, not yet played. The rest waits for a go-ahead.
+Status (2026-12-26): phase 0 is merged and played. Of phase 1, the robot, the zombies, the weapons and the supplies are
+done; the Listener, the cat and the pigeon are left. Of phase 6, the interface and the effects of gunfire, blood and
+snow are done; the sky, fire and water are left. Phases 2 to 5 wait for a go-ahead.
 
 ## Where it goes
 
