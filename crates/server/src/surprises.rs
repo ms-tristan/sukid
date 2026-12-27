@@ -15,6 +15,7 @@ use crate::props::PropSpawn;
 use crate::settings::ServerSettings;
 use avian3d::prelude::LinearVelocity;
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 use sukid_shared::arena::Arena;
 use sukid_shared::city::rng::Rng;
 use sukid_shared::decorations::{Calling, DecorationKind};
@@ -124,7 +125,7 @@ fn sound_alarms(
 
 /// Where a radio calls from.
 #[derive(Component, Debug)]
-struct LeftAt(Vec3);
+pub(crate) struct LeftAt(pub(crate) Vec3);
 
 /// Puts the radio somewhere in the streets, and what its owner had beside it.
 fn leave_a_radio(arena: Res<Arena>, mut commands: Commands) {
@@ -175,7 +176,7 @@ fn call(
 
 /// When the power is next cut, and for how long it still is, in seconds. The first only counts
 /// while someone is up in the streets.
-#[derive(Resource, Debug)]
+#[derive(Resource, Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Blackouts {
     pub until: f32,
     left: f32,

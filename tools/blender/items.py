@@ -3,7 +3,7 @@
 What is left in the tunnels of an army's stores and a depot's tools: an assault rifle with a wooden
 stock and its bakelite magazine, an officer's pistol, a bat wound in barbed wire, a gang's sledgehammer,
 a tin of cartridges, a first aid case. And what a train is fitted with: a workshop's diesel and its generator on
-a skid, a pair of air horns. What moves of them is a model of its own, around its pivot: the flywheel and the
+a skid, a battery, a pair of air horns. What moves of them is a model of its own, around its pivot: the flywheel and the
 lever of the engine, the bells of the horns.
 
 Written in the game's axes, in meters: a gun's barrel along `-z`, `y` up, `x` to its right; a club's head up.
@@ -437,6 +437,53 @@ def horn_bells(item):
     item.box("steel", (0.1, 0.0, 0.0), (0.012, 0.016, 0.16), bevel=0.002)
 
 
+def battery(item):
+    """A train's battery, 0.8 m long, 0.7 tall and 0.55 deep: six cells of lead in a steel cradle, bridged by
+    copper bars. Its front is towards `-z`, with the slot of its gauge, whose light is the game's."""
+    # The cradle: skids, a tray, posts, a rail around.
+    for z in (-0.2, 0.2):
+        item.box("steel", (0, -0.33, z), (0.8, 0.04, 0.07), bevel=0.004)
+    item.box("paint", (0, -0.285, 0), (0.78, 0.05, 0.53), bevel=0.006)
+    for x in (-0.375, 0.375):
+        for z in (-0.25, 0.25):
+            item.box("paint", (x, -0.02, z), (0.045, 0.5, 0.045), bevel=0.004)
+    for z in (-0.255, 0.255):
+        for y in (-0.08, 0.215):
+            item.box("paint", (0, y, z), (0.78, 0.05, 0.022), bevel=0.004)
+    for x in (-0.38, 0.38):
+        for y in (-0.08, 0.215):
+            item.box("paint", (x, y, 0), (0.022, 0.05, 0.5), bevel=0.004)
+        # What it is dragged by.
+        item.wire("bright", [(x, 0.06, -0.12), (x * 1.045, 0.075, -0.12), (x * 1.045, 0.075, 0.12), (x, 0.06, 0.12)], 0.011, sides=6)
+    # The cells, their lids, their caps and their posts.
+    for i, x in enumerate((-0.235, 0.0, 0.235)):
+        for z in (-0.118, 0.118):
+            item.box("rubber", (x, -0.02, z), (0.225, 0.5, 0.225), bevel=0.008)
+            item.box("rubber", (x, 0.24, z), (0.2, 0.03, 0.2), bevel=0.008, tone=1.5)
+            for dx in (-0.045, 0.045):
+                item.rod("red" if (i + (z > 0)) % 2 else "bright", (x + dx, 0.25, z * 0.72), (x + dx, 0.272, z * 0.72), 0.017, sides=8, bevel=0.003)
+            for dx in (-0.075, 0.075):
+                item.rod("brass", (x + dx, 0.25, z * 1.3), (x + dx, 0.3, z * 1.3), 0.015, sides=8)
+                item.rod("bright", (x + dx, 0.285, z * 1.3), (x + dx, 0.298, z * 1.3), 0.024, sides=6)
+    # From a cell to the next, and at the end of a row to the other.
+    for z in (-0.153, 0.153):
+        for x in (-0.1175, 0.1175):
+            item.box("copper", (x, 0.281, z), (0.13, 0.008, 0.034), bevel=0.001)
+    item.box("copper", (0.31, 0.281, 0), (0.034, 0.008, 0.34), bevel=0.001)
+    # Where the car's cables are clamped: two leads, up over the rail.
+    for z, zone in ((-0.153, "red"), (0.153, "rubber")):
+        item.box("brass", (-0.31, 0.3, z), (0.05, 0.035, 0.045), bevel=0.004)
+        item.wire(zone, [(-0.31, 0.31, z), (-0.35, 0.335, z * 0.9), (-0.385, 0.3, z * 0.6), (-0.392, 0.23, z * 0.5)], 0.014, sides=6)
+    # The gauge's plate: a slot, a mark each quarter; a maker's plate beside it.
+    item.box("steel", (0.235, 0.068, -0.262), (0.16, 0.245, 0.014), bevel=0.003)
+    item.box("bore", (0.21, 0.068, -0.27), (0.05, 0.21, 0.004), bevel=0)
+    for k in range(5):
+        item.box("bright", (0.262, -0.032 + 0.05 * k, -0.27), (0.03 if k % 2 else 0.042, 0.006, 0.004), bevel=0)
+    item.box("brass", (-0.2, 0.07, -0.262), (0.2, 0.09, 0.008), bevel=0.002)
+    for x in (-0.285, -0.115):
+        item.rod("bright", (x, 0.07, -0.264), (x, 0.07, -0.27), 0.006, sides=6)
+
+
 ITEMS = {
     "rifle": (rifle, ["steel", "bright", "bore", "wood", "bakelite", "magazine", "cloth"]),
     "pistol": (pistol, ["steel", "bright", "bore", "bakelite"]),
@@ -449,6 +496,7 @@ ITEMS = {
     "engine_lever": (engine_lever, ["steel", "bright", "red"]),
     "horn": (horn, ["paint", "steel", "bright", "brass", "copper"]),
     "horn_bells": (horn_bells, ["brass", "bore", "steel"]),
+    "battery": (battery, ["paint", "steel", "bright", "red", "brass", "copper", "rubber", "bore"]),
 }
 
 names = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else list(ITEMS)
@@ -458,7 +506,7 @@ for name in names:
     item = Item(zones)
     build(item)
     # Shade reaches a third of what is held in a hand: lit as whoever holds it (alpha 0).
-    bake_shade(item, reach=0.2 if name == "engine" else 0.06, alpha=0.0, lift=0.0012)
+    bake_shade(item, reach=0.2 if name in ("engine", "battery") else 0.06, alpha=0.0, lift=0.0012)
     made = built(item, name, angle=40, metres=0.4)
     # Its flat faces stay flat: only the cut edges between them round the light.
     made.modifiers.new("Weighted", "WEIGHTED_NORMAL").keep_sharp = True

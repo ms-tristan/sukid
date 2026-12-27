@@ -217,6 +217,8 @@ pub enum Activity {
     Strike,
     /// Beating on the windows of the train whoever it's after is shut in.
     Pound,
+    /// Pulling itself up onto a ledge (see [`crate::climb`]).
+    Climb,
 }
 
 impl Activity {

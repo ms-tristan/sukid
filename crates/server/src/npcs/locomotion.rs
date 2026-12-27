@@ -2,8 +2,10 @@
 //!
 //! Every kind follows the same rules as players' bodies: the city and heavy props stop them, and
 //! walkers stay on the ground. Zombies walk with the players' own rules ([`player::step`]), at
-//! their own pace; the others with simpler ones, fit for small bodies.
+//! their own pace, and climb as players do what stops them, if it's low; the others with simpler
+//! ones, fit for small bodies.
 
+use super::senses::STANDING;
 use super::{Goal, Intent, NpcStep};
 use avian3d::prelude::Collider;
 use bevy::math::ops;
@@ -11,14 +13,17 @@ use bevy::prelude::*;
 use core::f32::consts::TAU;
 use sukid_shared::aim::Aim;
 use sukid_shared::arena::Arena;
-use sukid_shared::city::{self, rng::Rng};
+use sukid_shared::city::{self, rng::Rng, tunnel::PLATFORM_HEIGHT};
+use sukid_shared::climb;
 use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::life::Life;
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::obstacles;
 use sukid_shared::player::{self, PlayerState};
 use sukid_shared::props::{Grabbed, PropKind};
-use sukid_shared::protocol::{Actions, Heading, Orientation, PlayerInput, Position, Stance};
+use sukid_shared::protocol::{
+    Actions, Heading, Orientation, PlayerInput, Position, Stance, Traversal,
+};
 use sukid_shared::train::{self, CarDoors, CarPlace};
 
 /// How fast small creatures turn to face where they go, in radians per second.
@@ -32,6 +37,16 @@ const MIN_FLIGHT_ARC: f32 = 1.5;
 const MAX_FLIGHT_ARC: f32 = 5.0;
 /// A creature that covered less than this share of the distance it wanted to cover was blocked.
 const BLOCKED_SHARE: f32 = 0.3;
+/// A zombie that covered less than this share of it looks for a ledge ahead: coming aslant, it would slide
+/// along a platform rather than climb.
+const SLOWED_SHARE: f32 = 0.9;
+/// The highest ledge a zombie climbs onto, in meters: a platform's from its track, a crate, a car's
+/// window from the platform, not two crates.
+const CLIMBED: f32 = 1.4;
+const _: () = assert!(CLIMBED > PLATFORM_HEIGHT);
+/// It climbs nothing to get to what is this much lower, in meters: the wall round a station's stairs
+/// would leave it over them.
+const LOWER: f32 = 1.5;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(FixedUpdate, move_creatures.in_set(NpcStep::Move));
@@ -94,6 +109,7 @@ impl Flight {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Footing {
     pub blocked: bool,
+    pub climbing: bool,
 }
 
 fn move_creatures(
@@ -138,6 +154,7 @@ fn move_creatures(
             .chain(train::blocking_cars(cars.iter(), feet))
             .collect();
         let obstacles = obstacles.iter().copied();
+        let mut climbing = false;
         let (next, facing, blocked) = match (&mut *locomotion, intent.goal) {
             (Locomotion::Wings(flight), Goal::Fly(to)) => {
                 let (next, facing) = fly(flight, feet, *heading, to, dt);
@@ -152,30 +169,59 @@ fn move_creatures(
                 // The server may have moved it, as it moves players.
                 state.position = *position;
                 state.heading = *heading;
-                *state = player::step(
-                    stride(feet, *heading, goal, dt),
-                    *state,
-                    &arena,
-                    obstacles,
-                    dt,
-                );
-                let wanted = match goal {
-                    Goal::Walk { to, speed } => (speed * dt).min(feet.xz().distance(to.xz())),
-                    _ => 0.0,
-                };
-                let moved = feet.xz().distance(state.position.xz());
-                (
-                    state.position.0,
-                    state.heading,
-                    moved < wanted * BLOCKED_SHARE,
-                )
+                // Not onto a train that runs: it would be gone from under it.
+                let climbs = npc.kind == NpcKind::Zombie
+                    && !(cars.iter())
+                        .any(|(car, _)| car.is_near(feet) && car.speed.abs() >= STANDING);
+                let blocked;
+                (*state, blocked) = shamble(*state, goal, climbs, &arena, obstacles, dt);
+                climbing = matches!(state.traversal, Traversal::Climb(_));
+                (state.position.0, state.heading, blocked)
             }
         };
         // Only write actual changes: unchanged components are not re-sent over the network.
         position.set_if_neq(Position(next));
         heading.set_if_neq(facing);
-        footing.set_if_neq(Footing { blocked });
+        footing.set_if_neq(Footing { blocked, climbing });
     }
+}
+
+/// A step of a creature on legs towards the goal, and whether it was blocked. What stops or slows one
+/// that `climbs`, it climbs onto at once, if it's low enough: before it looks for a way round.
+pub(super) fn shamble<'a>(
+    state: PlayerState,
+    goal: Goal,
+    climbs: bool,
+    arena: &Arena,
+    obstacles: impl Iterator<Item = obstacles::Obstacle<'a>> + Clone,
+    dt: f32,
+) -> (PlayerState, bool) {
+    let feet = state.position.0;
+    let input = stride(feet, state.heading, goal, dt);
+    let next = player::step(input, state, arena, obstacles.clone(), dt);
+    let Goal::Walk { to, speed } = goal else {
+        return (next, false);
+    };
+    let wanted = (speed * dt).min(feet.xz().distance(to.xz()));
+    let moved = feet.xz().distance(next.position.xz());
+    // A climb starts and ends slowly: nothing is in its way.
+    if state.traversal != Traversal::Free || moved >= wanted * SLOWED_SHARE {
+        return (next, false);
+    }
+    let climbs =
+        climbs && feet.y - to.y < LOWER && climb::can_grab(false, state.vertical_velocity.0);
+    let ledge = climbs
+        .then(|| climb::find(arena, feet, input.direction(), obstacles.clone()))
+        .flatten()
+        .filter(|climb| climb.to.y - climb.from.y <= CLIMBED);
+    let Some(climb) = ledge else {
+        return (next, moved < wanted * BLOCKED_SHARE);
+    };
+    let state = PlayerState {
+        traversal: Traversal::Climb(climb),
+        ..state
+    };
+    (player::step(input, state, arena, obstacles, dt), false)
 }
 
 /// The input of a player who would do what the creature wants, facing where it goes (`heading` until
@@ -408,6 +454,48 @@ mod tests {
             let facing = walk(Goal::Stay);
             assert!(facing.dot(direction) > 0.99, "{facing} after {direction}");
         }
+    }
+
+    #[test]
+    fn zombies_climb_low_ledges_and_go_on_the_others_stop_there() {
+        let dt = 1.0 / 64.0;
+        // Whether one going at `speed` gets over a block `height` tall and 2 m deep across its way, to
+        // a point `lower` than it, without wasting time.
+        let gets = |height: f32, speed: f32, climbs: bool, (aside, lower): (f32, f32)| {
+            let block = Collider::cuboid(2.0, height, 16.0);
+            let block = obstacles::Obstacle {
+                collider: &block,
+                position: AVENUE + Vec3::new(3.0, height / 2.0, 0.0),
+                orientation: Quat::IDENTITY,
+            };
+            let to = AVENUE + Vec3::new(8.0, -lower, aside);
+            let mut state = PlayerState {
+                position: Position(AVENUE),
+                ..default()
+            };
+            let mut blocked = false;
+            // Its walk, and a climb.
+            let walk = (to - AVENUE).xz().length() / speed;
+            for _ in 0..(64.0 * (walk + 1.0)) as usize {
+                let around = core::iter::once(block);
+                let arena = crate::town_square();
+                (state, blocked) =
+                    shamble(state, Goal::Walk { to, speed }, climbs, arena, around, dt);
+            }
+            let over = state.position.xz().distance(to.xz()) < 0.1;
+            assert!(!over || !blocked, "{height} m at {speed} m/s");
+            over
+        };
+        let crosses = |height, speed, climbs, lower| gets(height, speed, climbs, (0.0, lower));
+        for height in [0.6, 1.0, PLATFORM_HEIGHT] {
+            assert!(crosses(height, 3.0, true, 0.0), "{height}");
+            assert!(gets(height, 3.0, true, (5.0, 0.0)), "{height} aslant");
+        }
+        assert!(!crosses(1.6, 3.0, true, 0.0));
+        assert!(!crosses(1.0, 3.0, false, 0.0));
+        assert!(!crosses(1.0, 3.0, true, 4.0));
+        // Wandering, it doesn't bother.
+        assert!(!crosses(1.0, 1.2, true, 0.0));
     }
 
     #[test]

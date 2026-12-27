@@ -1,7 +1,7 @@
 //! In-game overlays: the player's health, performance and network stats, and the pause menu.
 //!
 //! What the player reads at a glance is in the picture's bottom corners, on plates of ink of the same
-//! height: health on the left, with the chat over it, and on the right what is in hand, over the
+//! height: health on the left, over the player's battery, with the chat over them, and on the right what is in hand, over the
 //! slots ([`super::ammo_counter`], [`super::hotbar`]). The top is the world's, but for the stats.
 
 use super::GameState;
@@ -20,6 +20,7 @@ use bevy::ui_widgets::{Activate, observe};
 use core::time::Duration;
 use lightyear::prelude::client::Client;
 use lightyear::prelude::{Controlled, PingManager};
+use sukid_shared::battery::{self, Power};
 use sukid_shared::protocol::{Health, PlayerId};
 
 pub(super) fn plugin(app: &mut App) {
@@ -33,7 +34,10 @@ pub(super) fn plugin(app: &mut App) {
             on_timer(Duration::from_millis(250)).or_else(resource_changed::<Settings>),
         ),
     );
-    app.add_systems(Update, update_health.run_if(in_state(AppState::InGame)));
+    app.add_systems(
+        Update,
+        (update_health, update_power).run_if(in_state(AppState::InGame)),
+    );
 }
 
 #[derive(Component)]
@@ -64,6 +68,16 @@ struct HealthFigure;
 /// The fill of the local player's life bar.
 #[derive(Component)]
 struct HealthBar;
+
+/// The local player's battery, drawn as its cells, which go out one after the other; the first of them
+/// last. Hidden while the player has none that drains.
+#[derive(Component)]
+struct Cells;
+
+#[derive(Component)]
+struct Cell(u8);
+
+const CELLS: u8 = 12;
 
 /// What the last blows took of it, which leaves the bar a little later.
 #[derive(Component)]
@@ -107,13 +121,42 @@ fn spawn_hud(mut commands: Commands) {
             (
                 Node {
                     width: px(BAR_WIDTH),
-                    height: px(5),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(5),
                     ..default()
                 },
-                BackgroundColor(palette::FIELD_HOVERED),
                 children![
-                    (HealthLoss, fill(palette::ERROR)),
-                    (HealthBar, fill(palette::TEXT)),
+                    (
+                        Node {
+                            width: percent(100),
+                            height: px(5),
+                            ..default()
+                        },
+                        BackgroundColor(palette::FIELD_HOVERED),
+                        children![
+                            (HealthLoss, fill(palette::ERROR)),
+                            (HealthBar, fill(palette::TEXT)),
+                        ],
+                    ),
+                    (
+                        Cells,
+                        Node {
+                            height: px(4),
+                            column_gap: px(2),
+                            display: Display::None,
+                            ..default()
+                        },
+                        Children::spawn(SpawnIter((0..CELLS).map(|cell| {
+                            (
+                                Cell(cell),
+                                Node {
+                                    flex_grow: 1.0,
+                                    ..default()
+                                },
+                                BackgroundColor(palette::FIELD_HOVERED),
+                            )
+                        }))),
+                    ),
                 ],
             ),
         ],
@@ -236,6 +279,45 @@ fn update_health(
     let points = format!("{:.0}", (100.0 * left).ceil());
     if text.0 != points {
         text.0 = points;
+    }
+}
+
+fn update_power(
+    time: Res<Time>,
+    player: Query<&Power, (With<PlayerId>, With<Controlled>)>,
+    mut row: Single<&mut Node, With<Cells>>,
+    mut cells: Query<(&Cell, &mut BackgroundColor)>,
+    mut last: Local<f32>,
+    // How long it is still shown as charging: longer than between two steps of it.
+    mut charging: Local<f32>,
+) {
+    let power = player.single().ok();
+    let display = match power {
+        Some(_) => Display::Flex,
+        None => Display::None,
+    };
+    if row.display != display {
+        row.display = display;
+    }
+    let Some(&Power(left)) = power else {
+        return;
+    };
+    let was = core::mem::replace(&mut *last, left);
+    *charging = match left > was && was > 0.0 {
+        true => MENDING,
+        false => *charging - time.delta_secs(),
+    };
+    let lit = if *charging > 0.0 {
+        palette::ACCENT
+    } else if left < battery::LOW {
+        palette::ERROR
+    } else {
+        palette::TEXT
+    };
+    for (cell, mut color) in &mut cells {
+        let is_lit = left * f32::from(CELLS) > f32::from(cell.0);
+        let shown = if is_lit { lit } else { palette::FIELD_HOVERED };
+        color.set_if_neq(BackgroundColor(shown));
     }
 }
 

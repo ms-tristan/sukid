@@ -9,12 +9,12 @@ use lightyear::prelude::client::input::InputSystems;
 use lightyear::prelude::input::native::{ActionState, InputMarker};
 use lightyear::prelude::*;
 use std::net::{TcpListener, UdpSocket};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Instant;
 use sukid_client::ClientNetworkPlugin;
 use sukid_client::connection::{ConnectionStatus, JoinServer, ServerAddress};
-use sukid_server::{Population, ServerListenAddr, ServerPlugin, ServerSettings};
+use sukid_server::{Population, Save, ServerListenAddr, ServerPlugin, ServerSettings};
 use sukid_shared::aim::Aim;
 use sukid_shared::arena::Arena;
 use sukid_shared::chat::ChatLine;
@@ -87,6 +87,13 @@ pub(crate) fn free_port() -> u16 {
         .expect("a free port")
 }
 
+/// A folder of its own for a test's save, empty.
+pub(crate) fn folder(test: &str) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("sukid-{test}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    folder
+}
+
 pub(crate) struct Harness {
     pub(crate) server: App,
     pub(crate) port: u16,
@@ -111,9 +118,22 @@ impl Harness {
         Self::with(None, Population::none(), MapPack::of(map))
     }
 
-    /// As [`Self::with_map`], its players saved in the folder `saves`.
-    pub(crate) fn with_saves(map: Map, saves: PathBuf) -> Self {
-        Self::saving(None, Population::none(), MapPack::of(map), Some(saves))
+    /// The game saved in `folder`, or a new one on `map` saved there.
+    pub(crate) fn with_save(map: Map, folder: &Path) -> Self {
+        Self::of(Self::saved(map, folder, free_port()))
+    }
+
+    /// Starts the server again where it was, as its binary does, for the game saved in `folder`, or a new
+    /// one on `map`.
+    pub(crate) fn restart(&mut self, map: Map, folder: &Path) {
+        // The one before leaves its port first.
+        self.server = App::new();
+        self.server = Self::saved(map, folder, self.port);
+    }
+
+    fn saved(map: Map, folder: &Path, port: u16) -> App {
+        let (save, pack) = Save::open(folder.to_owned(), || Ok(MapPack::of(map))).unwrap();
+        Self::serve(port, None, Population::none(), pack, Some(save))
     }
 
     /// A server running a map that brings assets.
@@ -131,20 +151,21 @@ impl Harness {
         npcs: Population,
         pack: MapPack,
     ) -> Self {
-        Self::saving(discovery, npcs, pack, None)
+        Self::of(Self::serve(free_port(), discovery, npcs, pack, None))
     }
 
-    fn saving(
+    fn serve(
+        port: u16,
         discovery: Option<std::net::SocketAddr>,
         npcs: Population,
         pack: MapPack,
-        saves: Option<PathBuf>,
-    ) -> Self {
+        save: Option<Save>,
+    ) -> App {
         let mut server = App::new();
         server.add_plugins((MinimalPlugins, StatesPlugin));
         server.add_plugins(ServerPlugin {
             settings: ServerSettings {
-                bind: ([127, 0, 0, 1], free_port()).into(),
+                bind: ([127, 0, 0, 1], port).into(),
                 max_players: 4,
                 name: "Test".into(),
                 discovery,
@@ -153,12 +174,16 @@ impl Harness {
                 map: pack.map,
                 assets: pack.assets,
                 day_seconds: sukid_shared::sky::DEFAULT_DAY_SECONDS,
-                saves,
+                save,
             },
         });
         server.finish();
         server.cleanup();
         server.update();
+        server
+    }
+
+    fn of(server: App) -> Self {
         let port = server.world().resource::<ServerListenAddr>().0.port();
         Self {
             server,
@@ -325,14 +350,12 @@ impl Harness {
         self.woken(joined)
     }
 
-    /// Connects a client whose player wakes as players do: asleep in its own train if the map has
-    /// track, until it stands, then getting up.
-    pub(crate) fn join_asleep(&mut self) -> (usize, PeerId) {
+    /// Connects a client whose player wakes as players do, lying down.
+    pub(crate) fn join_waking(&mut self) -> (usize, PeerId) {
         self.join_through("Tester", None)
     }
 
-    /// Wakes a player who joined asleep at once, on its feet: the tests that don't look at waking
-    /// don't wait for its train.
+    /// Has a player who joined on its feet at once: the tests that don't look at waking don't wait for it.
     fn woken(&mut self, (client, peer): (usize, PeerId)) -> (usize, PeerId) {
         let (entity, _) = self.server_player(peer).unwrap();
         self.server

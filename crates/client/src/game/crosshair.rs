@@ -10,6 +10,7 @@ use crate::ui::{self, palette};
 use bevy::picking::Pickable;
 use bevy::prelude::*;
 use lightyear::prelude::LocalTimeline;
+use sukid_shared::battery::{self, Charge, Giving, Power};
 use sukid_shared::inventory::{Inventory, SelectedSlot};
 use sukid_shared::items::AmmoKind;
 use sukid_shared::life::Life;
@@ -99,17 +100,17 @@ fn update(
     device: Res<ActiveGamepad>,
     wheel: Res<ItemWheel>,
     player: Query<(&Inventory, &SelectedSlot, &Health), LocalPlayer>,
-    me: Query<(&PlayerId, &Life), LocalPlayer>,
-    players: Query<(&PlayerName, &Life)>,
+    me: Query<(&PlayerId, &Life, &Giving), LocalPlayer>,
+    players: Query<(&PlayerId, &PlayerName, &Life, Option<&Power>)>,
     bodies: Query<&Corpse>,
-    props: Query<&Orientation, With<PropKind>>,
+    props: Query<(&Orientation, Option<&Charge>), With<PropKind>>,
     timeline: Res<LocalTimeline>,
     mut crosshair: Single<(&mut BorderColor, &mut Node), With<Crosshair>>,
     mut prompt: Single<(&mut ui::GlyphText, &mut Visibility), With<Prompt>>,
 ) {
     let hands = player.single().map(Hands::of).unwrap_or_default();
     let color = match *target {
-        Target::Nothing | Target::EmptyMount { .. } => palette::TEXT,
+        Target::Nothing | Target::EmptyMount { .. } | Target::Charger(_) => palette::TEXT,
         Target::Prop(_)
         | Target::Creature(_)
         | Target::Switch(_)
@@ -117,16 +118,14 @@ fn update(
         | Target::Brake(_)
         | Target::HornButton(_)
         | Target::Usable(..)
+        | Target::Teammate(_)
         | Target::Grabbing => palette::ACCENT,
     };
-    let is_usable = matches!(
-        *target,
-        Target::Usable(..)
-            | Target::Switch(_)
-            | Target::Lever
-            | Target::Brake(_)
-            | Target::HornButton(true)
-    );
+    let is_usable = match *target {
+        Target::Usable(_, usage) => usage != Use::Unpowered,
+        Target::Switch(_) | Target::Lever | Target::Brake(_) | Target::HornButton(true) => true,
+        _ => false,
+    };
     let size = px(if is_usable { RING } else { SIZE });
     let (border, node) = &mut *crosshair;
     border.set_if_neq(BorderColor::all(color));
@@ -134,14 +133,19 @@ fn update(
     if node.width != size {
         (node.width, node.height) = (size, size);
     }
-    let fell = me.single().is_ok_and(|(_, life)| !life.is_alive());
+    let me = me.single().ok();
+    let fell = me.is_some_and(|(_, life, _)| !life.is_alive());
+    let gives_to = me.and_then(|(.., giving)| giving.0);
     // The wheel opens over the crosshair: no prompt across it. Nor for who can't do anything.
     let text = if wheel.is_open() || fell {
         String::new()
-    } else if let Some(text) = players.iter().find_map(|(name, life)| {
-        // Reviving goes on wherever the player looks meanwhile.
+    } else if let Some(text) = players.iter().find_map(|(id, name, life, power)| {
+        // Reviving and giving go on wherever the player looks meanwhile.
+        if gives_to == Some(id.0) {
+            return Some(format!("Giving {name} your battery: {}", percent_of(power)));
+        }
         let revival = life.down()?.revival?;
-        let mine = me.single().is_ok_and(|(me, _)| me.0 == revival.by);
+        let mine = me.is_some_and(|(me, ..)| me.0 == revival.by);
         mine.then(|| {
             let done = 100.0 * revival.progress(timeline.tick());
             format!("Reviving {name}: {done:.0}%")
@@ -153,18 +157,19 @@ fn update(
             Target::Prop(hit) => bodies.get(hit.entity).ok(),
             _ => None,
         };
-        let downed = aimed.and_then(|body| {
-            players
-                .iter()
-                .find(|(_, life)| life.down().is_some_and(|down| down.corpse == body.id))
+        let teammate = players.iter().find(|(id, _, life, _)| match *target {
+            Target::Teammate(teammate) => id.0 == teammate,
+            _ => (aimed.zip(life.down())).is_some_and(|(body, down)| down.corpse == body.id),
         });
-        match downed {
-            Some((name, _)) => revive(name, hands, &settings, device.0),
+        match teammate {
+            Some((_, name, life, power)) => {
+                help(name, life, power.copied(), hands, &settings, device.0)
+            }
             None => {
                 let mut text = describe(*target, hands, &settings, device.0);
                 if let Target::Prop(hit) = *target
-                    && let Ok(turn) = props.get(hit.entity)
-                    && let Some(purpose) = purpose(hit.kind, turn.0)
+                    && let Ok((turn, charge)) = props.get(hit.entity)
+                    && let Some(purpose) = purpose(hit.kind, turn.0, charge)
                 {
                     text += &format!("\n{purpose}");
                 }
@@ -215,28 +220,56 @@ impl Hands {
     }
 }
 
-/// What the player can do with the body of `name`, who is down.
-fn revive(
+/// What is left in a robot's battery.
+fn percent_of(power: Option<&Power>) -> String {
+    format!(
+        "{:.0}%",
+        (100.0 * power.map_or(1.0, |power| power.0)).ceil()
+    )
+}
+
+/// What the player can do for `name`, on its feet or down.
+fn help(
     name: &PlayerName,
+    life: &Life,
+    power: Option<Power>,
     hands: Hands,
     settings: &Settings,
     device: Option<PadStyle>,
 ) -> String {
     let label = |action| settings.bindings.label(action, device);
-    let mut text = format!("{name}\n[{}] Hold to revive", label(Action::PickUp));
+    let hold = label(Action::PickUp);
+    let left = percent_of(power.as_ref());
+    let is_flat = |down| power.is_some_and(|power| battery::is_too_flat(down, power));
+    let mut text = match life.down() {
+        Some(down) if is_flat(down) => {
+            format!("{name}, out of battery\n[{hold}] Hold to give some of yours")
+        }
+        Some(_) => format!("{name}\n[{hold}] Hold to revive"),
+        None if power.is_some_and(|power| battery::takes(life, power)) => {
+            return format!("{name}, battery {left}\n[{hold}] Hold to give some of yours");
+        }
+        None => return format!("{name}, battery full"),
+    };
     if hands.are_empty {
         text += &format!("\n[{}] Hold to drag", label(Action::Use));
     }
     text
 }
 
-/// What a prop is good for, turned by `turn`, if nothing else tells.
-fn purpose(kind: PropKind, turn: Quat) -> Option<&'static str> {
-    (kind == PropKind::Samovar).then_some(if is_upright(turn) {
-        "Warm: heals who stays by it, in a train too"
-    } else {
-        "Spilt: stand it up for it to warm again"
-    })
+/// What a prop is good for, turned by `turn` or with `charge` left in it, if nothing else tells.
+fn purpose(kind: PropKind, turn: Quat, charge: Option<&Charge>) -> Option<String> {
+    match kind {
+        PropKind::Samovar if is_upright(turn) => {
+            Some("Warm: heals who stays by it, in a train too".to_owned())
+        }
+        PropKind::Samovar => Some("Spilt: stand it up for it to warm again".to_owned()),
+        PropKind::Battery => Some(match charge.map_or(1.0, |charge| charge.0) {
+            left if left > 0.0 => format!("{:.0}% left", (100.0 * left).ceil()),
+            _ => "Flat: there are others in the stations' technical rooms".to_owned(),
+        }),
+        _ => None,
+    }
 }
 
 fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<PadStyle>) -> String {
@@ -280,6 +313,10 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
         Target::HornButton(false) => {
             return "Horn button\nNo horn on the bracket outside, on the front".to_owned();
         }
+        Target::Charger(true) => return "Charger\nStand on it to charge".to_owned(),
+        Target::Charger(false) => {
+            return "Charger\nNo power: the train needs a battery".to_owned();
+        }
         Target::EmptyMount { kind, in_town } => {
             let place = match in_town && kind == PropKind::Engine {
                 true => "up in the town",
@@ -287,22 +324,24 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
             };
             let (mount, part) = match kind {
                 PropKind::Horn => ("Horn bracket", "a horn"),
+                PropKind::Battery => ("Battery mount", "a battery"),
                 _ => ("Engine mount", "an engine"),
             };
             return format!("{mount}, empty\nThere must be {part} left {place}");
         }
-        Target::Nothing | Target::Grabbing => return String::new(),
+        // Told by `help`.
+        Target::Teammate(_) | Target::Nothing | Target::Grabbing => return String::new(),
     };
     let definition = hit.kind.definition();
     let mut lines = vec![format!("{} ({} kg)", definition.label, definition.mass)];
     if let Some(usage) = usage {
-        let does = match usage {
-            Use::MoveLever => "Move its lever, by the end aimed at",
-            Use::SwitchOn => "Switch on",
-            Use::SwitchOff => "Switch off",
-        };
         let press = settings.bindings.label(Action::PickUp, device);
-        lines.push(format!("[{press}] {does}"));
+        lines.push(match usage {
+            Use::MoveLever => format!("[{press}] Move its lever, by the end aimed at"),
+            Use::Unpowered => "No power: the train needs a battery".to_owned(),
+            Use::SwitchOn => format!("[{press}] Switch on"),
+            Use::SwitchOff => format!("[{press}] Switch off"),
+        });
     }
     let pick_up = || {
         format!(
@@ -338,6 +377,7 @@ mod tests {
     use super::*;
     use sukid_shared::decorations::DecorationKind;
     use sukid_shared::items::ItemKind;
+    use sukid_shared::life::DeathCause;
     use sukid_shared::props::PropHit;
 
     fn prompt(kind: PropKind, are_empty: bool, inventory_is_full: bool) -> String {
@@ -361,12 +401,44 @@ mod tests {
             are_empty,
             ..default()
         };
-        let prompt = |hands| revive(&name, hands, &Settings::default(), None);
+        let down = |cause| {
+            Life::Downed(sukid_shared::life::Down {
+                cause,
+                until: lightyear::prelude::Tick(0),
+                corpse: 0,
+                revival: None,
+            })
+        };
+        let prompt = |life, power, hands| {
+            help(
+                &name,
+                &life,
+                Some(Power(power)),
+                hands,
+                &Settings::default(),
+                None,
+            )
+        };
+        let fell = down(DeathCause::Fall);
         assert_eq!(
-            prompt(hands(true)),
+            prompt(fell, 0.1, hands(true)),
             "Ada\n[E] Hold to revive\n[Left click] Hold to drag"
         );
-        assert_eq!(prompt(hands(false)), "Ada\n[E] Hold to revive");
+        assert_eq!(prompt(fell, 0.1, hands(false)), "Ada\n[E] Hold to revive");
+        // Out of battery, it needs some first.
+        assert_eq!(
+            prompt(down(DeathCause::Drained), 0.0, hands(false)),
+            "Ada, out of battery\n[E] Hold to give some of yours"
+        );
+        assert_eq!(
+            prompt(down(DeathCause::Drained), battery::REVIVED, hands(false)),
+            "Ada\n[E] Hold to revive"
+        );
+        assert_eq!(
+            prompt(Life::Alive, 0.42, hands(true)),
+            "Ada, battery 42%\n[E] Hold to give some of yours"
+        );
+        assert_eq!(prompt(Life::Alive, 1.0, hands(true)), "Ada, battery full");
     }
 
     #[test]
@@ -437,6 +509,20 @@ mod tests {
             ),
             "Engine (100 kg)\n[E] Move its lever, by the end aimed at\n[Left click] Hold to drag"
         );
+        assert_eq!(
+            describe(
+                Target::Usable(engine, Use::Unpowered),
+                Hands::default(),
+                &Settings::default(),
+                None
+            ),
+            "Engine (100 kg)\nNo power: the train needs a battery"
+        );
+        let left = |charge| purpose(PropKind::Battery, Quat::IDENTITY, Some(&Charge(charge)));
+        assert_eq!(left(0.614).unwrap(), "62% left");
+        // The last of it isn't none.
+        assert_eq!(left(0.001).unwrap(), "1% left");
+        assert!(left(0.0).unwrap().starts_with("Flat"));
         let lamp = PropHit {
             kind: PropKind::Decoration(DecorationKind::StandingLamp),
             ..engine

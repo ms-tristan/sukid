@@ -87,6 +87,6 @@ impl Detour {
         if *left <= 0.0 {
             self.0 = None;
         }
-        me.feet + Vec3::new(turned.x, 0.0, turned.y)
+        me.feet + Vec3::new(turned.x, towards.y, turned.y)
     }
 }

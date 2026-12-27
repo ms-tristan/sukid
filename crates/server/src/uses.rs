@@ -31,7 +31,8 @@ pub(crate) fn plugin(app: &mut App) {
 fn move_levers(
     mut uses: MessageReader<Used>,
     engines: Query<(&Position, &Orientation, Option<&Lever>)>,
-    cars: Query<&CarPlace>,
+    // Without power, it stays at stop.
+    cars: Query<&CarPlace, Without<SwitchedOff>>,
     mut commands: Commands,
 ) {
     for used in uses.read().filter(|used| used.usage == Usage::Lever) {

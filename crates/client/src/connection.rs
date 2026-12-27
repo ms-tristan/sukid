@@ -6,6 +6,9 @@
 //!   └─────────────────────┴───────────────────────┴──────────────────────┘
 //! ```
 //!
+//! A session that ends without the player leaving it is joined again by itself ([`Rejoin`]): the server
+//! starts anew once a game is over, or a network fails for a moment.
+//!
 //! The app has a single, persistent Lightyear client entity. Each attempt first asks the server
 //! for a connect token over TCP (see [`sukid_shared::auth`]), then starts the netcode connection
 //! with it. [`ConnectionStatus`] reflects the progress, and drives [`AppState`].
@@ -15,6 +18,7 @@ use bevy::prelude::*;
 use bevy::tasks::futures::check_ready;
 use bevy::tasks::{IoTaskPool, Task};
 use core::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use core::time::Duration;
 use lightyear::netcode::{CONNECT_TOKEN_BYTES, ConnectToken};
 use lightyear::prelude::client::*;
 use lightyear::prelude::input::native::InputMarker;
@@ -45,6 +49,10 @@ impl Default for ServerAddress {
     }
 }
 
+/// How long a server is tried again after a session with it was lost, and how often.
+const REJOIN: Duration = Duration::from_secs(60);
+const REJOIN_EVERY: Duration = Duration::from_secs(1);
+
 /// Joins a server under a name. Ignored while already connecting or connected.
 #[derive(Event, Clone, Debug)]
 pub struct JoinServer {
@@ -67,6 +75,8 @@ pub enum ConnectionStatus {
     /// Netcode handshake in progress.
     Connecting,
     Connected,
+    /// The session was lost: about to join again.
+    Rejoining,
     /// The last attempt or session failed, for the given reason.
     Failed(String),
 }
@@ -76,8 +86,29 @@ impl ConnectionStatus {
     pub fn is_active(&self) -> bool {
         matches!(
             self,
-            Self::RequestingToken | Self::Connecting | Self::Connected
+            Self::RequestingToken | Self::Connecting | Self::Connected | Self::Rejoining
         )
+    }
+}
+
+/// The server to join again if the session with it is lost.
+#[derive(Resource, Default)]
+struct Rejoin {
+    session: Option<JoinServer>,
+    /// Until when it is tried, since the session was lost, and when next, in real time since startup.
+    until: Option<Duration>,
+    next: Duration,
+}
+
+impl Rejoin {
+    /// What an attempt that failed `now`, or a session lost, for a `reason`, leads to.
+    fn after(&mut self, reason: String, now: Duration) -> ConnectionStatus {
+        if self.until.is_some_and(|until| now < until) {
+            self.next = now + REJOIN_EVERY;
+            return ConnectionStatus::Rejoining;
+        }
+        self.until = None;
+        ConnectionStatus::Failed(reason)
     }
 }
 
@@ -107,6 +138,7 @@ impl Plugin for ConnectionPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(self.server.clone());
         app.init_resource::<ConnectionStatus>();
+        app.init_resource::<Rejoin>();
         // Lightyear only runs client-side prediction when this resource exists.
         app.insert_resource(PredictionManager::default());
         app.world_mut().spawn((
@@ -121,7 +153,7 @@ impl Plugin for ConnectionPlugin {
             .add_observer(leave)
             .add_observer(on_connected)
             .add_observer(on_disconnected);
-        app.add_systems(Update, finish_token_request);
+        app.add_systems(Update, (finish_token_request, join_again));
         app.add_systems(PreUpdate, take_control.after(ReplicationSystems::Receive));
     }
 }
@@ -142,12 +174,14 @@ fn join(
     trigger: On<JoinServer>,
     client: Single<Entity, With<Client>>,
     mut status: ResMut<ConnectionStatus>,
+    mut rejoin: ResMut<Rejoin>,
     mut proposed_server: ResMut<ServerAddress>,
     mut commands: Commands,
 ) {
-    if status.is_active() {
+    if status.is_active() && *status != ConnectionStatus::Rejoining {
         return;
     }
+    rejoin.session = Some(trigger.event().clone());
     let JoinServer { server, name } = trigger.event().clone();
     info!("Joining {}:{} as {name}", server.host, server.port);
     *proposed_server = server.clone();
@@ -156,14 +190,31 @@ fn join(
     *status = ConnectionStatus::RequestingToken;
 }
 
+/// Joins again the server whose session was lost.
+fn join_again(
+    time: Res<Time<Real>>,
+    status: Res<ConnectionStatus>,
+    rejoin: Res<Rejoin>,
+    mut commands: Commands,
+) {
+    if *status == ConnectionStatus::Rejoining
+        && time.elapsed() >= rejoin.next
+        && let Some(session) = rejoin.session.clone()
+    {
+        commands.trigger(session);
+    }
+}
+
 fn leave(
     _: On<LeaveServer>,
     client: Single<(Entity, Has<PendingToken>), With<Client>>,
     mut status: ResMut<ConnectionStatus>,
+    mut rejoin: ResMut<Rejoin>,
     mut commands: Commands,
 ) {
+    rejoin.until = None;
     let (client, requesting_token) = *client;
-    if requesting_token {
+    if requesting_token || *status == ConnectionStatus::Rejoining {
         // Dropping the task cancels the request.
         commands.entity(client).remove::<PendingToken>();
         *status = ConnectionStatus::Idle;
@@ -175,8 +226,10 @@ fn leave(
 
 /// Starts the netcode connection once the server granted a connect token.
 fn finish_token_request(
+    time: Res<Time<Real>>,
     mut clients: Query<(Entity, &mut PendingToken), With<Client>>,
     mut status: ResMut<ConnectionStatus>,
+    mut rejoin: ResMut<Rejoin>,
     mut commands: Commands,
 ) {
     for (client, mut request) in &mut clients {
@@ -188,7 +241,7 @@ fn finish_token_request(
             Ok(ticket) => ticket,
             Err(error) => {
                 warn!("Could not join the server: {error}");
-                *status = ConnectionStatus::Failed(error.to_string());
+                *status = rejoin.after(error.to_string(), time.elapsed());
                 continue;
             }
         };
@@ -218,10 +271,12 @@ fn on_connected(
     trigger: On<Add<Connected>>,
     clients: Query<(), With<Client>>,
     mut status: ResMut<ConnectionStatus>,
+    mut rejoin: ResMut<Rejoin>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
     if clients.contains(trigger.entity) {
         info!("Connected to the server");
+        rejoin.until = None;
         *status = ConnectionStatus::Connected;
         next_state.set(AppState::InGame);
     }
@@ -229,8 +284,10 @@ fn on_connected(
 
 fn on_disconnected(
     trigger: On<Add<Disconnected>>,
+    time: Res<Time<Real>>,
     clients: Query<&Disconnected, With<Client>>,
     mut status: ResMut<ConnectionStatus>,
+    mut rejoin: ResMut<Rejoin>,
     mut next_state: ResMut<NextState<AppState>>,
     mut commands: Commands,
 ) {
@@ -242,9 +299,13 @@ fn on_disconnected(
         return;
     }
     info!("Disconnected from the server: {reason}");
+    let now = time.elapsed();
+    if *status == ConnectionStatus::Connected {
+        rejoin.until = Some(now + REJOIN);
+    }
     *status = match reason {
         DisconnectedReason::UserRequested(_) => ConnectionStatus::Idle,
-        reason => ConnectionStatus::Failed(describe(reason)),
+        reason => rejoin.after(describe(reason), now),
     };
     // Netcode leaves the socket open: close it, so that the next attempt starts afresh with a new
     // port (the server may not have noticed the end of this session yet) and the right IP version.
@@ -354,6 +415,20 @@ fn describe(reason: &DisconnectedReason) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lost_session_is_tried_again_for_a_while() {
+        let mut rejoin = Rejoin::default();
+        let failed = |reason: &str| ConnectionStatus::Failed(reason.into());
+        // A first attempt that fails isn't tried again.
+        assert_eq!(rejoin.after("no".into(), Duration::ZERO), failed("no"));
+        rejoin.until = Some(REJOIN);
+        let now = REJOIN / 2;
+        assert_eq!(rejoin.after("no".into(), now), ConnectionStatus::Rejoining);
+        assert_eq!(rejoin.next, now + REJOIN_EVERY);
+        assert_eq!(rejoin.after("no".into(), REJOIN), failed("no"));
+        assert_eq!(rejoin.until, None);
+    }
 
     #[test]
     fn netcode_failures_are_explained() {

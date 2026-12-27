@@ -55,12 +55,13 @@ cats and zombies live in the city.
   few seconds, and comes back from the dead clean.
 - **Guns and supplies.** A pistol and an automatic rifle, fed from magazines and reloaded from the
   rounds carried (both predicted), with a muzzle flash that lights the place, a bullet's trail, smoke
-  out of the barrel, the case thrown out, and holes where rounds land. Boxes of rounds and first aid kits lie around, and come back after being taken.
+  out of the barrel, the case thrown out, and holes where rounds land. Boxes of rounds and first aid kits lie around: what is taken is gone.
 - **Down, not out.** While a teammate stands, a player without health goes down instead of dying: a
   ragdoll that keeps what it carries, talks and turns its head to look around. Teammates see its name
   over its body, drag it to safety or hide it like any prop, and revive it by holding the pick-up
   button on it for 3 s: it gets up where it lies, with 40 health points. After 60 s
-  (`life::BLEED_OUT`), or once nobody stands, it dies for good. Alone, a player dies at once; so does
+  (`life::BLEED_OUT`), or once nobody stands, it dies for good; holding the jump button gives up, the 60 s
+  running out in two (`life::GIVE_UP_TIME`). Alone, a player dies at once; so does
   who a river takes. Creatures leave the downed alone.
 - **Damage and death.** Items hurt players (shots are lag-compensated), so do long falls, heavy
   props falling on them, red barrels, which go off when shot and set each other off, and rivers,
@@ -93,8 +94,8 @@ cats and zombies live in the city.
 - **Trains.** A metro car of the 1970s, stripped to a bare shell: players walk in and around it,
   open and shut its sliding doors a side at a time, and stand on its floor, level with the
   platforms. Each car is a reference frame of its own, coupled to the next at its couplers; a map
-  stands trains on its rails, and every player wakes in a train of its own; a newcomer's arrives
-  through the tunnels, braking, and couples to the others' into one block, which players walk
+  stands trains on its rails, and the players wake in one of their own, the same for all of them; it couples
+  to the trains it runs into, which players walk
   through from car to car. Players pull a train by hand along the track, its front leading
   through the bends, and it stops at the middle of a platform; an engine, brought down from the town
   over a station, dragged onto a car's mount drives it by itself as its lever says, a brake stops it in a shower of
@@ -106,6 +107,10 @@ cats and zombies live in the city.
 - **The mission.** Somewhere in the town over the station lies an engine. Players find it, drag it down
   to their train, a pack of zombies on their heels midway, and set it on its mount. See
   [The mission](#the-mission).
+- **Batteries.** A train goes on a battery that drains, and so do the robots who ride it, who charge from it,
+  or are given some by a teammate.
+  Without power, a train is dark, drives nowhere and brings nobody back: players look for another battery
+  in the stations. See [Batteries](#batteries).
 - **The horde.** It finds a train that stays: the lamps falter, groans come down the stairs, then waves of
   zombies from the surface. Going on loses it. See [The horde](#the-horde).
 - **Noise.** Shots, broken glass, blasts, trains, what falls and who talks draw the dead: hands and bats
@@ -152,8 +157,8 @@ cats and zombies live in the city.
   See [Gamepad](#gamepad).
 - **Keyboard-friendly menus.** Main menu, pause menu and settings (gameplay, bindings, HUD, video,
   audio), all usable without a mouse, with the keyboard or a gamepad.
-- **Trains that wait for you.** The server saves each player's train, its engine, decorations and
-  paint, and gives it back when they return. See [Trains](#trains).
+- **A game that waits for you.** The server saves the whole game of a team, down to the zombies at its heels, and
+  goes on from there. Once it is over, a new one starts, on other tunnels. See [Saves](#saves).
 - **Secure by default.** Encrypted, signed transport and server-issued connect tokens.
   See [Security](#security).
 
@@ -209,6 +214,7 @@ button.
 | Pet a cat, with empty hands | Left click it |
 | Pick up the item aimed at, open or close the door, pull the lever, brake the train, sound its horn, switch the lamp / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
 | Revive a downed teammate | Hold <kbd>E</kbd> on its body |
+| Give up, downed | Hold <kbd>Space</kbd> |
 | Select a hotbar slot | <kbd>1</kbd> to <kbd>5</kbd>, or the wheel |
 | Chat: open the line, send it / close it | <kbd>T</kbd>, then <kbd>Enter</kbd> / <kbd>Esc</kbd> |
 | Emotes: open the list, play one | <kbd>G</kbd>, then <kbd>1</kbd> to <kbd>5</kbd> |
@@ -252,8 +258,7 @@ reloads, and so does pulling the trigger of an empty gun; the rounds go in at th
 (1.1 s for the pistol, 1.6 s for the rifle), if the gun is still in hand. An empty gun with nothing
 to reload it clicks. A gun keeps the rounds left in it when it's thrown or dropped, and a new one
 comes loaded. **Ammunition** boxes (24 pistol and 60 rifle rounds) and **first aid** kits (50
-health points) are picked up like items, but only by who needs them; they come back 30 s after
-being taken, once nobody stands there.
+health points) are picked up like items, but only by who needs them. None comes back: they are looked for further on.
 
 Red **barrels** go off when shot. A blast reaches 6 m: it kills within about a meter, hurts less
 and less further away, throws the props around, and sets off the barrels it reaches a moment later.
@@ -274,9 +279,11 @@ fountains' rims, the drop tower and the training walls. **Cats** (20) stroll nea
 and nap; a running player within 7 m, or a zombie, sends them running. Walk up to one with empty
 hands and click it to pet it: each click is a pat, which everyone sees. **Zombies** (80) come from the
 ends of the avenues and walk after the player who comes near; within reach, they
-strike (15 health points). They go and see what makes a noise near them, too. They walk at 3 m/s: a walking player outpaces them, a player who stops
+strike (15 health points). They go and see what makes a noise near them, too. What stops them they climb onto, up to 1.4 m
+(`npcs/locomotion.rs`): a platform from its track, a crate, the sill of a broken window, not two crates. They walk at 3 m/s: a walking player outpaces them, a player who stops
 doesn't. Who is shut in a train standing at a platform sees them spread along it and beat on its windows
-(`server/npcs/siege.rs`); the glass holds, and they come in if the doors open. Items, falls of props and falls hurt creatures like players; the dead
+(`server/npcs/siege.rs`); the glass holds, and they come in if the doors open, or climb in by a window that
+players or a blast broke. Items, falls of props and falls hurt creatures like players; the dead
 leave a ragdoll, and a creature appears again, out of sight, half a minute later.
 
 Slides and climbs are tried out in the **training yard**, on the east of the square. A slide from a
@@ -365,19 +372,44 @@ mount in a car says where to look.
 
 - **The search.** The map says where an engine may lie, by placing engines (in Kedrovy: garage 6's
   workshop, behind its gate; the boiler house's coal store; the road, by the lorry the rockfall
-  stopped). When the server starts, one alone is there, at random (`server/mission.rs`).
+  stopped). When a game starts, one alone is there, at random (`server/mission.rs`).
 - **The haul.** It takes both hands, and is dragged: along the streets, over the curbs by heaving up
   its end, down the station's stairs, through a car's doors and onto the mount. A robot takes it
   to the platform in half a minute to two minutes.
 - **The pack.** Once it is 25 m from where it lay, zombies come for whoever drags it, from 30 to 50 m
   around, out of sight: six for a player alone, three more for each teammate (`npcs::Pack`), none
   on a server without zombies (`--npcs zombie=0`).
-- **The way back.** A player lost for good wakes in its train, without what it carried, and may walk
+- **The way back.** A player lost for good wakes in the train, without what it carried, and may walk
   back up to the others at once: only the way costs it.
-- **Again.** There is always an engine to find: when the last one leaves with its player's saved
-  train, or sinks in the river, another lies at one of the places.
+- **It is the only one.** One sunk in the river stays there.
 
 A map which places no engine has no mission: its stations' technical rooms have them.
+
+## Batteries
+
+Everything runs on batteries (`shared/battery.rs`, `server/trains/battery.rs`), and nothing fills a train's.
+
+- **The train's** (`PropKind::Battery`, 80 kg) is a prop on its mount, at the front of a car: every train comes with a full one. It
+  lights its car for 40 minutes, and drives an engine at full speed for 12; coupled trains share theirs. The gauge on
+  its front says what is left, and so does looking at it.
+- **The robot's** lasts 12 minutes, shown in cells under the health bar once a player has a train. It
+  charges by standing on the **charger**, against the end wall at the rear of a car: 20 seconds from flat to full, for 6 %
+  of a train's battery, walking off whenever it wants. Flat, the robot goes down where it is. Back from the dead, it has a fifth
+  of its power at least, enough to go and charge.
+- **Given.** A robot gives another its own power by holding the use button on it (`server/giving.rs`): from full to flat in
+  ten seconds, to the last of it if it holds on, and then goes down itself. Both walk meanwhile, within an arm's length
+  or so of each other. Nobody can give to who is full. A robot down for lack of power can't be revived until it is given a fifth,
+  which the same hold does first. Hands held out, an arc and a hum that rises as the other fills say so, the hum at a
+  charger too (`client/game/giving.rs`).
+- **Flat**, a train is dark: its engine stops, its charger is dead, and the dead of its players stay dead
+  (`battery::Stranded`). It can still be pushed by hand.
+- **Another** lies in the technical room of every station, to drag down to the train and set on the mount in place
+  of the old one. There are no others.
+- **Game over.** Once nobody is alive and the train is flat, players have 12 seconds to read it, and it all starts over:
+  a new game, from the introduction, on new tunnels (see [Saves](#saves)).
+
+Trains drain only while somebody is alive in the game, and robots only once they have a train: neither the
+introduction nor a map without track runs anybody down.
 
 ## The horde
 
@@ -421,9 +453,9 @@ On a server without zombies (`--npcs zombie=0`), there are neither alarms, nor r
 
 ## The introduction
 
-A network grown from a seed (`--seed`) begins with a level of its own, the only linear one
-(`crates/shared/tunnels/introduction.ron`), at the end of its first station's line. New players wake there;
-who has a saved train wakes in it, as before. **It never explains anything in words**, nor paints the way:
+A journey (a network grown from a seed) begins with a level of its own, the only linear one
+(`crates/shared/tunnels/introduction.ron`), at the end of its first station's line. Players wake there until they have a train, all together: who joins
+later wakes in that one. **It never explains anything in words**, nor paints the way:
 light and what lies around show it, a red cross where not to go.
 
 - **Up.** Players climb out of a shelter, through a window to break, under a fallen pipe, up a well from ledge to ledge.
@@ -439,8 +471,8 @@ light and what lies around show it, a red cross where not to go.
   the depot's wall, with the dark in between, and red over the one door to leave shut. A stopped fan, lit from its
   duct, throws its blades across the machine room.
 
-Who dies there comes back at the last of its four camps anyone reached. The first to ride the car out owns
-it; the others each get a train, which arrives and couples to it. The places are in `shared/introduction.rs`, the
+Who dies there comes back at the last of its four camps anyone reached. The car is the players' train
+once one of them rides it out. The places are in `shared/introduction.rs`, the
 rules in `server/introduction.rs`.
 
 ## Kedrovy
@@ -560,7 +592,7 @@ so that their stairs take room too, and players appear in front of the first one
 on eighths of a turn without a module of adjustable length. Tests grow hundreds of networks and
 check that no two tunnels overlap, every portal meets another, one track reaches every rail and
 station, and every network has stations to the surface; the end-to-end test sends one to a
-client. `--seed` makes the server grow one at startup instead of loading a map; clients receive
+client. The server grows one for every new game not given a map, from `--seed` or at random; clients receive
 it as any map.
 
 **Towns over stations.** The network is the world; towns are maps laid over some of its stations
@@ -576,7 +608,7 @@ rises from its edge at 45° at most (the back of its horizon faces the snowfield
 comes up through its ground where it is played (the river's bed is lower than a tunnel's roof),
 outside of which the ground is raised into an embankment over any tunnel passing under, and where
 it overlaps no other town; among those, the seed chooses. A town that fits over no station of a
-network is left out: only one network in four has room for Kedrovy. `--seed` lays Kedrovy, built into
+network is left out: only one network in four has room for Kedrovy. The server lays Kedrovy, built into
 the server, over its network, grown again from seeds derived from it until the town fits
 (`network::generate_under`). A patch keeps its town's sky
 (`Patch::sky`): a client whose camera is over or under the town sees its hour and weather instead
@@ -612,19 +644,18 @@ follows them down.
 **What is in a station.** The modules only have benches, lamps and a name board. The rest is
 `city/tunnel/dressing.rs`, which furnishes each station a map places from the map's seed and where
 it stands, so that no two look alike and both sides build the same one. Between the benches,
-against the back wall, up to three **rooms**: a restroom, a technical room (humming cabinets, and an
-engine if the map places none, see [The mission](#the-mission), and a train's horn), the staff's (a table at the window, a bunk, a radio or a television left on), each behind
+against the back wall, up to three **rooms**: a restroom, a technical room (humming cabinets, a train's
+battery and horn, and an engine if the map places none, see [The mission](#the-mission)), the staff's (a table at the window, a bunk, a radio or a television left on), each behind
 a door that opens, or a newspaper kiosk; their walls' materials, side and furniture change. Around
 the benches, bins, line maps, posters, stopped clocks and fire cabinets. Few things are to be
 found there: one bin in three holds a can of paint, rounds or a first aid kit, and there may be a
-kit on the staff's table. The first station of a map always has a technical room. The furniture is
+kit on the staff's table. Every station has a technical room, for its battery. The furniture is
 taken out of Kedrovy's fixtures, group by group (`Dressing::furniture`). A new kind of room is a
 `Room` and the method that builds it: tests check that it stays clear of the track and of the
 modules, opens, and has room inside.
 
-**Trains.** A player waking on a map with stations wakes at a platform, if one is free
-(`trains::stops`); on a line too short for a newcomer's train to arrive from 120 m away, it
-arrives from 60 or 30.
+**Trains.** On a map with stations, the players' train waits at a platform, if one is free
+(`trains::stops`).
 
 **A new station**, step by step (`station_exit_end` is `station_exit` with its stairs moved to
 the platform's east end and a canopy over its entrance):
@@ -649,8 +680,7 @@ the platform's east end and a canopy over its entrance):
    around the opening and open over it, and that a creature goes down to the platform and back
    up. Then look at it in the game.
 
-The end-to-end test wakes two players at the outpost: the first's train at the platform, the
-second's arriving to couple to it; one then walks up to the street and back, its client agreeing
+The end-to-end test wakes two players at the outpost, their train at the platform; one then walks up to the street and back, its client agreeing
 with the server.
 
 ## Trains
@@ -666,8 +696,8 @@ front along its yaw) that everything of the car is laid out in. That layout,
 `crates/shared/trains/car.ron`, is written with the model by `tools/blender/fixtures/models/train.py`
 from the same calls: the walls, floor and roof that collide, the doorways, the lamps, the inner
 room, the couplers at both ends, the gangway in each end wall, and the marked places where parts go
-(an engine, its batteries, what a crew brings back), against its sides, clear of the lane between
-its gangways (a test keeps them there), the bracket of a horn outside, on its front, and at each end a
+(an engine, its battery, what a crew brings back), against its sides, clear of the lane between
+its gangways (a test keeps them there), the robots' charger, the bracket of a horn outside, on its front, and at each end a
 driver's brake lever and horn button. Its bogies and couplers are modelled in Sculta
 (`meshes/train_*.sculta`). The car fits the room the tunnels leave a train (`tunnel::car`): 20 m
 over its couplers, 3.1 m wide, its roof 4 m and its floor 1.1 m over the rails, level with a
@@ -702,34 +732,23 @@ the editor shows them where they'll stand and says so when one is too far from a
 `maps/tunnels.ron` has a train of two cars in its side station, and a network grown from a seed
 one at its first platform, a short walk from where players appear, unless it begins with the introduction.
 
-**Waking.** A player who joins a map with track wakes standing in a train of its own: one bare
-car (but in [the introduction](#the-introduction)). If players are there already, it arrives to couple to their block (`trains::arrival`): it
-starts 120 m down the track behind it (ahead of it without room behind), on track no other train
-stands on, runs at 12 m/s and brakes at 1.2 m/s² to meet it at 0.4 m/s (`motion::arriving`), then
-couples and opens its doors; a block holds four trains at most, and one arrives at a time. An
-arrival that stops short (the end of the track, a train in the way that is full) or overruns
-(what it headed for left) arrives where it is. Otherwise the server stands it where it fits whole
+**Waking.** Players who join a map with track wake in the same train, side by side on the floor of its first
+car (`trains::Berths`): one bare car (but in [the introduction](#the-introduction)), which the server stands where it fits whole
 on the track, clear of the other trains and of the spawn points: at a station's platform if one
 is free (under a town first: `trains::wake_place`), else the farthest from them of a few random
-places (`trains::free_place`). On a line too
-short to arrive from 120 m, it arrives from 60 or 30. The newcomer sleeps on its car's floor, seeing nothing and
-going nowhere whatever it presses (`Traversal::Asleep`), until the car stands still, which the
-server alone knows (`trains::get_up`); then it gets up, 1.6 s in which it doesn't move either
+places (`trains::free_place`). A player gets up, 1.6 s in which it doesn't move
 (`Traversal::Waking`), playing the get-up clip everyone sees, and the car creaks. The world comes
 out of the black, then out of the grey, a few seconds longer than that. Until it is out of the black, creatures
 neither notice it nor hurt it. A car rolls louder and higher the faster it goes, its
 wheels clacking over each joint of the rails, an engine whose lever is set hums, its flywheel turning,
-and side doors hiss open and slide shut, their handles turned. A braking arrival squeals and
+and side doors hiss open and slide shut, their handles turned. A train braking hard squeals and
 throws sparks under its wheels (a client sees it by how fast the car goes, faster than hands push
-one), and two cars coupling (a newcomer's, or players' trains that meet) clank, throw sparks and shake the camera of whoever stands near (a
+one), and two cars coupling clank, throw sparks and shake the camera of whoever stands near (a
 client sees it by a car's front end door opening). A train stopped dead, by the end of the track or
 another train, booms, throws sparks and dust and shakes whoever is near, harder the faster it went
 (`train::Crash`); so does one running into a prop on the track, or over a creature, which dies of it, or into a player, thrown and hurt
 as much as it is fast (a train pushed by hand only pushes). Its windows break
-like any (`CarDoors::broken`), and are whole again when its player comes back. A player who dies comes back in it, if it still stands, getting up from its floor;
-it goes when the player leaves (saved, see *Saves* below), and whoever rides it is put back on the track, the trains coupled
-on either side of it staying apart where they stand (`trains::split`); a player who comes
-back wakes somewhere else, as everyone does when the map changes. Without track, or room on it, a
+like any (`CarDoors::broken`), for good. A player who dies comes back in it, getting up from its floor. Without track, or room on it, a
 player appears at a spawn point, and comes back there.
 
 **Moving.** A train's place is its middle on the track and a speed along it, which only the server
@@ -747,19 +766,19 @@ coupler stops where the rail ends. At a junction it goes the way the switch is s
 kinematic body moves by its velocity, so a crate on its floor rides along. Coupled trains run as
 one block (`trains::Block`, its trains front first, each car keeping its name): pulled by a hand
 on any of its cars, as heavy as all of them, every car following the bends on its own. A train
-pulled into another stops at its coupler (`trains::bumps`); only an arriving one couples.
+running into another stops at its coupler (`trains::bumps`). If one of them is the players', they couple, up to
+four trains in a block, which goes on whichever engines it has, and drains the batteries of all of them.
 
 **Junctions.** Players choose their way by hand: they stop before a junction, step off and pull the
 lever of its switch, with the pick-up press, on a stand by the wall a meter before the track
 parts. It clunks over, and the switch's two blades (the first 5 m of the rails between those of the
 other way, which the client draws apart from the track: `game/switches.rs`) slide across and
-strike home, against one way's rail and clear of the other's. It is set straight on when the
-server starts. A switch (`train/switch.rs`) is found in the rails wherever a
+strike home, against one way's rail and clear of the other's. It is set straight on in a new
+game. A switch (`train/switch.rs`) is found in the rails wherever a
 stretch goes on into two, so a map needs nothing more; `rail::Track` is the rails and where each goes
 on. The arena's has every switch straight on; the server's own (`trains::Line`) is as players set
 it, which clients only see (`Points`, one component for all). A switch doesn't move under a train,
-whose bogies would part, nor while a newcomer's train arrives, which finds the switches on its way
-set for it (`trains::set_the_way`); a train coming back out of a way its switch isn't set to pushes
+whose bogies would part; a train coming back out of a way its switch isn't set to pushes
 it over. A train only stops at another by its coupler: one left
 standing where the ways part is brushed by those that pass on the other.
 
@@ -775,7 +794,8 @@ the slower the more cars, braked at 1.2 m/s² however long it is, never easing o
 driver stops it there). At stop, the engines hold the block still, unless players push it by
 hand. Grabbed, an engine comes off its mount in the hands
 of who grabs it, its lever back at stop; a train faster than a hand that loses its last engine
-brakes down to a walking pace. It needs no battery yet.
+brakes down to a walking pace. It draws on the train's [batteries](#batteries): flat, its lever falls back
+to stop, and stays there.
 
 **Brake and horn.** At each end of a car, right of the gangway, a driver finds a red lever and a green button, worked
 with the pick-up press (`train::used_control`, for both sides). The **brake** locks the wheels of the whole
@@ -795,21 +815,9 @@ drag them into a car as any
 prop, where they ride its floor and everyone sees them. They give nothing in missions.
 
 **What can be used.** Some props do something, with the pick-up press: an engine's lever, a standing lamp's
-switch (it lights what is around it, and stays off in a save). `PropKind::usage` (`shared/uses.rs`) says which, for
+switch (it lights what is around it). `PropKind::usage` (`shared/uses.rs`) says which, for
 both sides: the server's `uses.rs` does it, and the client turns the crosshair into a ring over what can be used and
 says what the press would do, as the thing stands.
-
-**Saves.** The server saves each player's train (`server::saves`): the engine on its mount, the horn on its bracket, the
-decorations and whatever else lies in its car, the paint on all of it and on the car, and what the
-player carries, if it is aboard a train. It is given back when a player of the same name joins, on
-any map with track. Saved every 10 s if something changed, when the player leaves and when the
-server stops; what is saved leaves the world with its player. Not saved: where the train stood (it
-arrives as a newcomer's does), its doors, and what a player on foot carries, which it drops as it
-leaves. A player whose name is taken gets a number after it, and that name's save. Each is a RON
-file named after the player in the `--saves` folder, with the one before beside it (`.bak`), used if
-the file is damaged; what can't be read is set aside (`.unreadable`), never written over. The format has versions (`saves::Versioned`): a new field needs
-none, but renaming or removing a kind of prop, item or paint does, or the saves holding one can't be
-read any more. There are no accounts yet: whoever joins under a name gets its train.
 
 **Riding.** A player in a car moves in the car's frame (`FramePosition`: the car it rides and its
 feet there, or no car and its feet in the world). The same `player::step` runs there
@@ -832,6 +840,30 @@ doorway, the world reaches the player: where it has no room for it (the mouth of
 ceiling is too low over a roof), it is knocked off where it stood, at the car's speed, and smashes
 into it. The client works out getting on or off a moving car from where it shows the car, a little
 in the past: the server's word corrects it then, a small jump.
+
+## Saves
+
+A server runs the game of one team, and saves all of it (`server/saves.rs`): someone has a save, friends join it. In
+the `--save` folder, `map.sukmap` is the map it is played on, written once as the game starts, and `world.ron` what players changed
+of it: the trains and their doors, every prop and what is left in it, the paint, the map's doors, broken panes and
+switches, the creatures (where they are, how hurt, and whether they are after somebody), the horde's clock, the hour
+and the weather, and each player, there or away.
+
+- **It saves itself**, every 10 s if something changed, and as the server stops. The server started again goes on from
+  there: it only looks at `--map` and `--seed` for a new game. The bodies of the dead aren't saved.
+- **It stands still while nobody plays** (`players::stand_still`): leaving together saves nobody from what is coming.
+- **Who leaves** goes with what it carries, and is back where it was, or in the train if that went on
+  without it, more than 60 m away. Who leaves down or dead comes back dead, what it carried on the ground.
+- **Nothing comes back** once taken, broken or blown up. Only creatures do.
+- **A game over**, or `reset` in the console, ends it: the save is set aside (`.over`, in place of the one
+  before), and the server starts a new game, on another map if it grows them. Clients
+  join it again by themselves, as they do for a minute when they lose the server (`client/connection.rs`).
+
+`world.ron` keeps the one before beside it (`.bak`), used if the file is damaged; what can't be read is set aside
+(`.unreadable`), never written over. A map that can't be read stops the server, rather than starting another game over it.
+The format has versions (`saves::Versioned`): a new field needs none, but renaming or removing a kind of prop, item, creature or paint does, or the
+saves holding one can't be read any more. There are no accounts yet: whoever joins under a name is that player; one whose name is taken gets a number
+after it, and is another.
 
 ## Look and sound
 
@@ -986,7 +1018,7 @@ blender -b --factory-startup --python tools/blender/robot.py
 # And the zombies and the Listener, on it too:
 blender -b --factory-startup --python tools/blender/zombie.py
 blender -b --factory-startup --python tools/blender/listener.py
-# What players hold and take (weapons, the ammunition tin, the first aid case), the trains' engine and horn, all or some:
+# What players hold and take (weapons, the ammunition tin, the first aid case), the trains' engine, battery and horn, all or some:
 blender -b --factory-startup --python tools/blender/items.py -- rifle ammo
 # The fixtures (buildings, street furniture, trees), the doors' leaves and their handles, all or some of them:
 blender -b --factory-startup --python tools/blender/fixtures/build.py -- panel_block garages
@@ -1132,9 +1164,9 @@ Things worth knowing:
 | `--no-lan` | `SUKID_NO_LAN` | off | Don't answer LAN discovery probes |
 | `--day-minutes` | `SUKID_DAY_MINUTES` | `20` | How long a day lasts, from one noon to the next (0.1 to 1440); a map that keeps its sky ignores it |
 | `--npcs` | `SUKID_NPCS` | 18 pigeons, 6 cats, 30 zombies | Creatures of the city, changing the default: `kind=count` pairs, such as `zombie=0,cat=10` |
-| `--map` | `SUKID_MAP` | the town square | A map file (`.sukmap` pack, or RON: see `crates/shared/maps/`, such as `kedrovy.sukmap`): clients receive it when they join |
-| `--seed` | `SUKID_SEED` | none | Grow a network of metro tunnels from this seed at startup, Kedrovy over one of its stations and [the introduction](#the-introduction) at its start, instead of loading a map (see [Tunnels](#tunnels)) |
-| `--saves` | `SUKID_SAVES` | `saves`, in the current folder | The folder players' trains are saved in, one server at a time (see [Trains](#trains)) |
+| `--map` | `SUKID_MAP` | none: a journey | The map of a new game, instead of a network grown from a seed: a map file (`.sukmap` pack, or RON: see `crates/shared/maps/`, such as `kedrovy.sukmap`): clients receive it when they join |
+| `--seed` | `SUKID_SEED` | random | The seed of a new game's network of metro tunnels, Kedrovy over one of its stations and [the introduction](#the-introduction) at its start (see [Tunnels](#tunnels)) |
+| `--save` | `SUKID_SAVE` | `save`, in the current folder; nowhere with `--map` | The folder the game is saved in, one server at a time: the game there goes on, whatever `--map` and `--seed` say (see [Saves](#saves)) |
 | — | `SUKID_PRIVATE_KEY` | random per process | 64 hex characters, shared with a token backend |
 
 The server needs **UDP and TCP on the same port**: TCP is only used to hand out connect tokens.
@@ -1144,18 +1176,16 @@ network). `help` lists the commands, `help give` explains one:
 
 | Command | What it does |
 | --- | --- |
-| `players` | List who plays (state, health, place, latency), and who is saved |
+| `players` | List who plays (state, health, place, latency), and who is away |
 | `info ada` | Everything about a player: where it is, its health, its train, what it carries |
-| `reset ada`, `reset all` | Forget a save, whether its player is there or not: it starts over, in [the introduction](#the-introduction) if the map has one. The old save stays beside it (`.reset`) |
+| `reset` | End the game for everyone, and start a new one (see [Saves](#saves)) |
 | `kill ada`, `heal ada` | Kill a player (with others standing it goes down first: again finishes it), or give it its health back |
 | `give ada rifle`, `give ada engine` | Put an item in its hands, or a prop in front of it, up to 20 at once (`give ada crate 5`); `give` alone lists them |
 | `tp ada bob`, `tp ada 10 4 -20` | Move a player to another, or to a place |
 | `set time 22`, `set weather fog`, `set zombie 0` | Change the hour, the weather, the length of a day, when the horde and the next blackout come, how many of each creature live there; `set` alone lists them with their values |
-| `stop` | Save everyone and stop |
+| `stop` | Save the game and stop |
 
-A player goes by the beginning of its name, in "quotes" if it has spaces. Once a player left the
-introduction with its train, nobody wakes there until the server restarts: reset, then restart. In
-the background of a shell, start the server with `< /dev/null`.
+A player goes by the beginning of its name, in "quotes" if it has spaces. In the background of a shell, start the server with `< /dev/null`.
 
 LAN discovery also needs **UDP 7778** (the game's port plus one) open in the firewall. It binds the
 `--bind` IP on that port; if the port is busy (a second server on the same machine, say), the server
@@ -1208,7 +1238,7 @@ docker run -d --name sukid -p 7777:7777/udp -p 7777:7777/tcp \
   -v sukid-saves:/saves ghcr.io/ms-tristan/sukid-server:latest
 ```
 
-The `sukid-saves` volume keeps the players' trains when the container is replaced.
+The `sukid-saves` volume keeps the game when the container is replaced.
 
 Docker's bridge network doesn't forward LAN broadcasts: for the container to show up in clients'
 *Local network* list, run it with `--network host` (and no `-p`) instead.
@@ -1289,6 +1319,7 @@ crates/
 │   ├── horde.rs      how near the horde is, as players are told, and whether the power is cut
 │   ├── introduction.rs  the introduction's places (cradles, camps, levers, props, marks) and its levers
 │   ├── samovar.rs    how far a samovar warms, and when
+│   ├── battery.rs    the trains' batteries and the robots' own: how long they last, charging
 │   ├── glass.rs      panes of glass, which break: which are broken, one component for all
 │   ├── paint.rs      spray cans' colours, splats (an entity each, on what they're painted on),
 │   │                 paint in the eyes
@@ -1343,17 +1374,18 @@ crates/
 │   ├── physics.rs    physics simulation of the props
 │   ├── props.rs      spawns props, players pushing them
 │   ├── grabs.rs      players dragging props
+│   ├── giving.rs     players giving each other their battery
 │   ├── items.rs      picking up and throwing items, taking supplies
 │   ├── explosions.rs barrels and worn-out vehicles going off, one setting off the next, props
 │   │                 blown away
-│   ├── restock.rs    supplies and barrels used up come back where they were
-│   ├── console.rs    the commands typed in the server's terminal: players, resets, gifts, the sky
+│   ├── console.rs    the commands typed in the server's terminal: players, gifts, the sky, a new game
 │   ├── sky.rs        the clock and the weather, told to clients when they join and now and then
 │   ├── doors.rs      hangs the map's doors, swings them, never through a body it can't push aside
 │   ├── trains.rs     puts the map's trains' cars on the rails, moves them as players pull them,
 │   │                 opens their doors for who uses them, slides them, never shut on a body, sets
-│   │                 the junctions' switches; trains/controls.rs: their brakes and horns
-│   ├── saves.rs      players' trains and what they carry, saved to files and given back
+│   │                 the junctions' switches; trains/controls.rs: their brakes and horns; trains/battery.rs:
+│   │                 what drains their batteries and the robots', and the end of the game
+│   ├── saves.rs      the whole game, saved to a file and laid over its map again, and its end
 │   ├── glass.rs      the broken panes, and which panes a shot or a blast breaks
 │   ├── paint.rs      the splats of spray cans, in the frame of what they land on, paint in the eyes
 │   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, blasts, drowning,
@@ -1434,7 +1466,7 @@ crates/
         │               climb clips by tools/blender/traversal_clips.py, its get-up clip by
         │               tools/blender/wake_clips.py; the players' robot, on its skeleton, by
         │               tools/blender/robot.py, zombies by tools/blender/zombie.py, and the Listener by
-        │               tools/blender/listener.py; weapons, supplies, the engine and the horn, in items/, by tools/blender/items.py)
+        │               tools/blender/listener.py; weapons, supplies, the engine, the battery and the horn, in items/, by tools/blender/items.py)
         ├── shaders/    the world's material (retro.wesl) and the screen pass (screen.wesl)
         └── fonts/      the interface's fonts (SIL Open Font License, see the OFL files), and the
                         gamepad symbols, made by tools/generate_button_font.py
@@ -1471,9 +1503,7 @@ The client and server crates are libraries with a small `main.rs`: `ServerPlugin
   hits and aims use like the other stances. A climb is a path decided when it starts
   (`Traversal::Climb`: from, to, ticks so far): the server finds the ledge itself, from the
   position and the inputs, and others see the climb switch in step with the interpolated position.
-  Waking is one too: the server puts a player to sleep (`Traversal::Asleep`) and wakes it, a
-  correction the owner can't foresee, and getting up (`Traversal::Waking`, ticks so far) is then
-  predicted to its end.
+  Waking is one too (`Traversal::Waking`, ticks so far), predicted to its end.
 - **Prediction.** A client simulates its own player immediately; when the server's state for a
   past tick disagrees, Lightyear rolls back and replays the newer inputs, and the visual error is
   smoothed out over a few frames (correction). Frame interpolation smooths rendering between ticks.
@@ -1604,8 +1634,8 @@ Before going to production:
   matchmaking) sharing `SUKID_PRIVATE_KEY` with the game servers. `TokenResponse::Denied` is the
   place to refuse banned or unauthenticated players; a backend writes the account's name in the
   token's user data (`PlayerName::to_user_data`).
-- Saves are found by the player's name alone: without accounts, anyone can join under a name and take
-  its train.
+- Players are known by their name alone: without accounts, anyone can join under a name and be who left
+  under it.
 - Add per-IP rate limiting in front of the token endpoint if it is exposed to the internet: the
   built-in limits don't stop an attack from many addresses, and the UDP port has no rate limit.
 - Inventories are replicated to every client, to show what players hold: a modified client can read
@@ -1634,7 +1664,7 @@ Before going to production:
   strikes with it in `game/melee.rs`. Its icon is
   rendered from its model: only choose how it's turned, in `game/item_icons.rs`.
 - **New supplies:** a `PickupKind` and what it gives in `pickups.rs`, its model, and its place in
-  the map: it comes back after being taken (`restock.rs`).
+  the map, or in what stations hold (`dressing::finds`).
 - **New decorations:** a `DecorationKind` and its definition in `decorations.rs` (small enough for
   a car's doorway), its model in `game/models.rs` (`decoration_parts`), and its place on the square
   (`maps/town_square.ron`) or in Kedrovy.

@@ -169,6 +169,11 @@ impl Plugin for ProtocolPlugin {
         app.component::<crate::train::Lever>().replicate();
         app.component::<crate::train::CarControls>().replicate();
         app.component::<crate::train::Blasts>().replicate();
+        // What is left in the trains' batteries and the players' own, a second apart: only shown.
+        app.component::<crate::battery::Charge>().replicate();
+        app.component::<crate::battery::Power>().replicate();
+        app.component::<crate::battery::Giving>().replicate();
+        app.component::<crate::battery::Stranded>().replicate();
         // Which way the junctions' switches are set: one component for all of them.
         app.component::<crate::train::Points>().replicate();
         app.component::<crate::horde::Horde>().replicate();
@@ -648,10 +653,7 @@ pub enum Traversal {
     Free,
     /// Climbing onto a ledge (see [`crate::climb`]).
     Climb(Climb),
-    /// Lying asleep on the floor, as a player wakes in its own train: until it stands still, which
-    /// the server says, the player stays where it is.
-    Asleep,
-    /// Getting up from the floor: the ticks spent so far, until
+    /// Getting up from the floor, as a player wakes: the ticks spent so far, until
     /// [`GET_UP_TICKS`](crate::player::GET_UP_TICKS).
     Waking(u8),
 }
@@ -673,7 +675,7 @@ impl Traversal {
     /// Paths computed from positions that agree within their tolerance agree as well.
     fn should_rollback(confirmed: &Self, predicted: &Self) -> bool {
         match (confirmed, predicted) {
-            (Self::Free, Self::Free) | (Self::Asleep, Self::Asleep) => false,
+            (Self::Free, Self::Free) => false,
             (Self::Waking(a), Self::Waking(b)) => a != b,
             (Self::Climb(a), Self::Climb(b)) => {
                 a.ticks != b.ticks

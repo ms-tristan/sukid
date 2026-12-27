@@ -51,6 +51,8 @@ const RAIN: &str = "sounds/rain.wav";
 pub(crate) const TRAIN_ROLLING: &str = "sounds/train_rolling.wav";
 pub(crate) const TRAIN_SQUEAL: &str = "sounds/train_squeal.wav";
 pub(crate) const TRAIN_MOTOR: &str = "sounds/train_motor.wav";
+/// A robot filling with power, another's or a car's charger's: a loop that rises as it does.
+pub(crate) const POWER_HUM: &str = "sounds/ambient_hum.wav";
 /// The introduction's hoist as it sets the car down: a loop.
 pub(crate) const HOIST: &str = "sounds/hoist.wav";
 /// A prop dragged over the ground: a loop whose volume and pitch follow how fast it slides.

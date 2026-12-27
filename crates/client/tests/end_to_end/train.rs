@@ -1,9 +1,9 @@
 //! The trains: a map's train reaches every client where the server stands it, a player opens its
 //! doors from the platform, everyone sees them slide, it walks in and stands on its floor, and
 //! shuts them behind it. A player pulls a train along the track by hand while another walks in it
-//! over a bad network, never corrected, opens its doors on the move, and steps out once it stopped. Every player wakes in a
-//! train of its own, which leaves with it: a newcomer's arrives through the tunnels and couples to
-//! the others', and it walks into theirs through the gangway. An engine set on a car's mount
+//! over a bad network, never corrected, opens its doors on the move, and steps out once it stopped. All players wake in
+//! the same train, and come back in it. It couples to a train it runs into: they walk from one to the other
+//! through the gangway, and it all rolls as one. An engine set on a car's mount
 //! drives its train as its lever says, and comes off in the hands of who grabs it; it waits in the
 //! station's technical room, behind a door. Dragged by an end, it turns and comes in through a doorway. A train
 //! runs with its doors open; who steps off it keeps its speed, who rides its roof rides it, until a
@@ -21,20 +21,19 @@ use sukid_shared::doors::{Door, DoorSwing, Doorway};
 use sukid_shared::inventory::Inventory;
 use sukid_shared::items::ItemKind;
 use sukid_shared::map::{Map, Placement};
+use sukid_shared::npc::{Activity, NpcKind};
 use sukid_shared::player::MAX_HEALTH;
 use sukid_shared::player::RADIUS;
 use sukid_shared::pose::Pose;
 use sukid_shared::props::Grabbed;
 use sukid_shared::props::PropKind;
-use sukid_shared::protocol::{
-    Actions, FramePosition, Health, Orientation, PlayerInput, Position, Traversal,
-};
+use sukid_shared::protocol::{Actions, FramePosition, Health, Orientation, PlayerInput, Position};
 use sukid_shared::train::{
     self, Car, CarDoors, CarPlace, Lever, Points, Side, layout, motion, rail,
 };
 
 use crate::harness::{Harness, slot};
-use lightyear::prelude::LocalTimeline;
+use lightyear::prelude::{LocalTimeline, Tick};
 use sukid_client::connection::LeaveServer;
 use sukid_shared::life::{Death, DeathCause, Life, RESPAWN_DELAY};
 
@@ -177,7 +176,7 @@ fn line() -> Map {
         yaw: 0.0,
     };
     let on = Module::joined_to(ModuleKind::StraightShort, station.portals()[1]);
-    // Room for the players' own trains, away from where they pull this one.
+    // Room for the players' own train, away from where they pull this one.
     let further = Module::joined_to(ModuleKind::StraightLong, on.portals()[1]);
     map.elements.extend([
         Element::Module(station),
@@ -387,15 +386,14 @@ pub(crate) fn place_of(harness: &mut Harness, client: Option<usize>, car: Car) -
 }
 
 #[test]
-fn players_wake_in_trains_of_their_own_come_back_in_them_and_take_them_away() {
+fn players_wake_in_the_same_train_and_come_back_in_it() {
     let mut harness = Harness::with_map(line());
-    let (a, peer_a) = harness.join();
-    let (b, peer_b) = harness.join();
+    let (a, peer_a) = harness.join_as("Ada");
+    let (b, peer_b) = harness.join_as("Bob");
 
-    // Each wakes standing in a car of its own, on the track, apart from the other's and the map's:
-    // everyone sees both.
+    // Side by side in the only car that isn't the map's, on the track, away from that one.
     let players = [(a, peer_a), (b, peer_b)];
-    harness.run_until("each to wake in its car, seen by everyone", |h| {
+    harness.run_until("each to wake in a car, seen by everyone", |h| {
         players.into_iter().all(|(client, peer)| {
             let car = frame(h, Some(client), peer).and_then(|frame| frame.car);
             car.is_some_and(|car| {
@@ -405,31 +403,21 @@ fn players_wake_in_trains_of_their_own_come_back_in_them_and_take_them_away() {
             })
         })
     });
-    let [car_a, car_b] =
-        players.map(|(_, peer)| frame(&mut harness, None, peer).unwrap().car.unwrap());
-    assert!(car_a.train != car_b.train && car_a.train != 0 && car_b.train != 0);
-    let [place_a, place_b] = [car_a, car_b].map(|car| place_of(&mut harness, None, car).unwrap());
+    let [woke_a, woke_b] = players.map(|(_, peer)| frame(&mut harness, None, peer).unwrap());
+    let car = woke_a.car.unwrap();
+    assert!(woke_b.car == Some(car) && car.train != 0, "{car:?}");
+    assert!(woke_a.feet.distance(woke_b.feet) > 1.5);
+    let world = harness.server.world_mut();
+    assert_eq!(world.query::<&Car>().iter(world).count(), 2);
+    let place = place_of(&mut harness, None, car).unwrap();
     let map_train = cars(&mut harness, None)[0].0;
-    for (place, peer) in [(place_a, peer_a), (place_b, peer_b)] {
-        let (_, feet) = harness.server_player(peer).unwrap();
-        assert!(place.holds(feet + Vec3::Y * 0.5), "{feet} not in {place:?}");
-        for other in [map_train, if peer == peer_a { place_b } else { place_a }] {
-            assert!(
-                place.position.distance(other.position) > 20.0,
-                "{place:?} {other:?}"
-            );
-        }
-    }
+    assert!(place.position.distance(map_train.position) > 20.0);
 
-    // A leaves: its train goes with it, on the server and for B, who stays in its own.
-    harness.clients[a].world_mut().trigger(LeaveServer);
-    harness.run_until("A's train to go", |h| {
-        place_of(h, None, car_a).is_none() && place_of(h, Some(b), car_a).is_none()
+    // B walks away from it and dies there: it comes back in the train, not at a spawn point. It was dead for as
+    // long as it waits: a server that just started counts no tick before its first.
+    harness.run_until("the server to be old enough", |h| {
+        h.server.world().resource::<LocalTimeline>().tick() > Tick(RESPAWN_DELAY)
     });
-    assert_eq!(frame(&mut harness, None, peer_b).unwrap().car, Some(car_b));
-    assert!(place_of(&mut harness, Some(b), car_b).is_some());
-
-    // B walks away from it and dies there: it comes back in its train, not at a spawn point.
     let spawn = harness.arena().spawn_points().next().unwrap();
     harness.teleport(b, peer_b, spawn);
     let (entity, _) = harness.server_player(peer_b).unwrap();
@@ -448,11 +436,22 @@ fn players_wake_in_trains_of_their_own_come_back_in_them_and_take_them_away() {
             .is_some_and(|life| !life.is_alive())
     });
     harness.press(b, PlayerInput::default(), Actions::JUMP);
-    harness.run_until("B to come back in its train", |h| {
+    harness.run_until("B to come back in the train", |h| {
         h.player::<Life>(None, peer_b) == Some(Life::Alive)
-            && frame(h, Some(b), peer_b).is_some_and(|frame| frame.car == Some(car_b))
+            && frame(h, Some(b), peer_b).is_some_and(|frame| frame.car == Some(car))
     });
-    assert_eq!(frame(&mut harness, None, peer_b).unwrap().car, Some(car_b));
+
+    // They leave: it stays there for them.
+    for (client, peer) in players {
+        harness.clients[client].world_mut().trigger(LeaveServer);
+        harness.run_until("the player to leave", |h| h.server_player(peer).is_none());
+    }
+    let (a, peer_a) = harness.join_as("Ada");
+    let back = frame(&mut harness, Some(a), peer_a).unwrap();
+    assert!(
+        back.car == Some(car) && back.feet.distance(woke_a.feet) < 0.05,
+        "{back:?}"
+    );
 }
 
 /// A long straight line: a side platform's station and tunnels on from it, players appearing on its
@@ -485,91 +484,67 @@ fn doors_of(harness: &mut Harness, client: Option<usize>, car: Car) -> Option<Ca
 }
 
 #[test]
-fn a_newcomers_train_arrives_couples_and_lets_it_walk_through() {
-    let mut harness = Harness::with_map(long_line());
-    let (a, peer_a) = harness.join();
-    harness.run_until("A to wake in its car", |h| {
-        frame(h, Some(a), peer_a)
-            .and_then(|frame| frame.car)
-            .is_some_and(|car| place_of(h, Some(a), car).is_some())
+fn a_train_met_couples_to_the_players_and_rolls_with_it() {
+    use avian3d::prelude::{AngularVelocity, LinearVelocity, Position as BodyPosition};
+    let mut harness = Harness::with_map(line());
+    let (a, peer_a) = harness.join_as("Ada");
+    let (b, peer_b) = harness.join_as("Bob");
+    let met = Car { train: 0, index: 0 };
+    harness.run_until("everyone to see both trains, and the engine", |h| {
+        [a, b].into_iter().all(|client| {
+            let world = h.world_mut(Some(client));
+            world.query::<&Car>().iter(world).count() == 2 && engine(h, Some(client)).is_some()
+        })
     });
-    let car_a = frame(&mut harness, None, peer_a).unwrap().car.unwrap();
-    let (b, peer_b) = harness.join_asleep();
+    let own = frame(&mut harness, None, peer_b).unwrap().car.unwrap();
+    let place = place_of(&mut harness, None, own).unwrap();
+    let stood = place_of(&mut harness, None, met).unwrap();
 
-    // B's train appears far down the tunnel, B asleep in it, and runs towards A's: A sees it come,
-    // and B lying on its floor.
-    harness.run_until("B to be on its way, asleep", |h| {
-        frame(h, None, peer_b)
-            .and_then(|frame| frame.car)
-            .is_some_and(|car| place_of(h, Some(a), car).is_some())
-            && h.player::<Traversal>(Some(a), peer_b) == Some(Traversal::Asleep)
+    // The engine on their car's mount, it runs to the map's.
+    let towards = place.to_local(stood.position).x.signum();
+    let (engine, ..) = engine(&mut harness, None).unwrap();
+    let seat = place.to_world(train::seat(PropKind::Engine).unwrap());
+    harness.server.world_mut().entity_mut(engine).insert((
+        BodyPosition(seat),
+        LinearVelocity::ZERO,
+        AngularVelocity::ZERO,
+    ));
+    harness.run_for(Duration::from_millis(300));
+    let world = harness.server.world_mut();
+    world.entity_mut(engine).insert(Lever(2 * towards as i8));
+    let apart = |h: &mut Harness| {
+        let [own, met] = [own, met].map(|car| place_of(h, None, car).unwrap().position);
+        own.distance(met)
+    };
+    harness.run_until_within(Duration::from_secs(30), "it to come near", |h| {
+        apart(h) < 45.0
     });
-    let car_b = frame(&mut harness, None, peer_b).unwrap().car.unwrap();
-    // Asleep, it goes nowhere, whatever it presses.
-    let berth = frame(&mut harness, None, peer_b).unwrap().feet;
-    harness.send(b, PlayerInput::new(Vec2::NEG_Y, Actions::RUN));
-    harness.run_for(Duration::from_millis(500));
-    harness.send(b, PlayerInput::default());
-    assert_eq!(frame(&mut harness, None, peer_b).unwrap().feet, berth);
-    assert_eq!(
-        harness.player::<Traversal>(None, peer_b),
-        Some(Traversal::Asleep)
-    );
-    assert_ne!(car_a.train, car_b.train);
-    let place_a = place_of(&mut harness, None, car_a).unwrap();
-    let start = place_of(&mut harness, None, car_b).unwrap();
-    assert!(
-        start.position.distance(place_a.position) > 100.0,
-        "{start:?}"
-    );
-
-    // It couples to A's, coupler to coupler: their end doors open onto the gangway, B's side doors
-    // open, A's car didn't move nor open.
-    harness.run_until_within(Duration::from_secs(40), "B's train to couple", |h| {
+    let world = harness.server.world_mut();
+    world.entity_mut(engine).insert(Lever(towards as i8));
+    // Coupler to coupler: their end doors open onto the gangway, their side doors stay shut.
+    harness.run_until_within(Duration::from_secs(30), "the trains to couple", |h| {
         [None, Some(a), Some(b)].into_iter().all(|world| {
-            [car_a, car_b]
+            [own, met]
                 .into_iter()
                 .all(|car| doors_of(h, world, car).is_some_and(|doors| doors.ends.contains(&true)))
         })
     });
-    // Its train standing, B gets up from the floor, which A sees.
-    harness.run_until("A to see B get up", |h| {
-        matches!(
-            h.player::<Traversal>(Some(a), peer_b),
-            Some(Traversal::Waking(_))
-        )
+    harness
+        .server
+        .world_mut()
+        .entity_mut(engine)
+        .insert(Lever(0));
+    harness.run_until("them to stand", |h| {
+        place_of(h, None, met).is_some_and(|place| place.speed == 0.0)
     });
-    harness.run_until("B's doors to open", |h| {
-        doors_of(h, Some(a), car_b).is_some_and(|doors| doors.sides == [1.0; 2])
-    });
-    // Its train standing, B stands up for everyone.
-    harness.run_until("B to stand, for everyone", |h| {
-        [None, Some(a), Some(b)]
-            .into_iter()
-            .all(|world| h.player::<Traversal>(world, peer_b) == Some(Traversal::Free))
-    });
-    let coupled = place_of(&mut harness, None, car_b).unwrap();
-    assert!((coupled.position.distance(place_a.position) - 20.0).abs() < 0.05);
-    assert_eq!(place_of(&mut harness, None, car_a), Some(place_a));
-    assert_eq!(doors_of(&mut harness, None, car_a).unwrap().sides, [0.0; 2]);
+    assert!((apart(&mut harness) - 20.0).abs() < 0.05);
+    let stood = place_of(&mut harness, None, met).unwrap();
+    assert_eq!(doors_of(&mut harness, None, met).unwrap().sides, [0.0; 2]);
+    assert_eq!(harness.server_health(peer_b), Some(MAX_HEALTH));
 
-    // B shuts its doors, one side then the other; A, on the track at the free end of B's car,
-    // grabs it and walks away down the track B came along, pulling: the block rolls as one, its
-    // cars coupler to coupler.
-    let towards = coupled.to_local(place_a.position).x.signum();
-    for side in Side::BOTH {
-        // The middle doorway, beside where B stands.
-        let door = layout()
-            .doors
-            .iter()
-            .find(|door| door.side == side && door.at.x == 0.0)
-            .unwrap();
-        let input = harness.aiming_at(b, peer_b, coupled.to_world(door.leaves(1.0)[1]));
-        harness.press(b, input, Actions::PICK_UP);
-    }
-    harness.run_until("B's doors to shut", |h| {
-        doors_of(h, None, car_b).is_some_and(|doors| doors.sides == [0.0; 2])
-    });
+    // A, on the track at the free end of the players' car, grabs it and walks away down the track it came
+    // along, pulling: the block rolls as one, its cars coupler to coupler.
+    let coupled = place_of(&mut harness, None, own).unwrap();
     let (away, free_end) = (-towards, -towards * layout().max.x);
     let behind = coupled.to_world(Vec3::new(free_end + away * (RADIUS + 0.6), 0.0, 0.0));
     harness.teleport(a, peer_a, behind);
@@ -578,39 +553,30 @@ fn a_newcomers_train_arrives_couples_and_lets_it_walk_through() {
     harness.send(a, PlayerInput::default().with_aim(aim));
     harness.run_for(Duration::from_millis(100));
     // Slowly: two cars are too heavy for one player to keep up with a walk.
-    let pulling = PlayerInput::new(Vec2::new(away * 0.1, 0.0), Actions::USE).with_aim(aim);
+    let walk = coupled.rotation() * Vec3::X * away * 0.1;
+    let pulling = PlayerInput::new(Vec2::new(walk.x, walk.z), Actions::USE).with_aim(aim);
     harness.send(a, pulling);
-    harness.run_until("A to hold B's car", |h| car_grabbed_by(h, peer_a));
+    harness.run_until("A to hold the players' car", |h| car_grabbed_by(h, peer_a));
     harness.run_until_within(Duration::from_secs(20), "the block to roll", |h| {
         [None, Some(a), Some(b)].into_iter().all(|world| {
-            place_of(h, world, car_a)
-                .is_some_and(|place| (place.position - place_a.position).x * away > 1.0)
+            place_of(h, world, met)
+                .is_some_and(|place| place.position.distance(stood.position) > 1.0)
         })
     });
-    let [rolled_a, rolled_b] = [car_a, car_b].map(|car| place_of(&mut harness, None, car).unwrap());
-    assert!((rolled_a.position.distance(rolled_b.position) - 20.0).abs() < 0.05);
-    let by = |rolled: CarPlace, was: CarPlace| (rolled.position - was.position).x;
-    assert!((by(rolled_a, place_a) - by(rolled_b, coupled)).abs() < 1e-3);
+    let rolled = place_of(&mut harness, None, own).unwrap();
+    assert!(rolled.position.distance(coupled.position) > 1.0);
+    assert!((apart(&mut harness) - 20.0).abs() < 0.05);
     harness.send(a, PlayerInput::default());
     harness.run_until("A to let go", |h| !car_grabbed_by(h, peer_a));
 
-    // B walks along its car towards A's, through the gangway: it rides A's.
+    // B walks along its car, through the gangway: it rides the other.
     harness.set_input(b, Vec2::new(towards, 0.0));
-    harness.run_until("B to walk into A's car", |h| {
+    harness.run_until("B to walk into the car they met", |h| {
         [None, Some(b)]
             .into_iter()
-            .all(|world| frame(h, world, peer_b).is_some_and(|frame| frame.car == Some(car_a)))
+            .all(|world| frame(h, world, peer_b).is_some_and(|frame| frame.car == Some(met)))
     });
     harness.set_input(b, Vec2::ZERO);
-
-    // B leaves, standing in A's car: its train goes, A's stays, its end door shut.
-    harness.clients[b].world_mut().trigger(LeaveServer);
-    harness.run_until("B's train to go", |h| {
-        place_of(h, None, car_b).is_none() && place_of(h, Some(a), car_b).is_none()
-    });
-    harness.run_until("A's end door to shut", |h| {
-        doors_of(h, Some(a), car_a).is_some_and(|doors| doors.ends == [false; 2])
-    });
 }
 
 /// The engine a world knows (the station's), with its lever, if it has one yet.
@@ -1254,9 +1220,8 @@ fn a_running_train_throws_and_hurts_the_player_it_hits() {
     });
 }
 
-#[test]
-fn a_zombie_beats_on_the_windows_of_the_train_its_prey_is_shut_in() {
-    use sukid_shared::npc::{Activity, NpcKind};
+/// A player shut in the car standing at the platform, and a zombie of the map's.
+fn shut_in_near_a_zombie() -> (Harness, usize, PeerId, Car, Entity) {
     let mut map = line();
     map.creatures.push(sukid_shared::map::Creature {
         kind: NpcKind::Zombie,
@@ -1268,17 +1233,66 @@ fn a_zombie_beats_on_the_windows_of_the_train_its_prey_is_shut_in() {
     harness.run_until("A to see the train", |h| {
         place_of(h, Some(a), car).is_some()
     });
-    let place = place_of(&mut harness, None, car).unwrap();
+    shut_in(&mut harness, peer_a, car);
+    let (zombie, _) = harness.creatures(None, NpcKind::Zombie)[0];
+    (harness, a, peer_a, car, zombie)
+}
+
+/// Puts a player in the middle of a car.
+fn shut_in(harness: &mut Harness, peer: PeerId, car: Car) {
+    let place = place_of(harness, None, car).unwrap();
     let aboard = FramePosition {
         car: Some(car),
         feet: Vec3::new(0.0, layout().floor(), 0.0),
     };
-    let (player, _) = harness.server_player(peer_a).unwrap();
+    let (player, _) = harness.server_player(peer).unwrap();
+    let mut player = harness.server.world_mut().entity_mut(player);
+    player.insert((Position(place.to_world(aboard.feet)), aboard));
+}
+
+/// Changes a car's doors and windows, on the server.
+fn set_doors(harness: &mut Harness, car: Car, change: impl FnOnce(&mut CarDoors)) {
     let world = harness.server.world_mut();
-    world
-        .entity_mut(player)
-        .insert((Position(place.to_world(aboard.feet)), aboard));
-    let (zombie, _) = harness.creatures(None, NpcKind::Zombie)[0];
+    let mut cars = world.query::<(&Car, &mut CarDoors)>();
+    let mut cars = cars.iter_mut(world);
+    let (_, mut doors) = cars.find(|(at, _)| **at == car).unwrap();
+    change(&mut doors);
+}
+
+#[test]
+fn a_zombie_climbs_off_the_track_and_in_by_a_broken_window() {
+    let (mut harness, a, peer_a, car, zombie) = shut_in_near_a_zombie();
+    set_doors(&mut harness, car, |doors| {
+        doors.broken = (1 << layout().panes.len()) - 1;
+    });
+    // A on the platform, past the end of the car, and the zombie down on the track.
+    harness.teleport(a, peer_a, Vec3::new(54.0, PLATFORM_HEIGHT + 0.2, 4.5));
+    harness.place(zombie, Vec3::new(54.0, 0.0, 0.5));
+    let climbs = |h: &mut Harness, heights: core::ops::Range<f32>| {
+        let (_, at) = h.creatures(Some(a), NpcKind::Zombie)[0];
+        h.creature::<Activity>(Some(a), NpcKind::Zombie) == Some(Activity::Climb)
+            && heights.contains(&at.y)
+    };
+    harness.run_until("A to see it climb onto the platform", |h| {
+        climbs(h, 0.1..PLATFORM_HEIGHT - 0.1)
+    });
+    shut_in(&mut harness, peer_a, car);
+    harness.run_until("A to see it climb in", |h| {
+        climbs(h, PLATFORM_HEIGHT + 0.1..PLATFORM_HEIGHT + 1.0)
+    });
+    harness.run_until("it to strike A", |h| {
+        h.client_health(a, peer_a)
+            .is_some_and(|health| health < MAX_HEALTH)
+    });
+    let place = place_of(&mut harness, None, car).unwrap();
+    let (_, at) = harness.creatures(None, NpcKind::Zombie)[0];
+    assert!(place.holds(at + Vec3::Y), "{at}");
+}
+
+#[test]
+fn a_zombie_beats_on_the_windows_of_the_train_its_prey_is_shut_in() {
+    let (mut harness, a, peer_a, car, zombie) = shut_in_near_a_zombie();
+    let place = place_of(&mut harness, None, car).unwrap();
     harness.place(zombie, Vec3::new(41.0, PLATFORM_HEIGHT, 3.5));
     let side = sukid_shared::city::tunnel::car::WIDTH / 2.0;
     harness.run_until("A to see the zombie beat on its car", |h| {
@@ -1291,14 +1305,7 @@ fn a_zombie_beats_on_the_windows_of_the_train_its_prey_is_shut_in() {
     harness.run_for(Duration::from_secs(1));
     assert_eq!(harness.client_health(a, peer_a), Some(MAX_HEALTH));
 
-    let (entity, mut doors) = {
-        let world = harness.server.world_mut();
-        let mut cars = world.query::<(Entity, &Car, &CarDoors)>();
-        let (entity, _, doors) = cars.iter(world).find(|(_, at, _)| **at == car).unwrap();
-        (entity, *doors)
-    };
-    doors.sides = [1.0; 2];
-    harness.server.world_mut().entity_mut(entity).insert(doors);
+    set_doors(&mut harness, car, |doors| doors.sides = [1.0; 2]);
     harness.run_until("A to see it stop, and come for the doors", |h| {
         h.creature::<Activity>(Some(a), NpcKind::Zombie) == Some(Activity::Walk)
     });

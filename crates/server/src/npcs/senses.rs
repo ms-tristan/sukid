@@ -8,6 +8,7 @@ use crate::players::Motion;
 use avian3d::prelude::LinearVelocity;
 use bevy::prelude::*;
 use sukid_shared::arena::Arena;
+use sukid_shared::city::tunnel::PLATFORM_HEIGHT;
 use sukid_shared::life::Life;
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::player;
@@ -25,7 +26,7 @@ const RUNNING_SPEED: f32 = (player::WALK_SPEED + player::RUN_SPEED) / 2.0;
 /// How near a scream a creature must be to flee it, in meters.
 const FRIGHTENING: f32 = 18.0;
 /// Below this speed, in meters per second, a train stands.
-const STANDING: f32 = 0.3;
+pub(super) const STANDING: f32 = 0.3;
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Crowd>();
@@ -119,8 +120,14 @@ impl Crowd {
             .map(|(at, _)| *at)
     }
 
+    /// Whether a car stands or runs on the track at `point`, on the track's middle.
+    pub fn is_under_a_car(&self, point: Vec3) -> bool {
+        let inside = point + Vec3::Y * PLATFORM_HEIGHT + Vec3::Y * player::HEIGHT / 2.0;
+        self.cars.iter().any(|(place, _)| place.holds(inside))
+    }
+
     /// The car near `feet` that `prey` is shut in, if any: it stands, with no door open on their side.
-    pub fn shelter(&self, feet: Vec3, prey: Vec3) -> Option<&CarPlace> {
+    pub fn shelter(&self, feet: Vec3, prey: Vec3) -> Option<&(CarPlace, CarDoors)> {
         let shut = |(place, doors): &&(CarPlace, CarDoors)| {
             let side = if place.to_local(feet).z < 0.0 {
                 Side::Left
@@ -132,7 +139,7 @@ impl Crowd {
                 && place.holds(prey + Vec3::Y * player::HEIGHT / 2.0)
                 && doors.side(side) <= train::SHUT
         };
-        self.cars.iter().find(shut).map(|(place, _)| place)
+        self.cars.iter().find(shut)
     }
 }
 

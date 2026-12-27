@@ -63,7 +63,7 @@ pub(crate) struct Placed;
 
 /// A zombie of the horde.
 #[derive(Component)]
-pub(super) struct OfTheHorde;
+pub(crate) struct OfTheHorde;
 
 /// Spawns the packs called, all from about the same side, on the surface: none on a server without
 /// zombies.
@@ -103,7 +103,7 @@ fn call_packs(
             };
             if let Some(entity) = spawn.spawn(&brains, &mut commands) {
                 let mut zombie = commands.entity(entity);
-                zombie.insert((Placed, Zombie::hunter()));
+                zombie.insert((Placed, Zombie::minding(true, false)));
                 if pack.horde {
                     zombie.insert(OfTheHorde);
                 }

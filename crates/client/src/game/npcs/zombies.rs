@@ -1,6 +1,6 @@
 //! How zombies move: the character's clips, slowed to a shamble, with the arms reaching forward,
 //! the head lolling, and a lunge when they strike. On the windows of a train, their fists beat in turn, and
-//! are heard as they land. The Listener walks and runs with the same clips,
+//! are heard as they land. Up a ledge, their arms leave off reaching to pull them up. The Listener walks and runs with the same clips,
 //! its arms hanging but to strike, an ear always turned up.
 
 use super::super::camera::PlayerCamera;
@@ -24,6 +24,9 @@ const STANDING: f32 = 0.3;
 const SHUFFLE: f32 = 1.6;
 const MIN_CLIP_SPEED: f32 = 0.3;
 const CLIP_BLEND: Duration = Duration::from_millis(300);
+/// How long the climb's clip lasts, in seconds, about as long as onto a platform, and how soon it shows.
+const CLIMB_TIME: f32 = 0.5;
+const CLIMB_BLEND: Duration = Duration::from_millis(80);
 /// How fast the shown speed follows the measured one, per second.
 const SPEED_SMOOTHING: f32 = 8.0;
 /// How long a strike is shown, in seconds: arms up, then down at the victim.
@@ -45,7 +48,8 @@ const BEAT_LANDS: f32 = 0.62;
 /// Where the right wrist is then, in the space of the zombie: back over its shoulder, and on the glass.
 const FIST_RAISED: Vec3 = Vec3::new(0.27, 1.42, -0.1);
 const FIST_LANDED: Vec3 = Vec3::new(0.17, 1.17, -0.32);
-/// Which way its elbow goes, and how fast the arms take that pose and leave it, per second.
+/// Which way its elbow goes, and how fast the arms take that pose (or the climb's) and leave it, per
+/// second.
 const ELBOW: Vec3 = Vec3::new(1.0, -0.7, 0.4);
 const POUND_BLEND: f32 = 12.0;
 /// How far a blow throws the back forward, in radians.
@@ -104,12 +108,15 @@ struct Shamble {
     /// Whether its arms reach forward (a zombie's do, always) or hang until it strikes.
     reaches: bool,
     running: bool,
+    /// How much its arms do as the climb's clip says, from 0 to 1.
+    climbing: f32,
 }
 
 /// Walks, or stands, with the character's clips.
 fn play_clips(
     time: Res<Time>,
     character: Res<CharacterAssets>,
+    clips: Res<Assets<AnimationClip>>,
     mut zombies: Query<
         (
             Entity,
@@ -161,7 +168,12 @@ fn play_clips(
         }
 
         shamble.running = *activity == Activity::Run;
-        let clip = if shamble.speed <= STANDING {
+        let climbs = *activity == Activity::Climb;
+        let wanted = if climbs { 1.0 } else { 0.0 };
+        shamble.climbing += (wanted - shamble.climbing) * (1.0 - ops::exp(-POUND_BLEND * dt));
+        let clip = if climbs {
+            Clip::Climb
+        } else if shamble.speed <= STANDING {
             Clip::Idle
         } else if *activity == Activity::Run {
             Clip::Run
@@ -175,9 +187,19 @@ fn play_clips(
             continue;
         };
         if !animation_player.is_playing_animation(node) {
-            transitions
-                .play(&mut animation_player, node, CLIP_BLEND)
-                .repeat();
+            if climbs {
+                let length = character
+                    .clip(clip)
+                    .and_then(|climb| clips.get(climb))
+                    .map_or(CLIMB_TIME, |climb| climb.duration());
+                transitions
+                    .play(&mut animation_player, node, CLIMB_BLEND)
+                    .set_speed(length / CLIMB_TIME);
+            } else {
+                transitions
+                    .play(&mut animation_player, node, CLIP_BLEND)
+                    .repeat();
+            }
         }
         if clip == Clip::Walk
             && let Some(active) = animation_player.animation_mut(node)
@@ -277,8 +299,9 @@ fn reach_out(
             let Some(shoulder) = arm.compose(&bones.chain) else {
                 continue;
             };
-            if let Some(elbow) = arm.point(&shoulder, bones.upper_arm, upper, 1.0) {
-                arm.point(&elbow, bones.forearm, forearm, 1.0);
+            let reaching = 1.0 - shamble.climbing;
+            if let Some(elbow) = arm.point(&shoulder, bones.upper_arm, upper, reaching) {
+                arm.point(&elbow, bones.forearm, forearm, reaching);
             }
             let Some(pounding) = pounding else {
                 continue;

@@ -21,6 +21,7 @@ mod emotes;
 mod first_person;
 mod flames;
 mod gestures;
+mod giving;
 mod glass;
 mod grips;
 mod handles;
@@ -179,6 +180,7 @@ pub(crate) fn plugin(app: &mut App) {
         chat::plugin,
         emotes::plugin,
         gestures::plugin,
+        giving::plugin,
         grips::plugin,
         voice::plugin,
     ));

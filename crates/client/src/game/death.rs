@@ -18,6 +18,7 @@ use bevy::prelude::*;
 use lightyear::frame_interpolation::FrameInterpolationSystems;
 use lightyear::prediction::correction::PreviousVisual;
 use lightyear::prelude::{LocalTimeline, Tick};
+use sukid_shared::battery::{Giving, Power, Stranded, is_too_flat};
 use sukid_shared::config::TICK_RATE_HZ;
 use sukid_shared::items::ItemKind;
 use sukid_shared::life::{BLEED_OUT, DeathCause, Down, Life};
@@ -128,6 +129,7 @@ fn describe(cause: DeathCause) -> String {
         DeathCause::Exploded => "Blown to pieces".into(),
         DeathCause::Drowned => "Swept away by the river".into(),
         DeathCause::Smashed => "Smashed at full speed".into(),
+        DeathCause::Drained => "Out of battery".into(),
         DeathCause::Attacked(NpcKind::Zombie) => "Mauled by a zombie".into(),
         DeathCause::Attacked(NpcKind::Listener) => "The Listener heard you".into(),
         DeathCause::Attacked(kind) => {
@@ -136,19 +138,34 @@ fn describe(cause: DeathCause) -> String {
     }
 }
 
-/// What the screen of a downed player says under its title, `by` being who revives it: what
-/// happened and how long it lasts, or who is there and how far it is.
-fn hang_on(down: &Down, by: Option<&PlayerName>, now: Tick) -> (String, String) {
-    match (down.revival, by) {
-        (Some(revival), Some(name)) => (
+/// What the screen of a downed player with `power` left says under its title, `by` being who helps it:
+/// what happened, how long it lasts and which button (`jump`) gives up, or who is there and how far it is.
+fn hang_on(
+    down: &Down,
+    power: Option<Power>,
+    by: Option<&PlayerName>,
+    now: Tick,
+    jump: &str,
+) -> (String, String) {
+    let lacking = power.filter(|power| is_too_flat(down, *power));
+    match (down.revival, lacking, by) {
+        (Some(revival), _, Some(name)) => (
             format!("{name} is getting you back on your feet"),
             format!("{:.0}%", 100.0 * revival.progress(now)),
         ),
+        (_, Some(power), Some(name)) => (
+            format!("{name} is giving you battery"),
+            format!("{:.0}%", 100.0 * power.0),
+        ),
         _ => {
             let seconds = (down.ticks_left(now) as f32 / TICK_RATE_HZ as f32).ceil();
+            let what = match lacking {
+                Some(_) => "Out of battery: a teammate must give you some".into(),
+                None => describe(down.cause),
+            };
             (
-                describe(down.cause),
-                format!("Call for help! {seconds:.0} s left"),
+                what,
+                format!("Call for help! {seconds:.0} s left, or hold [{jump}] to give up"),
             )
         }
     }
@@ -158,8 +175,8 @@ fn hang_on(down: &Down, by: Option<&PlayerName>, now: Tick) -> (String, String) 
 fn show_death(
     time: Res<Time>,
     timeline: Res<LocalTimeline>,
-    player: Query<&Life, LocalPlayer>,
-    players: Query<(&PlayerId, &PlayerName)>,
+    player: Query<(&PlayerId, &Life, Option<&Power>, Has<Stranded>), LocalPlayer>,
+    players: Query<(&PlayerId, &PlayerName, &Giving, Has<Stranded>)>,
     screen: Single<&mut Visibility, With<DeathScreen>>,
     mut title: Single<
         (&mut Text, &mut TextFont, &mut TextColor),
@@ -177,17 +194,27 @@ fn show_death(
     let now = timeline.tick();
     // The title, what is under it, and how far the world fades.
     let screens = match player.single() {
-        Ok(Life::Downed(down)) => {
-            let by = down.revival.and_then(|revival| {
-                let (_, name) = players.iter().find(|(id, _)| id.0 == revival.by)?;
-                Some(name)
-            });
-            let (what, left) = hang_on(down, by, now);
+        Ok((me, Life::Downed(down), power, _)) => {
+            let helps = |(id, _, giving, _): &(&PlayerId, _, &Giving, _)| {
+                giving.0 == Some(me.0) || down.revival.is_some_and(|revival| revival.by == id.0)
+            };
+            let by = players.iter().find(helps).map(|(_, name, ..)| name);
+            let jump = settings.bindings.label(Action::Jump, device.0);
+            let (what, left) = hang_on(down, power.copied(), by, now, &jump);
             let (first, last) = DOWN_FADE;
             let gone = 1.0 - down.ticks_left(now) as f32 / BLEED_OUT as f32;
             Some(("DOWN", what, left, first + (last - first) * gone))
         }
-        Ok(Life::Dead(death)) => {
+        Ok((_, Life::Dead(_), _, true)) if players.iter().all(|(.., stranded)| stranded) => {
+            let what = "Nobody is left, and the train is out of power".into();
+            let next = "You start over, on a new journey".into();
+            Some(("GAME OVER", what, next, 1.0))
+        }
+        Ok((_, Life::Dead(death), _, true)) => {
+            let left = "The train is out of power: it needs a battery to bring you back".into();
+            Some(("LIGHTS OUT", describe(death.cause), left, 1.0))
+        }
+        Ok((_, Life::Dead(death), _, false)) => {
             let ticks = (death.respawn_tick() - now).max(0);
             let left = come_back(ticks, &settings, device.0);
             Some(("LIGHTS OUT", describe(death.cause), left, 1.0))
@@ -319,9 +346,9 @@ mod tests {
             revival: None,
         };
         let now = Tick(10 * TICK_RATE_HZ as u32);
-        let (what, left) = hang_on(&down, None, now);
+        let (what, left) = hang_on(&down, None, None, now, "Space");
         assert_eq!(what, describe(DeathCause::Fall));
-        assert_eq!(left, "Call for help! 50 s left");
+        assert_eq!(left, "Call for help! 50 s left, or hold [Space] to give up");
         let revival = Revival {
             by: lightyear::prelude::PeerId::Local(1),
             since: now - REVIVE_TIME / 2,
@@ -330,9 +357,19 @@ mod tests {
             revival: Some(revival),
             ..down
         };
-        let (what, left) = hang_on(&down, Some(&ada), now);
+        let (what, left) = hang_on(&down, None, Some(&ada), now, "Space");
         assert!(what.starts_with("Ada "), "{what}");
         assert_eq!(left, "50%");
+        // Out of battery, a teammate has to give it some first.
+        let down = Down {
+            cause: DeathCause::Drained,
+            revival: None,
+            ..down
+        };
+        let (what, _) = hang_on(&down, Some(Power(0.0)), None, now, "Space");
+        assert!(what.contains("a teammate must give"), "{what}");
+        let (what, left) = hang_on(&down, Some(Power(0.1)), Some(&ada), now, "Space");
+        assert_eq!((&*what, &*left), ("Ada is giving you battery", "10%"));
     }
 
     #[test]

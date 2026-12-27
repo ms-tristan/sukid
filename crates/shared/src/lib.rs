@@ -24,6 +24,7 @@
 pub mod aim;
 pub mod arena;
 pub mod auth;
+pub mod battery;
 pub mod chat;
 pub mod city;
 pub mod climb;

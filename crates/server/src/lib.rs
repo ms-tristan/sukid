@@ -16,6 +16,7 @@ mod discovery;
 mod doors;
 mod emotes;
 mod explosions;
+mod giving;
 mod glass;
 mod grabs;
 mod introduction;
@@ -30,7 +31,6 @@ mod physics;
 mod players;
 mod props;
 mod ragdolls;
-mod restock;
 mod samovar;
 mod saves;
 mod settings;
@@ -43,6 +43,7 @@ mod voice;
 pub use discovery::DiscoveryAddr;
 pub use network::ServerListenAddr;
 pub use npcs::{HordeClock, Population, PopulationError};
+pub use saves::{GameOver, NEW_GAME, Save};
 pub use settings::{PRIVATE_KEY_ENV, ServerSettings, SettingsError, parse_private_key};
 pub use surprises::Blackouts;
 
@@ -83,7 +84,6 @@ impl Plugin for ServerPlugin {
             npcs::plugin,
             netcode_log::plugin,
             explosions::plugin,
-            restock::plugin,
             doors::plugin,
         ))
         .add_plugins((
@@ -101,6 +101,7 @@ impl Plugin for ServerPlugin {
             introduction::plugin,
             samovar::plugin,
             surprises::plugin,
+            giving::plugin,
         ));
     }
 }

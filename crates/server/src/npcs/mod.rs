@@ -32,8 +32,9 @@ mod zombie;
 
 pub use horde::HordeClock;
 pub(crate) use noise::Noise;
-pub(crate) use population::{Pack, Placed, somewhere_open};
+pub(crate) use population::{OfTheHorde, Pack, Placed, somewhere_open};
 pub use population::{Population, PopulationError};
+pub(crate) use zombie::Zombie;
 
 use crate::combat::{PoseHistory, Strike, Vitals};
 use crate::players::{Motion, PlayerActionSystems};
@@ -249,7 +250,11 @@ fn think<B: Behavior>(
             });
         }
         // Only write actual changes: unchanged components are not re-sent over the network.
-        activity.set_if_neq(next.activity);
+        activity.set_if_neq(if footing.climbing {
+            Activity::Climb
+        } else {
+            next.activity
+        });
         intent.set_if_neq(next);
     }
 }

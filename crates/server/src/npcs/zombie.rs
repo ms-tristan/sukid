@@ -1,11 +1,12 @@
 //! Zombies: they wander until they notice a player, then shamble towards the closest one (down to a
 //! station and back up), and hit it once they reach it, or beat on the windows of the train it is shut
-//! in. They go and see what makes a noise. A pack's know where the players are, however far.
+//! in, and climb in by a broken one. They go and see what makes a noise. A pack's know where the
+//! players are, however far.
 
 use super::hunting::{Assault, Detour, Style};
 use super::locomotion::{Locomotion, ground_near};
 use super::senses::{Creature, Crowd, What};
-use super::siege::Siege;
+use super::siege::{Siege, way_in};
 use super::{Behavior, Goal, Intent, Me};
 use bevy::math::ops;
 use bevy::prelude::*;
@@ -52,12 +53,15 @@ const ARRIVED: f32 = 0.6;
 /// How far from a station's middle its platform may end, and how far from the track, in meters.
 const PLATFORM_REACH: f32 = 45.0;
 const PLATFORM_DEPTH: f32 = 9.0;
+/// How far it steps back from a train to climb beside it, and how far past the platform's edge it goes, in
+/// meters.
+const ASIDE: f32 = 0.6;
 
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub(crate) struct Zombie {
     /// Whether it knows where the players are, however far, and whether it is after one.
-    hunter: bool,
-    chasing: bool,
+    pub(crate) hunter: bool,
+    pub(crate) chasing: bool,
     /// The way it follows first, the last point first: the stairs up from the track.
     trail: Vec<Vec3>,
     assault: Assault,
@@ -111,21 +115,27 @@ impl Behavior for Zombie {
         if reaches(me.feet, prey) {
             return self.assault.strike(prey);
         }
+        let window = way_in(me, crowd, prey.feet);
         let gait = (SPEED, STRIKE_RANGE);
-        if let Some(siege) = self.siege.go_on(me, crowd, prey.feet, gait, rng) {
+        if window.is_none()
+            && let Some(siege) = self.siege.go_on(me, crowd, prey.feet, gait, rng)
+        {
             return siege;
         }
         // Down a station's stairs, or up them, if the prey is underground and it isn't.
-        let way = (self.trail.last().copied()).unwrap_or_else(|| me.arena.way(me.feet, prey.feet));
-        Intent::new(Activity::Walk, self.chase(me, way, rng))
+        let way = (self.trail.last().copied())
+            .or(window)
+            .unwrap_or_else(|| me.arena.way(me.feet, prey.feet));
+        Intent::new(Activity::Walk, self.chase(me, crowd, way, rng))
     }
 }
 
 impl Zombie {
-    /// One that knows where the players are.
-    pub fn hunter() -> Self {
+    /// One that knows where the players are, however far, or not, and that is after one, or not.
+    pub fn minding(hunter: bool, chasing: bool) -> Self {
         Self {
-            hunter: true,
+            hunter,
+            chasing,
             ..default()
         }
     }
@@ -153,11 +163,14 @@ impl Zombie {
     }
 
     /// Straight at `target`, or round what is in the way.
-    fn chase(&mut self, me: &Me, target: Vec3, rng: &mut Rng) -> Goal {
-        // Down on the track, under who stands on the platform: by its stairs.
+    fn chase(&mut self, me: &Me, crowd: &Crowd, target: Vec3, rng: &mut Rng) -> Goal {
+        // Down on the track, under who stands on the platform, and stopped by a train: up its edge
+        // beside the train, or by its stairs.
         let above = target.y - me.feet.y > PLATFORM_HEIGHT / 2.0;
         if me.blocked && above && self.trail.is_empty() && me.arena.is_underground(me.feet) {
-            self.trail = up_from_the_track(me.arena, me.feet).unwrap_or_default();
+            // Off what stops it, to have room to climb.
+            let from = me.feet - (target - me.feet).with_y(0.0).normalize_or_zero() * ASIDE;
+            self.trail = up_from_the_track(me.arena, crowd, from).unwrap_or_default();
             self.trail.reverse();
         }
         Goal::Walk {
@@ -195,7 +208,7 @@ impl Zombie {
             *left -= me.dt;
             let noise = *noise;
             if *left > 0.0 && me.feet.xz().distance(noise.xz()) > INVESTIGATED {
-                return Intent::new(Activity::Walk, self.chase(me, noise, rng));
+                return Intent::new(Activity::Walk, self.chase(me, crowd, noise, rng));
             }
             self.heard = None;
             self.wander = None;
@@ -223,9 +236,10 @@ impl Zombie {
     }
 }
 
-/// The way up onto the platform for who is down on the track at `feet`, by the nearest of its stairs:
-/// across the track to their foot, then to their top. `None` out of a station.
-fn up_from_the_track(arena: &Arena, feet: Vec3) -> Option<Vec<Vec3>> {
+/// The way up onto the platform for who is down on the track at `feet`: up its edge, or if a train is in
+/// the way, by the nearest of its stairs, across the track to their foot, then to their top. `None` out
+/// of a station.
+fn up_from_the_track(arena: &Arena, crowd: &Crowd, feet: Vec3) -> Option<Vec<Vec3>> {
     let rails = arena.rails();
     let near = |&(_, at): &(RailPlace, Vec3)| at.distance(feet) < PLATFORM_REACH;
     let stops = arena.stops().iter();
@@ -233,6 +247,14 @@ fn up_from_the_track(arena: &Arena, feet: Vec3) -> Option<Vec<Vec3>> {
         .map(|&stop| (stop, rail::point(rails, stop)))
         .find(near)?;
     let yaw = rails[stop.stretch].yaw_at(stop.along);
+    let beside = at + heading(yaw) * (feet - at).dot(heading(yaw));
+    let edge = [right_of(yaw), -right_of(yaw)]
+        .map(|side| beside + side * (PLATFORM_EDGE + ASIDE) + Vec3::Y * PLATFORM_HEIGHT)
+        .into_iter()
+        .find(|&on| ops::abs(arena.ground(on + Vec3::Y * 0.1) - on.y) < 0.1);
+    if let Some(edge) = edge.filter(|_| !crowd.is_under_a_car(beside)) {
+        return Some(vec![edge]);
+    }
     let (out, [foot, top]) = [heading(yaw), -heading(yaw)]
         .into_iter()
         .filter_map(|out| Some((out, stairs(arena, at, out, right_of(yaw))?.1)))
@@ -288,11 +310,14 @@ fn reaches(feet: Vec3, prey: &Creature) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::locomotion::shamble;
     use super::super::noise::Noise;
     use super::*;
+    use sukid_shared::map::Map;
     use sukid_shared::pack::MapPack;
-    use sukid_shared::player::{self, PlayerState};
-    use sukid_shared::protocol::{PlayerInput, Position};
+    use sukid_shared::player::PlayerState;
+    use sukid_shared::protocol::Position;
+    use sukid_shared::train::{self, CarDoors, CarPlace, layout};
 
     const AVENUE: Vec3 = Vec3::new(2.0, 0.0, 110.0);
 
@@ -357,34 +382,38 @@ mod tests {
         // Once after someone, it doesn't let go so soon.
         assert!(chases(&mut zombie, LOST - 1.0));
         assert!(!chases(&mut zombie, LOST + 1.0));
-        assert!(chases(&mut Zombie::hunter(), LOST + 50.0));
+        assert!(chases(&mut Zombie::minding(true, false), LOST + 50.0));
     }
 
-    /// Where a hunter starting at `from` gets to strike `prey`, a player standing still.
-    fn chase(arena: &Arena, from: Vec3, prey: Vec3) -> Vec3 {
-        let crowd = Crowd::of([player(2, prey)]);
-        let mut zombie = Zombie::hunter();
+    /// Where a hunter starting at `from` gets to strike `prey`, a player standing still, `car` standing
+    /// there if any, and how long it takes, in seconds.
+    fn chase(arena: &Arena, from: Vec3, prey: Vec3, car: Option<CarPlace>) -> (Vec3, f32) {
+        let shut = CarDoors::default();
+        let mut crowd = Crowd::of([player(2, prey)]);
+        if let Some(car) = car {
+            crowd = crowd.with_car(car, shut);
+        }
+        let mut zombie = Zombie::minding(true, false);
         let mut me = Me { arena, ..me(from) };
         let mut rng = Rng::new(1);
         let mut state = PlayerState {
             position: Position(from),
             ..default()
         };
-        for _ in 0..64 * 120 {
-            let Goal::Walk { to, .. } = zombie.think(&me, &crowd, &mut rng).goal else {
-                return me.feet;
-            };
-            let to = (to - me.feet).xz().normalize_or_zero() * 0.5;
-            let input = PlayerInput::from_direction(to);
-            state = player::step(input, state, arena, core::iter::empty(), me.dt);
-            let next = state.position.0;
-            me.blocked = next.xz().distance(me.feet.xz()) < 0.3 * 3.0 * me.dt;
-            me.feet = next;
+        for tick in 0..64 * 120 {
+            let goal = zombie.think(&me, &crowd, &mut rng).goal;
+            if !matches!(goal, Goal::Walk { .. }) {
+                return (me.feet, tick as f32 * me.dt);
+            }
+            let around = car.into_iter().flat_map(|car| train::obstacles(car, shut));
+            (state, me.blocked) = shamble(state, goal, true, arena, around, me.dt);
+            me.feet = state.position.0;
         }
         panic!("from {from} to {prey}: stuck at {}", me.feet);
     }
 
-    /// At every station: up from the track, and down from the surface where there are stairs to it.
+    /// At every station: up from the track, by its stairs if a train is in the way, and down from the
+    /// surface where there are stairs to it.
     #[test]
     fn zombies_find_their_way_onto_the_platforms() {
         for name in ["kedrovy.sukmap", "outpost.ron", "tunnels.ron"] {
@@ -412,10 +441,71 @@ mod tests {
                     starts.extend(outside.take(8));
                 }
                 for from in starts {
-                    let at = chase(&arena, from, prey);
+                    let (at, _) = chase(&arena, from, prey, None);
                     assert!((at.y - platform).abs() < 0.2, "{name}: {at}");
                 }
+                // Up its edge, it's there at once.
+                let (_, seconds) = chase(&arena, track, prey, None);
+                assert!(seconds < 4.0, "{name}: {seconds} s");
+                let car = CarPlace {
+                    position: track,
+                    yaw: arena.rails()[stop.stretch].yaw_at(stop.along),
+                    speed: 0.0,
+                };
+                let across = (track - prey).with_y(0.0).normalize() * 2.2;
+                let (at, _) = chase(&arena, track + across, prey, Some(car));
+                assert!((at.y - platform).abs() < 0.2, "{name}: {at}");
             }
+        }
+    }
+
+    #[test]
+    fn zombies_climb_into_a_train_by_a_broken_window_only() {
+        let arena = Arena::new(&Map::empty(Vec2::splat(200.0)));
+        // Its floor is at the level of the ground, a platform.
+        let car = CarPlace {
+            position: Vec3::new(20.0, -layout().floor(), -7.0),
+            yaw: 0.6,
+            speed: 0.0,
+        };
+        let prey = car.to_world(Vec3::new(-2.0, layout().floor(), 0.0));
+        // Whether one starting at `from`, in the car's frame, gets to strike the player in it.
+        let gets_in = |broken: u32, from: Vec3| {
+            let doors = CarDoors {
+                broken,
+                ..default()
+            };
+            let crowd = Crowd::of([player(2, prey)]).with_car(car, doors);
+            let from = car.to_world(from.with_y(layout().floor()));
+            let mut me = Me {
+                arena: &arena,
+                ..me(from)
+            };
+            let mut state = PlayerState {
+                position: Position(from),
+                ..default()
+            };
+            let (mut zombie, mut rng) = (Zombie::minding(true, false), Rng::new(1));
+            (0..64 * 20).any(|_| {
+                let intent = zombie.think(&me, &crowd, &mut rng);
+                let around = train::obstacles(car, doors);
+                (state, me.blocked) = shamble(state, intent.goal, true, &arena, around, me.dt);
+                me.feet = state.position.0;
+                intent.blow.is_some()
+            })
+        };
+        // Its panes are those of its left side, then those of its right side.
+        let side = layout().panes.len() / 2;
+        for start in [-9.0, -2.0, 0.0, 6.0] {
+            let platform = Vec3::new(start, 0.0, 4.0);
+            assert!(!gets_in(0, platform), "from {start}");
+            for pane in 0..side {
+                let there = platform * Vec3::new(1.0, 1.0, -1.0);
+                assert!(gets_in(1 << pane, there), "{pane} from {start}");
+                assert!(gets_in(1 << (side + pane), platform), "{pane} from {start}");
+            }
+            // On the other side, it's no way in.
+            assert!(!gets_in(1, platform), "from {start}");
         }
     }
 
@@ -448,7 +538,7 @@ mod tests {
     #[test]
     fn even_a_hunter_flees_a_scream_then_comes_back() {
         let mut rng = Rng::new(1);
-        let mut zombie = Zombie::hunter();
+        let mut zombie = Zombie::minding(true, false);
         let prey = AVENUE + Vec3::NEG_Z * 5.0;
         let mut away = |zombie: &mut Zombie, crowd: &Crowd| {
             let Goal::Walk { to, .. } = zombie.think(&me(AVENUE), crowd, &mut rng).goal else {

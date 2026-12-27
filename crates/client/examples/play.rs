@@ -42,23 +42,30 @@ use bevy::window::{PrimaryWindow, WindowResolution};
 use bevy::winit::WinitPlugin;
 use core::time::Duration;
 use lightyear::netcode::generate_key;
+use lightyear::prelude::client::input::InputSystems;
+use lightyear::prelude::input::native::{ActionState, InputMarker};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use sukid_client::connection::{JoinServer, ServerAddress};
 use sukid_client::scene::Viewer;
 use sukid_client::{ClientNetworkPlugin, ClientPlugin, assets};
 use sukid_server::{Population, ServerListenAddr, ServerPlugin, ServerSettings};
+use sukid_shared::aim::Aim;
 use sukid_shared::arena::Arena;
+use sukid_shared::battery::{Charge, Power};
 use sukid_shared::inventory::{Carried, Inventory, SelectedSlot};
 use sukid_shared::items::{AmmoKind, ItemKind};
 use sukid_shared::map::Map;
 use sukid_shared::names::PlayerName;
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::pack::MapPack;
-use sukid_shared::player::MAX_HEALTH;
+use sukid_shared::player::{MAX_HEALTH, eye_position};
 use sukid_shared::props::PropKind;
-use sukid_shared::protocol::{FramePosition, Health, PlayerId, Position, Traversal};
+use sukid_shared::protocol::{
+    Actions, FramePosition, Health, PlayerId, PlayerInput, Position, Stance, Traversal,
+};
 use sukid_shared::train::CarPlace;
 
 /// How the mouse turns the camera, in radians per pixel (`camera.rs`), at the default sensitivity.
@@ -101,6 +108,10 @@ enum Step {
     Give(Vec<(ItemKind, u16)>),
     /// Its health, from 0 to 1.
     Hurt(f32),
+    /// What is left in the battery of the player of that name, from 0 to 1.
+    Power(String, f32),
+    /// What is left in every train's battery, from 0 to 1.
+    Charge(f32),
     /// Puts a creature there: the next of its kind among those the server has.
     Creature(NpcKind, Vec3),
     /// Puts a prop there, at rest: the next of its kind among those the server has.
@@ -109,6 +120,8 @@ enum Step {
     Aboard,
     /// Another player joins, and stands there.
     Friend(String, Vec3),
+    /// That other player holds the pick-up press on a point, or lets it go.
+    Tend(String, Option<Vec3>),
     /// Takes the interface away, for good.
     Bare,
     Picture(String),
@@ -126,9 +139,22 @@ type Order = Box<dyn FnOnce(&mut Host) + Send>;
 
 struct Host {
     server: App,
-    friends: Vec<App>,
+    friends: BTreeMap<String, App>,
     /// The creatures and the props the scene has placed.
     placed: Vec<Entity>,
+}
+
+/// What another player does.
+#[derive(Resource, Default)]
+struct FriendInput(PlayerInput);
+
+fn send_friend_input(
+    input: Res<FriendInput>,
+    mut states: Query<&mut ActionState<PlayerInput>, With<InputMarker<PlayerInput>>>,
+) {
+    for mut state in &mut states {
+        state.0 = input.0;
+    }
 }
 
 #[derive(Resource)]
@@ -201,7 +227,7 @@ fn main() {
     std::thread::spawn(move || {
         let mut host = Host {
             server: server(pack, population),
-            friends: Vec::new(),
+            friends: BTreeMap::new(),
             placed: Vec::new(),
         };
         let port = host.server.world().resource::<ServerListenAddr>().0.port();
@@ -211,7 +237,7 @@ fn main() {
                 order(&mut host);
             }
             host.server.update();
-            host.friends.iter_mut().for_each(App::update);
+            host.friends.values_mut().for_each(App::update);
             std::thread::sleep(Duration::from_millis(4));
         }
     });
@@ -293,7 +319,7 @@ fn server(pack: MapPack, npcs: Population) -> App {
             map: pack.map,
             assets: pack.assets,
             day_seconds: sukid_shared::sky::DEFAULT_DAY_SECONDS,
-            saves: None,
+            save: None,
         },
     });
     server.finish();
@@ -481,7 +507,32 @@ fn go_on(
                     host.placed.push(entity);
                 }
             }),
+            Step::Power(name, left) => server.order(move |host| {
+                host.player(&name, |player| {
+                    player.insert(Power(left));
+                });
+            }),
+            Step::Charge(left) => server.order(move |host| {
+                let world = host.server.world_mut();
+                for mut charge in world.query::<&mut Charge>().iter_mut(world) {
+                    charge.0 = left;
+                }
+            }),
             Step::Friend(name, at) => server.order(move |host| host.befriend(&name, at)),
+            Step::Tend(name, at) => server.order(move |host| {
+                let input = at.map(|at| {
+                    let mut eye = Vec3::ZERO;
+                    host.player(&name, |player| {
+                        let feet = player.get::<Position>().expect("a player's place").0;
+                        eye = eye_position(feet, Stance::Standing);
+                    });
+                    PlayerInput::new(Vec2::ZERO, Actions::PICK_UP)
+                        .with_aim(Aim::from_direction(at - eye))
+                });
+                if let Some(friend) = host.friends.get_mut(&name) {
+                    friend.insert_resource(FriendInput(input.unwrap_or_default()));
+                }
+            }),
             Step::Picture(name) => {
                 let path = play.out.join(format!("{name}.png"));
                 commands
@@ -514,6 +565,11 @@ impl Host {
             server: ServerAddress::default(),
             link_conditions: None,
         });
+        friend.init_resource::<FriendInput>();
+        friend.add_systems(
+            FixedPreUpdate,
+            send_friend_input.in_set(InputSystems::WriteClientInputs),
+        );
         friend.finish();
         friend.cleanup();
         friend.world_mut().trigger(JoinServer {
@@ -531,6 +587,6 @@ impl Host {
         self.player(name, |player| {
             player.insert((Position(at), FramePosition::world(at), Traversal::Free));
         });
-        self.friends.push(friend);
+        self.friends.insert(name.into(), friend);
     }
 }

@@ -330,6 +330,19 @@ fn modelled(kind: PropKind) -> Option<(&'static str, &'static [Zone])> {
             let zones = &[zones::PAINT, STEEL, BRIGHT, zones::BRASS, zones::COPPER];
             ("horn", zones)
         }
+        PropKind::Battery => {
+            let zones = &[
+                zones::PAINT,
+                STEEL,
+                BRIGHT,
+                zones::ENAMELLED,
+                zones::BRASS,
+                zones::COPPER,
+                ("rubber", RUBBER),
+                BORE,
+            ];
+            ("battery", zones)
+        }
         PropKind::Item(ItemKind::Rifle) => {
             let zones = &[
                 STEEL,
@@ -439,7 +452,8 @@ fn parts(kind: PropKind) -> Vec<Part> {
         PropKind::Item(ItemKind::Bat | ItemKind::Hammer | ItemKind::Pistol | ItemKind::Rifle)
         | PropKind::Pickup(_)
         | PropKind::Engine
-        | PropKind::Horn => Vec::new(),
+        | PropKind::Horn
+        | PropKind::Battery => Vec::new(),
         // Upright, its nozzle facing `-Z`: where it sprays from is `held_items::NOZZLE`.
         PropKind::Item(ItemKind::Spray(paint)) => {
             let paint = Look::flat(super::paint::color(paint));
@@ -810,6 +824,13 @@ pub(super) fn warning_lamp() -> Vec<Part> {
             .rotated(across)
             .finish(Finish::Glowing),
     ]
+}
+
+/// The light in the slot of a battery's gauge, full, from its foot up.
+pub(super) fn gauge() -> Vec<Part> {
+    let size = Vec3::new(0.036, 0.2, 0.004);
+    let light = Look::flat(Color::srgb(0.72, 0.95, 0.36));
+    vec![Part::cuboid(size, Vec3::Y * size.y / 2.0, light).finish(Finish::Glowing)]
 }
 
 /// One of its blades, from its heel along `x`: a rail worn bright, a hair over the others it meets.

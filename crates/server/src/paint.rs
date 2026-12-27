@@ -17,7 +17,7 @@ use sukid_shared::train::CarPlace;
 /// At most this many splats on the world, and on anything else: the oldest go first.
 // shortcut: a bound on what newcomers are sent, not a budget per player; give each sprayer its
 // own if some players fill the world with paint.
-const MAX_ON_THE_WORLD: usize = 4096;
+pub(crate) const MAX_ON_THE_WORLD: usize = 4096;
 pub(crate) const MAX_ON_ONE: usize = 512;
 /// A splat whose middle is closer than this to one of its colour isn't made, in meters.
 const COVERED: f32 = SPLAT_SIZE * 0.3;
@@ -62,7 +62,7 @@ pub(crate) enum Painted {
 
 /// The world's frame for its splats: one entity, a new one with a new map (the old splats go with
 /// the old one).
-fn stretch_canvas(canvases: Query<Entity, With<Canvas>>, mut commands: Commands) {
+pub(crate) fn stretch_canvas(canvases: Query<Entity, With<Canvas>>, mut commands: Commands) {
     for old in &canvases {
         commands.entity(old).despawn();
     }

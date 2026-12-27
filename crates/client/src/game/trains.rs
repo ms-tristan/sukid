@@ -5,9 +5,8 @@
 //!
 //! A passenger is drawn where it stands in its car, wherever this client sees the car this frame
 //! (see `players::sync_transforms`), and the local player's view turns with the car it rides. A
-//! player who joins wakes in its own: once it stands still, its train arrived, the player gets up
-//! from the floor as the world comes slowly out of the black, then out of the grey, and the car
-//! creaks.
+//! player who joins wakes in the team's: it gets up from the floor as the world comes slowly out of
+//! the black, then out of the grey, and the car creaks.
 //!
 //! A car rolls louder and higher the faster it goes, its wheels clacking over each joint of the
 //! rails. A train arriving squeals and throws
@@ -28,6 +27,7 @@ use super::effects::Effects;
 use super::glass::Glass;
 use super::handles::DoorHandle;
 use super::materials::material_look;
+use super::models::Shining;
 use super::players::LocalPlayer;
 use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld, hash};
 use super::rumble::Rumble;
@@ -45,7 +45,7 @@ use sukid_shared::city::tunnel::car;
 use sukid_shared::config::TICK_DURATION;
 use sukid_shared::player::{DAZED_TICKS, GET_UP_TICKS};
 use sukid_shared::protocol::{FramePosition, Position, Traversal};
-use sukid_shared::train::motion::{ARRIVAL_SPEED, COUPLING_SPEED, FULL_SPEED, PUSH_SPEED};
+use sukid_shared::train::motion::{FULL_SPEED, PUSH_SPEED};
 use sukid_shared::train::{self, Block, Car, CarDoors, CarPlace, Crash, SHUT, Side, layout};
 
 /// How long a player takes to get up, in seconds: then the mouse has the view again...
@@ -68,6 +68,8 @@ const COUPLING_FELT: f32 = 25.0;
 /// How long a car's measured speed takes to follow its moves, in seconds: what this client sees of
 /// it is interpolated, frame after frame unevenly.
 const SPEED_SMOOTHING: f32 = 0.15;
+/// How fast a train that comes by itself arrives, in meters per second: faster than players' engines go.
+const ARRIVAL_SPEED: f32 = 12.0;
 /// How often a braking train squeals again, and throws sparks, in seconds.
 const SQUEAL_EVERY: f32 = 3.4;
 const SPARKS_EVERY: f32 = 0.05;
@@ -84,8 +86,8 @@ const HANDLE_LATCH: f32 = 0.12;
 /// How loud a car's wheels roll at full speed, over the rest of the world's sounds.
 const ROLLING: f32 = 1.2;
 
-/// The parts of a model: each mesh with its material.
-type Parts = Vec<(Handle<Mesh>, Handle<RetroMaterial>)>;
+/// The parts of a model: each mesh with its material, and what goes out with the car's power.
+type Parts = Vec<(Handle<Mesh>, Handle<RetroMaterial>, Option<Shining>)>;
 
 /// The models of the car, of a leaf of its doors, and of what moves in it: their files, then, once loaded,
 /// their parts.
@@ -203,7 +205,7 @@ fn prepare_models(
     if models.parts.is_some() || !loaded {
         return;
     }
-    let mut looks: HashMap<String, Handle<RetroMaterial>> = HashMap::new();
+    let mut looks: HashMap<String, (Handle<RetroMaterial>, Option<Shining>)> = HashMap::new();
     let mut parts_of = |file: &Handle<Gltf>| -> Parts {
         let Some(gltf) = gltfs.get(file) else {
             return Vec::new();
@@ -234,20 +236,27 @@ fn prepare_models(
                 None,
                 Lighting::Moving,
             ));
-            let material = looks
+            let (material, shining) = looks
                 .entry(name.clone())
                 .or_insert_with(|| {
-                    let lighting = match lighting {
-                        Lighting::Still => Lighting::Moving,
-                        other => other,
+                    let mut look = |lighting| {
+                        let material = world.material(tint, lighting).with_finish_of(texture);
+                        let texture = texture.map(|texture| textures.get(texture));
+                        materials.add(material.with_texture(texture))
                     };
-                    let material = world.material(tint, lighting).with_finish_of(texture);
-                    materials
-                        .add(material.with_texture(texture.map(|texture| textures.get(texture))))
+                    match lighting {
+                        Lighting::Still => (look(Lighting::Moving), None),
+                        Lighting::Fullbright => {
+                            let (on, off) = (look(lighting), look(Lighting::Moving));
+                            (on.clone(), Some(Shining { on, off }))
+                        }
+                        other => (look(other), None),
+                    }
                 })
                 .clone();
             let metres = texture.map_or(1.0, |texture| texture.metres());
-            parts.push((meshes.add(with_projected_uvs(mesh, metres)), material));
+            let mesh = meshes.add(with_projected_uvs(mesh, metres));
+            parts.push((mesh, material, shining));
         }
         parts
     };
@@ -290,8 +299,11 @@ fn end_leaf_transform(leaf: EndLeaf) -> Transform {
 }
 
 fn draw_parts(on: &mut ChildSpawnerCommands, parts: &Parts) {
-    for (mesh, material) in parts {
-        on.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone())));
+    for (mesh, material, shining) in parts {
+        let mut part = on.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone())));
+        if let Some(shining) = shining {
+            part.insert(shining.clone());
+        }
     }
 }
 
@@ -658,7 +670,7 @@ fn brake(
         let Some(squeal_in) = dressed.braking.as_mut() else {
             continue;
         };
-        if speed < COUPLING_SPEED.max(PUSH_SPEED / 2.0) {
+        if speed < PUSH_SPEED / 2.0 {
             dressed.braking = None;
             continue;
         }
@@ -739,8 +751,7 @@ fn turn_with_car(
     *last = ride;
 }
 
-/// A player asleep in its train (see [`Traversal::Asleep`]) sees nothing; as it gets up, the world
-/// comes slowly out of the black, then out of the grey (the death's fade, which the death screen
+/// As a player gets up where it wakes (see [`Traversal::Waking`]), the world comes slowly out of the black, then out of the grey (the death's fade, which the death screen
 /// lets go of afterwards), as the old car creaks. Its eyes open on the roof, and its view comes
 /// down as it stands.
 fn wake_up(
@@ -801,12 +812,10 @@ fn waking_pitch(since: f32) -> Option<f32> {
 }
 
 /// How long since a player started getting up, in seconds (`None`: it never slept), after `dt`
-/// more seconds in which it went from `was` to `now`; and whether it just started. Asleep, it's
-/// held at the start. The server may wake a player before this client saw it asleep, and a respawn
-/// gets up at once: getting up starts the fade, whatever came before.
+/// more seconds in which it went from `was` to `now`; and whether it just started: getting up starts
+/// the fade, whatever came before.
 fn waking(since: Option<f32>, was: Traversal, now: Traversal, dt: f32) -> (Option<f32>, bool) {
     match now {
-        Traversal::Asleep => (Some(0.0), false),
         Traversal::Waking(_) if !matches!(was, Traversal::Waking(_)) => (Some(0.0), true),
         _ => (since.map(|since| since + dt), false),
     }
@@ -846,18 +855,12 @@ mod tests {
             waking(None, Traversal::Free, Traversal::Free, dt),
             (None, false)
         );
-        // Asleep, held black; getting up starts the fade, with a creak, then it counts on.
-        let asleep = waking(None, Traversal::Free, Traversal::Asleep, dt);
-        assert_eq!(asleep, (Some(0.0), false));
-        let started = waking(asleep.0, Traversal::Asleep, Traversal::Waking(1), dt);
+        // Getting up starts the fade, with a creak, then it counts on.
+        let started = waking(None, Traversal::Free, Traversal::Waking(1), dt);
         assert_eq!(started, (Some(0.0), true));
         let on = waking(started.0, Traversal::Waking(1), Traversal::Waking(7), dt);
         assert_eq!(on, (Some(dt), false));
-        // Woken before this client saw it asleep, or back after a death: it starts all the same.
-        assert_eq!(
-            waking(None, Traversal::Free, Traversal::Waking(3), dt),
-            (Some(0.0), true)
-        );
+        // Back after a death: it starts all the same.
         assert_eq!(
             waking(Some(50.0), Traversal::Free, Traversal::Waking(0), dt),
             (Some(0.0), true)
