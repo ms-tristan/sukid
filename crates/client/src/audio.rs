@@ -46,6 +46,8 @@ const AMBIENCES: [&str; 2] = ["sounds/ambience_city.wav", "sounds/ambience_winte
 /// What loops in the background down in the tunnels.
 const UNDERGROUND: &str = "sounds/ambience_tunnel.wav";
 const RAIN: &str = "sounds/rain.wav";
+/// What the main menu's scene sounds like, all around.
+pub(crate) const TITLE_AMBIENCE: &str = "sounds/ambience_title.wav";
 /// A car's wheels rolling, their squeal as the brakes lock them, and an engine's hum: loops the trains play
 /// as they go.
 pub(crate) const TRAIN_ROLLING: &str = "sounds/train_rolling.wav";
@@ -147,6 +149,8 @@ pub(crate) enum SoundEffect {
     ZombieStrike,
     /// A zombie's fist landed on a train's window.
     ZombiePound,
+    /// The same, as the main menu has it: louder than life.
+    TitleBlow,
     /// The Listener, listening.
     ListenerClick,
     /// It heard someone.
@@ -159,8 +163,10 @@ pub(crate) enum SoundEffect {
     Lever,
     /// A locked door gives way.
     WallBreak,
-    /// A player or a creature was hurt.
+    /// An animal was hurt.
     Hit,
+    /// A robot was: a player, a zombie, the Listener.
+    HitRobot,
     /// A door started opening.
     DoorOpen,
     /// A door shut.
@@ -198,7 +204,7 @@ pub(crate) enum SoundEffect {
 }
 
 impl SoundEffect {
-    const ALL: [Self; 60] = [
+    const ALL: [Self; 62] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -235,6 +241,7 @@ impl SoundEffect {
         Self::ZombieGroan,
         Self::ZombieStrike,
         Self::ZombiePound,
+        Self::TitleBlow,
         Self::ListenerClick,
         Self::ListenerScream,
         Self::CarAlarm,
@@ -242,6 +249,7 @@ impl SoundEffect {
         Self::Lever,
         Self::WallBreak,
         Self::Hit,
+        Self::HitRobot,
         Self::DoorOpen,
         Self::DoorClose,
         Self::DoorRattle,
@@ -300,6 +308,7 @@ impl SoundEffect {
             Self::ZombieGroan => "sounds/zombie_groan.wav",
             Self::ZombieStrike => "sounds/zombie_strike.wav",
             Self::ZombiePound => "sounds/zombie_pound.wav",
+            Self::TitleBlow => "sounds/title_blow.wav",
             Self::ListenerClick => "sounds/listener_click.wav",
             Self::ListenerScream => "sounds/listener_scream.wav",
             Self::CarAlarm => "sounds/car_alarm.wav",
@@ -307,6 +316,7 @@ impl SoundEffect {
             Self::Lever => "sounds/lever.wav",
             Self::WallBreak => "sounds/wall_break.wav",
             Self::Hit => "sounds/hit_flesh.wav",
+            Self::HitRobot => "sounds/hit_robot.wav",
             Self::DoorOpen => "sounds/door_open.wav",
             Self::DoorClose => "sounds/door_close.wav",
             Self::DoorRattle => "sounds/door_rattle.wav",
@@ -372,6 +382,7 @@ impl SoundEffect {
             | Self::ZombieGroan
             | Self::ZombieStrike
             | Self::ZombiePound
+            | Self::TitleBlow
             | Self::ListenerClick
             | Self::ListenerScream
             | Self::CarAlarm
@@ -379,6 +390,7 @@ impl SoundEffect {
             | Self::Lever
             | Self::WallBreak
             | Self::Hit
+            | Self::HitRobot
             | Self::DoorOpen
             | Self::DoorClose
             | Self::DoorRattle
@@ -616,9 +628,10 @@ fn start_emitters(
 ) {
     for (entity, emitter) in &emitters {
         let (file, _, _) = ambient_sound(emitter.0);
+        // Its city may be going: the menu's scene is, when a server's map comes right after it.
         commands
             .entity(entity)
-            .insert(WorldLoop::new(assets.load(file)));
+            .try_insert(WorldLoop::new(assets.load(file)));
     }
 }
 
@@ -820,6 +833,7 @@ mod tests {
                 .into_iter()
                 .chain([
                     UNDERGROUND,
+                    TITLE_AMBIENCE,
                     RAIN,
                     TRAIN_ROLLING,
                     TRAIN_MOTOR,

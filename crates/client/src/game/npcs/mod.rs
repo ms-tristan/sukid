@@ -4,8 +4,8 @@
 //!
 //! - Animals (pigeons, cats) are low-poly models cut along their skeleton ([`looks`]), posed by
 //!   code from what they do ([`motion`]): their body, once dead, is made of the same parts.
-//! - Zombies are the players' character, in rags, shambling with its clips, and the Listener is
-//!   another body on the same skeleton ([`zombies`]).
+//! - Zombies are worn-out robots on the players' skeleton, shambling with its clips, and the Listener
+//!   is another one ([`zombies`]).
 //! - They call, take off, hiss and groan ([`sounds`]), and cats squish when petted ([`petting`]).
 //!
 //! Adding a kind is giving it a look here: shapes in [`looks`] and a posture in [`motion`] for

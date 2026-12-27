@@ -10,6 +10,7 @@
 //! found through a grid of the ground, a few for each cell, so a map may have hundreds.
 
 use super::atmosphere::{Atmosphere, Depth, lamp_color};
+use super::beam::{self, Beam};
 use super::camera::Viewer;
 use super::item_icons::STUDIO;
 use super::lamp_shadows;
@@ -483,7 +484,7 @@ impl FromWorld for RetroWorld {
             &[],
             &[],
             &[],
-            &Reflections::default().data(Vec3::ZERO),
+            &told(&Reflections::default(), Vec3::ZERO, None),
         );
         let buffer = buffers.add(ShaderBuffer::new(empty, usage));
         // No map yet before joining a game: no lamps.
@@ -562,7 +563,7 @@ fn light_the_moment(
     depth: Res<Depth>,
     zone: Res<Zone>,
     carried: Res<CarriedLamps>,
-    (power, reflections): (Res<LampPower>, Res<Reflections>),
+    (power, reflections, beam): (Res<LampPower>, Res<Reflections>, Option<Res<Beam>>),
     settings: Option<Res<Settings>>,
     eye: Option<Single<&GlobalTransform, With<Viewer>>>,
     standing: Query<(&Stands, &GlobalTransform)>,
@@ -610,7 +611,7 @@ fn light_the_moment(
         &bodies,
         &moving,
         &glowing,
-        &reflections.data(eye),
+        &told(&reflections, eye, beam.as_deref()),
     );
     if let Some(mut buffer) = buffers.get_mut(&world.buffer) {
         *buffer = ShaderBuffer::new(data, RenderAssetUsages::RENDER_WORLD);
@@ -649,6 +650,13 @@ impl RetroWorld {
             AlphaMode::Opaque
         })
     }
+}
+
+/// The last members of retro.wesl's `World`, for a camera at `eye`.
+fn told(reflections: &Reflections, eye: Vec3, beam: Option<&Beam>) -> Vec<Vec4> {
+    let mut data = reflections.data(eye);
+    data.extend(beam::data(beam));
+    data
 }
 
 /// The data of retro.wesl's `World`: the sky's `atmosphere` seen from `depth` in `zone`, whose light

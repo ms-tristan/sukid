@@ -2,7 +2,7 @@
 //! model, named by the script that builds it, see `tools/blender/bodies.py`).
 
 use super::players::player_color;
-use super::render::{Lighting, RetroMaterial, RetroWorld};
+use super::render::{Lighting, RetroMaterial, RetroWorld, flicker};
 use super::textures::{Texture, TextureLibrary};
 use bevy::ecs::system::SystemParam;
 use bevy::gltf::GltfMaterialName;
@@ -86,7 +86,7 @@ impl Outfit {
         match self {
             Self::Player(plates) => Some(robot(zone, plates)),
             Self::Zombie(variant) => zombie(zone, variant),
-            Self::Listener => Some(plain(listener(zone))),
+            Self::Listener => Some(listener(zone)),
         }
     }
 }
@@ -103,51 +103,76 @@ fn robot(zone: &str, plates: Color) -> Surface {
     }
 }
 
-/// How many looks zombies have: each its hat, and its clothes' color.
+/// How many looks zombies have: each what it has on its head, and its enamel's color.
 const ZOMBIES: usize = 3;
+/// The one eye a zombie has left, and the Listener's light. Red is kept in every zone's inks, where a
+/// player's visor takes the lamps' color.
+const EYE: Color = Color::linear_rgb(1.0, 0.07, 0.035);
+/// Sheet metal eaten away, browner than the city's (in the sun, the inks would set it on fire), and what it
+/// is bolted on: bare steel, gone dull.
+const RUST: Surface = of(Texture::Rust, Color::linear_rgb(0.95, 1.5, 2.6));
+const STEEL: Surface = of(Texture::Iron, Color::linear_rgb(1.25, 1.2, 1.1));
+/// What is hollow, and rubber.
+const HOLLOW: Surface = plain(Color::srgb(0.06, 0.055, 0.055));
 
-/// The zombies: a corpse's skin, what is raw under it, rags that were once a uniform.
+/// The zombies: machines of an older series, what is left of their enamel over the rust.
 fn zombie(zone: &str, variant: u8) -> Option<Surface> {
     let look = usize::from(variant) % ZOMBIES;
-    if let Some(hat) = zone.strip_prefix("head") {
-        let hats = [
-            plain(Color::srgb(0.2, 0.17, 0.13)),
-            of(Texture::Paint, Color::srgb(0.86, 0.52, 0.16)),
-            of(Texture::Fur, Color::srgb(0.42, 0.34, 0.27)),
+    if let Some(head) = zone.strip_prefix("head") {
+        let heads = [
+            plain(Color::srgb(0.46, 0.31, 0.2)), // torn wires
+            of(Texture::Paint, Color::srgb(0.6, 0.57, 0.46)),
+            RUST,
         ];
-        return (hat.parse() == Ok(look)).then_some(hats[look]);
+        return (head.parse() == Ok(look)).then_some(heads[look]);
     }
-    let (coat, trousers, skin) = [
-        ((0.6, 0.58, 0.38), (0.44, 0.4, 0.38), (0.68, 0.7, 0.56)),
-        ((0.72, 0.4, 0.24), (0.38, 0.42, 0.52), (0.72, 0.66, 0.58)),
-        ((0.42, 0.56, 0.7), (0.5, 0.4, 0.3), (0.6, 0.68, 0.68)),
+    let enamel = [
+        Color::srgb(0.4, 0.47, 0.37),
+        Color::srgb(0.66, 0.5, 0.28),
+        Color::srgb(0.58, 0.66, 0.69),
     ][look];
-    let color = |(red, green, blue)| Color::srgb(red, green, blue);
     Some(match zone {
-        "skin" => of(Texture::Plaster, color(skin)),
-        "gore" => Surface {
-            // Wet: it shines as what is polished does.
-            texture: Some(Texture::Marble),
-            ..plain(Color::srgb(0.56, 0.1, 0.08))
-        },
-        "bone" => plain(Color::srgb(0.78, 0.72, 0.58)),
-        "dark" => plain(Color::srgb(0.07, 0.04, 0.04)),
-        "gaze" => shining(Color::srgb(1.0, 0.9, 0.55)),
-        "lining" => of(Texture::Canvas, color(coat).mix(&Color::BLACK, 0.4)),
-        "trousers" => of(Texture::Fabric, color(trousers)),
-        "boots" => plain(Color::srgb(0.3, 0.22, 0.17)),
-        _ => of(Texture::Fabric, color(coat)),
+        "rust" => RUST,
+        "steel" => STEEL,
+        "dark" => HOLLOW,
+        "wire" => plain(Color::srgb(0.52, 0.37, 0.2)),
+        "gaze" => shining(EYE),
+        _ => of(Texture::Paint, enamel),
     })
 }
 
-/// The Listener: a corpse's skin, bone, and the rags of a coat.
-fn listener(zone: &str) -> Color {
+/// The Listener: a station's announcer, its casing blackened, its horns still brass.
+fn listener(zone: &str) -> Surface {
     match zone {
-        "bone" => Color::srgb(0.72, 0.68, 0.58),
-        "ear" => Color::srgb(0.96, 0.86, 0.78),
-        "maw" => Color::srgb(0.1, 0.04, 0.05),
-        "cloth" => Color::srgb(0.17, 0.18, 0.21),
-        _ => Color::srgb(0.4, 0.4, 0.42), // the skin
+        "rust" => RUST,
+        "steel" => STEEL,
+        "ceramic" => plain(Color::srgb(0.72, 0.69, 0.6)),
+        "horn" => of(Texture::Paint, Color::srgb(0.8, 0.66, 0.42)),
+        "wire" => plain(Color::srgb(0.46, 0.31, 0.2)),
+        "dark" => HOLLOW,
+        "lamp" => shining(EYE),
+        _ => of(Texture::Paint, Color::srgb(0.34, 0.36, 0.38)), // its casing
+    }
+}
+
+/// The eyes of what is worn out come and go, as the city's failing lamps do; those dressed alike together.
+pub(super) fn fail(
+    time: Res<Time>,
+    looks: Res<Looks>,
+    mut materials: ResMut<Assets<RetroMaterial>>,
+) {
+    for ((outfit, zone), handle) in &looks.0 {
+        if zone != "gaze" && zone != "lamp" {
+            continue;
+        }
+        let seed = u32::from(outfit.0) << 8 | u32::from(outfit.1[0]);
+        let tint = (EYE.to_linear() * flicker(seed, time.elapsed_secs_wrapped())).with_alpha(1.0);
+        // Written when it changes only: a material written to is sent to the graphics card again.
+        if materials.get(handle).is_some_and(|eye| eye.tint != tint)
+            && let Some(mut eye) = materials.get_mut(handle)
+        {
+            eye.tint = tint;
+        }
     }
 }
 
@@ -202,14 +227,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_zombie_wears_one_hat() {
+    fn every_zombie_has_one_head() {
         for variant in 0..=u8::MAX {
-            let worn = ["head0", "head1", "head2"]
+            let shown = ["head0", "head1", "head2"]
                 .iter()
-                .filter(|hat| zombie(hat, variant).is_some())
+                .filter(|head| zombie(head, variant).is_some())
                 .count();
-            assert_eq!(worn, 1, "{variant}");
-            assert!(zombie("coat", variant).is_some());
+            assert_eq!(shown, 1, "{variant}");
+            assert!(zombie("paint", variant).is_some());
         }
     }
 }

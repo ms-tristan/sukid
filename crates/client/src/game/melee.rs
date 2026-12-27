@@ -4,7 +4,7 @@
 //! `+X` its right), and where what it holds points there: wound up, struck fast, followed through,
 //! and out of the view.
 //! [`super::held_items`] poses the arm along them. When it lands, what it meets is looked for here as
-//! the server judges it: a body bleeds (see [`super::wounds`]), the rest sounds as what it's made of.
+//! the server judges it: a body bleeds or leaks (see [`super::wounds`]), the rest sounds as what it's made of.
 
 use super::aiming::Bodies;
 use super::camera::CameraShake;

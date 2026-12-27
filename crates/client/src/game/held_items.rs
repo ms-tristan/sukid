@@ -393,7 +393,7 @@ pub(super) fn show_uses(
                     gun,
                     eye,
                     to: eye + direction * body.unwrap_or(length),
-                    // Bodies bleed instead (see `wounds`); a shot into the sky hits nothing.
+                    // Bodies bleed or leak instead (see `wounds`); a shot into the sky hits nothing.
                     marks: body.is_none() && length < usage.range,
                 });
                 // Up at once, even from the hip: its fire is seen where it is.
