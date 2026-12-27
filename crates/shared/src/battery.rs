@@ -29,6 +29,8 @@ pub const COST: f32 = 0.06;
 /// What a robot its train brings back has at least, and what one that ran out must be given before it is
 /// revived: enough to walk to a charger.
 pub const REVIVED: f32 = 0.2;
+/// The share of a battery its train spends to bring a robot back from the dead: what it wakes with.
+pub const REBIRTH: f32 = REVIVED * COST;
 /// How long a robot would take to give another a whole battery, in seconds.
 pub const GIFT: f32 = 10.0;
 /// From there on, nobody gives a robot more: it drains all the time, and would never quite be full.
@@ -50,6 +52,11 @@ impl Default for Charge {
         Self(1.0)
     }
 }
+
+/// What a train's car can still draw on, as every client sees its lamps say it: what is left in all the
+/// batteries of the cars coupled together, in full ones, 1 at most.
+#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Reflect)]
+pub struct Supply(pub f32);
 
 /// What is left in a player's own battery, from 0 to 1. It drains from the first step, wherever there is a
 /// train to charge it at.

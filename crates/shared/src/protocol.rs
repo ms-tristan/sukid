@@ -171,6 +171,7 @@ impl Plugin for ProtocolPlugin {
         app.component::<crate::train::Blasts>().replicate();
         // What is left in the trains' batteries and the players' own, a second apart: only shown.
         app.component::<crate::battery::Charge>().replicate();
+        app.component::<crate::battery::Supply>().replicate();
         app.component::<crate::battery::Power>().replicate();
         app.component::<crate::battery::Giving>().replicate();
         app.component::<crate::battery::Stranded>().replicate();

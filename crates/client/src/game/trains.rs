@@ -29,7 +29,7 @@ use super::handles::DoorHandle;
 use super::materials::material_look;
 use super::models::Shining;
 use super::players::LocalPlayer;
-use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld, hash};
+use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld};
 use super::rumble::Rumble;
 use super::textures::TextureLibrary;
 use crate::audio::{PlaySound, SoundEffect, TRAIN_ROLLING, WorldLoop, distance_volume};
@@ -319,7 +319,7 @@ fn handle_lies(edge: f32) -> Quat {
 /// Puts its model and its leaves on every car that has none, once the models are ready.
 fn dress(
     models: Res<TrainModels>,
-    cars: Query<(Entity, &Car, &CarPlace, &CarDoors), Without<Dressed>>,
+    cars: Query<(Entity, &CarPlace, &CarDoors), Without<Dressed>>,
     mut commands: Commands,
 ) {
     let Some(parts) = &models.parts else {
@@ -333,7 +333,7 @@ fn dress(
             Transform::from_translation(at),
         )
     };
-    for (entity, car, place, doors) in &cars {
+    for (entity, place, doors) in &cars {
         commands
             .entity(entity)
             .insert((
@@ -345,7 +345,7 @@ fn dress(
                     fast: false,
                     braking: None,
                 },
-                car_lamps(car),
+                car_lamps(),
                 place.transform(),
                 Visibility::default(),
                 DrawDistance::of_size(car::LENGTH),
@@ -701,23 +701,19 @@ fn brake(
 /// The light in a car: warm, whatever the zone outside is lit with.
 const HOME: Vec3 = Vec3::new(1.35, 0.92, 0.52);
 
-/// The lamps of a car, in its frame: they flicker the same wherever it goes.
-fn car_lamps(car: &Car) -> Carries {
-    let lamps = layout().lamps.iter().enumerate().map(|(index, lamp)| {
-        let key = (u32::from(car.train) << 16) | (u32::from(car.index) << 8) | index as u32;
-        Lamp {
-            flicker: lamp.flicker,
-            // Its own light, day and night, the colour of home.
-            underground: true,
-            color: HOME,
-            key: Some(hash(key)),
-            ..Lamp::new(
-                &Transform::from_translation(lamp.at),
-                lamp.intensity,
-                lamp.range,
-                lamp.kind,
-            )
-        }
+/// The lamps of a car, in its frame: none is failing, only its batteries make them falter.
+fn car_lamps() -> Carries {
+    let lamps = layout().lamps.iter().map(|lamp| Lamp {
+        // Its own light, day and night, the colour of home.
+        underground: true,
+        color: HOME,
+        carried: true,
+        ..Lamp::new(
+            &Transform::from_translation(lamp.at),
+            lamp.intensity,
+            lamp.range,
+            lamp.kind,
+        )
     });
     Carries(lamps.collect())
 }

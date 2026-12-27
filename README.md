@@ -395,11 +395,14 @@ Everything runs on batteries (`shared/battery.rs`, `server/trains/battery.rs`), 
 
 - **The train's** (`PropKind::Battery`, 80 kg) is a prop on its mount, at the front of a car: every train comes with a full one. It
   lights its car for 40 minutes, and drives an engine at full speed for 12; coupled trains share theirs. The gauge on
-  its front says what is left, and so does looking at it.
+  its front says what is left, and so does looking at it. From half a battery down (all those of its cars together), its
+  lamps falter: now and then, then more and more often, all the time on the last of it, under three flashes a second
+  (`client/game/carried_lamps.rs`, from the `Supply` of each car).
 - **The robot's** lasts 12 minutes, shown in cells under the health bar, outlined
   while they fill (the charger, or a teammate's gift). It charges by standing on the **charger**, against the end wall
   at the rear of a car: 20 seconds from flat to full, for 6 % of a train's battery, walking off whenever it wants. Flat,
-  the robot goes down where it is. Back from the dead, it has a fifth of its power at least, enough to go and charge.
+  the robot goes down where it is. Back from the dead, it has a fifth of its power at least, enough to go and charge,
+  which takes 1.2 % of the train's battery each time (`battery::REBIRTH`).
 - **Given.** A robot gives another its own power by holding the use button on it (`server/giving.rs`): from full to flat in
   ten seconds, to the last of it if it holds on, and then goes down itself. Both walk meanwhile, within an arm's length
   or so of each other. Nobody can give to who is full. A robot down for lack of power can't be revived until it is given a fifth,
@@ -422,7 +425,7 @@ The longer the players' train stands at a station with stairs to the surface, th
 counts it down: players hear it and see it coming.
 
 - **It stirs.** After two minutes, groans come from the station's stairs, louder every time, and the city's lamps falter more and more often (a train's cars have
-  their own power). Fifteen seconds before a wave, they all falter and the horde is heard close
+  their own power: theirs falter with its [battery](#batteries)). Fifteen seconds before a wave, they all falter and the horde is heard close
   (`client/game/horde.rs`), under three flashes a second for photosensitive players.
 - **It comes.** A first wave after five minutes, then one every two minutes, each two zombies bigger: four
   for a player alone at first, two more for each teammate, never more of them alive at once than six

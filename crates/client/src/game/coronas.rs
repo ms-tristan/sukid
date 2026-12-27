@@ -51,7 +51,7 @@ impl Corona {
                 position: lamp.glow?,
                 kind: lamp.kind,
                 underground: lamp.underground,
-                powered: lamp.key.is_none(),
+                powered: !lamp.carried,
                 flicker: lamp.flicker_seed(),
                 is_out: false,
             },

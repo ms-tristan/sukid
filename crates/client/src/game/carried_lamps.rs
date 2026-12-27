@@ -4,15 +4,19 @@
 use super::PresentationSystems;
 use super::coronas::Corona;
 use super::models::Shining;
-use super::render::{CarriedLamps, Lamp, RetroMaterial};
+use super::render::{CarriedLamps, Lamp, RetroMaterial, falters};
 use super::switches::play;
 use crate::audio::SoundEffect;
 use bevy::prelude::*;
+use sukid_shared::battery::Supply;
 use sukid_shared::city::LampKind;
 use sukid_shared::decorations::DecorationKind;
 use sukid_shared::props::PropKind;
 use sukid_shared::samovar::{WARMTH, is_upright};
 use sukid_shared::uses::SwitchedOff;
+
+/// From how much left in its batteries on a train's lamps falter.
+const FALTERING: f32 = 0.5;
 
 /// The lamps something carries, placed in its frame.
 #[derive(Component)]
@@ -49,7 +53,7 @@ pub(super) fn of_prop(kind: PropKind) -> Option<Carries> {
     Some(Carries(vec![Lamp {
         // Its own light, day and night.
         underground: true,
-        key: Some(0),
+        carried: true,
         ..Lamp::new(&Transform::from_translation(at), intensity, range, lamp)
     }]))
 }
@@ -59,12 +63,27 @@ type Carrier = (
     &'static Carries,
     &'static Transform,
     Option<&'static PropKind>,
-    Has<SwitchedOff>,
+    (Has<SwitchedOff>, Option<&'static Supply>),
 );
 
-/// Whether what carries lamps is lit: until its switch turns it off, a samovar while it stands.
-fn is_lit(turn: Quat, kind: Option<&PropKind>, switched_off: bool) -> bool {
-    !switched_off && (kind != Some(&PropKind::Samovar) || is_upright(turn))
+/// Whether what carries lamps is lit at `time` seconds: until its switch turns it off, a samovar while it
+/// stands, a train's car but for the moments its batteries fail it.
+fn is_lit(
+    turn: Quat,
+    kind: Option<&PropKind>,
+    (switched_off, supply): (bool, Option<&Supply>),
+    time: f32,
+) -> bool {
+    !switched_off
+        && (kind != Some(&PropKind::Samovar) || is_upright(turn))
+        && !supply.is_some_and(|supply| falters(0xba77, faltering(*supply), time))
+}
+
+/// How often a train's lamps falter with so little left, in windows out of sixteen (see [`falters`]): now and
+/// then from half a battery down, then more and more, all the time on its last.
+fn faltering(Supply(left): Supply) -> u32 {
+    let gone = (1.0 - left / FALTERING).max(0.0);
+    (16.0 * gone * gone).ceil() as u32
 }
 
 fn give_coronas(new: Query<(Entity, &Carries), Added<Carries>>, mut commands: Commands) {
@@ -79,15 +98,20 @@ fn give_coronas(new: Query<(Entity, &Carries), Added<Carries>>, mut commands: Co
 }
 
 /// Every carried lamp where it is now, for the light every material reads.
-fn carry_lamps(carriers: Query<(Entity, Carrier)>, mut carried: ResMut<CarriedLamps>) {
+fn carry_lamps(
+    time: Res<Time>,
+    carriers: Query<(Entity, Carrier)>,
+    mut carried: ResMut<CarriedLamps>,
+) {
+    let now = time.elapsed_secs_wrapped();
     let mut carriers: Vec<_> = carriers.iter().collect();
     // In the same order on every frame.
     carriers.sort_unstable_by_key(|(entity, _)| *entity);
     let lamps: Vec<Lamp> = carriers
         .into_iter()
-        .flat_map(|(_, (Carries(lamps), place, kind, off))| {
+        .flat_map(|(_, (Carries(lamps), place, kind, power))| {
             // One that is out stays in the list: a list of another size binds every material again.
-            let power = f32::from(u8::from(is_lit(place.rotation, kind, off)));
+            let power = f32::from(u8::from(is_lit(place.rotation, kind, power, now)));
             lamps.iter().map(move |lamp| Lamp {
                 position: place.transform_point(lamp.position),
                 aim: place.rotation * lamp.aim,
@@ -103,14 +127,16 @@ fn carry_lamps(carriers: Query<(Entity, Carrier)>, mut carried: ResMut<CarriedLa
 
 /// Moves the glows of carried lamps with them, and puts out those of what is gone.
 fn carry_coronas(
+    time: Res<Time>,
     carriers: Query<Carrier>,
     mut coronas: Query<(Entity, &CarriedCorona, &mut Corona)>,
     mut commands: Commands,
 ) {
+    let now = time.elapsed_secs_wrapped();
     for (entity, corona, mut glow) in &mut coronas {
         match carriers.get(corona.by) {
-            Ok((Carries(lamps), place, kind, off)) => glow.follow(
-                is_lit(place.rotation, kind, off)
+            Ok((Carries(lamps), place, kind, power)) => glow.follow(
+                is_lit(place.rotation, kind, power, now)
                     .then(|| place.transform_point(lamps[corona.lamp].position)),
             ),
             Err(_) => commands.entity(entity).despawn(),
@@ -120,11 +146,13 @@ fn carry_coronas(
 
 /// What shines in the model of what carries lamps doesn't once they are out.
 fn dim_shades(
+    time: Res<Time>,
     carriers: Query<(Carrier, &Children)>,
     mut parts: Query<(&Shining, &mut MeshMaterial3d<RetroMaterial>)>,
 ) {
-    for ((_, place, kind, off), children) in &carriers {
-        let is_lit = is_lit(place.rotation, kind, off);
+    let now = time.elapsed_secs_wrapped();
+    for ((_, place, kind, power), children) in &carriers {
+        let is_lit = is_lit(place.rotation, kind, power, now);
         for &child in children {
             let Ok((shining, mut material)) = parts.get_mut(child) else {
                 continue;
@@ -164,6 +192,7 @@ mod tests {
     fn lamps_follow_what_carries_them_until_they_are_out() {
         let mut app = App::new();
         app.init_resource::<CarriedLamps>();
+        app.init_resource::<Time>();
         app.add_systems(Update, carry_lamps);
         let lamp = PropKind::Decoration(DecorationKind::StandingLamp);
         let mut spawn = |kind: PropKind| {
@@ -198,5 +227,23 @@ mod tests {
         assert_eq!(lit(&mut app), [false, false]);
         app.world_mut().entity_mut(lamp).remove::<SwitchedOff>();
         assert_eq!(lit(&mut app), [true, false]);
+    }
+
+    #[test]
+    fn a_trains_lamps_falter_more_and_more_as_its_batteries_drain() {
+        let dark = |left| {
+            let out = |i: &u32| {
+                let power = (false, Some(&Supply(left)));
+                !is_lit(Quat::IDENTITY, None, power, *i as f32 / 60.0)
+            };
+            // Of ten minutes.
+            (0..36_000).filter(out).count() as f32 / 36_000.0
+        };
+        assert_eq!([dark(1.0), dark(FALTERING)], [0.0; 2]);
+        let shares = [0.45, 0.3, 0.2, 0.1, 0.0].map(dark);
+        assert!(shares.is_sorted_by(|a, b| a < b), "{shares:?}");
+        assert!(0.0 < shares[0] && shares[0] < 0.06, "{shares:?}");
+        // Never out for good before they are flat.
+        assert!((0.4..0.6).contains(&shares[4]), "{shares:?}");
     }
 }
