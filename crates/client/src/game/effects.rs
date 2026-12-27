@@ -424,7 +424,7 @@ impl Effects<'_, '_> {
             // Its own light, day and night, and no bulb to see.
             glow: None,
             underground: true,
-            key: Some(0),
+            carried: true,
             color: Vec3::new(1.0, 0.66, 0.3),
             ..Lamp::new(&Transform::IDENTITY, 1.0, glare.range, LampKind::Flame)
         };

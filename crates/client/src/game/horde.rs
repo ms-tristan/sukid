@@ -2,7 +2,7 @@
 //! often its groans come down the stairs from the surface and the lamps lose power; as a wave comes, they all falter and
 //! it is heard close. No other sign counts it down.
 
-use super::render::{LampPower, hash};
+use super::render::{LampPower, falters};
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect, distance_volume};
 use bevy::prelude::*;
@@ -29,18 +29,17 @@ pub(super) fn plugin(app: &mut App) {
     });
 }
 
-/// How much power the city's lamps get at `time` seconds: in some windows of two seconds, it comes
-/// and goes; in all of them as a wave comes.
+/// How much power the city's lamps get at `time` seconds: it comes and goes more and more often, all the
+/// time as a wave comes.
 fn power(horde: Horde, time: f32) -> f32 {
     if horde.dark {
         return 0.0;
     }
-    let window = (time * 0.5) as u32;
-    // The whole picture flashes with them: under three times a second, for photosensitive players.
-    let step = (time * 5.0) as u32;
-    let often = u32::from(horde.dread / FAINT);
-    let falters = horde.coming || hash(window ^ 0x5eed) % 16 < often;
-    match falters && hash(step ^ 0xdead) & 1 == 1 {
+    let often = match horde.coming {
+        true => 16,
+        false => u32::from(horde.dread / FAINT),
+    };
+    match falters(0x5eed, often, time) {
         true if horde.coming => 0.1,
         true => 0.4,
         false => 1.0,

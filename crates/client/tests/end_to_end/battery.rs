@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use core::time::Duration;
 use lightyear::prelude::PeerId;
 use sukid_server::NEW_GAME;
-use sukid_shared::battery::{Charge, GAME_OVER, Giving, Power, REVIVED, Stranded};
+use sukid_shared::battery::{Charge, GAME_OVER, Giving, Power, REBIRTH, REVIVED, Stranded, Supply};
 use sukid_shared::config::TICK_RATE_HZ;
 use sukid_shared::life::{DeathCause, Life, RESPAWN_DELAY};
 use sukid_shared::props::PropKind;
@@ -198,10 +198,21 @@ fn a_flat_robot_dies_and_a_flat_train_ends_the_game() {
         dead_of(h) == Some(DeathCause::Drained)
     });
     harness.run_for(delay);
+    let left = |h: &mut Harness| battery(h, None, place).unwrap().1;
+    let before = left(&mut harness);
     come_back(&mut harness, a);
     harness.run_until("A to come back", |h| is_alive(h, Some(a), peer));
     let power = harness.player::<Power>(None, peer).unwrap().0;
     assert!(power <= REVIVED && power > REVIVED - 0.02, "{power}");
+    // Which takes a little of the train's battery, once, and its lamps know what is left.
+    harness.run_until("its train to pay for it", |h| left(h) <= before - REBIRTH);
+    harness.run_for(Duration::from_millis(1500));
+    let after = left(&mut harness);
+    assert!(after > before - 1.5 * REBIRTH, "{before} to {after}");
+    let world = harness.world_mut(Some(a));
+    let supply = (world.query::<(&Car, &Supply)>().iter(world)).find(|(other, _)| **other == car);
+    let supply = supply.unwrap().1.0;
+    assert!((supply - after).abs() < 0.002, "{supply} of {after}");
 
     // Dead with its train flat, it stays dead, until the train gets a battery.
     drain(&mut harness, place, 0.0);

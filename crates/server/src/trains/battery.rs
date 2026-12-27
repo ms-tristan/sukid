@@ -4,11 +4,11 @@
 //! A train whose batteries are flat goes dark, its engines' levers fall back to stop, and the players'
 //! brings nobody back: once they all are dead, the game is over.
 
-use super::{Block, Home};
+use super::{Block, Drawn, Home};
 use crate::saves::GameOver;
 use bevy::prelude::*;
 use sukid_shared::battery::{
-    Charge, DRIVE, GAME_OVER, LIGHTS, Power, ROBOT, Stranded, is_at_charger, recharge,
+    Charge, DRIVE, GAME_OVER, LIGHTS, Power, ROBOT, Stranded, Supply, is_at_charger, recharge,
 };
 use sukid_shared::life::Life;
 use sukid_shared::props::{Grabbed, PropKind};
@@ -31,11 +31,13 @@ pub(super) fn fill(
 }
 
 /// Drains the batteries of every train and every robot, and charges the robots at the trains' chargers.
+/// The players' train pays for those it brought back too.
 #[allow(clippy::type_complexity)]
 pub(super) fn drain(
     home: Res<Home>,
+    mut drawn: ResMut<Drawn>,
     blocks: Query<&Block>,
-    cars: Query<(Entity, &Car, &CarPlace, Has<SwitchedOff>)>,
+    cars: Query<(Entity, &Car, &CarPlace, Has<SwitchedOff>, Option<&Supply>)>,
     // Dragged off its mount, a battery is unplugged at once.
     mut batteries: Query<(&PropKind, &Position, &mut Charge), Without<Grabbed>>,
     engines: Query<(Entity, &PropKind, &Position, &Lever)>,
@@ -55,7 +57,7 @@ pub(super) fn drain(
             .filter(|(_, car, ..)| block.index_of(**car).is_some())
             .collect();
         let on_mount = |kind: PropKind, at: &Position| {
-            (cars.iter()).any(|(_, _, place, _)| is_seated(kind, place.to_local(at.0)))
+            (cars.iter()).any(|(_, _, place, ..)| is_seated(kind, place.to_local(at.0)))
         };
         let running: Vec<_> = (engines.iter())
             .filter(|(_, kind, at, lever)| lever.0 != 0 && on_mount(**kind, at))
@@ -66,14 +68,14 @@ pub(super) fn drain(
             })
             .map(|(.., charge)| charge)
             .collect();
-        let lights = match block.has(*home) && is_played {
-            true => cars.len() as f32 / LIGHTS,
-            false => 0.0,
+        let (lights, reborn) = match block.has(*home) && is_played {
+            true => (cars.len() as f32 / LIGHTS, core::mem::take(&mut drawn.0)),
+            false => (0.0, 0.0),
         };
         let drive: f32 = (running.iter())
             .map(|(.., lever)| lever.speed().abs() / FULL_SPEED / DRIVE)
             .sum();
-        let each = (lights + drive) * EVERY / plugged.len().max(1) as f32;
+        let each = ((lights + drive) * EVERY + reborn) / plugged.len().max(1) as f32;
         if each > 0.0 {
             for charge in &mut plugged {
                 charge.0 = (charge.0 - each).max(0.0);
@@ -89,7 +91,11 @@ pub(super) fn drain(
             }
         }
         let is_flat = plugged.iter().all(|charge| charge.0 <= 0.0);
-        for (car, _, _, was_flat) in &cars {
+        let left = Supply(plugged.iter().map(|charge| charge.0).sum::<f32>().min(1.0));
+        for (car, _, _, was_flat, supply) in &cars {
+            if *supply != Some(&left) {
+                commands.entity(*car).insert(left);
+            }
             match is_flat {
                 true if !was_flat => commands.entity(*car).insert(SwitchedOff),
                 false if *was_flat => commands.entity(*car).remove::<SwitchedOff>(),

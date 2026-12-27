@@ -29,7 +29,7 @@ use crate::items::{hit_impulse, scatter_items};
 use crate::paint::{Painted, Sprayed};
 use crate::players::{Motion, PlayerActionSystems, spawn_point};
 use crate::ragdolls::Fallen;
-use crate::trains::{Berths, rams};
+use crate::trains::{Berths, Drawn, rams};
 use avian3d::prelude::{
     Collider, ComputedMass, Forces, LinearVelocity, Sleeping, WriteRigidBodyForces,
 };
@@ -43,7 +43,7 @@ use lightyear::prelude::{
 };
 use std::collections::VecDeque;
 use sukid_shared::arena::Arena;
-use sukid_shared::battery::{Power, REVIVED, Stranded};
+use sukid_shared::battery::{Power, REBIRTH, REVIVED, Stranded};
 use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::explosions::{BLAST_IMPULSE, EventChannel, blast_damage, blast_falloff};
 use sukid_shared::glass::{BEHIND_SURFACE, BrokenPanes};
@@ -860,12 +860,13 @@ fn kill(
 /// introduction or a spawn point,
 /// once they've waited and pressed Jump: they take their time to see what killed them. On the
 /// button's release, or the press would also jump where they come back (holding it jumps, see
-/// `JumpTiming`). Nobody comes back in a train whose batteries are flat.
+/// `JumpTiming`). Nobody comes back in a train whose batteries are flat, which it takes a little of.
 fn respawn(
     timeline: Res<LocalTimeline>,
     arena: Res<Arena>,
     introduction: Res<Introduction>,
     berths: Berths,
+    mut drawn: ResMut<Drawn>,
     mut players: Query<(
         (&PlayerId, Has<Stranded>),
         &ActionState<PlayerInput>,
@@ -907,7 +908,12 @@ fn respawn(
         aboard.push(next);
         player.stand(Health::full(), spawn, next, traversal);
         // Enough to go and charge, or as new where nothing charges.
-        let least = if next.car.is_some() { REVIVED } else { 1.0 };
+        let least = if next.car.is_some() {
+            drawn.0 += REBIRTH;
+            REVIVED
+        } else {
+            1.0
+        };
         power.0 = power.0.max(least);
     }
 }

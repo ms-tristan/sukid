@@ -228,6 +228,7 @@ const MAX_TRAINS: usize = 4;
 pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<Line>();
     app.init_resource::<Home>();
+    app.init_resource::<Drawn>();
     app.add_message::<Crash>();
     app.add_message::<Landed>();
     app.add_message::<Worked>();
@@ -411,6 +412,10 @@ fn power_up(commands: &mut Commands, place: CarPlace) {
     };
     commands.spawn((spawn.bundle(), Charge::default()));
 }
+
+/// What bringing robots back took of the players' train's batteries since they last drained, in full ones.
+#[derive(Resource, Default)]
+pub(crate) struct Drawn(pub(crate) f32);
 
 /// Where players wake and come back in their train.
 #[derive(SystemParam)]

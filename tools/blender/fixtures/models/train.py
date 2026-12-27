@@ -105,8 +105,8 @@ class Car:
         """A doorway in a side (+1: right, -1: left), its middle at `x`."""
         self.doors.append(((x, FLOOR, side * LEAF_PLANE), side))
 
-    def lamp(self, at, intensity, range_, flicker=False):
-        self.lamps.append((at, intensity, range_, flicker))
+    def lamp(self, at, intensity, range_):
+        self.lamps.append((at, intensity, range_))
 
     def mount(self, kind, center, size):
         """A place where a part is mounted later (`sukid_shared::train::MountKind`): the room it
@@ -143,9 +143,9 @@ class Car:
         lines.append(f"    leaf: {v((DOOR_WIDTH / 2, DOOR_HEIGHT, LEAF_THICKNESS))},")
         lines.append(f"    gangway: (width: {r4(GANGWAY_WIDTH)!r}, height: {r4(GANGWAY_HEIGHT)!r}),")
         lines.append("    lamps: [")
-        for at, intensity, range_, flicker in self.lamps:
+        for at, intensity, range_ in self.lamps:
             lines.append(f"        (at: {v(at)}, kind: Tube, intensity: {float(intensity)!r}, "
-                         f"range: {r4(range_)!r}, flicker: {str(flicker).lower()}),")
+                         f"range: {r4(range_)!r}),")
         lines.append("    ],")
         lines.append("    couplers: [")
         for at in self.couplers:
@@ -485,13 +485,13 @@ def car():
     c.box("paint_white", (0.0, CEILING + 0.025, 0.0), (length, 0.05, 2 * inner), hide=("top",))
     ceiling(c, length, inner)
 
-    # The lamps down the middle of the ceiling, one of them failing.
-    for i, x in enumerate((-7.0, -2.4, 2.4, 7.0)):
+    # The lamps down the middle of the ceiling, none failing: they falter as the batteries drain.
+    for x in (-7.0, -2.4, 2.4, 7.0):
         for dx in (-0.55, 0.55):
             c.tube("brass", (x + dx, CEILING - 0.05, 0.0), (x + dx, CEILING, 0.0), 0.2, sides=14)
             foot = true((x + dx, CEILING - 0.13, 0.0))
             c.f.cylinder("bulb", foot, 0.1 / SCALE, 0.08 / SCALE, sides=14, top_radius=0.17 / SCALE)
-        c.lamp((x, CEILING - 0.15, 0.0), 160_000.0, 7.0, flicker=(i == 2))
+        c.lamp((x, CEILING - 0.15, 0.0), 160_000.0, 7.0)
     fittings(c)
     far_corner(c)
     charger(c)

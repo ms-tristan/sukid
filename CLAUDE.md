@@ -193,7 +193,8 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
 - **Everything runs on batteries** (`shared/src/battery.rs`: how long; `server/trains/battery.rs`: once a second). A
   train's is a prop on its mount, never an item; the server alone writes `Charge`, and `Power` (a player's own: it has one
   from its first step, which drains wherever the map has a car, thus a charger). A flat train is `SwitchedOff` on its cars: whatever a
-  car does with power asks that. `Stranded` keeps its dead dead, and all of them stranded is the end of the game. Every
+  car does with power asks that. What its cars have left (`Supply`) is told by their lamps faltering, never by a figure on
+  the HUD; the station's lamps falter for the horde. `Stranded` keeps its dead dead, and all of them stranded is the end of the game. Every
   station needs a battery to be found: its technical room. What drains stops while nobody is alive. Nothing about
   power holds a player in place: it charges, gives and is given (`server/giving.rs`) as it walks.
 - **The horde finds a train that stays** (`server/npcs/horde.rs`): its waves are timed by `HordeClock` alone

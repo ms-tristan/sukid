@@ -245,9 +245,8 @@ pub(super) struct Lamp {
     pub flicker: bool,
     /// In a tunnel: lit whatever the time of day.
     pub underground: bool,
-    /// What its flicker comes from, if not from where it is: a lamp a train's car carries
-    /// flickers the same wherever the car goes. Such a lamp moves: it has no shadow map.
-    pub key: Option<u32>,
+    /// By something that moves (a train's car): it has no shadow map, and its own power.
+    pub carried: bool,
 }
 
 impl Lamp {
@@ -262,7 +261,7 @@ impl Lamp {
             color: rgb(lamp_color(kind)),
             flicker: false,
             underground: false,
-            key: None,
+            carried: false,
         }
     }
 
@@ -271,10 +270,7 @@ impl Lamp {
     pub fn flicker_seed(&self) -> Option<u32> {
         self.flicker.then(|| {
             let p = self.position;
-            let mixed = self.key.map_or_else(
-                || hash(p.x.to_bits() ^ hash(p.y.to_bits() ^ hash(p.z.to_bits()))),
-                hash,
-            );
+            let mixed = hash(p.x.to_bits() ^ hash(p.y.to_bits() ^ hash(p.z.to_bits())));
             // Within what a float holds exactly: the buffer carries it as one.
             (mixed & 0x00ff_ffff) | 1
         })
@@ -336,6 +332,14 @@ pub(super) fn flicker(seed: u32, time: f32) -> f32 {
     } else {
         0.1
     }
+}
+
+/// Whether lamps short of power are out at `time` seconds: they stutter in `often` windows of two seconds
+/// out of sixteen. Everything they light flashes with them: under three times a second, for photosensitive
+/// players.
+pub(super) fn falters(seed: u32, often: u32, time: f32) -> bool {
+    let (window, step) = ((time * 0.5) as u32, (time * 5.0) as u32);
+    hash(window ^ seed) % 16 < often && hash(step ^ hash(seed)) & 1 == 1
 }
 
 /// Collects the lamps of the city.
@@ -838,7 +842,7 @@ mod tests {
             color: Vec3::ONE,
             flicker: false,
             underground: false,
-            key: None,
+            carried: false,
         }
     }
 
@@ -930,17 +934,6 @@ mod tests {
         assert_eq!(lamp.flicker_seed(), Some(seed));
         assert!(seed < 1 << 24, "a float carries it exactly");
         assert_eq!(lamp_at(Vec3::ZERO).flicker_seed(), None);
-        // A lamp a car carries flickers the same wherever the car is.
-        let carried = |at| Lamp {
-            flicker: true,
-            key: Some(7),
-            ..lamp_at(at)
-        };
-        assert_eq!(
-            carried(Vec3::ZERO).flicker_seed(),
-            carried(Vec3::new(40.0, 1.0, -3.0)).flicker_seed()
-        );
-        assert_ne!(carried(Vec3::ZERO).flicker_seed(), Some(seed));
         let samples: Vec<f32> = (0..6000).map(|i| flicker(seed, i as f32 / 60.0)).collect();
         let dark = samples.iter().filter(|&&f| f < 0.5).count();
         // Mostly lit, dark now and then.

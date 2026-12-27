@@ -76,9 +76,6 @@ pub struct CarLamp {
     /// As bright as a street lamp at 350,000.
     pub intensity: f32,
     pub range: f32,
-    /// A failing tube: its light comes and goes.
-    #[serde(default)]
-    pub flicker: bool,
 }
 
 /// What may be mounted in a car later: its places are marked in the bare shell.
