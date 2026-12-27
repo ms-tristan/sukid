@@ -1,5 +1,5 @@
-//! Marks: blood stains and scorch marks on the ground (see [`super::wounds`] and [`super::effects`]),
-//! the holes of bullets and blood thrown on whatever is drawn (see [`super::marks`]). Each stays a
+//! Marks: stains of blood and oil and scorch marks on the ground (see [`super::wounds`] and [`super::effects`]),
+//! the holes of bullets and what is thrown on whatever is drawn (see [`super::marks`]). Each stays a
 //! while, then shrinks away; the oldest go first when there are too many.
 
 use super::render::RetroMaterial;

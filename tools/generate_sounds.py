@@ -121,6 +121,49 @@ def faded(samples, fade_in, fade_out):
     return [s * min(1.0, i / rise if rise else 1.0, (last - i) / fall if fall else 1.0) for i, s in enumerate(samples)]
 
 
+def crushed(samples, hold, bits):
+    """Through an early sampler: one sample in `hold` kept, on `bits` bits. The steps are what is heard:
+    a rasp over the voice, and its highs folded back as a whistle that follows it."""
+    steps = 2 ** (bits - 1)
+    kept = [round(s * steps) / steps for s in normalize(samples, 1.0)[::hold]]
+    return [kept[i // hold] for i in range(len(samples))]
+
+
+def one_bit(samples, smoothing=0.85, release=0.9985):
+    """A voice as a chip with a single bit spoke it: a square wave at its pitch, as loud as it is. It flips
+    on the voice's own swings alone, not on its breath."""
+    out, loud, swing, up = [], 0.0, 0.0, True
+    for tone, sample in zip(lowpass(lowpass(samples, smoothing), smoothing), samples):
+        loud, swing = max(abs(sample), loud * release), max(abs(tone), swing * release)
+        if abs(tone) > 0.35 * swing:
+            up = tone > 0.0
+        out.append(loud if up else -loud)
+    return out
+
+
+def glitched(samples, seed, chance=0.3, piece=0.045):
+    """A memory that fails: here and there a `piece` (seconds) stutters, is read backwards, or is lost, but
+    never the first: a sound starts when it is played."""
+    rng, out, count = random.Random(seed), [], int(piece * SAMPLE_RATE)
+    for start in range(0, len(samples), count):
+        part = samples[start:start + count]
+        fault = rng.random() / chance if start else 1.0
+        if fault < 0.5:
+            part = part * rng.randint(2, 4)
+        elif fault < 0.7:
+            part = part[::-1]
+        elif fault < 1.0:
+            part = [0.0] * len(part)
+        out.extend(part)
+    return out
+
+
+def torn_speaker(samples, drive=2.5):
+    """Out of a small loudspeaker whose cone is torn: no low end, the loud parts flattened, a buzz on them."""
+    pushed = normalize(highpass(samples, 0.93), drive)
+    return lowpass([max(-0.7, min(0.7, s)) + (0.25 if s > 1.2 else 0.0) for s in pushed], 0.25)
+
+
 def mix(*tracks, offsets=None):
     offsets = offsets or [0.0] * len(tracks)
     length = max(int(offset * SAMPLE_RATE) + len(track) for track, offset in zip(tracks, offsets))
@@ -301,9 +344,15 @@ def main():
     write("cat_hiss.wav", reverb(faded(recorded("cat_hiss"), 0.05, 0.2), 0.12), peak=0.3)
     write("cat_purr.wav", faded(recorded("cat_purr"), 0.15, 0.15), peak=0.4)
     write("pat.wav", reverb(faded(recorded("pat"), 0.0, 0.08), 0.06), peak=0.5)
-    # A zombie: a low, rough groan, and the snarl of its blow with the swish of its arm.
-    write("zombie_groan.wav", reverb(resampled(recorded("zombie_groan"), 0.9), 0.15), peak=0.45)
-    write("zombie_strike.wav", reverb(recorded("zombie_gargle"), 0.12), peak=0.45)
+    # A zombie, a machine whose voice is wearing out: a low, rough groan on one bit, which stutters and
+    # drops out, and the snarl of its blow, a burst of the same through a torn loudspeaker. Square waves are
+    # loud for their height: their peaks are lower than a recording's.
+    moan = resampled(recorded("zombie_groan"), 0.9)
+    groan = glitched(mix(scaled(crushed(moan, 6, 3), 0.35), one_bit(moan, 0.95)), seed=5, chance=0.24)
+    write("zombie_groan.wav", reverb(torn_speaker(faded(groan, 0.02, 0.4), drive=1.6), 0.15), peak=0.4)
+    snarl = recorded("zombie_gargle")[int(0.09 * SAMPLE_RATE) :]
+    snarl = glitched(mix(scaled(crushed(snarl, 9, 3), 0.6), scaled(one_bit(resampled(snarl, 1.25), 0.85), 0.8)), seed=11, chance=0.3, piece=0.03)
+    write("zombie_strike.wav", reverb(torn_speaker(faded(snarl, 0.0, 0.15), drive=3.0), 0.12), peak=0.24)
     # Its fists on a train's window: a dull blow the sheet metal rings of, and the glass rattling in its frame.
     blow = mix(
         normalize(resampled(recorded("wood_thud"), 0.85), 0.8),
@@ -313,13 +362,21 @@ def main():
     )
     write("zombie_pound.wav", reverb(blow, 0.14), peak=0.55)
     # The horde, far down a tunnel: many of them groaning at once, low and drawn out, their highs lost
-    # on the way.
-    groan = recorded("zombie_groan")
-    voices = [(0.55, 0.0), (0.7, 0.5), (0.48, 1.1), (0.62, 1.9), (0.8, 2.6), (0.52, 3.0)]
-    crowd = mix(*[resampled(groan, speed) for speed, _ in voices], offsets=[start for _, start in voices])
-    write("horde.wav", reverb(faded(lowpass(crowd, 0.6), 0.6, 1.5), 0.6, seconds=1.4, size=2, longer=0.08, dark=0.35), peak=0.6)
-    # A blow landing on a body: a dull, wet thud, with a short squelch.
+    # on the way, but for the steps of their voices. In a tunnel, its echo included, it has to end within
+    # the 12 seconds the game plays a sound for.
+    voices = [(0.55, 0.0), (0.7, 0.5), (0.48, 1.1), (0.62, 1.9), (0.8, 2.6), (0.52, 2.2)]
+    crowd = mix(*[resampled(groan, speed * 1.15) for speed, _ in voices], offsets=[start for _, start in voices])
+    write("horde.wav", reverb(faded(lowpass(crowd, 0.75), 0.6, 1.5), 0.6, seconds=1.4, size=2, longer=0.08, dark=0.35), peak=0.6)
+    # A blow landing on an animal: a dull, wet thud, with a short squelch. On a robot, the same weight on
+    # sheet metal, which rings low and short, and the parts loose inside it.
     write("hit_flesh.wav", reverb(faded(recorded("punch"), 0.0, 0.15), 0.08), peak=0.55)
+    dent = mix(
+        normalize(recorded("punch"), 0.9),
+        normalize(faded(resampled(recorded("metal_clang"), 0.6)[: int(0.3 * SAMPLE_RATE)], 0.0, 0.25), 0.6),
+        normalize(faded(resampled(recorded("doorknob_rattle"), 1.2)[: int(0.3 * SAMPLE_RATE)], 0.0, 0.2), 0.35),
+        offsets=[0.0, 0.0, 0.05],
+    )
+    write("hit_robot.wav", reverb(faded(dent, 0.0, 0.15), 0.1), peak=0.7)
     # The backgrounds and the places' sounds, looping seamlessly: a town at night, a winter night,
     # a metro tunnel; a transformer's hum, a boiler room, water dripping in a cellar (seconds
     # apart), a draught down a tunnel, a radio's noise, a fire, a river's rapids.
@@ -404,16 +461,18 @@ def main():
     # A samovar simmering: a coffee percolator, without the rumble of its room.
     simmer = highpass(recorded("percolator"), 0.95)
     write_one("samovar.wav", seamless(simmer, len(simmer)), peak=0.35)
-    # The listener, blind, hunting by ear: dry clicks quickening over a croak in its throat, and the
-    # shriek when it has heard someone.
-    clicks = faded(resampled(recorded("wooden_clicks"), 0.7), 0.0, 0.1)
-    croak = lowpass(resampled(recorded("crow_caw"), 0.5), 0.5)
-    write("listener_click.wav", reverb(mix(clicks, scaled(faded(croak, 0.02, 0.3), 1.2), offsets=[0.0, 0.05]), 0.12, seconds=0.35), peak=0.55)
+    # The listener, a station's announcer gone blind, hunting by ear: relays ticking faster and faster over
+    # what is left of its voice, and, when it has heard someone, the howl of its loudspeakers.
+    clicks = crushed(faded(resampled(recorded("wooden_clicks"), 0.7), 0.0, 0.1), 5, 4)
+    croak = resampled(recorded("crow_caw"), 0.5)
+    croak = glitched(mix(scaled(crushed(croak, 10, 3), 0.5), scaled(one_bit(croak), 0.5)), seed=3, chance=0.35)
+    write("listener_click.wav", reverb(mix(clicks, scaled(torn_speaker(faded(croak, 0.02, 0.3)), 0.16), offsets=[0.0, 0.05]), 0.12, seconds=0.35), peak=0.55)
     shriek = mix(
         faded(recorded("harpy_cry")[: int(1.5 * SAMPLE_RATE)], 0.0, 0.4),
         scaled(faded(resampled(recorded("blue_jay"), 0.45), 0.01, 0.3), 0.5),
     )
-    write("listener_scream.wav", reverb(shriek, 0.2, seconds=0.5), peak=0.6)
+    shriek = glitched(mix(scaled(crushed(shriek, 4, 3), 0.8), scaled(one_bit(shriek, 0.6), 0.5)), seed=8, chance=0.16, piece=0.035)
+    write("listener_scream.wav", reverb(torn_speaker(faded(shriek, 0.0, 0.3), drive=3.5), 0.2, seconds=0.5), peak=0.35)
     # A big lever thrown over: a lorry's latch slammed home, slowed down.
     write("lever.wav", reverb(faded(resampled(recorded("truck_latch"), 0.9), 0.0, 0.15), 0.15, seconds=0.25), peak=0.5)
     # Heavy chains running through a hoist, over the clicking of its ratchet: a loop, as long as five

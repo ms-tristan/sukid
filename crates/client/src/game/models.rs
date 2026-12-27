@@ -93,9 +93,7 @@ const BLUE: Look = Look::flat(Color::srgb(0.25, 0.35, 0.75));
 const BRASS: Look = Look::textured(Color::linear_rgb(1.5, 1.02, 0.38), Texture::Iron);
 const SAFE: Look = Look::textured(Color::srgb(0.36, 0.44, 0.38), Texture::Iron);
 const AMBER: Look = Look::flat(Color::srgb(1.0, 0.62, 0.15));
-const FLESH: Look = Look::textured(Color::srgb(0.5, 0.24, 0.23), Texture::Fur);
-const GRISTLE: Look = Look::flat(Color::srgb(0.68, 0.6, 0.48));
-const GULLET: Look = Look::flat(Color::srgb(0.2, 0.05, 0.06));
+const CORRODED: Look = Look::textured(Color::linear_rgb(0.95, 1.5, 2.6), Texture::Rust);
 /// What came down from a tunnel's ceiling: rock, the concrete that held it, earth.
 const ROCK: Look = Look::textured(Color::srgb(0.74, 0.7, 0.66), Texture::Stone);
 const DARK_ROCK: Look = Look::textured(Color::srgb(0.5, 0.47, 0.45), Texture::Stone);
@@ -489,14 +487,14 @@ fn parts(kind: PropKind) -> Vec<Part> {
                 Part::cuboid(Vec3::new(0.012, 0.012, 0.016), NOZZLE, WHITE),
             ]
         }
-        // Lying, its open end along `-Z`: rings of gristle round a windpipe.
+        // Lying, its open end along `-Z`: a loudspeaker's horn on its ribbed hose.
         PropKind::Item(ItemKind::Throat) => {
             let along = Quat::from_rotation_x(FRAC_PI_2);
             let ring = |z: f32, radius: f32| {
-                Part::cylinder(radius, 0.022, Vec3::Z * z, GRISTLE).rotated(along)
+                Part::cylinder(radius, 0.022, Vec3::Z * z, WORN).rotated(along)
             };
             vec![
-                Part::cylinder(0.034, 0.26, Vec3::Z * 0.04, FLESH).rotated(along),
+                Part::cylinder(0.034, 0.26, Vec3::Z * 0.04, CORRODED).rotated(along),
                 Part::new(
                     PartShape::Frustum {
                         bottom: 0.074,
@@ -504,25 +502,25 @@ fn parts(kind: PropKind) -> Vec<Part> {
                         height: 0.09,
                     },
                     Vec3::Z * -0.133,
-                    FLESH,
+                    CORRODED,
                 )
                 .rotated(along),
-                Part::cylinder(0.058, 0.004, Vec3::Z * -0.178, GULLET).rotated(along),
+                Part::cylinder(0.058, 0.004, Vec3::Z * -0.178, RUBBER).rotated(along),
                 ring(-0.075, 0.046),
                 ring(-0.03, 0.042),
                 ring(0.015, 0.042),
                 ring(0.06, 0.042),
                 ring(0.105, 0.042),
-                // Torn off there.
+                // Torn off there, its wires bare.
                 Part::cuboid(
                     Vec3::new(0.03, 0.05, 0.05),
                     Vec3::new(0.018, -0.02, 0.15),
-                    FLESH,
+                    COPPER,
                 ),
                 Part::cuboid(
                     Vec3::new(0.02, 0.03, 0.04),
                     Vec3::new(-0.022, 0.01, 0.155),
-                    GULLET,
+                    RUBBER,
                 ),
             ]
         }

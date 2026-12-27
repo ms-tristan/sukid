@@ -1,5 +1,5 @@
 //! What shots leave on whatever they hit: the hole of a bullet in a wall or a car's side, and the blood
-//! of who was hit on the wall behind.
+//! or the oil of who was hit on the wall behind.
 //!
 //! What stops a shot is simpler than what is drawn: a mark is put on what is drawn, found by a ray from a
 //! little before where the shot was stopped. On a prop or a train's car, it goes where that goes.
@@ -31,7 +31,7 @@ const LIFT: f32 = 0.005;
 const HOLE: (f32, f32) = (0.12, 0.2);
 const DENT: (f32, f32) = (0.06, 0.09);
 const HOLE_LIFETIME: f32 = 60.0;
-/// How far behind who is hit blood reaches a wall, in meters, how wide its mark is there, and how
+/// How far behind who is hit its blood or oil reaches a wall, in meters, how wide its mark is there, and how
 /// long it stays, in seconds.
 const THROWN: f32 = 4.0;
 const SPATTER: (f32, f32) = (0.7, 1.3);
@@ -46,6 +46,7 @@ struct MarkMaterials {
     hole: Handle<RetroMaterial>,
     dent: Handle<RetroMaterial>,
     blood: Handle<RetroMaterial>,
+    oil: Handle<RetroMaterial>,
 }
 
 impl FromWorld for MarkMaterials {
@@ -62,6 +63,7 @@ impl FromWorld for MarkMaterials {
             hole: material(Texture::BulletHole, Color::WHITE),
             dent: material(Texture::Dent, Color::WHITE),
             blood: material(Texture::Spatter, super::wounds::RED),
+            oil: material(Texture::Spatter, super::wounds::OIL),
         }
     }
 }
@@ -166,8 +168,8 @@ impl Marks<'_, '_> {
         }
     }
 
-    /// Blood thrown out of `from` along `direction`: what of it reaches the wall behind.
-    pub fn blood(&mut self, from: Vec3, direction: Vec3, commands: &mut Commands) {
+    /// Blood, or `oil`, thrown out of `from` along `direction`: what of it reaches the wall behind.
+    pub fn splash(&mut self, from: Vec3, direction: Vec3, oil: bool, commands: &mut Commands) {
         let met = self.meet(from, direction, THROWN);
         let Some(met) = met.filter(|met| !met.moves) else {
             return;
@@ -189,11 +191,15 @@ impl Marks<'_, '_> {
         let Some(cut) = cut else {
             return;
         };
-        let material = self.materials.blood.clone();
+        let material = if oil {
+            self.materials.oil.clone()
+        } else {
+            self.materials.blood.clone()
+        };
         commands.queue(move |world: &mut World| {
             let mesh = world.resource_mut::<Assets<Mesh>>().add(cut);
             world.spawn((
-                Name::new("Blood on a wall"),
+                Name::new("Splash on a wall"),
                 Mesh3d(mesh),
                 MeshMaterial3d(material),
                 Transform::from_translation(met.at),

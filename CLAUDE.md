@@ -321,7 +321,7 @@ and sound" in the README.
   (`dressing/hall.rs`), drawn only: what bodies meet stays the module's.
 - **Effects are sprites** of `game/effects.rs` (smoke, flashes, fire, sparks, tracers), fading in
   steps through a few `RetroMaterial`s, marks on the ground are `game/decals.rs`, and those on what is drawn
-  (holes, blood on a wall) `game/marks.rs`: no particle systems nor alpha animation per entity. What floats
+  (holes, blood and oil on a wall) `game/marks.rs`: no particle systems nor alpha animation per entity. What floats
   (smoke, snow, dust) is `Lighting::Airborne`; a light of a moment is `Effects::light`.
 - **Time of day:** `Atmosphere` gives the sun, the sky, the haze and the lamps' hours; nothing is baked for a
   moment. A vertex's alpha says where it is: 0 in the open, 1 under a roof (`render::shelter`), 2 underground
@@ -363,7 +363,7 @@ and sound" in the README.
   player only while it can be. Never a looping `AudioPlayer` by hand: the audio thread mixes silent and paused
   ones too, and dozens make it late (`Buffer underrun`). A spatial one has a `SpatialAudioSink`, not an `AudioSink`.
 - **Sound:** recordings only (no synthesized sound, but Kedrovy's winter ambience, by the user's
-  choice), 22 kHz, through the PS-ADPCM round trip and,
+  choice; zombies' and the Listener's voices are recordings crushed to an 8-bit chip's), 22 kHz, through the PS-ADPCM round trip and,
   for world sounds, the short reverb of `tools/generate_sounds.py` (voice: 8 kHz, PS-ADPCM on the wire, the same reverb at playback). World sounds are positioned (`PlaySound::at`) and fade with
   `distance_volume`. Underground, the ambience is the tunnels' and the world's sounds play from
   their `sounds/tunnel/` variant (the script writes one for each, the interface's excepted: a new

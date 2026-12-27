@@ -1,7 +1,7 @@
-//! Wounds: whoever is hurt bleeds, and the blow is heard. A red mist and drops of blood (and, from a
-//! pigeon, a puff of feathers) burst from the body, away from the camera, stain the ground and the wall
-//! behind for a while (see [`super::decals`] and [`super::marks`]), and a pool spreads under who dies: a hit
-//! can't go unnoticed. A player, a robot, sheds oil and sparks.
+//! Wounds: whoever is hurt sheds what it is made of, and the blow is heard. Oil and sparks burst from a
+//! robot (a player, a zombie, the Listener), a red mist and drops of blood from an animal (and, from a
+//! pigeon, a puff of feathers), away from the camera; they stain the ground and the wall behind for a while
+//! (see [`super::decals`] and [`super::marks`]), and a pool spreads under who dies: a hit can't go unnoticed.
 //!
 //! Like the knocks of props, it's seen from the replicated state: when a player's or a creature's
 //! [`Health`] drops, it was hurt. The server sends nothing more.
@@ -49,6 +49,8 @@ const POOL_SPREADS: f32 = 7.0;
 
 /// What the blood's textures are multiplied by, for it to stay red in a dark place's inks.
 pub(super) const RED: Color = Color::linear_rgb(2.2, 1.0, 1.0);
+/// The same for them to be a robot's oil.
+pub(super) const OIL: Color = Color::linear_rgb(0.1, 0.4, 0.45);
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<WoundAssets>();
@@ -97,7 +99,7 @@ impl FromWorld for WoundAssets {
                 .with_texture(Some(splash.clone()))
                 .with_alpha_mode(AlphaMode::Mask(0.5))
         };
-        let pools = (pool(RED), pool(Color::linear_rgb(0.1, 0.4, 0.45)));
+        let pools = (pool(RED), pool(OIL));
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
         let drop = meshes.add(Sphere::new(0.5).mesh().uv(6, 4));
         let feather = meshes.add(Cuboid::new(0.05, 0.004, 0.022));
@@ -116,7 +118,7 @@ impl FromWorld for WoundAssets {
 #[derive(Component)]
 struct ShownHealth(f32);
 
-/// A drop of blood or a feather, flying.
+/// A drop of blood or oil, or a feather, flying.
 #[derive(Component, Debug)]
 struct Droplet {
     velocity: Vec3,
@@ -141,7 +143,7 @@ fn remember(
     }
 }
 
-/// Starts a spurt of blood from each body whose health dropped.
+/// Starts a spurt of blood or oil from each body whose health dropped.
 fn bleed(
     camera: Option<Single<&Transform, With<PlayerCamera>>>,
     mut bodies: Query<
@@ -183,20 +185,29 @@ fn bleed(
         let volume = camera
             .as_ref()
             .map_or(1.0, |camera| distance_volume(camera.translation, wound));
+        let animal = npc.is_some_and(|npc| matches!(npc.kind, NpcKind::Pigeon | NpcKind::Cat));
+        let sound = if animal {
+            SoundEffect::Hit
+        } else {
+            SoundEffect::HitRobot
+        };
         commands.trigger(
-            PlaySound::new(SoundEffect::Hit)
+            PlaySound::new(sound)
                 .with_volume(volume)
                 .with_speed(rng.range(0.9, 1.1))
                 .at(wound),
         );
-        let (drop, stain) = if npc.is_some() {
+        let (drop, stain) = if animal {
             effects.blood(wound, away);
-            marks.blood(wound, away + Vec3::Y * rng.range(-0.35, 0.1), &mut commands);
             &assets.blood
         } else {
             effects.sparks(wound, 6);
             &assets.oil
         };
+        if npc.is_some() {
+            let thrown = away + Vec3::Y * rng.range(-0.35, 0.1);
+            marks.splash(wound, thrown, !animal, &mut commands);
+        }
         if health.current() <= 0.0 {
             let at = transform.translation + away * 0.35;
             let size = height * rng.range(POOL_SIZE.0, POOL_SIZE.1);

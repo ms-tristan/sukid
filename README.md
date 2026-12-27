@@ -65,7 +65,7 @@ cats and zombies live in the city.
   who a river takes. Creatures leave the downed alone.
 - **Damage and death.** Items hurt players (shots are lag-compensated), so do long falls, heavy
   props falling on them, red barrels, which go off when shot and set each other off, and rivers,
-  whose current takes whoever wades in too deep. Whoever is hurt bleeds, with a wet thud: a hit never goes unnoticed. The dead leave a ragdoll that stays in the world as a prop (the 24 latest), see their
+  whose current takes whoever wades in too deep. Whoever is hurt bleeds, or sheds oil and sparks if it is a robot, with a thud: a hit never goes unnoticed. The dead leave a ragdoll that stays in the world as a prop (the 24 latest), see their
   death on a fading screen, and after three seconds come back in their train, or at a spawn point, when they press
   Jump (on its release, so that it doesn't also jump there). A shot in the head
   hurts a player two and a half times as much, and puts a zombie down at once. A shot that hurts
@@ -129,7 +129,8 @@ cats and zombies live in the city.
   small sphere around the head (forward over the chest when looking down), so it never enters the
   body, and the head is hidden in its own view only. *Settings → Gameplay → Head bob* steadies it.
 - **Animated robots.** Players are robots of rigid parts (their plates in each player's color) on
-  the human character's skeleton; zombies are another body on it, with three looks. Idle, walk, run, jump, crouch, slide, climb
+  the human character's skeleton; zombies are robots too, of an older series: gaunt, rusted, plates and an eye
+  missing, the other a small red light, with three looks. Idle, walk, run, jump, crouch, slide, climb
   and get-up clips, with footsteps where the feet land, sounding of what they land on (a car's
   steel, snow, loose ground, concrete), shown 1.44 m tall (`player::SIZE`, 0.8 of the model, so that the
   trains and the city feel roomy; zombies too); items sit in the hand, and the arm aims, raises, swings and reaches over the
@@ -445,7 +446,7 @@ back. A zombie that hears one goes and looks around there, half a minute at most
 - **The Listener** (`server/npcs/listener.rs`) waits in Kedrovy's boiler house. Blind, it hears who runs 18 m
   away and who walks 6 m away, not who crouches or stands still, and every noise half as far again as zombies.
   It charges there at 8 m/s, slower than who runs, strikes for 45, listens a while, and goes back. It takes five times what a zombie does.
-  Killed, it leaves its **throat** (`NpcDefinition::drops`), an item that still screams: every zombie within 18 m,
+  Killed, it leaves its **throat** (`NpcDefinition::drops`), a loudspeaker's horn on its hose, an item that still screams: every zombie within 18 m,
   the hunters of a pack or of the horde too, runs away for 6 s, and those further off, up to 70 m, come and see.
   It screams with all its breath, which it takes 25 s to catch again while someone carries it.
 - **The samovar** it stands by is Kedrovy's other haul: 60 kg of brass, which draws a pack midway as an engine
@@ -966,11 +967,12 @@ palette of its own for every zone.
   (`tools/textures/sources/`), shrunk and graded to the colour of the drawn texture each replaces,
   so that the materials tinting them keep their look. Only what has no such photograph is drawn:
   water and rapids, clouds, fur, feathers, the lit windows, and the effects' sprites (glow,
-  smoke, flash, fire, blood, scorch, the hand).
+  smoke, flash, fire, blood and oil, scorch, the hand).
 - **Models** are low-poly: about 5,000 triangles for the players' robot (`tools/blender/robot.py`),
-  3,000 for the zombies (`tools/blender/zombie.py`) and for the Listener (`tools/blender/listener.py`), all
+  the zombies (`tools/blender/zombie.py`) and the Listener (`tools/blender/listener.py`), all
   modelled on the skeleton of the original character, which is only drawn from for its clips. Their materials
-  are zones, which `game/outfits.rs` colours; how deep a fold is, is in their vertices.
+  are zones, which `game/outfits.rs` colours; how deep a fold is, is in their vertices. What is worn out has
+  one red light left, which fails now and then (`outfits::fail`): a player's visor is a bar of amber.
   Cats and pigeons are a few hundred triangles of simple shapes, cut along their skeleton: code
   poses the parts (walk, trot, sit, nap, peck, flap), and their ragdoll is made of the same parts.
 - **Petting** is the "pet the cat" meme: at each pat, a cartoon hand (a sprite) comes down on the
@@ -991,6 +993,8 @@ palette of its own for every zone.
   one grabbed and dragged over the ground scrapes on it, louder and higher the faster it slides.
   Creatures are heard the same way, from what they do: pigeons coo and clatter off, cats meow,
   hiss and purr under pats, zombies groan, drag their feet, snarl as they strike and beat on trains' windows.
+  Zombies and the Listener are machines whose voices fail: recordings crushed to a few bits, spoken on a single
+  one, stuttering out of a torn loudspeaker (`crushed`, `one_bit`, `glitched` and `torn_speaker` in the script).
 - **Gunfire and explosions.** Effects of the time, in `game/effects.rs`: sprites turned to the
   camera that fade in steps (muzzle flashes, smoke out of the barrel, fire, sparks), a pale trail
   racing from the muzzle to what was hit, spent cases, dust and chips off a wall, sparks off metal, debris and a
@@ -1014,9 +1018,10 @@ palette of its own for every zone.
   is paused. The ammunition counter bounces when a shot or a reload changes it, blinks
   red when the gun is empty, and counts picked-up rounds into the total; the list of players is a
   panel like the menus'.
-- **Wounds.** A creature whose health drops bleeds: a mist and drops of blood (feathers from a
-  pigeon) spurt away from the camera, stain the ground and the wall behind for a while, a pool spreads under who
-  dies, and a wet thud is heard. A player, a robot, sheds oil and sparks.
+- **Wounds.** Whoever loses health sheds what it is made of: a robot (a player, a zombie, the Listener) drops of
+  oil and sparks, a cat or a pigeon a mist and drops of blood (and feathers). They spurt away from the camera and
+  stain the ground for a while, and a creature's the wall behind; a pool spreads under who dies, and a blow is
+  heard, a dull clank on a robot, a wet thud on an animal.
   The client sees it from the replicated `Health` (`game/wounds.rs`).
 - **Voice** is what a PS2 headset gave: 8 kHz, compressed with the console's 4-bit PS-ADPCM. It's
   played from the speaker's mouth with the street's reverb, like the world's sounds, and the
@@ -1477,7 +1482,7 @@ crates/
     │                 waterfalls, glass, what it reflects (reflections), mirrors, swings, vehicles, trains, what drives them (driving), the horde's signs, the streets' surprises, the map of the lines (line_map), players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
-    │                 wounds, hitmarker, effects (gunfire, explosions, pieces of glass), marks (bullet holes, blood on walls), flames, blows (melee), decals, paint (splats,
+    │                 wounds, hitmarker, effects (gunfire, explosions, pieces of glass), marks (bullet holes, blood and oil on walls), flames, blows (melee), decals, paint (splats,
     │                 paint in the eyes), death screen, camera, own body
     │                 seen in first person (first_person), aiming,
     │                 input, HUD, ammunition counter, player list, item wheel, vibrations, hands

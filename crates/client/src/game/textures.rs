@@ -43,9 +43,9 @@ pub(super) enum Texture {
     Feathers,
     /// The hand that pets creatures (see `npcs::petting`).
     Hand,
-    /// A splash of blood on the ground (see `wounds`).
+    /// A splash of blood, or of oil, on the ground (see `wounds`).
     Blood,
-    /// Blood thrown on a wall, running down it.
+    /// The same thrown on a wall, running down it.
     Spatter,
     /// A bullet's, in plaster or stone.
     BulletHole,

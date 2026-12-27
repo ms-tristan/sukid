@@ -159,8 +159,10 @@ pub(crate) enum SoundEffect {
     Lever,
     /// A locked door gives way.
     WallBreak,
-    /// A player or a creature was hurt.
+    /// An animal was hurt.
     Hit,
+    /// A robot was: a player, a zombie, the Listener.
+    HitRobot,
     /// A door started opening.
     DoorOpen,
     /// A door shut.
@@ -198,7 +200,7 @@ pub(crate) enum SoundEffect {
 }
 
 impl SoundEffect {
-    const ALL: [Self; 60] = [
+    const ALL: [Self; 61] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -242,6 +244,7 @@ impl SoundEffect {
         Self::Lever,
         Self::WallBreak,
         Self::Hit,
+        Self::HitRobot,
         Self::DoorOpen,
         Self::DoorClose,
         Self::DoorRattle,
@@ -307,6 +310,7 @@ impl SoundEffect {
             Self::Lever => "sounds/lever.wav",
             Self::WallBreak => "sounds/wall_break.wav",
             Self::Hit => "sounds/hit_flesh.wav",
+            Self::HitRobot => "sounds/hit_robot.wav",
             Self::DoorOpen => "sounds/door_open.wav",
             Self::DoorClose => "sounds/door_close.wav",
             Self::DoorRattle => "sounds/door_rattle.wav",
@@ -379,6 +383,7 @@ impl SoundEffect {
             | Self::Lever
             | Self::WallBreak
             | Self::Hit
+            | Self::HitRobot
             | Self::DoorOpen
             | Self::DoorClose
             | Self::DoorRattle

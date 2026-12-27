@@ -13,7 +13,7 @@
 
 use super::PresentationSystems;
 use super::draw_distance::DrawDistance;
-use super::outfits::{Looks, Outfit, Wardrobe};
+use super::outfits::{self, Looks, Outfit, Wardrobe};
 use super::render::Stands;
 use super::trains::ridden;
 use bevy::math::ops;
@@ -316,6 +316,7 @@ pub(super) type LocalPlayer = (With<PlayerVisuals>, With<Controlled>);
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Looks>();
     app.add_systems(Startup, load_character);
+    app.add_systems(Update, outfits::fail);
     app.add_systems(
         Update,
         (

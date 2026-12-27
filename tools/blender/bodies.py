@@ -12,7 +12,7 @@ from pathlib import Path
 
 import bmesh
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Vector, noise
 from mathutils.bvhtree import BVHTree
 
 MODELS = Path(__file__).resolve().parent.parent.parent / "crates" / "client" / "assets" / "models"
@@ -145,6 +145,15 @@ class Body:
             rings = [(a, radius - bevel, radius - bevel, weights), (a + along * bevel, radius, radius, weights),
                      (b - along * bevel, radius, radius, weights), (b, radius - bevel, radius - bevel, weights)]
         self.tube(zone, rings, across, sides=sides, caps=(True, True))
+
+
+def corrode(body, sound, eaten, over=0.1, patch=0.14):
+    """Rust through paint: the faces of the zone `sound` become `eaten` ones in patches about `patch` wide,
+    fewer the higher `over` is (from -1 to 1), the same each time the script runs."""
+    sound, eaten = body.zones.index(sound), body.zones.index(eaten)
+    for face in body.bm.faces:
+        if face.material_index == sound and noise.noise(face.calc_center_median() / (body.unit * patch)) > over:
+            face.material_index = eaten
 
 
 def bake_shade(body, reach=0.28, alpha=1.0, lift=0.006):
