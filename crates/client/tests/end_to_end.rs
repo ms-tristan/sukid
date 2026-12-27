@@ -38,6 +38,8 @@ mod network;
 mod paint;
 #[path = "end_to_end/props.rs"]
 mod props;
+#[path = "end_to_end/rockfalls.rs"]
+mod rockfalls;
 #[path = "end_to_end/saves.rs"]
 mod saves;
 #[path = "end_to_end/sky.rs"]

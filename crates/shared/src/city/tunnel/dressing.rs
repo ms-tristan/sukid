@@ -6,7 +6,10 @@
 //! parts like the modules, built after them on both sides (see [`crate::city::build`]), against the
 //! back wall, in what room the module leaves there: three meters and more stay free along the
 //! track. Most furniture is Kedrovy's, taken out of its fixtures.
+//!
+//! The dead ends are dressed too: whoever came this far camped there (see [`camp`]).
 
+mod camp;
 mod hall;
 
 use super::{Course, ModuleKind, PLATFORM_HEIGHT};
@@ -47,7 +50,7 @@ enum Room {
     Kiosk,
 }
 
-/// What dresses the stations of `map`, in the world.
+/// What dresses the stations and the dead ends of `map`, in the world.
 pub fn parts(map: &Map) -> Vec<Part> {
     dressed(map)
         .flat_map(|(station, dressing)| {
@@ -60,8 +63,8 @@ pub fn parts(map: &Map) -> Vec<Part> {
 }
 
 /// The props lying in the stations of `map`, for the server to spawn: now and then something in a bin
-/// or on a table, and a battery and an engine in each technical room, unless the map places its own engine:
-/// those are gone then, taken up there.
+/// or on a table, and a battery, a barrel and an engine in each technical room, unless the map places its own
+/// engine: those are gone then, taken up there. And what is left in its dead ends.
 pub fn finds(map: &Map) -> Vec<Placement> {
     let introduction = Site::of(map).into_iter().flat_map(Site::props);
     let taken = (map.props.iter()).any(|prop| prop.kind == PropKind::Engine);
@@ -81,28 +84,35 @@ pub fn finds(map: &Map) -> Vec<Placement> {
 }
 
 fn dressed(map: &Map) -> impl Iterator<Item = (Module, Dressing)> {
-    let seed = map.seed;
-    stations(map).map(move |station| {
-        let seed = (seed ^ place(&station)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let seed = |module: &Module| (map.seed ^ place(module)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let stations = stations(map).map(move |station| {
         let line = Line::of(map, &station);
-        (station, Dressing::of(station.kind, line, seed))
-    })
+        (station, Dressing::of(station.kind, line, seed(&station)))
+    });
+    let dead_ends = modules(map, Course::DeadEnd);
+    stations.chain(dead_ends.map(move |end| (end, Dressing::of_a_dead_end(seed(&end)))))
 }
 
 fn stations(map: &Map) -> impl Iterator<Item = Module> {
-    map.elements.iter().filter_map(|element| match element {
-        Element::Module(module) if module.kind.course() == Course::Station => Some(*module),
-        _ => None,
-    })
+    modules(map, Course::Station)
 }
 
-/// A number for where a station stands, rather than its place in the list, which an editor changes.
+fn modules(map: &Map, course: Course) -> impl Iterator<Item = Module> {
+    map.elements
+        .iter()
+        .filter_map(move |element| match element {
+            Element::Module(module) if module.kind.course() == course => Some(*module),
+            _ => None,
+        })
+}
+
+/// A number for where a module stands, rather than its place in the list, which an editor changes.
 fn place(station: &Module) -> u64 {
     let at = (station.at * 10.0).round().as_ivec2();
     (at.x as u32 as u64) << 32 | u64::from(at.y as u32)
 }
 
-/// What dresses a station, in its module's coordinates.
+/// What dresses a station or a dead end, in its module's coordinates.
 struct Dressing {
     rng: Rng,
     /// Abandoned: its lamps fail, its bins lie about.
@@ -114,15 +124,7 @@ struct Dressing {
 impl Dressing {
     /// Dresses a station of `kind`, on `line`.
     fn of(kind: ModuleKind, line: Line, seed: u64) -> Self {
-        let mut rng = Rng::new(seed);
-        // The first numbers of seeds close together are close too.
-        rng.unit();
-        let mut dressing = Self {
-            rng,
-            worn: kind == ModuleKind::StationAbandoned,
-            parts: Vec::new(),
-            finds: Vec::new(),
-        };
+        let mut dressing = Self::bare(kind == ModuleKind::StationAbandoned, seed);
         let bays = BAYS.into_iter().filter(|&x| {
             let half = Vec3::new(ROOM.x / 2.0 + 0.3, ROOM.y, ROOM.z);
             is_free(kind, Vec3::new(x, PLATFORM_HEIGHT, BACK), half)
@@ -131,6 +133,18 @@ impl Dressing {
         dressing.walls(kind);
         dressing.hall(kind, line);
         dressing
+    }
+
+    fn bare(worn: bool, seed: u64) -> Self {
+        let mut rng = Rng::new(seed);
+        // The first numbers of seeds close together are close too.
+        rng.unit();
+        Self {
+            rng,
+            worn,
+            parts: Vec::new(),
+            finds: Vec::new(),
+        }
     }
 
     /// Fills the `bays` with rooms. One is technical in every station: a train that stops there needs a
@@ -410,7 +424,8 @@ impl Dressing {
         }
     }
 
-    /// What keeps the station running: humming cabinets, pipes, spares, an engine, a battery and a horn.
+    /// What keeps the station running: humming cabinets, pipes, spares, an engine, a battery, a horn, and a
+    /// barrel for what blocks the track.
     fn technical(&mut self, x: f32) {
         let side = self.side();
         let door = DoorStyle::Garage;
@@ -433,6 +448,8 @@ impl Dressing {
         self.find(PropKind::Battery, battery, FRAC_PI_2);
         let horn = floor + Vec3::new(side * 2.74, 0.0, BACK - 1.0);
         self.find(PropKind::Horn, horn, FRAC_PI_2);
+        let barrel = floor + Vec3::new(side * 0.35, 0.0, FRONT + 0.6);
+        self.find(PropKind::Barrel, barrel, 0.0);
         // Cabinets along the back wall, their lights on.
         let cabinets = 2 + self.rng.pick(2);
         for i in 0..cabinets {
@@ -836,6 +853,15 @@ impl Dressing {
         let pane = Vec3::new(0.35, 0.35, 0.015);
         self.boxed(at + Vec3::new(0.0, 0.08, -0.21), pane, Material::Glass);
     }
+}
+
+/// Where something may stand on the platform of a station of `kind`, `half.x` meters to each side,
+/// `half.y` high and `half.z` deep, against its back wall between a bench and a room, if there is room:
+/// in its module's coordinates.
+pub(super) fn free_spot(kind: ModuleKind, half: Vec3) -> Option<Vec3> {
+    (BENCHES.into_iter())
+        .map(|bench| Vec3::new(bench - 2.7, PLATFORM_HEIGHT, BACK))
+        .find(|&foot| is_free(kind, foot, half))
 }
 
 /// The least and greatest corners around `parts`, whichever way each is turned.

@@ -10,6 +10,7 @@ use crate::audio::{PlaySound, SoundEffect};
 use lightyear::prelude::MessageReceiver;
 use lightyear::prelude::client::Client;
 use sukid_shared::explosions::{BLAST_RADIUS, Explosion};
+use sukid_shared::props::PropKind;
 
 /// An explosion is heard this far, in meters, louder than the rest.
 const EXPLOSION_HEARING: f32 = 120.0;
@@ -101,6 +102,63 @@ impl Effects<'_, '_> {
             Decal::new(BLAST_RADIUS * 0.5, SCORCH_LIFETIME),
         );
         self.commands.spawn(mark);
+    }
+
+    fn collapse(&mut self, transform: Transform) {
+        let half = PropKind::Rockfall.definition().shape.size() / 2.0;
+        for index in 0..60 {
+            let spot = Vec3::new(
+                self.rng().range(-1.0, 1.0),
+                self.rng().range(-1.0, 0.9),
+                self.rng().range(-0.9, 0.9),
+            );
+            let at = transform.transform_point(spot * half);
+            let away = transform.rotation * Vec3::X * spot.x.signum();
+            if index % 2 == 0 {
+                let velocity = self.scatter(away * 0.8, 0.7) * self.rng().range(1.5, 6.0);
+                let rock = (self.assets.chunk.clone(), self.assets.chip.1.clone());
+                self.throw(at, velocity, 9.0, rock);
+                continue;
+            }
+            let velocity = self.scatter(away, 0.8) * self.rng().range(0.6, 3.0);
+            let (lifetime, size, spin) = (
+                self.rng().range(2.5, 5.5),
+                self.rng().range(0.9, 1.7),
+                self.rng().range(0.0, TAU),
+            );
+            self.spawn_sprite(
+                at,
+                Sprite {
+                    velocity,
+                    acceleration: Vec3::Y * 0.05,
+                    drag: 1.1,
+                    spin,
+                    spin_speed: 0.2,
+                    ..Sprite::new(Look::Dust, (size, size * 2.4), lifetime)
+                },
+            );
+        }
+    }
+}
+
+/// A rockfall gone, where it was.
+#[derive(Message, Clone, Copy, Debug)]
+pub(super) struct Collapsed(Transform);
+
+pub(super) fn tell_collapses(
+    trigger: On<Remove<PropKind>>,
+    props: Query<(&PropKind, &Transform)>,
+    mut collapsed: MessageWriter<Collapsed>,
+) {
+    if let Ok((PropKind::Rockfall, transform)) = props.get(trigger.entity) {
+        collapsed.write(Collapsed(*transform));
+    }
+}
+
+/// The rocks of the rockfalls cleared fly and roll, and their dust hides the tunnel a while.
+pub(super) fn show_collapses(mut collapsed: MessageReader<Collapsed>, mut effects: Effects) {
+    for Collapsed(transform) in collapsed.read() {
+        effects.collapse(*transform);
     }
 }
 

@@ -43,9 +43,16 @@ const BARREL_SMOKE_INTERVAL: f32 = 0.06;
 
 pub(super) fn plugin(app: &mut App) {
     sprites(app);
+    app.add_message::<explosions::Collapsed>();
+    app.add_observer(explosions::tell_collapses);
     app.add_systems(
         Update,
-        (explosions::receive_explosions, emit_barrel_smoke, blink)
+        (
+            explosions::receive_explosions,
+            explosions::show_collapses,
+            emit_barrel_smoke,
+            blink,
+        )
             .chain()
             .before(animate)
             .run_if(in_state(AppState::InGame)),

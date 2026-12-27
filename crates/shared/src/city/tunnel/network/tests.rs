@@ -11,7 +11,10 @@ fn same_angle(a: f32, b: f32) -> bool {
 
 /// A hash of the network as its map file writes it: a change of a single millimetre changes it.
 fn fingerprint(network: &Network) -> u64 {
-    let text = network.map().to_ron().expect("written");
+    hash(&network.map().to_ron().expect("written"))
+}
+
+fn hash(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     })
@@ -76,6 +79,10 @@ fn the_network_is_the_same_on_every_machine() {
             18108164514496695622
         ]
     );
+    // What a journey has in its tunnels as well.
+    let journey = generate(1, &NetworkParams::JOURNEY).map_with(&[]).map;
+    let text = journey.to_ron().expect("written");
+    assert_eq!(hash(&text), 16947032741398262768);
 }
 
 /// Points along the middle of every shell and rail of a module, in the world.
@@ -217,6 +224,7 @@ fn small_and_crowded_networks_hold_too() {
     let params = NetworkParams {
         length: 800.0,
         junctions: 3,
+        spurs: 0,
         station_spacing: 150.0,
         surface_share: 0.2,
         half_extent: 220.0,
@@ -241,6 +249,40 @@ fn a_network_may_begin_with_the_introduction() {
         assert_eq!(introduction.kind, ModuleKind::Introduction, "seed {seed}");
         assert_eq!(introduction.portals()[0].at, first.portals()[0].at);
         check(&network, &params);
+    }
+}
+
+#[test]
+fn a_journeys_spurs_end_after_a_module_or_two() {
+    let params = NetworkParams::JOURNEY;
+    for seed in 0..200 {
+        let network = generate(seed, &params);
+        check(&network, &params);
+        assert_eq!(network.spurs, params.spurs, "seed {seed}");
+        // From each junction's branch, on to its dead end.
+        let next = |at: Vec3, from: usize| {
+            (network.modules.iter().enumerate()).find(|(index, module)| {
+                *index != from && module.portals()[0].at.distance(at) < 0.01
+            })
+        };
+        let short = (network.modules.iter().enumerate())
+            .filter(|(_, module)| module.kind.course().exits().len() == 2)
+            .filter(|&(junction, module)| {
+                let mut from = junction;
+                let mut at = module.portals()[2].at;
+                for _ in 0..3 {
+                    let Some((index, module)) = next(at, from) else {
+                        return false;
+                    };
+                    let Some(exit) = module.portals().get(1).copied() else {
+                        return module.kind.course() == Course::DeadEnd;
+                    };
+                    (from, at) = (index, exit.at);
+                }
+                false
+            })
+            .count();
+        assert!(short >= params.spurs, "seed {seed}: {short}");
     }
 }
 

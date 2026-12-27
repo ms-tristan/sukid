@@ -14,6 +14,7 @@
 //! No loops: the modules' lengths don't close a circuit on a grid of eighths of a turn without a
 //! module of adjustable length. The network is branches only, its ends dead ends.
 
+mod journey;
 mod towns;
 
 pub use towns::generate_under;
@@ -39,6 +40,9 @@ pub struct NetworkParams {
     pub length: f32,
     /// How many junctions it has.
     pub junctions: usize,
+    /// How many of its junctions' branches are mere spurs: a module or two, then a dead end, where
+    /// someone camped (see [`super::dressing`]).
+    pub spurs: usize,
     /// The length of track between one station and the next along a line, on average (each gap
     /// is a quarter shorter or longer at random).
     pub station_spacing: f32,
@@ -51,11 +55,25 @@ pub struct NetworkParams {
     pub introduction: bool,
 }
 
+impl NetworkParams {
+    /// Those of a journey, which begins with the introduction.
+    pub const JOURNEY: Self = Self {
+        length: 2200.0,
+        junctions: 6,
+        spurs: 3,
+        station_spacing: 350.0,
+        surface_share: 0.5,
+        half_extent: 500.0,
+        introduction: true,
+    };
+}
+
 impl Default for NetworkParams {
     fn default() -> Self {
         Self {
             length: 2000.0,
             junctions: 4,
+            spurs: 0,
             station_spacing: 350.0,
             surface_share: 0.5,
             half_extent: 500.0,
@@ -86,6 +104,7 @@ pub struct Network {
     /// The length of all its track, in meters.
     pub track: f32,
     pub junctions: usize,
+    pub spurs: usize,
     /// How far from the origin its tunnels reach, along `x` and `z`.
     pub reach: Vec2,
 }
@@ -320,6 +339,8 @@ struct Open {
     /// The track since the last station, and how much more there must be before the next.
     since_station: f32,
     next_station: f32,
+    /// On a spur, how many modules it still has before its dead end.
+    spur: Option<usize>,
 }
 
 /// The circles of everything placed and reserved, by cell of the ground, each with its owner.
@@ -412,6 +433,7 @@ impl<'a> Growth<'a> {
                 stations: Vec::new(),
                 track: 0.0,
                 junctions: 0,
+                spurs: 0,
                 reach: Vec2::ZERO,
             },
         }
@@ -427,6 +449,7 @@ impl<'a> Growth<'a> {
             distance: 0.0,
             since_station: 0.0,
             next_station: 0.0,
+            spur: None,
         };
         // The first station, and a dead end reserved behind it: its entry is open too, unless the
         // introduction leads to it.
@@ -457,6 +480,9 @@ impl<'a> Growth<'a> {
 
     /// Joins a module to `open`, or its dead end if nothing else fits.
     fn extend(&mut self, open: Open) {
+        if open.spur == Some(0) {
+            return self.close(&open);
+        }
         let (cap, cap_id) = open.cap;
         let cap_circles = self.circles(cap, open.at, open.octant);
         self.ground.remove(&cap_circles, cap_id);
@@ -473,13 +499,14 @@ impl<'a> Growth<'a> {
     /// What to join to `open`, in order of preference.
     fn wishes(&mut self, open: &Open) -> Vec<Course> {
         let mut wishes = Vec::new();
-        if open.since_station >= open.next_station {
+        let is_a_line = open.spur.is_none();
+        if is_a_line && open.since_station >= open.next_station {
             wishes.push(Course::Station);
         }
         let left = self.params.junctions.saturating_sub(self.network.junctions);
         // Within the first half of the length, so that one that doesn't fit has room to come later.
         let modules_left = ((self.params.length / 2.0 - self.network.track) / 40.0).max(1.0);
-        if left > 0 && self.rng.chance(left as f32 / modules_left) {
+        if is_a_line && left > 0 && self.rng.chance(left as f32 / modules_left) {
             let side = [Course::JunctionLeft, Course::JunctionRight];
             wishes.push(side[self.rng.pick(2)]);
         }
@@ -599,6 +626,10 @@ impl<'a> Growth<'a> {
                 true => track,
                 false => from.since_station + track,
             };
+            let spur = match i {
+                0 => from.spur.map(|left| left.saturating_sub(1)),
+                _ => self.spur(),
+            };
             opens.push(Open {
                 at,
                 octant,
@@ -607,9 +638,21 @@ impl<'a> Growth<'a> {
                 distance: from.distance + track,
                 since_station,
                 next_station,
+                spur,
             });
         }
         opens
+    }
+
+    /// How many modules the branch of a junction being placed has, if it is one of the spurs.
+    fn spur(&mut self) -> Option<usize> {
+        let left = self.params.spurs.saturating_sub(self.network.spurs);
+        let junctions = self.params.junctions.saturating_sub(self.network.junctions);
+        if left == 0 || !self.rng.chance(left as f32 / junctions.max(1) as f32) {
+            return None;
+        }
+        self.network.spurs += 1;
+        Some(1 + self.rng.pick(2))
     }
 
     /// Records a module placed at `open`.

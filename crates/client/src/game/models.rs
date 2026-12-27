@@ -11,6 +11,7 @@ use bevy::math::Isometry3d;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use core::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+use sukid_shared::city::rng::Rng;
 use sukid_shared::decorations::DecorationKind;
 use sukid_shared::items::ItemKind;
 use sukid_shared::pickups::PickupKind;
@@ -20,8 +21,12 @@ use sukid_shared::vehicles::VehicleKind;
 /// Where the nozzle of a can of paint is, from its center, in the space of its model.
 pub(super) const NOZZLE: Vec3 = Vec3::new(0.0, 0.105, -0.012);
 
+/// The sheet of the map of the lines (see `super::line_map`): its size, and its middle in the prop's frame.
+pub(super) const SHEET: Vec2 = Vec2::new(0.98, 0.74);
+pub(super) const SHEET_AT: Vec3 = Vec3::new(0.0, 0.24, 0.012);
+
 /// What a part is made of: a texture (if any) tinted by a color.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Look {
     color: Color,
     texture: Option<Texture>,
@@ -91,6 +96,12 @@ const AMBER: Look = Look::flat(Color::srgb(1.0, 0.62, 0.15));
 const FLESH: Look = Look::textured(Color::srgb(0.5, 0.24, 0.23), Texture::Fur);
 const GRISTLE: Look = Look::flat(Color::srgb(0.68, 0.6, 0.48));
 const GULLET: Look = Look::flat(Color::srgb(0.2, 0.05, 0.06));
+/// What came down from a tunnel's ceiling: rock, the concrete that held it, earth.
+const ROCK: Look = Look::textured(Color::srgb(0.74, 0.7, 0.66), Texture::Stone);
+const DARK_ROCK: Look = Look::textured(Color::srgb(0.5, 0.47, 0.45), Texture::Stone);
+const RUSTED: Look = Look::textured(Color::linear_rgb(1.2, 0.6, 0.38), Texture::Iron);
+const LINING: Look = Look::textured(Color::srgb(0.7, 0.71, 0.72), Texture::Concrete);
+const PAPER: Look = Look::flat(Color::srgb(0.86, 0.82, 0.7));
 const SKIN: Look = Look::flat(Color::srgb(0.95, 0.75, 0.62));
 
 /// A shape of a model, centered on `center` and turned by `rotation`, in the local space of the
@@ -213,6 +224,10 @@ impl Part {
 
     pub fn cuboid(size: Vec3, center: Vec3, look: Look) -> Self {
         Self::new(PartShape::Cuboid(size), center, look)
+    }
+
+    pub fn ball(radius: f32, center: Vec3, look: Look) -> Self {
+        Self::new(PartShape::Sphere { radius }, center, look)
     }
 
     pub fn cylinder(radius: f32, height: f32, center: Vec3, look: Look) -> Self {
@@ -447,6 +462,7 @@ fn parts(kind: PropKind) -> Vec<Part> {
                 BRASS,
             ),
         ],
+        PropKind::Rockfall => rockfall(kind.definition().shape.size()),
         PropKind::Decoration(decoration) => decoration_parts(decoration),
         // Modelled (see `modelled`).
         PropKind::Item(ItemKind::Bat | ItemKind::Hammer | ItemKind::Pistol | ItemKind::Rifle)
@@ -577,6 +593,71 @@ fn samovar() -> Vec<Part> {
                 Vec3::new(0.14 * side, -0.5, z),
                 BRASS,
             ));
+        }
+    }
+    parts
+}
+
+/// A rockfall filling a box of `size`, across `z`: earth behind courses of rocks and pieces of the lining,
+/// steeper than they would lie, scree at its feet on both sides. What sticks out of the tunnel's walls is
+/// in the ground.
+fn rockfall(size: Vec3) -> Vec<Part> {
+    const COURSES: usize = 5;
+    const ACROSS: usize = 5;
+    // Any seed: every rockfall is the same one, turned.
+    let mut rng = Rng::new(11);
+    let mut parts = vec![Part::cuboid(
+        size * Vec3::new(0.7, 1.0, 1.0),
+        Vec3::ZERO,
+        SOIL,
+    )];
+    let (high, wide) = (size.y / COURSES as f32, size.z / ACROSS as f32);
+    let turn = |rng: &mut Rng, most: f32| {
+        let mut angle = || rng.range(-most, most);
+        Quat::from_euler(EulerRot::YXZ, angle(), angle(), angle())
+    };
+    for side in [-1.0, 1.0] {
+        for course in 0..COURSES {
+            // Its feet further out than its top.
+            let face = size.x / 2.0 + 0.25 - 0.13 * course as f32;
+            for i in 0..ACROSS {
+                let shift = if course % 2 == 0 { 0.0 } else { 0.5 };
+                let block = Vec3::new(
+                    rng.range(0.9, 1.3),
+                    high * rng.range(0.95, 1.35),
+                    wide * rng.range(0.8, 1.25),
+                );
+                let at = Vec3::new(
+                    side * (face - block.x / 2.0 + rng.range(-0.12, 0.12)),
+                    (course as f32 + 0.5) * high - size.y / 2.0,
+                    (i as f32 + 0.5 + shift) * wide - size.z / 2.0,
+                );
+                let look = match rng.pick(4) {
+                    0 => LINING,
+                    1 => DARK_ROCK,
+                    _ => ROCK,
+                };
+                parts.push(Part::cuboid(block, at, look).rotated(turn(&mut rng, 0.45)));
+            }
+        }
+        // Two slabs of the ceiling, their bars showing, and what rolled down.
+        for (z, lean) in [(-1.5, 0.75), (1.3, -0.6)] {
+            let at = Vec3::new(side * (size.x / 2.0 + 0.2), z * 0.4 - 0.5, z);
+            let slab = Quat::from_euler(EulerRot::ZXY, side * 0.5, lean, 0.0);
+            parts.push(Part::cuboid(Vec3::new(0.28, 2.0, 1.3), at, LINING).rotated(slab));
+            for bar in [-0.4, 0.0, 0.35] {
+                let end = at + slab * Vec3::new(0.0, 1.15, bar);
+                parts.push(Part::cylinder(0.018, 0.7, end, RUSTED).rotated(slab));
+            }
+        }
+        for _ in 0..9 {
+            let stone = Vec3::splat(rng.range(0.14, 0.42)) * Vec3::new(1.0, 0.7, 1.2);
+            let at = Vec3::new(
+                side * (size.x / 2.0 + rng.range(0.2, 0.9)),
+                stone.y * 0.35 - size.y / 2.0,
+                rng.range(-0.45, 0.45) * size.z,
+            );
+            parts.push(Part::cuboid(stone, at, ROCK).rotated(turn(&mut rng, 0.9)));
         }
     }
     parts
@@ -754,6 +835,31 @@ fn decoration_parts(decoration: DecorationKind) -> Vec<Part> {
             ),
             Part::cylinder(0.006, 0.9, Vec3::new(0.19, 0.6, -0.08), STEEL),
         ],
+        // A sheet pinned on a board between two posts, the lines on it drawn by `super::line_map`.
+        DecorationKind::LineMap => {
+            let (wide, high) = (SHEET.x + 0.06, SHEET.y + 0.06);
+            let mut parts = vec![
+                Part::cuboid(
+                    Vec3::new(wide, high, 0.03),
+                    SHEET_AT - Vec3::Z * 0.018,
+                    WOOD,
+                ),
+                Part::cuboid(SHEET.extend(0.004), SHEET_AT - Vec3::Z * 0.002, PAPER),
+                Part::cuboid(Vec3::new(0.98, 0.05, 0.04), Vec3::Y * -0.42, DARK_WOOD),
+            ];
+            for side in [-1.0, 1.0] {
+                let x = side * 0.52;
+                let post = Vec3::new(0.05, 1.32, 0.05);
+                parts.push(Part::cuboid(post, Vec3::new(x, 0.015, -0.02), DARK_WOOD));
+                let foot = Vec3::new(0.06, 0.05, 0.5);
+                parts.push(Part::cuboid(foot, Vec3::new(x, -0.65, 0.0), DARK_WOOD));
+                for up in [-1.0, 1.0] {
+                    let corner = Vec2::new(side, up) * (SHEET / 2.0 - Vec2::splat(0.02));
+                    parts.push(sphere(0.009, SHEET_AT + corner.extend(0.003), BRASS));
+                }
+            }
+            parts
+        }
         DecorationKind::Gnome => vec![
             Part::new(
                 PartShape::Frustum {
@@ -884,6 +990,34 @@ pub(super) fn prepare(parts: Vec<Part>, world: &mut World) -> Vec<PartAssets> {
             }
         })
         .collect()
+}
+
+/// The same, those that look the same in one mesh: for a model of many small parts.
+pub(super) fn merged(parts: Vec<Part>, world: &mut World) -> Vec<PartAssets> {
+    let mut whole: Vec<(Part, Mesh)> = Vec::new();
+    for part in parts {
+        let placed = Transform::from_translation(part.center).with_rotation(part.rotation);
+        let mesh = part.mesh().transformed_by(placed);
+        match whole.iter_mut().find(|(other, _)| other.look == part.look) {
+            Some((_, all)) => {
+                if let Err(error) = all.merge(&mesh) {
+                    error!("A part of a model is left out: {error}");
+                }
+            }
+            None => whole.push((part, mesh)),
+        }
+    }
+    let (looks, meshes): (Vec<Part>, Vec<Mesh>) = whole.into_iter().unzip();
+    let looks = looks.into_iter().map(|part| Part {
+        center: Vec3::ZERO,
+        rotation: Quat::IDENTITY,
+        ..part
+    });
+    let mut assets = prepare(looks.collect(), world);
+    for (part, mesh) in assets.iter_mut().zip(meshes) {
+        part.mesh = world.resource_mut::<Assets<Mesh>>().add(mesh);
+    }
+    assets
 }
 
 /// Adds the parts of a model to `parent`, which must have a `Transform` and a `Visibility`.

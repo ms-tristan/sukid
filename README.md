@@ -107,6 +107,10 @@ cats and zombies live in the city.
 - **The mission.** Somewhere in the town over the station lies an engine. Players find it, drag it down
   to their train, a pack of zombies on their heels midway, and set it on its mount. See
   [The mission](#the-mission).
+- **Blocked tunnels, and a map.** Past the first stations, rocks may block a tunnel: a train stops there, and its
+  players go back to a station for the barrel that clears them. A map of the lines, found on a platform, shows
+  where; short side branches end at someone's camp, with something worth the trip. See
+  [A journey's lines](#a-journeys-lines).
 - **Batteries.** A train goes on a battery that drains, and so do the robots who ride it, who charge from it,
   or are given some by a teammate.
   Without power, a train is dark, drives nowhere and brings nobody back: players look for another battery
@@ -262,7 +266,7 @@ health points) are picked up like items, but only by who needs them. None comes 
 
 Red **barrels** go off when shot. A blast reaches 6 m: it kills within about a meter, hurts less
 and less further away, throws the props around, and sets off the barrels it reaches a moment later.
-A wall between it and a player shelters it. Barrels come back like supplies. Falls of more than
+A wall between it and a player shelters it. It clears a **rockfall** within 2.5 m. Falls of more than
 about 4.7 m hurt, from about 10 m they kill; a heavy crate or a steel block falling on a player
 kills it too. To try them, climb the **drop tower** on the west of the square: a red step marks
 every 3 m, the 12 m platform is deadly, and its props can be pushed onto whoever stands on the dark
@@ -392,7 +396,7 @@ Everything runs on batteries (`shared/battery.rs`, `server/trains/battery.rs`), 
 - **The train's** (`PropKind::Battery`, 80 kg) is a prop on its mount, at the front of a car: every train comes with a full one. It
   lights its car for 40 minutes, and drives an engine at full speed for 12; coupled trains share theirs. The gauge on
   its front says what is left, and so does looking at it.
-- **The robot's** lasts 12 minutes, shown in cells under the health bar once a player has a train, outlined
+- **The robot's** lasts 12 minutes, shown in cells under the health bar, outlined
   while they fill (the charger, or a teammate's gift). It charges by standing on the **charger**, against the end wall
   at the rear of a car: 20 seconds from flat to full, for 6 % of a train's battery, walking off whenever it wants. Flat,
   the robot goes down where it is. Back from the dead, it has a fifth of its power at least, enough to go and charge.
@@ -404,12 +408,13 @@ Everything runs on batteries (`shared/battery.rs`, `server/trains/battery.rs`), 
 - **Flat**, a train is dark: its engine stops, its charger is dead, and the dead of its players stay dead
   (`battery::Stranded`). It can still be pushed by hand.
 - **Another** lies in the technical room of every station, to drag down to the train and set on the mount in place
-  of the old one. There are no others.
+  of the old one, and now and then in a [camp](#a-journeys-lines) at the end of a branch. There are no others.
 - **Game over.** Once nobody is alive and the train is flat, players have 12 seconds to read it, and it all starts over:
   a new game, from the introduction, on new tunnels (see [Saves](#saves)).
 
-Trains drain only while somebody is alive in the game, and robots only once they have a train: neither the
-introduction nor a map without track runs anybody down.
+Trains drain only while somebody is alive in the game, and robots from their first step: the car of
+[the introduction](#the-introduction) has a charger that works, and who dies before having a train comes back with a
+full one. A map without any train, thus any charger, runs nobody down.
 
 ## The horde
 
@@ -595,6 +600,25 @@ station, and every network has stations to the surface; the end-to-end test send
 client. The server grows one for every new game not given a map, from `--seed` or at random; clients receive
 it as any map.
 
+#### A journey's lines
+
+A new game's network (`NetworkParams::JOURNEY`: a little longer than the default, six junctions) has more to it than
+its lines and stations (`network/journey.rs`). Another network only has the camps:
+
+- **Side branches.** Three of its junctions have a **spur** on their second way: a module or two, no station, a dead
+  end. Every dead end is a **camp** (`dressing/camp.rs`): a bunk, crates, a lantern left on, a box of rounds or a first aid
+  kit, and one find: a battery, a barrel, a gun, or something for the train.
+- **Rockfalls.** Two at most (`PropKind::Rockfall`), each in a straight module on the way to a station. It is a prop that
+  nothing moves, saved with the others: trains stop at it (hard, if they were fast), players and creatures
+  too. A barrel going off within 2.5 m of its rocks clears it (`explosions::clears`), for good. Every
+  station's technical room has a barrel, and each rockfall has a station of its own right before it, so what clears it
+  is always on the players' side; none is on the way to the town, whose guns set barrels off, nor to the map. A
+  test plays sixty journeys through to check it.
+- **The map of the lines** (`DecorationKind::LineMap`) stands on a platform of the nearest station without a town over it.
+  It is a decoration, to drag aboard: a client draws on its sheet (`client/game/line_map.rs`) the tracks, the
+  stations in their line's colour (a white dot where stairs lead up), the towns, a red cross on every rockfall still
+  standing, and a pin where the map itself is, which goes along with the train.
+
 **Towns over stations.** The network is the world; towns are maps laid over some of its stations
 (`Network::map_with`, `network/towns.rs`). A town is made around one station with stairs to the
 surface (Kedrovy around its `StationExit`): turned and moved so that this station is one of the
@@ -645,11 +669,11 @@ follows them down.
 `city/tunnel/dressing.rs`, which furnishes each station a map places from the map's seed and where
 it stands, so that no two look alike and both sides build the same one. Between the benches,
 against the back wall, up to three **rooms**: a restroom, a technical room (humming cabinets, a train's
-battery and horn, and an engine if the map places none, see [The mission](#the-mission)), the staff's (a table at the window, a bunk, a radio or a television left on), each behind
+battery and horn, a barrel, and an engine if the map places none, see [The mission](#the-mission)), the staff's (a table at the window, a bunk, a radio or a television left on), each behind
 a door that opens, or a newspaper kiosk; their walls' materials, side and furniture change. Around
 the benches, bins, line maps, posters, stopped clocks and fire cabinets. Few things are to be
 found there: one bin in three holds a can of paint, rounds or a first aid kit, and there may be a
-kit on the staff's table. Every station has a technical room, for its battery. The furniture is
+kit on the staff's table. Every station has a technical room, for its battery and its barrel. The furniture is
 taken out of Kedrovy's fixtures, group by group (`Dressing::furniture`). A new kind of room is a
 `Room` and the method that builds it: tests check that it stays clear of the track and of the
 modules, opens, and has room inside.
@@ -809,7 +833,8 @@ too (110 m). Without one, the button only clicks, and says where the horn goes. 
 nothing is coupled to turn for nothing (`server/trains/controls.rs`, `client/game/driving.rs`).
 
 **Decorations.** Players decorate their trains with props (`decorations::DecorationKind`): an
-armchair, a standing lamp, a potted plant, a teddy bear, a garden gnome. One of each is at
+armchair, a standing lamp, a potted plant, a teddy bear, a garden gnome, and [the map of the lines](#a-journeys-lines),
+which isn't Kedrovy's. One of each of the others is at
 home in Kedrovy (the flats, the shop's office, beside the snowman) and on the town square; players
 drag them into a car as any
 prop, where they ride its floor and everyone sees them. They give nothing in missions.
@@ -1304,8 +1329,9 @@ crates/
 │   ├── props.rs      kinds of props (shape, weight...), and finding the one aimed at
 │   ├── items.rs      kinds of items, using them: guns' magazines, reloads
 │   ├── pickups.rs    supplies lying around: ammunition and first aid
-│   ├── decorations.rs what trains are decorated with: armchairs, lamps, plants, a gnome
-│   ├── explosions.rs blasts of the red barrels: reach, damage, the message telling clients
+│   ├── decorations.rs what trains are decorated with: armchairs, lamps, plants, a gnome, the map of the lines
+│   ├── explosions.rs blasts of the red barrels: reach, damage, the rockfalls they clear, the message telling
+│   │                 clients
 │   ├── hits.rs       the message telling a shooter that a shot hurt someone (the hitmarker)
 │   ├── sky.rs        the time of day and the weather, and the map's starting sky
 │   ├── inventory.rs  hotbar slots and what they contain, rounds carried
@@ -1353,7 +1379,8 @@ crates/
 │   │                 `tools/blender/fixtures`) and breaks a fixture apart; `material.rs` the
 │   │                 materials parts are made of; `water.rs` flowing water; `swing.rs` swings;
 │   │                 `tunnel/` the metro's modules (`tunnels/`), their shells, tracks, rails and
-│   │                 portals, the room a train needs
+│   │                 portals, the room a train needs, what dresses them (`dressing/`), and the networks
+│   │                 grown of them (`network/`)
 │   ├── auth.rs       connect-token handshake (wire format)
 │   ├── maps/         map files: town_square.ron, the default, built into both binaries;
 │   │                 kedrovy.sukmap and the textures of its ground (kedrovy_assets/);
@@ -1444,7 +1471,7 @@ crates/
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
     │                 creatures, thumbnails of them
     ├── game/         city (and the fixtures' materials), doors, their handles, rain and snow, the spray of
-    │                 waterfalls, glass, what it reflects (reflections), mirrors, swings, vehicles, trains, what drives them (driving), the horde's signs, the streets' surprises, players, creatures
+    │                 waterfalls, glass, what it reflects (reflections), mirrors, swings, vehicles, trains, what drives them (driving), the horde's signs, the streets' surprises, the map of the lines (line_map), players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
     │                 wounds, hitmarker, effects (gunfire, explosions, pieces of glass), marks (bullet holes, blood on walls), flames, blows (melee), decals, paint (splats,

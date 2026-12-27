@@ -37,6 +37,7 @@ mod introduction;
 mod item_icons;
 mod item_wheel;
 mod lamp_shadows;
+mod line_map;
 mod marks;
 mod materials;
 mod melee;
@@ -172,6 +173,7 @@ pub(crate) fn plugin(app: &mut App) {
         driving::plugin,
         switches::plugin,
         surprises::plugin,
+        line_map::plugin,
         introduction::plugin,
         horde::plugin,
     ))

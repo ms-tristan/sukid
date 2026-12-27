@@ -7,7 +7,8 @@
 //! ```
 //!
 //! In the picture, shells are grey, the track black, stations blue (stairs to the surface) or
-//! purple (none), junctions green, dead ends red, and the first station circled.
+//! purple (none), junctions green, dead ends red, and the first station circled; a journey's rockfalls are
+//! crossed out in red, and its map of the lines is an orange dot.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -15,7 +16,9 @@ use std::time::Instant;
 use sukid_shared::city::PartShape;
 use sukid_shared::city::tunnel::network::{NetworkParams, generate_under};
 use sukid_shared::city::tunnel::{Course, HALF_WIDTH, LINING, Stretch};
+use sukid_shared::decorations::DecorationKind;
 use sukid_shared::pack::MapPack;
+use sukid_shared::props::PropKind;
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -25,10 +28,7 @@ fn main() {
         .expect("usage: tunnel_network <seed> <dir>");
     let dir = PathBuf::from(args.next().unwrap_or_else(|| ".".into()));
 
-    let params = NetworkParams {
-        introduction: true,
-        ..Default::default()
-    };
+    let params = NetworkParams::JOURNEY;
     let started = Instant::now();
     let kedrovy =
         MapPack::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("maps/kedrovy.sukmap"))
@@ -144,6 +144,21 @@ fn main() {
                 module.at.x, module.at.y
             );
         }
+    }
+    for prop in &with_towns.map.props {
+        let (x, y) = (prop.pose.position.x, prop.pose.position.z);
+        let mark = match prop.kind {
+            PropKind::Rockfall => format!(
+                "<path d='M{} {}l24 24m0 -24l-24 24' stroke='#d11' stroke-width='6'/>",
+                x - 12.0,
+                y - 12.0
+            ),
+            PropKind::Decoration(DecorationKind::LineMap) => {
+                format!("<circle cx='{x}' cy='{y}' r='9' fill='#f80' stroke='#222'/>")
+            }
+            _ => continue,
+        };
+        let _ = writeln!(svg, "{mark}");
     }
     let limit = params.half_extent;
     let _ = writeln!(

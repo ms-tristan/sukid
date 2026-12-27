@@ -151,6 +151,8 @@
         (kind: Decoration(TeddyBear), position: (12.5, 0.4, 10.0), yaw: 3.1415927),
         (kind: Decoration(Gnome), position: (13.3, 0.4, 10.0), yaw: 3.1415927),
         (kind: Decoration(Radio), position: (14.3, 0.4, 10.0), yaw: 3.1415927),
+        (kind: Decoration(LineMap), position: (11.0, 0.7, 13.0), yaw: 3.1415927),
+        (kind: Rockfall, position: (54.0, 2.5, -20.0), yaw: 0.0),
         (kind: Samovar, position: (15.5, 0.6, 10.0), yaw: 3.1415927),
         (kind: Strongbox, position: (17.0, 0.55, 10.0), yaw: 3.1415927),
         (kind: Vehicle(Zhiguli), position: (-30.0, 1.0, 25.0), yaw: 1.5707964),

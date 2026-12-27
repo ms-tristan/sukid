@@ -142,7 +142,7 @@ README).
   `tests/stations.rs` (which walks it and checks the ground over it, a grown network's too), and
   adding one follows "Stations" in the README.
 - **Stations are dressed from the seed** (`city/tunnel/dressing.rs`): the hall of their line
-  (`dressing/hall.rs`), rooms, bins and what hangs on the walls are parts built after the map's elements on both sides, so nothing there may depend on
+  (`dressing/hall.rs`), rooms, bins and what hangs on the walls, and the camps of dead ends (`dressing/camp.rs`), are parts built after the map's elements on both sides, so nothing there may depend on
   anything but the map. Props in them are `dressing::finds`, few and where they make sense, spawned
   by the server. A change to it changes the city: bump `PROTOCOL_REVISION`.
 - **Networks grow from a seed** (`city/tunnel/network`), deterministically on every machine: no
@@ -155,6 +155,12 @@ README).
   its growth: their terrains are `Map::patches` (`relief.rs`), which everything reading the ground
   goes through (`Map::relief`, `Arena`), not `Map::terrain` alone. A patch keeps its town's sky,
 which clients see and hear while their camera is in it (`SkyClock`): the server's stays the map's.
+- **What blocks a journey is cleared from the players' side** (`city/tunnel/network/journey.rs`): a rockfall
+  (`PropKind::Rockfall`, a prop which `is_fixed`: nothing moves it, trains stop at it) goes with a barrel's blast
+  beside it, and each has a station of its own before it, whose technical room has the barrel. Never one on the way to
+  a town (the guns are there) nor to the map of the lines. Only a network that begins with the introduction has any,
+  with its spurs and its map (`NetworkParams::JOURNEY`): elsewhere, where players start isn't known. Its test plays
+  sixty journeys through: anything new in the way needs the same.
 - **Trains are cars, each a reference frame** (`shared/src/train/`): a car's colliders, doors,
   lamps, couplers and mounts are laid out in its own frame (`CarPlace`) in `trains/car.ron`, which
   `tools/blender/fixtures/models/train.py` writes with its model (rebuild both; a test keeps it in
@@ -185,8 +191,8 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   walk down (the stations' stairs) starts a little under what leads to it. The end-to-end test hauls it
   down Kedrovy's.
 - **Everything runs on batteries** (`shared/src/battery.rs`: how long; `server/trains/battery.rs`: once a second). A
-  train's is a prop on its mount, never an item; the server alone writes `Charge`, and `Power` (a player's own, there
-  only once they have a train, or it would run out with nowhere to charge). A flat train is `SwitchedOff` on its cars: whatever a
+  train's is a prop on its mount, never an item; the server alone writes `Charge`, and `Power` (a player's own: it has one
+  from its first step, which drains wherever the map has a car, thus a charger). A flat train is `SwitchedOff` on its cars: whatever a
   car does with power asks that. `Stranded` keeps its dead dead, and all of them stranded is the end of the game. Every
   station needs a battery to be found: its technical room. What drains stops while nobody is alive. Nothing about
   power holds a player in place: it charges, gives and is given (`server/giving.rs`) as it walks.

@@ -247,6 +247,7 @@ pub(crate) struct Record {
     /// Where the players' train was, if they had one.
     train: Option<Vec3>,
     health: f32,
+    /// None in older saves, of players who had no train yet.
     power: Option<f32>,
     /// What it carried, slot by slot, and its rounds.
     slots: Vec<Option<Carried>>,
@@ -304,7 +305,7 @@ struct Records<'w, 's> {
         (
             &'static PlayerName,
             (&'static Position, &'static FramePosition),
-            (&'static Life, &'static Health, Option<&'static Power>),
+            (&'static Life, &'static Health, &'static Power),
             &'static Inventory,
         ),
         With<PlayerId>,
@@ -329,7 +330,7 @@ impl Records<'_, '_> {
             },
             train: self.berths.train(),
             health: health.current(),
-            power: power.map(|power| power.0),
+            power: Some(power.0),
             slots: HotbarSlot::all()
                 .map(|slot| inventory.carried(slot))
                 .collect(),
