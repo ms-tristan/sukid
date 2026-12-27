@@ -207,8 +207,10 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   `crates/shared/tests/introduction.rs` walking it, by what players can do alone. What is only seen, and the lamps, are
   in `introduction/dressing.rs`: a lamp over each step of the way (look at it with `play` after a change); its solid
   boxes alone throw shadows. A map with an
-  `Introduction` module wakes its unsaved players there, trainless, until a first one leaves it: that is
-  why `maps/tunnels.ron` has none. Players' trains couple as they meet.
+  `Introduction` module wakes its unsaved players there, trainless: that is why `maps/tunnels.ron` has none. It is
+  there for everyone: another car hangs once one left (`trains::hang_car`), and it is set again as at first for who
+  wakes there alone (`set_again`: what a player can change there goes in it, but never what is in a player's train).
+  Players' trains couple as they meet.
 - **Surprises are quiet without zombies** (`server/surprises.rs`): tests run with `Population::none()`, so
   whatever happens by itself in the streets is gated on zombies, as the horde is. The blackout is `Horde::dark`.
 - **The console is the server's terminal** (`server/console.rs`), never the network: a command goes through

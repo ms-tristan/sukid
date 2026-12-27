@@ -182,7 +182,8 @@ const PROPS: [(PropKind, Vec3, f32); 48] = {
     ]
 };
 
-/// Which levers of the introduction were pulled, one bit each: they stay so.
+/// Which levers of the introduction are pulled, one bit each: they stay so until the server sets it
+/// again for the next players.
 #[derive(
     Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect,
 )]
@@ -195,6 +196,10 @@ impl Levers {
 
     pub const fn pull(&mut self, lever: usize) {
         self.0 |= 1 << lever;
+    }
+
+    pub const fn raise(&mut self, lever: usize) {
+        self.0 &= !(1 << lever);
     }
 }
 

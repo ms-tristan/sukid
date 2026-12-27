@@ -29,6 +29,10 @@ impl Opening {
     pub(crate) fn swing(&mut self, doorway: &Doorway, from: Vec3) {
         self.target = doorway.opening_from(from);
     }
+
+    pub(crate) fn shut(&mut self) {
+        self.target = 0.0;
+    }
 }
 
 pub(crate) fn plugin(app: &mut App) {

@@ -278,7 +278,7 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 /// The bodies of the dead are held together by joints, and vehicles don't fit in a car.
 /// Whether a prop of `kind` at `at`, a point of a car's frame, goes with the car: in it, or on its mount, as
 /// a horn is on its front.
-fn is_aboard(kind: PropKind, at: Vec3) -> bool {
+pub(crate) fn is_aboard(kind: PropKind, at: Vec3) -> bool {
     train::inside(at) || train::is_seated(kind, at)
 }
 

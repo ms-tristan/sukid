@@ -1,15 +1,19 @@
 //! The introduction, on a map that has one (see [`sukid_shared::introduction`]): players without a
-//! save wake there, on their cradles, until its car leaves with one of them (see
-//! [`crate::trains`]). The dead come back at the furthest camp any of them reached, so that nobody
-//! climbs all of it again, nor waits below.
+//! save wake there, on their cradles. The dead come back at the furthest camp any of them reached,
+//! so that nobody climbs all of it again, nor waits below.
 //!
-//! Its levers are pulled for good (see [`crate::items`]): one opens the way up, the other sets the
+//! It is there for everyone: once its car left with one of them, another hangs from the hoist for
+//! those still inside (see [`crate::trains`]), and who wakes there alone finds it as it was at first
+//! ([`Afresh`]).
+//!
+//! Its levers stay pulled meanwhile (see [`crate::items`]): one opens the way up, the other sets the
 //! car down, whose landing brings down the door of those who were shut in there.
 
 use bevy::prelude::*;
 use lightyear::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::doors::Door;
+use sukid_shared::glass::BrokenPanes;
 use sukid_shared::introduction::{
     CAMP, CAMPS, CAR, CRADLES, CROSS, FIRST_ROBOT, LAIR, Levers, Site,
 };
@@ -17,14 +21,20 @@ use sukid_shared::life::Life;
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::paint::{Canvas, Paint, Splat};
 use sukid_shared::player::PlayerMovementSystems;
+use sukid_shared::props::{Grabbed, PropKind};
 use sukid_shared::protocol::{Heading, PlayerId, Position};
 use sukid_shared::ragdoll::{Corpse, Remains};
+use sukid_shared::train::{Car, CarPlace};
 
 use crate::doors::Opening;
+use crate::glass::mend;
 use crate::npcs::{Brains, Noise, NpcSpawn, Placed};
+use crate::props::PropSpawn;
 use crate::ragdolls::Fallen;
+use crate::restock::Restocks;
+use crate::saves::is_aboard;
 use crate::settings::ServerSettings;
-use crate::trains::Landed;
+use crate::trains::{Block, Hoisted, Landed, hang_car};
 
 /// How far the door coming down is heard, in meters: by those behind it, who come to the car.
 const RACKET: f32 = 50.0;
@@ -36,18 +46,27 @@ pub(crate) struct Introduction {
     woken: usize,
     /// The furthest camp a player reached.
     camp: Option<usize>,
-    /// Whether its car left it: nobody wakes there anymore.
-    pub(crate) left: bool,
+    /// The train players find in it, by its id: none once it left, until another hangs there.
+    pub(crate) train: Option<u16>,
 }
+
+/// A new player wakes in the introduction, which others went through and nobody is in anymore.
+#[derive(Message, Clone, Copy, Debug)]
+pub(crate) struct Afresh;
 
 /// On the players who woke in the introduction, until they have a train of their own.
 #[derive(Component)]
 pub(crate) struct Introduced;
 
 impl Introduction {
-    /// Where the next player wakes, if it does in the introduction.
+    /// Whether a player woke in it already.
+    pub(crate) fn has_begun(&self) -> bool {
+        self.woken > 0
+    }
+
+    /// Where the next player wakes, if the map has an introduction.
     pub(crate) fn cradle(&mut self, arena: &Arena) -> Option<Vec3> {
-        let site = arena.introduction().filter(|_| !self.left)?;
+        let site = arena.introduction()?;
         let cradle = CRADLES[self.woken % CRADLES.len()];
         self.woken += 1;
         Some(site.at(cradle))
@@ -62,11 +81,21 @@ impl Introduction {
 
 pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<Introduction>();
+    app.add_message::<Afresh>();
     app.add_systems(
         PreUpdate,
         set_up.run_if(resource_exists_and_changed::<Arena>),
     );
-    app.add_systems(Update, smear.run_if(resource_exists::<Arena>));
+    app.add_systems(
+        Update,
+        (
+            smear,
+            // It sees the car hung before, not one hung meanwhile.
+            set_again.run_if(on_message::<Afresh>).before(hang_car),
+            make_ready.run_if(on_message::<Hoisted>),
+        )
+            .run_if(resource_exists::<Arena>),
+    );
     app.add_systems(
         FixedUpdate,
         (reach_camps, open_the_way, let_them_out)
@@ -106,6 +135,94 @@ fn set_up(
         push: None,
     }
     .spawn(&mut commands);
+}
+
+/// Puts it back as it was at first, for who wakes there alone: its car and its props (what players
+/// use up comes back by itself, see [`crate::restock`]), its levers, its doors and its glass; the
+/// creatures left there go. What is in a player's train stays, and bodies, the first robot's too.
+fn set_again(
+    arena: Res<Arena>,
+    mut introduction: ResMut<Introduction>,
+    blocks: Query<(Entity, &Block)>,
+    cars: Query<(Entity, &Car, &CarPlace)>,
+    props: Query<(Entity, &PropKind, &Position), (Without<Restocks>, Without<Grabbed>)>,
+    creatures: Query<(Entity, &Position), With<Npc>>,
+    mut levers: Query<&mut Levers>,
+    mut doors: Query<(&Door, &mut Opening)>,
+    mut glazing: Query<&mut BrokenPanes>,
+    mut commands: Commands,
+) {
+    let Some(site) = arena.introduction() else {
+        return;
+    };
+    introduction.camp = None;
+    let old = introduction.train.take();
+    for (entity, car, _) in cars.iter().filter(|(_, car, _)| Some(car.train) == old) {
+        commands.entity(entity).despawn();
+        // Nobody's yet, it is coupled to no other: its block goes with it.
+        let block = blocks
+            .iter()
+            .find(|(_, block)| block.index_of(*car).is_some());
+        if let Some((block, _)) = block {
+            commands.entity(block).despawn();
+        }
+    }
+    for (prop, kind, at) in &props {
+        let is_kept = cars.iter().any(|(_, car, place)| {
+            Some(car.train) != old && is_aboard(*kind, place.to_local(at.0))
+        });
+        if site.contains(at.0) && !is_kept && !matches!(kind, PropKind::Body(_)) {
+            commands.entity(prop).despawn();
+        }
+    }
+    for (creature, _) in creatures.iter().filter(|(_, at)| site.contains(at.0)) {
+        commands.entity(creature).despawn();
+    }
+    // The engine comes with the next car (see `make_ready`).
+    for placed in site.props().filter(|prop| prop.kind != PropKind::Engine) {
+        let spawn = PropSpawn::of(&placed);
+        if Restocks::of(&spawn).is_none() {
+            commands.spawn(spawn.bundle());
+        }
+    }
+    for mut levers in &mut levers {
+        levers.set_if_neq(Levers::default());
+    }
+    for (door, mut opening) in &mut doors {
+        let doorway = arena.doors().get(usize::from(door.0));
+        if doorway.is_some_and(|doorway| site.contains(doorway.hinge)) {
+            opening.shut();
+        }
+    }
+    if let Ok(mut broken) = glazing.single_mut() {
+        mend(&arena, &mut broken, |at| site.contains(at), &mut commands);
+    }
+}
+
+/// Another car hangs from the hoist: the lair is shut again, and an engine waits for the car.
+fn make_ready(
+    arena: Res<Arena>,
+    cars: Query<&CarPlace>,
+    engines: Query<(&PropKind, &Position)>,
+    mut doors: Query<(&Door, &mut Opening)>,
+    mut commands: Commands,
+) {
+    let Some(site) = arena.introduction() else {
+        return;
+    };
+    let lair = site.door(&arena, 1);
+    for (_, mut opening) in (doors.iter_mut()).filter(|(door, _)| Some(door.0.into()) == lair) {
+        opening.shut();
+    }
+    let lies_there = engines.iter().any(|(kind, at)| {
+        *kind == PropKind::Engine
+            && site.contains(at.0)
+            && !cars.iter().any(|car| is_aboard(*kind, car.to_local(at.0)))
+    });
+    let engine = site.props().find(|prop| prop.kind == PropKind::Engine);
+    if let Some(engine) = engine.filter(|_| !lies_there) {
+        commands.spawn(PropSpawn::of(&engine).bundle());
+    }
 }
 
 /// The first robot's cross, on the lair's wall.
@@ -178,13 +295,13 @@ fn open_the_way(
     }
 }
 
-/// The car lands, a door comes down: whoever was shut in comes out, one more for each teammate.
+/// The car lands, a door comes down: whoever was shut in comes out, one more for each player there.
 fn let_them_out(
     arena: Res<Arena>,
     settings: Res<ServerSettings>,
     brains: Res<Brains>,
     mut landed: MessageReader<Landed>,
-    players: Query<(), With<PlayerId>>,
+    players: Query<&Position, With<PlayerId>>,
     mut doors: Query<(&Door, &mut Opening)>,
     mut noises: MessageWriter<Noise>,
     mut commands: Commands,
@@ -202,7 +319,8 @@ fn let_them_out(
             continue;
         }
         let looks = NpcKind::Zombie.definition().variants.max(1);
-        for (index, &at) in LAIR.iter().take(1 + players.iter().count()).enumerate() {
+        let there = (players.iter()).filter(|at| site.contains(at.0)).count();
+        for (index, &at) in LAIR.iter().take(1 + there).enumerate() {
             let zombie = NpcSpawn {
                 npc: Npc {
                     kind: NpcKind::Zombie,

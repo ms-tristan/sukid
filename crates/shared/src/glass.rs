@@ -292,6 +292,13 @@ impl BrokenPanes {
         true
     }
 
+    /// Makes a pane whole again.
+    pub fn mend(&mut self, pane: usize) {
+        if let Some(bits) = self.0.get_mut(pane / 64) {
+            *bits &= !(1 << (pane % 64));
+        }
+    }
+
     /// The broken panes, in order.
     pub fn broken(&self) -> impl Iterator<Item = usize> + '_ {
         (0..self.0.len() * 64).filter(|&pane| self.is_broken(pane))
@@ -309,6 +316,9 @@ mod tests {
         assert!(!broken.break_pane(3));
         assert_eq!(broken.broken().collect::<Vec<_>>(), vec![3, 130]);
         assert!(!broken.is_broken(64));
+        broken.mend(130);
+        broken.mend(500);
+        assert_eq!(broken.broken().collect::<Vec<_>>(), vec![3]);
     }
 
     #[test]

@@ -340,14 +340,10 @@ fn reset(world: &mut World, name: &str) -> Result<String, String> {
         });
     }
     let names: Vec<String> = names.iter().map(ToString::to_string).collect();
-    let mut answer = format!(
+    let answer = format!(
         "{} will start over (old saves are kept as .reset files)",
         names.join(", ")
     );
-    let introduction = world.resource::<crate::introduction::Introduction>();
-    if introduction.left && world.resource::<Arena>().introduction().is_some() {
-        answer += "\nThe introduction's train has left it: restart the server to wake there again";
-    }
     Ok(answer)
 }
 

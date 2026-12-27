@@ -430,7 +430,7 @@ light and what lies around show it, a red cross where not to go.
   A lever behind bars opens the stairs to the depot.
 - **The car** hangs over its rails from a hoist, whose lever is in the cabin, across the gallery and the car's
   roof. It comes down with a crash (never on a player), which wakes what the red cross was about
-  (one zombie and one more for each player, none with `--npcs zombie=0`).
+  (one zombie and one more for each player there, none with `--npcs zombie=0`).
 - **The engine** waits further on, where the first robot fell. Players haul the car to it by hand, drag it onto its
   mount, and drive out through a barricade. Off the platform, it comes back up by the ramp at its end: one
   player can haul an engine up a gentle ramp, not up steps.
@@ -439,9 +439,11 @@ light and what lies around show it, a red cross where not to go.
   the depot's wall, with the dark in between, and red over the one door to leave shut. A stopped fan, lit from its
   duct, throws its blades across the machine room.
 
-Who dies there comes back at the last of its four camps anyone reached. The first to ride the car out owns
-it; the others each get a train, which arrives and couples to it. The places are in `shared/introduction.rs`, the
-rules in `server/introduction.rs`.
+Who dies there comes back at the last of its four camps anyone reached. Everyone gets to play it: the first to ride
+the car out owns it, then another hangs from the hoist, an engine waiting for it, for those still inside. Who walks out,
+or rode with someone else, gets a train, which arrives and couples to the players'. A new player who wakes there once
+nobody is in it anymore finds it as it was at first: its props, levers, doors and glass. The places are in
+`shared/introduction.rs`, the rules in `server/introduction.rs`.
 
 ## Kedrovy
 

@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use lightyear::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::explosions::BLAST_RADIUS;
-use sukid_shared::glass::{BEHIND_SURFACE, BrokenPanes};
+use sukid_shared::glass::{BEHIND_SURFACE, BrokenPanes, Window};
 use sukid_shared::train::{self, CarDoors};
 
 /// How far around a blast glass breaks, in meters.
@@ -53,14 +53,36 @@ fn glaze(
         Replicate::to_clients(NetworkTarget::All),
     ));
     for window in arena.windows() {
-        commands.spawn((
-            Name::new("Window"),
-            WholeWindow(window.pane),
-            RigidBody::Static,
-            Collider::cuboid(window.size.x, window.size.y, window.size.z),
-            BodyPosition(window.center),
-            BodyRotation(Quat::from_rotation_y(window.yaw)),
-        ));
+        commands.spawn(whole(window));
+    }
+}
+
+fn whole(window: &Window) -> impl Bundle {
+    (
+        Name::new("Window"),
+        WholeWindow(window.pane),
+        RigidBody::Static,
+        Collider::cuboid(window.size.x, window.size.y, window.size.z),
+        BodyPosition(window.center),
+        BodyRotation(Quat::from_rotation_y(window.yaw)),
+    )
+}
+
+/// Makes whole again the broken panes `within` says, by where their middles are.
+pub(crate) fn mend(
+    arena: &Arena,
+    broken: &mut BrokenPanes,
+    within: impl Fn(Vec3) -> bool,
+    commands: &mut Commands,
+) {
+    for (index, pane) in arena.panes().iter().enumerate() {
+        if !broken.is_broken(index) || !within(pane.center) {
+            continue;
+        }
+        broken.mend(index);
+        if let Some(window) = arena.windows().iter().find(|window| window.pane == index) {
+            commands.spawn(whole(window));
+        }
     }
 }
 

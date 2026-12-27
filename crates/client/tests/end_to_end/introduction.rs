@@ -1,6 +1,7 @@
 //! The introduction: new players wake on their cradles, come back at its camps, pull its levers,
-//! and leave it with the car they found there, through what bars the line; the others get a train
-//! each. Who played before wakes in its own.
+//! and leave it with the car they found there, through what bars the line. Another car hangs there
+//! then for the others, and who comes once they all left finds it as they did; who walks out gets a
+//! train. Who played before wakes in its own.
 
 use avian3d::prelude::{LinearVelocity, Position as BodyPosition};
 use bevy::prelude::*;
@@ -8,10 +9,14 @@ use core::time::Duration;
 use lightyear::prelude::{LocalTimeline, PeerId, Tick};
 use sukid_client::connection::LeaveServer;
 use sukid_server::Population;
+use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::ModuleKind;
 use sukid_shared::city::{Element, Module};
 use sukid_shared::doors::{Door, DoorSwing};
-use sukid_shared::introduction::{CAMPS, CAR, CRADLES, CROSS, ENGINE, HUNG, LEVERS, Levers, Site};
+use sukid_shared::glass::BrokenPanes;
+use sukid_shared::introduction::{
+    CAMPS, CAR, CRADLES, CROSS, ENGINE, FIRST_ROBOT, HUNG, LEVERS, Levers, Site,
+};
 use sukid_shared::life::{Death, DeathCause, Life, RESPAWN_DELAY};
 use sukid_shared::map::Map;
 use sukid_shared::npc::NpcKind;
@@ -61,6 +66,22 @@ fn height(harness: &mut Harness, client: Option<usize>) -> f32 {
         panic!("not one car");
     };
     place.position.y - sukid_shared::city::tunnel::RAIL_TOP
+}
+
+/// How high over its track the car under the introduction's hoist is, if there is one.
+fn hoisted(harness: &mut Harness, client: Option<usize>) -> Option<f32> {
+    let under = site(harness).at(Vec3::new(CAR, sukid_shared::city::tunnel::RAIL_TOP, 0.0));
+    let cars = cars(harness, client).into_iter();
+    let mut over = cars.map(|(_, place)| place.position - under);
+    over.find(|over| over.xz().length() < 1.0)
+        .map(|over| over.y)
+}
+
+/// Pulls the introduction's hoist's lever, whoever is there.
+fn pull_hoist(harness: &mut Harness) {
+    let world = harness.server.world_mut();
+    let mut levers = world.query::<&mut Levers>();
+    levers.single_mut(world).unwrap().pull(1);
 }
 
 /// How open the `index`th of the introduction's doors is, as a client sees it.
@@ -165,7 +186,7 @@ fn players_wake_in_the_introduction_come_back_at_its_camps_and_set_its_car_down(
 }
 
 #[test]
-fn a_player_leaves_the_introduction_in_its_train_and_another_gets_its_own() {
+fn the_introduction_has_a_train_for_each_player_and_is_whole_again_for_newcomers() {
     let folder = std::env::temp_dir().join(format!("sukid-introduction-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     let mut harness = Harness::with_saves(line(), folder.clone());
@@ -180,9 +201,7 @@ fn a_player_leaves_the_introduction_in_its_train_and_another_gets_its_own() {
     let woke = feet(&mut harness, Some(eve), peer);
     assert!(woke.car.is_none() && site.contains(woke.feet), "{woke:?}");
     harness.clients[eve].world_mut().trigger(LeaveServer);
-    let world = harness.server.world_mut();
-    let mut levers = world.query::<&mut Levers>();
-    levers.single_mut(world).unwrap().pull(1);
+    pull_hoist(&mut harness);
     harness.run_until_within(Duration::from_secs(12), "the car to land", |h| {
         height(h, Some(a)).abs() < 0.001
     });
@@ -230,9 +249,31 @@ fn a_player_leaves_the_introduction_in_its_train_and_another_gets_its_own() {
     let world = harness.server.world_mut();
     world.entity_mut(engine).insert(Lever::default());
 
-    // It is A's own; once it stands, one comes for B, wherever B is, and couples to it.
+    // It is A's own; B, still in there, finds another as A did, its lever up, an engine by it.
+    harness.run_until("another car to hang for B, the lair shut", |h| {
+        hoisted(h, Some(b)).is_some_and(|height| (height - HUNG).abs() < 0.01)
+            && swing(h, b, 1) < 0.01
+    });
+    let engines = harness.props(None, PropKind::Engine).into_iter();
+    let lies = engines.filter(|(_, at)| at.distance(site.at(ENGINE)) < 1.0);
+    assert_eq!(lies.count(), 1);
+    assert_eq!(feet(&mut harness, None, bob).car, None);
+    pull_hoist(&mut harness);
+    harness.run_until_within(Duration::from_secs(12), "B's car to land", |h| {
+        hoisted(h, Some(b)).is_some_and(|height| height.abs() < 0.001)
+    });
+
+    // B breaks a window and walks out without it: a train comes for B, and couples to A's.
+    let pane = (harness.arena().panes().iter()).position(|pane| site.contains(pane.center));
+    let pane = pane.expect("a pane in the introduction");
+    let world = harness.server.world_mut();
+    let mut broken = world.query::<&mut BrokenPanes>();
+    assert!(broken.single_mut(world).unwrap().break_pane(pane));
+    let outside = harness.arena().spawn_points().next().unwrap();
+    harness.teleport(b, bob, outside);
     harness.run_until_within(Duration::from_secs(60), "B's train to couple to A's", |h| {
-        let cars = cars(h, Some(b));
+        let mut cars = cars(h, Some(b));
+        cars.retain(|(_, place)| !site.contains(place.position));
         let [(_, one), (_, other)] = &cars[..] else {
             return false;
         };
@@ -241,9 +282,26 @@ fn a_player_leaves_the_introduction_in_its_train_and_another_gets_its_own() {
     });
     assert_eq!(feet(&mut harness, None, bob).car, None);
 
-    // Newcomers wake in their trains from now on.
+    // Nobody is in there anymore: a newcomer finds it as it was at first.
     let (c, cleo) = harness.join_as("Cleo");
-    assert!(feet(&mut harness, Some(c), cleo).car.is_some());
+    let woke = feet(&mut harness, Some(c), cleo);
+    assert!(woke.car.is_none() && site.contains(woke.feet), "{woke:?}");
+    let bar = site.at(Vec3::new(10.0, 1.0, 0.0));
+    harness.run_until("the introduction to be whole again", |h| {
+        let crates = h.props(None, PropKind::Crate).into_iter();
+        let barred = crates.filter(|(_, at)| at.distance(bar) < 4.0).count() == 12;
+        let robot = site.at(FIRST_ROBOT);
+        let world = h.server.world_mut();
+        let mut lying = world.query::<(&PropKind, &Position)>();
+        let lies = (lying.iter(world))
+            .any(|(kind, at)| matches!(kind, PropKind::Body(_)) && at.distance(robot) < 2.0);
+        assert!(lies, "the first robot's body is gone");
+        let whole = !(h.clients[c].world().resource::<Arena>().broken()).is_broken(pane);
+        barred && whole && hoisted(h, Some(c)).is_some_and(|height| (height - HUNG).abs() < 0.01)
+    });
+    let world = harness.world_mut(Some(c));
+    let mut levers = world.query::<&Levers>();
+    assert_eq!(levers.single(world).unwrap(), &Levers::default());
 
     // A leaves, saved with its engine: on another server, it wakes in its train, not here again.
     harness.clients[a].world_mut().trigger(LeaveServer);
