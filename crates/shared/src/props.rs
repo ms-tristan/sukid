@@ -8,6 +8,7 @@
 
 use crate::aim::Aim;
 use crate::arena::Arena;
+use crate::city::tunnel::{HALF_WIDTH, HEIGHT};
 use crate::decorations::DecorationKind;
 use crate::items::ItemKind;
 use crate::pickups::PickupKind;
@@ -125,6 +126,9 @@ pub enum PropKind {
     /// A safe, which blows and blasts wear down until its door gives: two make short work of it,
     /// one makes a lot of noise.
     Strongbox,
+    /// What came down from a tunnel's ceiling and fills it, wall to wall: nothing goes by, trains no more
+    /// than players, until a blast beside it clears it.
+    Rockfall,
     /// An item lying in the world.
     Item(ItemKind),
     /// Supplies lying in the world.
@@ -184,7 +188,7 @@ pub enum PlayerContact {
 
 impl PropKind {
     /// Every kind of prop, besides the items and the bodies.
-    pub const BASIC: [Self; 11] = [
+    pub const BASIC: [Self; 12] = [
         Self::Crate,
         Self::Barrel,
         Self::Ball,
@@ -196,6 +200,7 @@ impl PropKind {
         Self::Battery,
         Self::Samovar,
         Self::Strongbox,
+        Self::Rockfall,
     ];
 
     /// Every kind of prop the level places: all of them but the bodies, which only dead players
@@ -225,6 +230,11 @@ impl PropKind {
             Self::Strongbox => Some(320.0),
             _ => None,
         }
+    }
+
+    /// Whether nothing moves it: no hand, no blow, no train.
+    pub const fn is_fixed(self) -> bool {
+        matches!(self, Self::Rockfall)
     }
 
     /// The item players get by picking the prop up, if it's one.
@@ -352,6 +362,16 @@ impl PropKind {
                 },
                 mass: 260.0,
                 friction: 0.6,
+                restitution: 0.0,
+            },
+            // As wide and as high as a tunnel inside.
+            Self::Rockfall => PropDefinition {
+                label: "Rockfall",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(2.6, HEIGHT, 2.0 * HALF_WIDTH),
+                },
+                mass: 200_000.0,
+                friction: 0.8,
                 restitution: 0.0,
             },
             Self::Item(item) => item.definition().prop,

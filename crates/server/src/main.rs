@@ -83,11 +83,8 @@ fn new_map(cli: &Cli, seed: u64) -> Result<MapPack, PackError> {
         return MapPack::load(path);
     }
     info!("A new journey starts, from the seed {seed}");
-    let params = NetworkParams {
-        introduction: true,
-        ..default()
-    };
-    MapPack::from_bytes(TOWNS[0]).map(|kedrovy| generate_under(seed, &params, &[kedrovy]).1)
+    MapPack::from_bytes(TOWNS[0])
+        .map(|kedrovy| generate_under(seed, &NetworkParams::JOURNEY, &[kedrovy]).1)
 }
 
 fn main() -> AppExit {

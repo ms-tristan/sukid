@@ -81,7 +81,10 @@ impl PropSpawn {
             ),
             // The collider itself is added by `PropPlugin`, on both sides.
             (
-                RigidBody::Dynamic,
+                match self.kind.is_fixed() {
+                    true => RigidBody::Static,
+                    false => RigidBody::Dynamic,
+                },
                 BodyPosition(self.position),
                 BodyRotation(self.orientation),
                 LinearVelocity(self.velocity),
@@ -259,6 +262,7 @@ mod tests {
         // Side by side, each as wide as it is, on an avenue with room to roll along it.
         let mut x = -10.5;
         let props: Vec<_> = PropKind::all()
+            .filter(|kind| !kind.is_fixed())
             .map(|kind| {
                 let radius = kind.definition().shape.bounding_radius();
                 x += 2.0 * radius + 0.3;

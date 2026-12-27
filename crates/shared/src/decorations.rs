@@ -18,6 +18,9 @@ pub enum DecorationKind {
     Gnome,
     /// A soldier's field radio: found, it is calling (see [`Calling`]).
     Radio,
+    /// The map of the metro's lines, pinned on a stand: the tunnels as they are, what blocks them, and
+    /// where it stands itself, which its clients draw from the game's map.
+    LineMap,
 }
 
 /// A radio still calling, in Morse, over and over, where whoever left it put it down: heard from
@@ -28,13 +31,14 @@ pub enum DecorationKind {
 pub struct Calling;
 
 impl DecorationKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Armchair,
         Self::StandingLamp,
         Self::PottedPlant,
         Self::TeddyBear,
         Self::Gnome,
         Self::Radio,
+        Self::LineMap,
     ];
 
     /// Each one goes through a car's doorway, however it turns.
@@ -97,6 +101,16 @@ impl DecorationKind {
                 mass: 8.0,
                 friction: 0.7,
                 restitution: 0.05,
+            },
+            // Its feet are wide enough for it to stand in a train that brakes.
+            Self::LineMap => PropDefinition {
+                label: "Line map",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(1.1, 1.35, 0.5),
+                },
+                mass: 10.0,
+                friction: 0.8,
+                restitution: 0.0,
             },
         }
     }

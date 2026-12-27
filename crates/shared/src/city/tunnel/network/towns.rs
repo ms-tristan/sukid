@@ -118,7 +118,8 @@ fn turns_freely(element: &Element) -> bool {
 }
 
 impl Network {
-    /// The network as a map (see [`Network::map`]) with `towns` laid over some of its stations,
+    /// The network as a map (see [`Network::map`]), furnished for a journey if it is one's (see
+    /// [`super::journey`]), with `towns` laid over some of its stations,
     /// each over one of the stations of its own station's kind it fits over (see the module's
     /// documentation), chosen from the seed. A town that fits nowhere, or wasn't made around one
     /// station with stairs to the surface, is left out.
@@ -194,6 +195,7 @@ impl Network {
             *waiting = train;
         }
         meet_the_towns(&mut pack.map, &parts);
+        self.furnish(&mut pack.map, &taken);
         pack
     }
 

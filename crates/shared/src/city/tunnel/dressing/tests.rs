@@ -1,6 +1,6 @@
 use super::*;
 use crate::arena::Arena;
-use crate::city::tunnel::{PLATFORM_EDGE, RAIL_TOP, car};
+use crate::city::tunnel::{HALF_WIDTH, PLATFORM_EDGE, RAIL_TOP, car};
 use crate::obstacles::Obstacle;
 use crate::player::{self, REACH};
 use crate::protocol::Stance;
@@ -108,6 +108,56 @@ fn every_room_opens_and_has_room_for_who_walks_in() {
     assert!(doors > 80, "only {doors} doors");
 }
 
+/// Checks that a prop stands on what is under it, and in nothing of the city.
+fn lies_free(arena: &Arena, find: &Placement) {
+    let at = find.pose.position;
+    let shape = find.kind.definition().shape;
+    let below = arena.surface_below(at).expect("in the open");
+    assert!(at.y - shape.size().y / 2.0 - below < 0.1, "{find:?}");
+    let prop = shape.collider();
+    let solid = Obstacle {
+        collider: &prop,
+        position: at + Vec3::Y * 0.02,
+        orientation: find.pose.rotation(),
+    };
+    let hit = avian3d::collision::collider::contact_query::intersection_test(
+        solid.collider,
+        solid.position,
+        solid.orientation,
+        arena.collider(),
+        Vec3::ZERO,
+        Quat::IDENTITY,
+    );
+    assert_eq!(hit, Ok(false), "{find:?} in a wall");
+}
+
+#[test]
+fn a_camp_at_the_end_of_a_track_leaves_trains_and_players_by() {
+    let dead_ends = || (ModuleKind::ALL.iter()).filter(|kind| kind.course() == Course::DeadEnd);
+    assert!(dead_ends().count() > 0);
+    for (&kind, seed) in dead_ends().flat_map(|kind| (0..40).map(move |seed| (kind, seed))) {
+        let map = station(kind, seed);
+        let (least, most) = kind.extent();
+        for part in parts(&map) {
+            assert!(part.is_sound(), "{kind:?} {seed}: {part:?}");
+            let (low, high) = around(core::slice::from_ref(&part));
+            let clear = high.z < -car::WIDTH / 2.0 - 0.05
+                && low.z > -HALF_WIDTH - 0.05
+                && low.x > least.x
+                && high.x < most.x;
+            assert!(clear, "{kind:?} {seed}: {part:?} from {low} to {high}");
+        }
+        let (arena, finds) = (Arena::new(&map), finds(&map));
+        assert_eq!(finds.len(), 2, "{kind:?} {seed}");
+        for find in &finds {
+            lies_free(&arena, find);
+            let radius = find.kind.definition().shape.size().z / 2.0;
+            let out = find.pose.position.z + radius;
+            assert!(out < -car::WIDTH / 2.0, "{kind:?} {seed}: {find:?}");
+        }
+    }
+}
+
 #[test]
 fn what_is_found_lies_free_within_reach_and_every_station_has_what_a_train_needs() {
     let mut in_bins = 0;
@@ -116,7 +166,13 @@ fn what_is_found_lies_free_within_reach_and_every_station_has_what_a_train_needs
             let map = station(kind, seed);
             let arena = Arena::new(&map);
             let finds = finds(&map);
-            for part in [PropKind::Engine, PropKind::Battery, PropKind::Horn] {
+            // The barrel is for the rockfalls down the line.
+            for part in [
+                PropKind::Engine,
+                PropKind::Battery,
+                PropKind::Horn,
+                PropKind::Barrel,
+            ] {
                 assert!(finds.iter().any(|find| find.kind == part), "{part:?}");
             }
             // Not where the map places its own.
@@ -127,26 +183,8 @@ fn what_is_found_lies_free_within_reach_and_every_station_has_what_a_train_needs
             assert!(left.iter().all(|find| find.kind != PropKind::Engine));
             assert!(finds.len() <= 8, "{kind:?} {seed}: {} finds", finds.len());
             for find in finds {
+                lies_free(&arena, &find);
                 let at = find.pose.position;
-                let shape = find.kind.definition().shape;
-                let below = arena.surface_below(at).expect("in the open");
-                assert!(at.y - shape.size().y / 2.0 - below < 0.1, "{find:?}");
-                // Nothing of the city is in it.
-                let prop = shape.collider();
-                let solid = Obstacle {
-                    collider: &prop,
-                    position: at + Vec3::Y * 0.02,
-                    orientation: find.pose.rotation(),
-                };
-                let hit = avian3d::collision::collider::contact_query::intersection_test(
-                    solid.collider,
-                    solid.position,
-                    solid.orientation,
-                    arena.collider(),
-                    Vec3::ZERO,
-                    Quat::IDENTITY,
-                );
-                assert_eq!(hit, Ok(false), "{kind:?} {seed}: {find:?} in a wall");
                 if !matches!(find.kind, PropKind::Engine) && at.z > BACK - 0.7 {
                     in_bins += 1;
                     // Seen from over the bin, by who stands before it.

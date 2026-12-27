@@ -268,6 +268,10 @@ fn purpose(kind: PropKind, turn: Quat, charge: Option<&Charge>) -> Option<String
             left if left > 0.0 => format!("{:.0}% left", (100.0 * left).ceil()),
             _ => "Flat: there are others in the stations' technical rooms".to_owned(),
         }),
+        PropKind::Rockfall => Some(
+            "A barrel going off beside it would clear it: the stations' technical rooms have one"
+                .to_owned(),
+        ),
         _ => None,
     }
 }
@@ -333,6 +337,9 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
         Target::Teammate(_) | Target::Nothing | Target::Grabbing => return String::new(),
     };
     let definition = hit.kind.definition();
+    if hit.kind.is_fixed() {
+        return definition.label.to_owned();
+    }
     let mut lines = vec![format!("{} ({} kg)", definition.label, definition.mass)];
     if let Some(usage) = usage {
         let press = settings.bindings.label(Action::PickUp, device);

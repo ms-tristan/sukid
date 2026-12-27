@@ -57,7 +57,9 @@ use sukid_shared::obstacles;
 use sukid_shared::player::PlayerMovementSystems;
 use sukid_shared::player::STRENGTH;
 use sukid_shared::props::{Grabbed, PropKind};
-use sukid_shared::protocol::{FramePosition, HorizontalVelocity, PlayerId, Position, Stance};
+use sukid_shared::protocol::{
+    FramePosition, HorizontalVelocity, Orientation, PlayerId, Position, Stance,
+};
 use sukid_shared::train::motion::{self, Run};
 use sukid_shared::train::rail::{self, RailPlace, Track};
 use sukid_shared::train::{
@@ -681,7 +683,7 @@ fn run_trains(
     )>,
     holders: Holders,
     riders: Query<(&PlayerId, &FramePosition, &HorizontalVelocity)>,
-    engines: Query<(&PropKind, &Position, Option<&Lever>), Without<Grabbed>>,
+    props: Query<(&PropKind, &Position, &Orientation, Option<&Lever>), Without<Grabbed>>,
     mut crashes: MessageWriter<Crash>,
     mut commands: Commands,
 ) {
@@ -704,7 +706,7 @@ fn run_trains(
                 continue;
             }
             braked |= controls.brake;
-            let engine = engines.iter().find(|(kind, position, _)| {
+            let engine = props.iter().find(|(kind, position, ..)| {
                 **kind == PropKind::Engine
                     && train::is_seated(PropKind::Engine, place.to_local(position.0))
             });
@@ -751,14 +753,19 @@ fn run_trains(
         } else {
             motion::advanced(&line, arena.stops(), total, block.run, force, dt)
         };
-        // Running into another train, it stops short.
+        // Running into another train or a rockfall, it stops short.
         let ahead = rail::train_places(&line, run.middle, total);
         let others = standing
             .iter()
             .filter(|(car, _)| block.index_of(*car).is_none())
             .map(|(car, place)| (car.train, place));
         let met = bumps(&ahead, run.speed, others);
-        let run = if met.is_some() { still } else { run };
+        let blocked = (leading(&ahead, run.speed)).is_some_and(|coupler| {
+            (props.iter())
+                .filter(|(kind, ..)| **kind == PropKind::Rockfall)
+                .any(|(_, at, turn, _)| is_in_rockfall(coupler, at.0, turn.0))
+        });
+        let run = if met.is_some() || blocked { still } else { run };
         if let Some(struck) = struck(block.run, run) {
             let end = usize::from(block.run.speed > 0.0);
             let car = if end == 1 {
@@ -929,6 +936,22 @@ fn bumps<'a>(
     speed: f32,
     mut others: impl Iterator<Item = (u16, &'a CarPlace)>,
 ) -> Option<u16> {
+    let point = leading(places, speed)?;
+    others
+        .find(|(_, other)| in_car(other, point))
+        .map(|(train, _)| train)
+}
+
+/// Whether the coupler at `coupler` is in the rockfall whose middle is `at`, turned by `turn`.
+fn is_in_rockfall(coupler: Vec3, at: Vec3, turn: Quat) -> bool {
+    let half = PropKind::Rockfall.definition().shape.size() / 2.0;
+    let local = turn.inverse() * (coupler - at);
+    local.abs().cmple(half).all()
+}
+
+/// Where the coupler is that a train whose cars stand at `places`, front first, going at `speed`, has ahead,
+/// unless it stands.
+fn leading(places: &[CarPlace], speed: f32) -> Option<Vec3> {
     let couplers = &layout().couplers;
     let leading = if speed > 0.0 {
         places.first().zip(couplers.get(1))
@@ -938,10 +961,7 @@ fn bumps<'a>(
         None
     };
     let (place, &coupler) = leading?;
-    let point = place.to_world(coupler);
-    others
-        .find(|(_, other)| in_car(other, point))
-        .map(|(train, _)| train)
+    Some(place.to_world(coupler))
 }
 
 /// How hard, along the track, a player pulls a train of `mass` kilograms going at `speed`, holding
@@ -1131,6 +1151,29 @@ mod tests {
         assert_eq!(met(1.0, at(length - 0.05, 6.0)), None);
         // Backing into one behind it, it stops too.
         assert_eq!(met(-1.0, at(0.05 - length, 0.0)), Some(7));
+    }
+
+    #[test]
+    fn a_train_meets_a_rockfall_with_the_end_it_goes_by() {
+        // Down a track along z, whose rocks lie across it.
+        let turn = Quat::from_rotation_y(-core::f32::consts::FRAC_PI_2);
+        let place = CarPlace {
+            position: Vec3::new(5.0, 0.0, 20.0),
+            yaw: -core::f32::consts::FRAC_PI_2,
+            speed: 0.0,
+        };
+        let half = PropKind::Rockfall.definition().shape.size() / 2.0;
+        let front = leading(&[place], 1.0).unwrap();
+        assert!(front.z > 20.0 + layout().max.x - 1.0);
+        let met = |speed: f32, z: f32| {
+            let rocks = Vec3::new(5.0, half.y, z);
+            leading(&[place], speed).is_some_and(|coupler| is_in_rockfall(coupler, rocks, turn))
+        };
+        let touching = front.z + half.x - 0.05;
+        assert!(met(1.0, touching));
+        assert!(!met(1.0, touching + 0.1));
+        // Backing away from it, or standing, it isn't stopped by it.
+        assert!(!met(-1.0, touching) && !met(0.0, touching));
     }
 
     /// A straight track along x from 0, `length` meters long.

@@ -132,15 +132,17 @@ pub(super) fn sound_of(kind: PropKind) -> (SoundEffect, f32) {
         PropKind::Engine | PropKind::Battery => (SoundEffect::ImpactMetal, 0.85),
         PropKind::Samovar | PropKind::Horn => (SoundEffect::ImpactMetal, 1.25),
         PropKind::Strongbox => (SoundEffect::ImpactMetal, 0.65),
+        // It never moves.
+        PropKind::Rockfall => (SoundEffect::ImpactSoft, 0.7),
         PropKind::Decoration(DecorationKind::Armchair | DecorationKind::TeddyBear) => {
             (SoundEffect::ImpactSoft, 1.0)
         }
         PropKind::Decoration(DecorationKind::StandingLamp | DecorationKind::Radio) => {
             (SoundEffect::ImpactMetal, 1.2)
         }
-        PropKind::Decoration(DecorationKind::PottedPlant | DecorationKind::Gnome) => {
-            (SoundEffect::ImpactWood, 1.2)
-        }
+        PropKind::Decoration(
+            DecorationKind::PottedPlant | DecorationKind::Gnome | DecorationKind::LineMap,
+        ) => (SoundEffect::ImpactWood, 1.2),
         PropKind::Ball => (SoundEffect::ImpactSoft, 1.0),
         // A body: a dull thud.
         PropKind::Body(_) => (SoundEffect::ImpactSoft, 0.7),

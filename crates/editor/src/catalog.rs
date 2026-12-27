@@ -390,7 +390,11 @@ impl Entry {
             }
             Self::Ambient(_) => "A sound looping where it stands, louder the closer one is.",
             Self::Prop(PropKind::Item(_)) => "An item lying on the ground, for players to pick up.",
-            Self::Prop(PropKind::Pickup(_)) => "Supplies, which come back after being taken.",
+            Self::Prop(PropKind::Pickup(_)) => "Supplies, gone once they are taken.",
+            Self::Prop(PropKind::Rockfall) => {
+                "Fills a tunnel: nothing goes by until a barrel goes off beside it. Lift its middle 2.5 m \
+                 over the tunnel's floor."
+            }
             Self::Prop(_) => "A physical object: players push, drag and climb it.",
             Self::Creature(_) => {
                 "A creature standing here when the server starts. Q and E turn it as you place it."

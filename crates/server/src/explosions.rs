@@ -1,6 +1,6 @@
 //! Red barrels going off: a shot sets one off (see [`crate::combat`]), and its blast sets off the
 //! barrels it reaches, a moment later. Vehicles go off too, once worn down by shots and blasts
-//! ([`Wear`]): they stay, wrecks (see [`sukid_shared::vehicles`]).
+//! ([`Wear`]): they stay, wrecks (see [`sukid_shared::vehicles`]). A rockfall beside one is cleared.
 //!
 //! A blast blows the props around away, and tells every client where it happened, for them to see
 //! and hear it ([`Explosion`]). Whoever it reaches is hurt by [`crate::combat`], which gets a
@@ -16,10 +16,10 @@ use lightyear::prelude::{Connected, LocalTimeline, MessageSender, Tick};
 use sukid_shared::arena::Arena;
 use sukid_shared::explosions::{
     BLAST_IMPULSE, CHAIN_DELAY, CHAIN_TICKS_PER_METER, EventChannel, Explosion, blast_damage,
-    blast_falloff,
+    blast_falloff, clears,
 };
 use sukid_shared::props::PropKind;
-use sukid_shared::protocol::Position;
+use sukid_shared::protocol::{Orientation, Position};
 use sukid_shared::vehicles::{BLAST_WEAR, Wrecked};
 
 /// Props are blown away and upwards: this much of the push goes up, so that they fly.
@@ -81,6 +81,8 @@ pub(crate) fn detonate(
         &ComputedMass,
         Has<Wrecked>,
     )>,
+    // What nothing moves has no `Forces`.
+    fixed: Query<(Entity, &PropKind, &Position, &Orientation)>,
     mut wear: ResMut<Wear>,
     mut senders: Query<&mut MessageSender<Explosion>, (With<ClientOf>, With<Connected>)>,
     mut blasts: MessageWriter<Blast>,
@@ -126,6 +128,12 @@ pub(crate) fn detonate(
         blasts.write(Blast { at });
         for mut sender in &mut senders {
             sender.send::<EventChannel>(Explosion { position: at });
+        }
+        for (prop, kind, position, turn) in &fixed {
+            let is_cleared = kind.is_fixed() && clears(at, position.0, turn.0);
+            if is_cleared && in_the_open(&arena, at, position.0) && gone.insert(prop) {
+                commands.entity(prop).despawn();
+            }
         }
         for (prop, kind, position, mut forces, mass, wrecked) in &mut props {
             let offset = position.0 - at;

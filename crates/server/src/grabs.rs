@@ -108,7 +108,7 @@ fn start_grabs(
             });
             continue;
         }
-        let Some(hit) = prop else {
+        let Some(hit) = prop.filter(|hit| !hit.kind.is_fixed()) else {
             continue;
         };
         // A click on a cat pets it (see `crate::npcs`).
