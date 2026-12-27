@@ -1,0 +1,376 @@
+//! Batteries: a train goes on the one on its mount, a robot on its own, charged at the train's charger. Flat,
+//! a train is dark, drives nowhere and brings nobody back; a robot goes down, until a teammate gives it some of
+//! its own. With both, the game is over: a new one starts, from the beginning. Nobody has to stand still to charge,
+//! to give nor to be given.
+
+use avian3d::prelude::{LinearVelocity, Position as BodyPosition};
+use bevy::prelude::*;
+use core::time::Duration;
+use lightyear::prelude::PeerId;
+use sukid_server::NEW_GAME;
+use sukid_shared::battery::{Charge, GAME_OVER, Giving, Power, REVIVED, Stranded};
+use sukid_shared::config::TICK_RATE_HZ;
+use sukid_shared::life::{DeathCause, Life, RESPAWN_DELAY};
+use sukid_shared::props::PropKind;
+use sukid_shared::protocol::{Actions, FramePosition, Health, PlayerInput, Position};
+use sukid_shared::ragdoll::{BodyPart, Corpse, HumanPart};
+use sukid_shared::train::{self, Car, CarPlace, Lever, layout};
+use sukid_shared::uses::SwitchedOff;
+
+use crate::harness::{Harness, folder};
+use crate::train::{long_line, place_of};
+
+/// A player in its own car, alone on a line, and where that stands.
+fn aboard() -> (Harness, usize, PeerId, Car, CarPlace) {
+    aboard_in(Harness::with_map(long_line()))
+}
+
+fn aboard_in(mut harness: Harness) -> (Harness, usize, PeerId, Car, CarPlace) {
+    let (a, peer) = harness.join();
+    harness.run_until("A to wake in its car", |h| {
+        own_car(h, Some(a), peer).is_some()
+    });
+    let car = own_car(&mut harness, None, peer).unwrap();
+    let place = place_of(&mut harness, None, car).unwrap();
+    (harness, a, peer, car, place)
+}
+
+fn own_car(h: &mut Harness, client: Option<usize>, peer: PeerId) -> Option<Car> {
+    h.player::<FramePosition>(client, peer)?.car
+}
+
+/// The battery on the mount of the car at `place`, as a world sees it, and what is left in it.
+fn battery(h: &mut Harness, client: Option<usize>, place: CarPlace) -> Option<(Entity, f32)> {
+    let world = h.world_mut(client);
+    let mut batteries = world.query::<(Entity, &PropKind, &Position, &Charge)>();
+    let mut seated = batteries.iter(world).filter(|(_, kind, at, _)| {
+        **kind == PropKind::Battery && train::is_seated(**kind, place.to_local(at.0))
+    });
+    seated.next().map(|(entity, .., charge)| (entity, charge.0))
+}
+
+/// Leaves `left` in the battery on the mount of the car at `place`.
+fn drain(h: &mut Harness, place: CarPlace, left: f32) {
+    let (battery, _) = battery(h, None, place).unwrap();
+    let world = h.server.world_mut();
+    world.entity_mut(battery).insert(Charge(left));
+}
+
+fn set_power(h: &mut Harness, peer: PeerId, power: f32) {
+    let (player, _) = h.server_player(peer).unwrap();
+    let world = h.server.world_mut();
+    world.entity_mut(player).insert(Power(power));
+}
+
+/// Whether the lamps of a car are out, as a world sees it.
+fn is_dark(h: &mut Harness, client: Option<usize>, car: Car) -> bool {
+    let world = h.world_mut(client);
+    let mut dark = world.query_filtered::<&Car, With<SwitchedOff>>();
+    dark.iter(world).any(|other| *other == car)
+}
+
+/// Sets the station's prop of a kind down in a car, at a place of its frame.
+fn bring(h: &mut Harness, kind: PropKind, at: Vec3) -> Entity {
+    let (prop, _) = h.props(None, kind)[0];
+    let world = h.server.world_mut();
+    let mut prop = world.entity_mut(prop);
+    prop.insert((BodyPosition(at), Position(at), LinearVelocity::ZERO));
+    prop.id()
+}
+
+/// Presses the button that brings back, for a tick or two.
+fn come_back(h: &mut Harness, client: usize) {
+    h.send(client, PlayerInput::new(Vec2::ZERO, Actions::JUMP));
+    h.run_for(Duration::from_millis(150));
+    h.send(client, PlayerInput::default());
+    h.run_for(Duration::from_millis(300));
+}
+
+fn is_alive(h: &mut Harness, client: Option<usize>, peer: PeerId) -> bool {
+    h.player::<Life>(client, peer)
+        .is_some_and(|life| life.is_alive())
+}
+
+#[test]
+fn a_robot_charges_from_the_battery_its_train_goes_on() {
+    let (mut harness, a, peer, car, place) = aboard();
+    harness.run_until("A to see its battery drain, and the train's", |h| {
+        let left = battery(h, Some(a), place).is_some_and(|(_, left)| left < 1.0 && left > 0.9);
+        left && (h.player::<Power>(Some(a), peer))
+            .is_some_and(|power| power.0 < 1.0 && power.0 > 0.9)
+    });
+    assert!(!is_dark(&mut harness, None, car));
+
+    // On the plate of the charger, it takes from the train what it lacks.
+    set_power(&mut harness, peer, 0.5);
+    drain(&mut harness, place, 0.5);
+    harness.run_until("A to see its power gone", |h| {
+        (h.player::<Power>(Some(a), peer)).is_some_and(|power| power.0 <= 0.5)
+    });
+    let (player, _) = harness.server_player(peer).unwrap();
+    let feet = layout().charger;
+    let world = harness.server.world_mut();
+    world.entity_mut(player).insert((
+        Position(place.to_world(feet)),
+        FramePosition {
+            car: Some(car),
+            feet,
+        },
+    ));
+    harness.run_until("A to see itself charged", |h| {
+        h.player::<Power>(Some(a), peer)
+            .is_some_and(|power| power.0 > 0.6)
+    });
+    let (_, left) = battery(&mut harness, None, place).unwrap();
+    assert!((0.45..0.496).contains(&left), "{left}");
+
+    // It walks off when it wants, and keeps what it has.
+    harness.set_input(a, Vec2::X);
+    harness.run_until("A to walk off the charger", |h| {
+        own_car(h, Some(a), peer) == Some(car)
+            && (h.player::<FramePosition>(None, peer)).is_some_and(|at| at.feet.x > feet.x + 1.5)
+    });
+    harness.set_input(a, Vec2::ZERO);
+    let kept = harness.player::<Power>(None, peer).unwrap().0;
+    assert!((0.6..0.95).contains(&kept), "{kept}");
+    harness.run_for(Duration::from_millis(1500));
+    let power = harness.player::<Power>(None, peer).unwrap().0;
+    assert!(power < kept && power > kept - 0.01, "{power}, not {kept}");
+
+    // The station's engine, set on its mount, drives while there is power for it.
+    let seat = place.to_world(train::seat(PropKind::Engine).unwrap());
+    let engine = bring(&mut harness, PropKind::Engine, seat);
+    harness.run_for(Duration::from_millis(300));
+    let lever = |h: &mut Harness| h.server.world().get::<Lever>(engine).copied();
+    harness
+        .server
+        .world_mut()
+        .entity_mut(engine)
+        .insert(Lever(1));
+    harness.run_for(Duration::from_millis(1500));
+    assert_eq!(lever(&mut harness), Some(Lever(1)));
+
+    // Flat, its lamps go out, its engine stops, and no hand gets it going again.
+    let now = place_of(&mut harness, None, car).unwrap();
+    drain(&mut harness, now, 0.0);
+    harness.run_until("A to see its train go dark, its engine stopped", |h| {
+        is_dark(h, Some(a), car) && lever(h) == Some(Lever(0))
+    });
+    harness.run_until_within(Duration::from_secs(8), "the train to stand", |h| {
+        place_of(h, None, car).is_some_and(|place| place.speed == 0.0)
+    });
+    let now = place_of(&mut harness, None, car).unwrap();
+    let beside = Vec3::new(-8.4, layout().floor(), 0.2);
+    let world = harness.server.world_mut();
+    world.entity_mut(player).insert((
+        Position(now.to_world(beside)),
+        FramePosition {
+            car: Some(car),
+            feet: beside,
+        },
+    ));
+    harness.run_for(Duration::from_millis(400));
+    let top = train::seat(PropKind::Engine).unwrap() + Vec3::new(0.3, 0.4, 0.0);
+    let input = harness.aiming_at(a, peer, now.to_world(top));
+    harness.press(a, input, Actions::PICK_UP);
+    harness.run_for(Duration::from_millis(300));
+    assert_eq!(lever(&mut harness), Some(Lever(0)));
+
+    // Another battery, and there is light.
+    drain(&mut harness, now, 1.0);
+    harness.run_until("A to see its train lit", |h| !is_dark(h, Some(a), car));
+    let input = harness.aiming_at(a, peer, now.to_world(top));
+    harness.press(a, input, Actions::PICK_UP);
+    harness.run_until("its engine to start", |h| lever(h) == Some(Lever(1)));
+}
+
+#[test]
+fn a_flat_robot_dies_and_a_flat_train_ends_the_game() {
+    let folder = folder("over");
+    let game = Harness::with_save(long_line(), &folder);
+    let (mut harness, a, peer, car, place) = aboard_in(game);
+    let dead_of = |h: &mut Harness| Some(h.player::<Life>(Some(a), peer)?.death()?.cause);
+    let delay = Duration::from_secs_f32(RESPAWN_DELAY as f32 / TICK_RATE_HZ as f32 + 0.3);
+
+    // Alone, nobody gets it up: it dies, and its train brings it back with enough to go and charge.
+    set_power(&mut harness, peer, 0.0);
+    harness.run_until("A to run out of battery", |h| {
+        dead_of(h) == Some(DeathCause::Drained)
+    });
+    harness.run_for(delay);
+    come_back(&mut harness, a);
+    harness.run_until("A to come back", |h| is_alive(h, Some(a), peer));
+    let power = harness.player::<Power>(None, peer).unwrap().0;
+    assert!(power <= REVIVED && power > REVIVED - 0.02, "{power}");
+
+    // Dead with its train flat, it stays dead, until the train gets a battery.
+    drain(&mut harness, place, 0.0);
+    let (player, _) = harness.server_player(peer).unwrap();
+    let fall = |h: &mut Harness| {
+        let world = h.server.world_mut();
+        world.entity_mut(player).insert(Health::new(0.0));
+    };
+    fall(&mut harness);
+    let is_stranded = |h: &mut Harness| h.player::<Stranded>(Some(a), peer).is_some();
+    harness.run_until("A to know it is stranded", is_stranded);
+    harness.run_for(delay);
+    come_back(&mut harness, a);
+    assert!(!is_alive(&mut harness, None, peer));
+    drain(&mut harness, place, 0.5);
+    harness.run_until("A not to be stranded any more", |h| !is_stranded(h));
+    come_back(&mut harness, a);
+    harness.run_until("A to come back again", |h| is_alive(h, Some(a), peer));
+
+    // Again, and nobody comes: the server stops, for a new game.
+    let floor = place.to_world(layout().floor() * Vec3::Y + Vec3::new(3.0, 0.45, 0.3));
+    let (_, waited) = harness.props(None, PropKind::Engine)[0];
+    bring(&mut harness, PropKind::Engine, floor);
+    drain(&mut harness, place, 0.0);
+    fall(&mut harness);
+    harness.run_until("A to be stranded for good", is_stranded);
+    let wait = Duration::from_secs_f32(GAME_OVER + 5.0);
+    harness.run_until_within(wait, "the game to be over", |h| {
+        h.server.should_exit() == Some(AppExit::from_code(NEW_GAME))
+    });
+
+    // It joins that one by itself: it all starts over, the train and what was in it.
+    harness.restart(long_line(), &folder);
+    harness.run_until("A to wake in the train of a new game", |h| {
+        let peer = h.peer_id(a);
+        peer.is_some_and(|peer| {
+            is_alive(h, Some(a), peer)
+                && own_car(h, Some(a), peer) == Some(car)
+                && (h.player::<Power>(None, peer)).is_some_and(|power| power.0 > 0.9)
+        })
+    });
+    // Wherever it waits this time.
+    let place = place_of(&mut harness, None, car).unwrap();
+    assert!(battery(&mut harness, None, place).unwrap().1 > 0.9);
+    let engines = harness.props(None, PropKind::Engine);
+    assert!(engines.len() == 1 && engines[0].1.distance(waited) < 0.1);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_robot_gives_its_battery_to_another_to_the_last_of_it() {
+    let mut harness = Harness::with_map(long_line());
+    let (a, peer_a) = harness.join();
+    let (b, peer_b) = harness.join();
+    // Face to face, on their feet.
+    let spot = Vec3::new(-20.0, 0.0, -10.0);
+    harness.teleport(a, peer_a, spot);
+    harness.teleport(b, peer_b, spot + Vec3::Z * 1.5);
+    let power = |h: &mut Harness, peer: PeerId| h.player::<Power>(None, peer).unwrap().0;
+    let gives = |h: &mut Harness, client: Option<usize>| h.player::<Giving>(client, peer_b);
+    let hold = |h: &mut Harness, at: Vec3| {
+        let aim = h.aiming_at(b, peer_b, at).aim();
+        PlayerInput::new(Vec2::ZERO, Actions::PICK_UP).with_aim(aim)
+    };
+
+    // A lacks some: B gives it, for as long as it holds on, and has as much less.
+    set_power(&mut harness, peer_a, 0.5);
+    set_power(&mut harness, peer_b, 0.9);
+    let chest = spot + Vec3::Y * 1.1;
+    let held = hold(&mut harness, chest);
+    harness.send(b, held);
+    harness.run_until("A to see B giving it power", |h| {
+        gives(h, Some(a)) == Some(Giving(Some(peer_a)))
+            && h.player::<Power>(Some(a), peer_a)
+                .is_some_and(|power| power.0 > 0.6)
+    });
+    harness.send(b, PlayerInput::default());
+    harness.run_until("A to see B stop", |h| {
+        gives(h, Some(a)) == Some(Giving(None))
+    });
+    let (left, given) = (power(&mut harness, peer_b), power(&mut harness, peer_a));
+    assert!((left + given - 1.4).abs() < 0.03, "{left} {given}");
+
+    // They walk along meanwhile, wherever they look: nothing holds either in place.
+    let walk = |h: &mut Harness, client: usize, direction: Vec2, actions: Actions| {
+        let aim = PlayerInput::default().aim();
+        h.send(client, PlayerInput::new(direction, actions).with_aim(aim));
+    };
+    set_power(&mut harness, peer_a, 0.2);
+    set_power(&mut harness, peer_b, 0.9);
+    harness.send(b, held);
+    harness.run_until("B to give again", |h| {
+        gives(h, None) == Some(Giving(Some(peer_a)))
+    });
+    walk(&mut harness, a, Vec2::NEG_X, Actions::NONE);
+    walk(&mut harness, b, Vec2::NEG_X, Actions::PICK_UP);
+    let far = |h: &mut Harness, peer: PeerId| h.server_player(peer).unwrap().1.distance(spot);
+    harness.run_until("both to have walked", |h| {
+        far(h, peer_a) > 4.0 && far(h, peer_b) > 4.0
+    });
+    assert_eq!(gives(&mut harness, None), Some(Giving(Some(peer_a))));
+    assert!(power(&mut harness, peer_a) > 0.25);
+    // A goes, B stays: it stops.
+    walk(&mut harness, b, Vec2::ZERO, Actions::PICK_UP);
+    harness.run_until("A to be too far", |h| gives(h, None) == Some(Giving(None)));
+    for client in [a, b] {
+        harness.send(client, PlayerInput::default());
+    }
+    harness.run_for(Duration::from_millis(100));
+    harness.teleport(a, peer_a, spot);
+    harness.teleport(b, peer_b, spot + Vec3::Z * 1.5);
+
+    // Full, it takes nothing.
+    let left = 0.5;
+    set_power(&mut harness, peer_b, left);
+    set_power(&mut harness, peer_a, 1.0);
+    harness.send(b, held);
+    harness.run_for(Duration::from_millis(500));
+    assert_eq!(gives(&mut harness, None), Some(Giving(None)));
+    assert!(power(&mut harness, peer_b) > left - 0.02);
+    harness.send(b, PlayerInput::default());
+    harness.run_for(Duration::from_millis(100));
+
+    // Flat, A goes down. It can't be revived as it is: the same hold gives it enough, then revives it.
+    set_power(&mut harness, peer_a, 0.0);
+    set_power(&mut harness, peer_b, 0.5);
+    let down = |h: &mut Harness| h.player::<Life>(None, peer_a)?.down().copied();
+    harness.run_until("A to go down", |h| {
+        down(h).is_some_and(|down| down.cause == DeathCause::Drained)
+    });
+    harness.run_for(Duration::from_secs(2));
+    let id = down(&mut harness).unwrap().corpse;
+    let world = harness.server.world_mut();
+    let mut parts = world.query::<(&Corpse, &PropKind, &Position)>();
+    let torso = PropKind::Body(BodyPart::Human(HumanPart::Torso));
+    let lies = (parts.iter(world))
+        .find(|(corpse, kind, _)| corpse.id == id && **kind == torso)
+        .map(|(.., at)| at.0)
+        .unwrap();
+    harness.teleport(b, peer_b, lies.with_y(0.0) + Vec3::Z * 1.4);
+    let held = hold(&mut harness, lies);
+    harness.send(b, held);
+    harness.run_until("B to give it power", |h| {
+        gives(h, None) == Some(Giving(Some(peer_a)))
+    });
+    assert!(down(&mut harness).unwrap().revival.is_none());
+    harness.run_until("B to revive it", |h| {
+        down(h).is_some_and(|down| down.revival.is_some())
+    });
+    let given = power(&mut harness, peer_a);
+    assert!((REVIVED..REVIVED + 0.02).contains(&given), "{given}");
+    harness.run_until("A to get up", |h| is_alive(h, Some(a), peer_a));
+    // Held on to, it gives no more: that takes a press of its own.
+    harness.run_for(Duration::from_millis(500));
+    assert_eq!(gives(&mut harness, None), Some(Giving(None)));
+    assert!(power(&mut harness, peer_a) <= REVIVED + 0.02);
+    harness.send(b, PlayerInput::default());
+    harness.run_for(Duration::from_millis(100));
+
+    // To the last of it: B goes down for A.
+    set_power(&mut harness, peer_b, 0.05);
+    let (_, feet) = harness.server_player(peer_a).unwrap();
+    harness.teleport(b, peer_b, feet + Vec3::Z * 1.4);
+    let held = hold(&mut harness, feet + Vec3::Y * 1.1);
+    harness.send(b, held);
+    harness.run_until("B to go down", |h| {
+        (h.player::<Life>(Some(a), peer_b))
+            .and_then(|life| life.down().copied())
+            .is_some_and(|down| down.cause == DeathCause::Drained)
+    });
+    assert!(power(&mut harness, peer_a) > REVIVED + 0.03);
+}

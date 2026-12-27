@@ -1,7 +1,7 @@
 //! The downed (see [`Life::Downed`]): a teammate revives one by holding the pick-up button on its
-//! body for [`REVIVE_TIME`]; otherwise it dies for good after [`BLEED_OUT`], or at once when nobody
-//! stands any more, or in a river. Their body is a ragdoll like any other: players carry it as they
-//! carry props.
+//! body for [`REVIVE_TIME`]; otherwise it dies for good after [`BLEED_OUT`], sooner if it gives up,
+//! holding Jump, or at once when nobody stands any more, or in a river. Their body is a ragdoll like
+//! any other: players carry it as they carry props.
 //!
 //! [`BLEED_OUT`]: sukid_shared::life::BLEED_OUT
 
@@ -13,6 +13,7 @@ use bevy::prelude::*;
 use lightyear::prelude::input::native::ActionState;
 use lightyear::prelude::{LocalTimeline, PeerId};
 use sukid_shared::arena::Arena;
+use sukid_shared::battery::{Giving, Power, is_too_flat};
 use sukid_shared::inventory::Inventory;
 use sukid_shared::life::{Death, Down, Life, REVIVED_HEALTH, Revival};
 use sukid_shared::obstacles::{self, Obstacle};
@@ -40,6 +41,7 @@ pub(super) fn tend(
         &ActionState<PlayerInput>,
         &Position,
         &Stance,
+        Option<&Power>,
         &mut Life,
     )>,
 ) {
@@ -56,16 +58,20 @@ pub(super) fn tend(
         .filter(|(_, input, .., life)| {
             life.is_alive() && input.0.actions().contains(Actions::PICK_UP)
         })
-        .map(|(id, input, feet, stance, _)| {
+        .map(|(id, input, feet, stance, ..)| {
             let eye = player::eye_position(feet.0, *stance);
             let aimed = caster.target(eye, input.0.aim());
             (id.0, eye, aimed.and_then(|hit| bodies.of(hit.entity)))
         })
         .collect();
-    for (.., mut life) in &mut players {
+    for (.., power, mut life) in &mut players {
         let Some(&down) = life.down() else {
             continue;
         };
+        // First it is given some (see `crate::giving`).
+        if power.is_some_and(|power| is_too_flat(&down, *power)) {
+            continue;
+        }
         let Some(body) = bodies.root(down.corpse) else {
             continue;
         };
@@ -103,19 +109,35 @@ pub(super) fn raise_or_lose(
         &Collider,
         Option<&Grabbed>,
     )>,
-    mut players: Query<(&PlayerId, Standing, &mut Inventory), Without<PropKind>>,
+    mut players: Query<
+        (
+            &PlayerId,
+            // None until its first input is here: a newcomer stands all the same.
+            Option<&ActionState<PlayerInput>>,
+            Standing,
+            &mut Inventory,
+        ),
+        Without<PropKind>,
+    >,
+    gifts: Query<&Giving>,
     mut commands: Commands,
 ) {
     let now = timeline.tick();
     let up: Vec<(PeerId, Vec3, FramePosition)> = players
         .iter()
-        .filter(|(_, player, _)| player.life.is_alive())
-        .map(|(id, player, _)| (id.0, player.position.0, *player.frame))
+        .filter(|(_, _, player, _)| player.life.is_alive())
+        .map(|(id, _, player, _)| (id.0, player.position.0, *player.frame))
         .collect();
-    for (id, mut player, mut inventory) in &mut players {
+    for (id, input, mut player, mut inventory) in &mut players {
         let Some(&down) = player.life.down() else {
             continue;
         };
+        // Who went down jumping still holds the button: it gives up by pressing it anew.
+        let jumps = input.is_some_and(|input| input.0.actions().contains(Actions::JUMP));
+        if player.jump.held && !jumps {
+            player.jump.held = false;
+        }
+        let gives_up = jumps && !player.jump.held;
         let body = bodies.root(down.corpse).unwrap_or(player.position.0);
         let reviver = down
             .revival
@@ -132,7 +154,11 @@ pub(super) fn raise_or_lose(
             player.stand(Health::new(REVIVED_HEALTH), at, frame, Traversal::Waking(0));
             bodies.take_away(down.corpse, &mut commands);
             info!("{by} revived {}", id.0);
-        } else if up.is_empty() || drowned || down.ticks_left(now) == 0 {
+        } else if up.is_empty()
+            || drowned
+            // Nor while it is given what it needs to be.
+            || down.ticks_left(now) == 0 && !gifts.iter().any(|gift| gift.0 == Some(id.0))
+        {
             scatter_items(&mut commands, &arena, &inventory, body);
             *inventory = Inventory::default();
             *player.life = Life::Dead(Death {
@@ -141,6 +167,8 @@ pub(super) fn raise_or_lose(
                 corpse: down.corpse,
             });
             info!("{} died, not revived: {:?}", id.0, down.cause);
+        } else if gives_up {
+            *player.life = Life::Downed(down.giving_up());
         }
     }
 }

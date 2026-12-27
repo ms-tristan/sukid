@@ -8,6 +8,7 @@
 
 use bevy::math::Vec3;
 use core::ops::Deref;
+use serde::{Deserialize, Serialize};
 
 use super::{CarPlace, Switch};
 use crate::city::tunnel::{RAIL_TOP, Stretch, car};
@@ -22,7 +23,7 @@ pub const REACH: f32 = 4.0;
 const SEARCH_STEP: f32 = 0.5;
 
 /// A place on the track: a stretch of the map's rails (its index) and how far along it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct RailPlace {
     pub stretch: usize,
     pub along: f32,

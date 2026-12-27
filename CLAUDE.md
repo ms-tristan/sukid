@@ -24,7 +24,7 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
 ## Commands
 
 ```sh
-cargo run -p sukid_server                     # 0.0.0.0:7777, UDP game + TCP tokens
+cargo run -p sukid_server                     # 0.0.0.0:7777, UDP game + TCP tokens; goes on with the game in ./save, or starts a journey
 cargo run -p sukid_client                     # menu; `-- --connect` joins 127.0.0.1:7777
 cargo run --release -p sukid_client           # judge FPS only on a release build
 cargo run --release -p sukid_client -- --diagnostics  # frame times and a census of what the world holds
@@ -38,7 +38,7 @@ cargo run -p sukid_shared --example refit -- <map> <Kind> <x> <z> old.ron [--wri
 cargo run -p sukid_shared --example tunnel_modules [-- map]  # lays out the tunnel modules, maps/tunnels.ron
 cargo run -p sukid_shared --example tunnel_modules -- introduction  # rebuilds the introduction's level
 cargo run -p sukid_shared --example tunnel_network -- <seed> <dir>  # a network from a seed: SVG + map
-cargo run -p sukid_server -- --seed 3                        # grows a network, Kedrovy over a station
+cargo run -p sukid_server -- --seed 3 --save /tmp/sukid      # a new game's network, Kedrovy over a station (`--map` saves nothing without `--save`)
 blender -b --factory-startup --python tools/blender/fixtures/build.py [-- names]  # fixtures, doors, handles, train_car
 cargo test --workspace                        # unit + end-to-end (real sockets on localhost)
 cargo test -p sukid_client --test end_to_end  # end-to-end only
@@ -75,7 +75,8 @@ README).
   Anything that stops a dead player belongs in shared code that checks `Life`, which the owner
   predicts for that reason.
 - **A downed player is not alive, nor dead.** `Life::Downed` (`combat/downed.rs`) fails `is_alive()`,
-  so every rule leaves it alone; what it may still do (talk, look around) checks `death()` instead.
+  so every rule leaves it alone; what it may still do (talk, look around, give up by holding Jump) checks
+  `death()` instead.
   Its `Position` stays where it fell: where it really is, is its body (`ragdolls::Bodies`), which
   players carry. A test that kills a player with another connected puts it down first.
 - **Every new gameplay action gets an assertion in the end-to-end test**
@@ -165,14 +166,10 @@ which clients see and hear while their camera is in it (`SkyClock`): the server'
   train, a prop or a creature on the track, which it kills) is a `train::Crash`, told to every client. A map stands trains with
   `Element::Train`, snapped to the nearest rail. A train's motion is the server's
   (`train/motion.rs`): players pull it by hand, grabbing a car as they grab a prop (`grabs.rs`
-  starts the grab, `trains.rs` pulls); stations' platform middles are `Arena::stops`. Every player
-wakes in a one-car train of its own (`trains::wake_in_trains`), placed clear of other trains and
-of spawn points, asleep on its floor (`Traversal::Asleep`, then `Waking` once the server sees it
-stand: `trains::get_up`), comes back in after a death (`OwnTrain`), getting up, taken away when
-it leaves; its id counts
-down from `u16::MAX`, the map's up from 0. A newcomer's train arrives to couple to the players'
-block (`trains::arrival`); coupled trains run as one `Block`, their cars keeping their names
-(passengers know them by them). A car's end doors (`CarDoors::ends`) are open only onto a car
+  starts the grab, `trains.rs` pulls); stations' platform middles are `Arena::stops`. The players
+have one train for all of them (`trains::Home`: the car they wake in, side by side, and come back in after a death: `Berths`),
+which stands somewhere clear of the map's as the game starts, and couples to any train it runs into; coupled trains run as one
+`Block`, their cars keeping their names (passengers know them by them). A car's end doors (`CarDoors::ends`) are open only onto a car
 coupled there, so nobody walks out of a train's ends; a player crossing a gangway rides the next
 car at once (`player::move_players`). An engine is a prop (`PropKind::Engine`): set on a car's mount, the server holds it there (`trains::seat_props`) and
 it drives the block as its `Lever` says (`motion::driven`); grabbed, it comes off. So does a horn
@@ -183,19 +180,30 @@ both sides, done by `trains/controls.rs` to the whole block and shown by `game/d
 way on is its switch's (`train/switch.rs`), set by a lever by the track: the server moves trains
 on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are all straight on.
 - **The mission's engine is one of the map's** (`server/mission.rs`): a map places engines where one may
-  lie, and the server keeps a single one there; without any, the stations' technical rooms have them.
+  lie, and the server keeps a single one as a game starts, never another; without any, the stations' technical rooms have them.
   What it is dragged over must let it: a lip of a few centimetres stops a flat bottom, so what players
   walk down (the stations' stairs) starts a little under what leads to it. The end-to-end test hauls it
   down Kedrovy's.
+- **Everything runs on batteries** (`shared/src/battery.rs`: how long; `server/trains/battery.rs`: once a second). A
+  train's is a prop on its mount, never an item; the server alone writes `Charge`, and `Power` (a player's own, there
+  only once they have a train, or it would run out with nowhere to charge). A flat train is `SwitchedOff` on its cars: whatever a
+  car does with power asks that. `Stranded` keeps its dead dead, and all of them stranded is the end of the game. Every
+  station needs a battery to be found: its technical room. What drains stops while nobody is alive. Nothing about
+  power holds a player in place: it charges, gives and is given (`server/giving.rs`) as it walks.
 - **The horde finds a train that stays** (`server/npcs/horde.rs`): its waves are timed by `HordeClock` alone
   (a test sets it, rather than wait), and players only know what `Horde` says, by lamps
   (`render::LampPower`) and groans: never show them a timer. It comes from the
   surface, never from the tunnels, by the way out nearest the train (`Arena::exit_near`): at a station
-  without one, the clock doesn't run. A zombie down on a track goes up by the stairs it finds in the
-  arena: a new station needs stairs from its track (a test walks them all).
+  without one, the clock doesn't run. A zombie down on a track climbs up the platform's edge, or if a train
+  is in the way, goes up by the stairs it finds in the arena: a new station needs stairs from its track (a test
+  walks them all).
 - **Zombies notice who comes near** (`npcs/zombie.rs`), and only packs and the horde
   (`Zombie::hunter`) know where players are. Over a network, creatures live in its towns. Whose prey is shut in
-  a train beats on its windows (`npcs/siege.rs`, `Activity::Pound`), which never breaks them.
+  a train beats on its windows (`npcs/siege.rs`, `Activity::Pound`), which never breaks them, and climbs in by a
+  broken one.
+- **Zombies climb what stops them** (`npcs/locomotion.rs`, `shamble`), by players' own `climb::find`, up to
+  `CLIMBED`, never towards what is well under them: they would end up on the wall round a station's stairs. What
+  must keep them out is higher than that, and nothing else climbs.
 - **Noise is a message** (`npcs/noise.rs`): what is loud writes a `Noise` (where, how far it carries), which
   creatures hear through `Crowd::heard`, on their side of the ground. It gives a place, never a player: a zombie
   that goes and looks isn't a `hunter`. A new loud thing writes one. The Listener (`npcs/listener.rs`) knows of
@@ -207,18 +215,22 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   `crates/shared/tests/introduction.rs` walking it, by what players can do alone. What is only seen, and the lamps, are
   in `introduction/dressing.rs`: a lamp over each step of the way (look at it with `play` after a change); its solid
   boxes alone throw shadows. A map with an
-  `Introduction` module wakes its unsaved players there, trainless, until a first one leaves it: that is
-  why `maps/tunnels.ron` has none. Players' trains couple as they meet.
+  `Introduction` module wakes its players there, trainless, until a first one rides its car out, which is their
+  train from then on: that is why `maps/tunnels.ron` has none.
 - **Surprises are quiet without zombies** (`server/surprises.rs`): tests run with `Population::none()`, so
   whatever happens by itself in the streets is gated on zombies, as the horde is. The blackout is `Horde::dark`.
 - **The console is the server's terminal** (`server/console.rs`), never the network: a command goes through
-  what the game has (combat's messages, `Saves`), and `console::run` takes a line for tests to call.
-  A player reset is `Anew`: it wakes as if it had just joined, and its old train goes.
-- **Saves outlive the code** (`server/saves.rs`): what lies in a player's own car, its paint and what
-  the player carries aboard, by player name. `Save` holds `PropKind`, `ItemKind`, `AmmoKind` and
-  `Paint` by name: renaming or removing one, or a field, needs a new version in `Versioned`; its test's V1 file never changes. New state of
-  a prop or a car that should last goes in `Save` (`#[serde(default)]`), checked in `Saves::give`:
-  the file isn't trusted. What is saved must leave the world with its player, or it is duplicated.
+  what the game has (combat's messages, `GameOver`), and `console::run` takes a line for tests to call.
+  `reset` ends the game, as a game over does (`saves::GameOver`).
+- **One server, one team, one save** (`server/saves.rs`). The whole game is saved, its map with it, and laid over that
+  map's again when the server starts. New state that lasts, of the world, a prop, a car, a creature or a player, goes in
+  `Game` or what it holds (`#[serde(default)]`): written by `Scene::game`, put back by `lay`, checked there (the file isn't
+  trusted: the physics panics on what isn't a number). **Saves outlive the code**: they hold `PropKind`, `ItemKind`, `AmmoKind`,
+  `NpcKind` and `Paint` by name, so renaming or removing one, or a field, needs a new version in `Versioned`; its test's V1 file never changes.
+  What a new game places must be there by the end of `Startup`, for `lay` to take away: later, it would be there twice. The game stands still while nobody plays (`players::stand_still` pauses `Time<Virtual>`), so
+  leaving is no way out: a new timer counts in that time, never in real time. A game over stops the server with `NEW_GAME`, and `main.rs` starts
+  another game in the same process; clients join again by themselves (`connection::Rejoin`).
+- **Nothing comes back** (the user's choice): what is taken, broken or used up is gone, creatures excepted. Never write a respawn of props.
 - **Players move in their frame.** `FramePosition` (the car ridden and the feet in it, or the world)
   is what the owner predicts and rollbacks compare, and what players are drawn from; `Position`
   stays in the world for every other rule and never triggers a rollback. Anything on the server
@@ -434,7 +446,7 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   (run it after the character's scripts), `tools/blender/zombie.py` the zombies (`zombie.glb`), `bodies.py` what
   the three share. Their materials are zones, coloured in `client/src/game/outfits.rs`: the character itself
   (`character.glb`) is only the source of the clips.
-- `tools/blender/items.py`: builds the weapons, the supplies, the engine and the horn (`models/items/*.glb`; what moves
+- `tools/blender/items.py`: builds the weapons, the supplies, the engine, the battery and the horn (`models/items/*.glb`; what moves
   on one is a model of its own, a `Piece` of `models.rs`), each at the size of its
   collider, its zones listed in `client/src/game/models.rs` (`modelled`), where hands go in `held_items.rs`.
 - `crates/server/Dockerfile`: packages a prebuilt `server` binary (CI passes it as the context).

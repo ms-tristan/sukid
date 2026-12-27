@@ -20,7 +20,7 @@ use sukid_shared::protocol::{Position, Stance};
 /// Where the server swings a door to, once its handle has turned: in how long, in seconds.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Opening {
-    target: f32,
+    pub(crate) target: f32,
     latch: f32,
 }
 
@@ -49,21 +49,32 @@ fn hang_doors(arena: Res<Arena>, doors: Query<Entity, With<Door>>, mut commands:
             warn!("the map has more doors than the game can tell apart: the last ones stay open");
             break;
         };
-        let (middle, rotation) = doorway.leaf(0.0);
         commands.spawn((
             Name::new("Door"),
             Door(index),
-            DoorSwing(0.0),
             DoorTries(0),
-            Opening::default(),
+            hung(doorway, 0.0),
             Replicate::to_clients(NetworkTarget::All),
             InterpolationTarget::to_clients(NetworkTarget::All),
             RigidBody::Kinematic,
             doorway.style.collider().clone(),
-            BodyPosition(middle),
-            BodyRotation(rotation),
         ));
     }
+}
+
+/// A door's leaf at a swing, staying there.
+pub(crate) fn hung(doorway: &Doorway, swing: f32) -> impl Bundle + use<> {
+    let (middle, rotation) = doorway.leaf(swing);
+    let opening = Opening {
+        target: swing,
+        latch: 0.0,
+    };
+    (
+        DoorSwing(swing),
+        opening,
+        BodyPosition(middle),
+        BodyRotation(rotation),
+    )
 }
 
 /// What a player using a door does to it: turns its handle and opens it away from `from` (its eyes) if it

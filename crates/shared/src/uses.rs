@@ -18,7 +18,8 @@ pub enum Usage {
     Switch,
 }
 
-/// On a prop its switch turned off: one without it is on, as every new one.
+/// On a prop its switch turned off: one without it is on, as every new one. On a train's car too, whose
+/// lamps are out, once its batteries are flat (see [`crate::battery`]).
 #[derive(
     Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect,
 )]

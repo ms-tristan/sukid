@@ -455,7 +455,7 @@ pub fn step<'a>(
 ) -> PlayerState {
     match state.traversal {
         Traversal::Climb(climb) => return climbing(input, state, climb, dt),
-        Traversal::Asleep | Traversal::Waking(_) => return lying(input, state),
+        Traversal::Waking(_) => return lying(input, state),
         Traversal::Free => {}
     }
     let actions = input.actions();

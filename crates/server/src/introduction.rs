@@ -1,6 +1,6 @@
-//! The introduction, on a map that has one (see [`sukid_shared::introduction`]): players without a
-//! save wake there, on their cradles, until its car leaves with one of them (see
-//! [`crate::trains`]). The dead come back at the furthest camp any of them reached, so that nobody
+//! The introduction, on a map that has one (see [`sukid_shared::introduction`]): players wake there, on
+//! their cradles, until its car leaves with one of them, and is their train from then on (see
+//! [`crate::trains::Home`]). The dead come back at the furthest camp any of them reached, so that nobody
 //! climbs all of it again, nor waits below.
 //!
 //! Its levers are pulled for good (see [`crate::items`]): one opens the way up, the other sets the
@@ -8,6 +8,7 @@
 
 use bevy::prelude::*;
 use lightyear::prelude::*;
+use serde::{Deserialize, Serialize};
 use sukid_shared::arena::Arena;
 use sukid_shared::doors::Door;
 use sukid_shared::introduction::{
@@ -22,32 +23,27 @@ use sukid_shared::ragdoll::{Corpse, Remains};
 
 use crate::doors::Opening;
 use crate::npcs::{Brains, Noise, NpcSpawn, Placed};
+use crate::paint::stretch_canvas;
 use crate::ragdolls::Fallen;
 use crate::settings::ServerSettings;
-use crate::trains::Landed;
+use crate::trains::{Home, Landed};
 
 /// How far the door coming down is heard, in meters: by those behind it, who come to the car.
 const RACKET: f32 = 50.0;
 
 /// How far the introduction went.
-#[derive(Resource, Default)]
+#[derive(Resource, Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub(crate) struct Introduction {
     /// How many players woke in it.
     woken: usize,
     /// The furthest camp a player reached.
     camp: Option<usize>,
-    /// Whether its car left it: nobody wakes there anymore.
-    pub(crate) left: bool,
 }
 
-/// On the players who woke in the introduction, until they have a train of their own.
-#[derive(Component)]
-pub(crate) struct Introduced;
-
 impl Introduction {
-    /// Where the next player wakes, if it does in the introduction.
+    /// Where the next player wakes, if there is an introduction.
     pub(crate) fn cradle(&mut self, arena: &Arena) -> Option<Vec3> {
-        let site = arena.introduction().filter(|_| !self.left)?;
+        let site = arena.introduction()?;
         let cradle = CRADLES[self.woken % CRADLES.len()];
         self.woken += 1;
         Some(site.at(cradle))
@@ -55,8 +51,8 @@ impl Introduction {
 
     /// Where a player who died in the introduction comes back.
     pub(crate) fn camp(&self, arena: &Arena) -> Option<Vec3> {
-        let camp = self.camp.map_or(CRADLES[0], |camp| CAMPS[camp]);
-        Some(arena.introduction()?.at(camp))
+        let camp = self.camp.and_then(|camp| CAMPS.get(camp));
+        Some(arena.introduction()?.at(*camp.unwrap_or(&CRADLES[0])))
     }
 }
 
@@ -64,9 +60,8 @@ pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<Introduction>();
     app.add_systems(
         PreUpdate,
-        set_up.run_if(resource_exists_and_changed::<Arena>),
+        (set_up, smear.after(stretch_canvas)).run_if(resource_exists_and_changed::<Arena>),
     );
-    app.add_systems(Update, smear.run_if(resource_exists::<Arena>));
     app.add_systems(
         FixedUpdate,
         (reach_camps, open_the_way, let_them_out)
@@ -109,7 +104,7 @@ fn set_up(
 }
 
 /// The first robot's cross, on the lair's wall.
-fn smear(arena: Res<Arena>, canvas: Query<Entity, Added<Canvas>>, mut commands: Commands) {
+fn smear(arena: Res<Arena>, canvas: Query<Entity, With<Canvas>>, mut commands: Commands) {
     let Some(site) = arena.introduction() else {
         return;
     };
@@ -128,10 +123,11 @@ fn smear(arena: Res<Arena>, canvas: Query<Entity, Added<Canvas>>, mut commands: 
 
 fn reach_camps(
     arena: Res<Arena>,
-    players: Query<(&Position, &Life), With<Introduced>>,
+    home: Res<Home>,
+    players: Query<(&Position, &Life), With<PlayerId>>,
     mut introduction: ResMut<Introduction>,
 ) {
-    let Some(site) = arena.introduction().filter(|_| !players.is_empty()) else {
+    let Some(site) = arena.introduction().filter(|_| home.0.is_none()) else {
         return;
     };
     let reached = players

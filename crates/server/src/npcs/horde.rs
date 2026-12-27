@@ -10,6 +10,7 @@ use crate::settings::ServerSettings;
 use crate::trains::PlayersTrain;
 use bevy::prelude::*;
 use lightyear::prelude::*;
+use serde::{Deserialize, Serialize};
 use sukid_shared::arena::Arena;
 use sukid_shared::horde::Horde;
 use sukid_shared::life::Life;
@@ -47,7 +48,7 @@ pub(super) fn plugin(app: &mut App) {
 }
 
 /// How long the players' train has stood where it is, in seconds, and where.
-#[derive(Resource, Default, Debug)]
+#[derive(Resource, Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
 pub struct HordeClock {
     pub stood: f32,
     at: Option<Vec3>,

@@ -13,8 +13,10 @@ use crate::AppState;
 use bevy::ecs::system::SystemParam;
 use bevy::math::ops;
 use bevy::prelude::*;
+use lightyear::prelude::PeerId;
 use sukid_shared::aim::Aim;
 use sukid_shared::arena::Arena;
+use sukid_shared::battery::{self, Power};
 use sukid_shared::city::tunnel;
 use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::introduction::{Levers, used_lever};
@@ -53,7 +55,11 @@ pub(super) enum Target {
     Brake(bool),
     /// The button of its horn, within reach, and whether the train has one.
     HornButton(bool),
-    /// The mount of an engine or a horn with nothing on it, and whether the engine to find is up in a town
+    /// Where robots charge in a train's car, and whether it has any power left.
+    Charger(bool),
+    /// A teammate on its feet, within reach, who may be given power.
+    Teammate(PeerId),
+    /// The mount of an engine, a battery or a horn with nothing on it, and whether the engine to find is up in a town
     /// (see the server's `mission.rs`), or down in the stations.
     EmptyMount { kind: PropKind, in_town: bool },
     /// The player already holds a prop.
@@ -64,6 +70,8 @@ pub(super) enum Target {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Use {
     MoveLever,
+    /// Nothing: its train's batteries are flat.
+    Unpowered,
     SwitchOn,
     SwitchOff,
 }
@@ -136,6 +144,7 @@ pub(super) struct Aiming<'w, 's> {
     doors: Query<'w, 's, (Entity, &'static Door, &'static DoorSwing)>,
     arena: Res<'w, Arena>,
     bodies: Bodies<'w, 's>,
+    robots: Query<'w, 's, (Entity, &'static PlayerId), With<Power>>,
     creatures: NpcCaster<'w, 's>,
     cars: Query<
         'w,
@@ -148,6 +157,7 @@ pub(super) struct Aiming<'w, 's> {
     >,
     points: Query<'w, 's, &'static Points>,
     levers: Query<'w, 's, &'static Levers>,
+    flat: Query<'w, 's, &'static CarPlace, With<SwitchedOff>>,
     states: Query<'w, 's, (&'static PropKind, &'static Position, Has<SwitchedOff>)>,
     map: Res<'w, Map>,
 }
@@ -180,6 +190,9 @@ impl Aiming<'_, '_> {
         let Some(((_, eye), aim)) = self.viewpoints().zip(self.aim()) else {
             return Target::Nothing;
         };
+        if let Some(teammate) = self.teammate(eye, aim) {
+            return Target::Teammate(teammate);
+        }
         let prop = self.props.target(eye, aim);
         match petted(self.creatures.target(eye, aim), prop) {
             Some(creature) => Target::Creature(creature),
@@ -191,8 +204,24 @@ impl Aiming<'_, '_> {
                     None => Target::Prop(prop),
                 }))
                 .or_else(|| self.empty_mount(eye, aim))
+                .or_else(|| self.charger(eye, aim))
                 .unwrap_or_default(),
         }
+    }
+
+    /// The teammate the player looks at, nothing in front of it, if both run on batteries.
+    fn teammate(&self, eye: Vec3, aim: Aim) -> Option<PeerId> {
+        let (me, ..) = self.player.single().ok()?;
+        self.robots.get(me).ok()?;
+        let direction = aim.direction();
+        let reach = self.props.line_length(eye, direction, player::REACH);
+        let standing = (self.robots.iter())
+            .filter(|(player, ..)| *player != me)
+            .filter_map(|(player, id)| {
+                let (_, feet, stance, life) = self.bodies.get(player).ok()?;
+                (life.is_none_or(Life::is_alive)).then_some((id.0, feet.0, *stance))
+            });
+        battery::teammate(eye, direction, reach, standing)
     }
 
     /// What using a prop would do, if it can be used now: an engine, only on a car's mount.
@@ -201,24 +230,44 @@ impl Aiming<'_, '_> {
         let (_, position, is_off) = self.states.get(prop.entity).ok()?;
         match usage {
             Usage::Lever => (self.cars.iter())
-                .any(|(place, ..)| train::is_seated(prop.kind, place.to_local(position.0)))
-                .then_some(Use::MoveLever),
+                .find(|(place, ..)| train::is_seated(prop.kind, place.to_local(position.0)))
+                .map(|(place, ..)| match self.is_flat(place) {
+                    true => Use::Unpowered,
+                    false => Use::MoveLever,
+                }),
             Usage::Switch if is_off => Some(Use::SwitchOn),
             Usage::Switch => Some(Use::SwitchOff),
         }
     }
 
-    /// The engine mount of the car the player is in, or the horn's on the front of one it isn't, if it
-    /// looks at it, no prop in front of it.
+    /// Whether the batteries of the car at `place` are flat.
+    fn is_flat(&self, place: &CarPlace) -> bool {
+        self.flat.iter().any(|flat| flat == place)
+    }
+
+    /// The charger of the car the player is in, if it looks at it, nothing in front of it: once on it, its
+    /// own battery filling says the rest.
+    fn charger(&self, eye: Vec3, aim: Aim) -> Option<Target> {
+        let (place, ..) = self.cars.iter().find(|(place, ..)| place.holds(eye))?;
+        train::cast_charger(place, eye, aim.direction(), player::REACH)?;
+        let (.., frame, _) = self.player.single().ok()?;
+        let has_power = !self.is_flat(place);
+        (!has_power || !battery::is_at_charger(frame.feet)).then_some(Target::Charger(has_power))
+    }
+
+    /// The engine or battery mount of the car the player is in, or the horn's on the front of one it isn't,
+    /// if it looks at it, no prop in front of it.
     fn empty_mount(&self, eye: Vec3, aim: Aim) -> Option<Target> {
         let direction = aim.direction();
         let (place, kind) = self.cars.iter().find_map(|(place, ..)| {
-            let kind = match place.holds(eye) {
-                true => PropKind::Engine,
-                false => PropKind::Horn,
+            let kinds: &[PropKind] = match place.holds(eye) {
+                true => &[PropKind::Engine, PropKind::Battery],
+                false => &[PropKind::Horn],
             };
-            train::cast_mount(kind, place, eye, direction, player::REACH)?;
-            Some((place, kind))
+            let aimed = |&&kind: &&PropKind| {
+                train::cast_mount(kind, place, eye, direction, player::REACH).is_some()
+            };
+            Some((place, *kinds.iter().find(aimed)?))
         })?;
         // The introduction leaves it to be found.
         let introduction = self.arena.introduction();

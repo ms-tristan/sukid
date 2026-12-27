@@ -84,6 +84,7 @@ class Car:
         self.brakes = []
         self.buttons = []
         self.panes = []
+        self.charger = None
 
     def box(self, mat, center, size, hide=(), mats=None):
         self.f.box(mat, true(center), true(size), hide=hide, mats=mats)
@@ -154,6 +155,7 @@ class Car:
         for kind, center, size in self.mounts:
             lines.append(f"        (kind: {kind}, center: {v(center)}, size: {v(size)}),")
         lines.append("    ],")
+        lines.append(f"    charger: {v(self.charger)},")
         for name, controls in (("brakes", self.brakes), ("buttons", self.buttons)):
             lines.append(f"    {name}: [")
             for at in controls:
@@ -313,14 +315,50 @@ def fittings(c):
 
 
 def far_corner(c):
-    """By the rear end: an extinguisher, the driver's telephone, a fuse box left open."""
-    x, z = -HALF_LENGTH + WALL, -1.24
-    c.tube("metal_red", (x + 0.1, FLOOR + 0.35, z), (x + 0.1, FLOOR + 0.8, z), 0.07, sides=10)
-    c.tube("metal_dark", (x + 0.1, FLOOR + 0.8, z), (x + 0.1, FLOOR + 0.88, z), 0.025)
-    c.box("metal_dark", (x + 0.02, FLOOR + 0.6, z), (0.04, 0.3, 0.05))
-    c.box("metal_grey", (x + 0.05, FLOOR + 1.45, z + 0.02), (0.1, 0.34, 0.26))
-    c.box("rubber", (x + 0.12, FLOOR + 1.47, z - 0.04), (0.05, 0.24, 0.06))
-    c.box("red_light", (x + 0.102, FLOOR + 1.57, z + 0.08), (0.01, 0.03, 0.03))
+    """By the rear end, under the window: an extinguisher, a fuse box left open."""
+    z = -HALF_WIDTH + WALL
+    c.tube("metal_red", (-8.5, FLOOR + 0.2, z + 0.1), (-8.5, FLOOR + 0.65, z + 0.1), 0.07, sides=10)
+    c.tube("metal_dark", (-8.5, FLOOR + 0.65, z + 0.1), (-8.5, FLOOR + 0.73, z + 0.1), 0.025)
+    c.box("metal_dark", (-8.5, FLOOR + 0.45, z + 0.02), (0.05, 0.3, 0.04))
+    c.box("metal_grey", (-8.15, FLOOR + 0.5, z + 0.05), (0.26, 0.34, 0.1))
+    c.box("rubber", (-8.21, FLOOR + 0.52, z + 0.12), (0.06, 0.24, 0.05))
+    c.box("red_light", (-8.09, FLOOR + 0.62, z + 0.102), (0.03, 0.03, 0.01))
+
+
+def charger(c):
+    """Where a robot charges, on the end wall at the rear, left of the gangway: it stands on the plate, its
+    back against the pad, between two arms whose contacts take it at the shoulders."""
+    wall, z = -HALF_LENGTH + WALL, -1.03
+    at = lambda out, y, across=0.0: (wall + out, FLOOR + y, z + across)
+    # What it stands on, edged as the mounts are.
+    c.box("metal_grey", at(0.42, 0.012), (0.72, 0.024, 0.6), hide=("bottom",))
+    for across in (-0.3, 0.3):
+        c.box("metal_yellow", at(0.42, 0.014, across), (0.78, 0.028, 0.06), hide=("bottom",))
+    c.box("metal_yellow", at(0.8, 0.014), (0.06, 0.028, 0.66), hide=("bottom",))
+    for across in (-0.12, 0.12):
+        c.box("brass", at(0.4, 0.027, across), (0.3, 0.008, 0.11), hide=("bottom",))
+    # Its back: a steel sheet bolted to the wall, what is leant on.
+    c.box("metal_dark", at(0.015, 0.98), (0.03, 1.8, 0.56))
+    for y in (0.14, 1.82):
+        for across in (-0.24, 0.24):
+            c.tube("metal_grey", at(0.028, y, across), at(0.042, y, across), 0.014)
+    for y in (0.72, 0.9, 1.08, 1.26):
+        c.box("leather", at(0.055, y), (0.055, 0.16, 0.26))
+    c.box("leather", at(0.06, 1.52), (0.065, 0.17, 0.2))
+    # The arms, their contacts, and the cables that feed them.
+    for s in (-1, 1):
+        c.box("metal_yellow", at(0.05, 1.2, s * 0.25), (0.07, 0.16, 0.07))
+        c.tube("metal_grey", at(0.06, 1.2, s * 0.25), at(0.3, 1.24, s * 0.3), 0.02, sides=8)
+        c.tube("brass", at(0.3, 1.24, s * 0.31), at(0.3, 1.24, s * 0.25), 0.036, sides=10)
+        c.tube("rubber", at(0.07, 1.28, s * 0.25), at(0.05, 1.62, s * 0.2), 0.014)
+        c.tube("rubber", at(0.05, 1.62, s * 0.2), at(0.04, 1.8, s * 0.06), 0.014)
+        c.tube("rubber", at(0.04, 1.8, s * 0.06), at(0.04, CEILING - FLOOR, s * 0.06), 0.014)
+    # Its lamp, over the head, and its name.
+    c.tube("brass", at(0.03, 1.72), at(0.05, 1.72), 0.045, sides=12)
+    c.tube("bulb", at(0.05, 1.72), at(0.062, 1.72), 0.034, sides=12)
+    c.box("metal_yellow", at(0.012, 1.98), (0.024, 0.11, 0.52))
+    c.f.text("metal_dark", "ЗАРЯДКА", true(at(0.026, 1.95)), 0.075 / SCALE, yaw=math.pi / 2, depth=0.0)
+    c.charger = at(0.42, 0.0)
 
 
 def driving_post(c, e):
@@ -456,12 +494,13 @@ def car():
         c.lamp((x, CEILING - 0.15, 0.0), 160_000.0, 7.0, flicker=(i == 2))
     fittings(c)
     far_corner(c)
+    charger(c)
     # The floor's sheets, joined by strips of steel.
     for x in (-7.6, -4.4, -1.6, 1.6, 4.4, 7.6):
         c.box("metal_dark", (x, FLOOR + 0.002, 0.0), (0.03, 0.004, 2 * inner - 0.02), hide=("bottom",))
 
     # Where parts go later, marked on the floor against the sides, clear of the lane between the
-    # gangways: an engine at the rear, its batteries and what the crew brings back at the front.
+    # gangways: an engine at the rear, its battery and what the crew brings back at the front.
     def marked(kind, x, z, w, d):
         c.mount(kind, (x, FLOOR, z), (w, 1.2, d))
         for dz in (-d / 2, d / 2):

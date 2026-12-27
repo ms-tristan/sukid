@@ -1,6 +1,6 @@
 //! The introduction: new players wake on their cradles, come back at its camps, pull its levers,
-//! and leave it with the car they found there, through what bars the line; the others get a train
-//! each. Who played before wakes in its own.
+//! and leave it with the car they found there, through what bars the line: that is the train of them all
+//! from then on. Who joins later wakes in it, and a game saved meanwhile goes on where it was.
 
 use avian3d::prelude::{LinearVelocity, Position as BodyPosition};
 use bevy::prelude::*;
@@ -8,6 +8,7 @@ use core::time::Duration;
 use lightyear::prelude::{LocalTimeline, PeerId, Tick};
 use sukid_client::connection::LeaveServer;
 use sukid_server::Population;
+use sukid_shared::battery::Power;
 use sukid_shared::city::tunnel::ModuleKind;
 use sukid_shared::city::{Element, Module};
 use sukid_shared::doors::{Door, DoorSwing};
@@ -22,7 +23,7 @@ use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, FramePosition, PlayerInput, Position, Traversal};
 use sukid_shared::train::{self, Car, CarPlace, Lever};
 
-use crate::harness::{Harness, HoldingButtons};
+use crate::harness::{Harness, HoldingButtons, folder};
 use crate::train::long_line;
 
 /// The long line, its station's near end led to by the introduction.
@@ -165,20 +166,20 @@ fn players_wake_in_the_introduction_come_back_at_its_camps_and_set_its_car_down(
 }
 
 #[test]
-fn a_player_leaves_the_introduction_in_its_train_and_another_gets_its_own() {
-    let folder = std::env::temp_dir().join(format!("sukid-introduction-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    let mut harness = Harness::with_saves(line(), folder.clone());
+fn players_leave_the_introduction_in_its_car_which_is_their_train() {
+    let folder = folder("introduction");
+    let mut harness = Harness::with_save(line(), &folder);
     let site = site(&harness);
     let (a, ada) = harness.join_as("Ada");
     let (b, bob) = harness.join_as("Bob");
-    // Who leaves before it has a train isn't saved: it wakes there again.
+    // Who leaves before they have a train is back where it was.
     let (eve, peer) = harness.join_as("Eve");
+    let left = feet(&mut harness, None, peer).feet;
     harness.clients[eve].world_mut().trigger(LeaveServer);
     harness.run_until("Eve to go", |h| h.server_player(peer).is_none());
     let (eve, peer) = harness.join_as("Eve");
-    let woke = feet(&mut harness, Some(eve), peer);
-    assert!(woke.car.is_none() && site.contains(woke.feet), "{woke:?}");
+    let back = feet(&mut harness, Some(eve), peer);
+    assert!(back.car.is_none() && back.feet.distance(left) < 0.1);
     harness.clients[eve].world_mut().trigger(LeaveServer);
     let world = harness.server.world_mut();
     let mut levers = world.query::<&mut Levers>();
@@ -230,50 +231,46 @@ fn a_player_leaves_the_introduction_in_its_train_and_another_gets_its_own() {
     let world = harness.server.world_mut();
     world.entity_mut(engine).insert(Lever::default());
 
-    // It is A's own; once it stands, one comes for B, wherever B is, and couples to it.
-    harness.run_until_within(Duration::from_secs(60), "B's train to couple to A's", |h| {
-        let cars = cars(h, Some(b));
-        let [(_, one), (_, other)] = &cars[..] else {
-            return false;
-        };
-        let apart = one.position.distance(other.position);
-        one.speed == 0.0 && (apart - sukid_shared::city::tunnel::car::LENGTH).abs() < 0.5
-    });
+    // It is the train of them all: B, still in the introduction, comes back in it once dead.
+    harness.run_until("it to stand", |h| cars(h, None)[0].1.speed == 0.0);
+    let fits = |h: &mut Harness, client, peer| {
+        assert_eq!(cars(h, Some(client)).len(), 1);
+        assert_eq!(feet(h, None, peer).car, Some(car));
+        assert!(h.player::<Power>(Some(client), peer).is_some());
+    };
     assert_eq!(feet(&mut harness, None, bob).car, None);
+    dies_and_comes_back(&mut harness, b, bob);
+    fits(&mut harness, b, bob);
 
-    // Newcomers wake in their trains from now on.
+    // Who joins from now on wakes in it.
     let (c, cleo) = harness.join_as("Cleo");
-    assert!(feet(&mut harness, Some(c), cleo).car.is_some());
+    fits(&mut harness, c, cleo);
 
-    // A leaves, saved with its engine: on another server, it wakes in its train, not here again.
-    harness.clients[a].world_mut().trigger(LeaveServer);
-    harness.run_until("A's train to go", |h| {
-        !cars(h, None).iter().any(|(other, _)| *other == car)
-    });
+    // The server stops, and goes on with the game later: A is still in the train, its engine on it, and nobody
+    // wakes here again.
+    harness.server.world_mut().write_message(AppExit::Success);
+    harness.server.update();
     drop(harness);
-    let mut harness = Harness::with_saves(line(), folder.clone());
+    let mut harness = Harness::with_save(line(), &folder);
     let (a, ada) = harness.join_as("Ada");
-    let frame = feet(&mut harness, Some(a), ada);
-    let own = frame.car.expect("A in its own train");
-    harness.run_until("A to find its engine", |h| {
-        let place = cars(h, Some(a)).into_iter().find(|(car, _)| *car == own);
+    fits(&mut harness, a, ada);
+    harness.run_until("A to find the engine", |h| {
+        let (_, place) = cars(h, Some(a))[0];
         let engines = h.props(Some(a), PropKind::Engine);
-        place.is_some_and(|(_, place)| {
-            (engines.iter()).any(|(_, at)| train::is_seated(PropKind::Engine, place.to_local(*at)))
-        })
+        !site.contains(place.position)
+            && (engines.iter())
+                .any(|(_, at)| train::is_seated(PropKind::Engine, place.to_local(*at)))
     });
-    // A newcomer has it all to do.
     let (d, dan) = harness.join_as("Dan");
-    let woke = feet(&mut harness, Some(d), dan);
-    assert!(woke.car.is_none() && site.contains(woke.feet), "{woke:?}");
-    let _ = std::fs::remove_dir_all(&folder);
+    fits(&mut harness, d, dan);
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]
-fn a_new_player_sleeps_on_its_cradle_then_gets_up_and_what_lies_there_stays_put() {
+fn a_new_player_gets_up_from_its_cradle_and_what_lies_there_stays_put() {
     let mut harness = Harness::with_map(line());
     let site = site(&harness);
-    let (a, peer) = harness.join_asleep();
+    let (a, peer) = harness.join_waking();
     harness.run_until("A to get up", |h| {
         matches!(h.player(Some(a), peer), Some(Traversal::Waking(_)))
     });

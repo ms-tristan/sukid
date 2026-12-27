@@ -4,7 +4,6 @@
 
 use crate::mission::Sought;
 use crate::props::PropSpawn;
-use crate::restock::Restocks;
 use bevy::prelude::*;
 use sukid_shared::city::tunnel::dressing;
 use sukid_shared::map::Map;
@@ -17,12 +16,7 @@ pub(crate) fn plugin(app: &mut App) {
 fn spawn_props(mut commands: Commands, map: Res<Map>) {
     let placed = (map.props.iter()).filter(|prop| prop.kind != PropKind::Engine);
     for placement in placed.chain(&dressing::finds(&map)) {
-        let spawn = PropSpawn::of(placement);
-        let restocks = Restocks::of(&spawn);
-        let mut prop = commands.spawn(spawn.bundle());
-        if let Some(restocks) = restocks {
-            prop.insert(restocks);
-        }
+        let mut prop = commands.spawn(PropSpawn::of(placement).bundle());
         if placement.kind == PropKind::Samovar {
             prop.insert(Sought(placement.pose.position));
         }

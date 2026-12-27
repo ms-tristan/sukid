@@ -1,6 +1,8 @@
 //! What drives a train, as it looks and sounds: an engine's lever leans the further ahead it stands and
 //! clunks as it moves; its flywheel and the generator's pulley turn, and it hums, while it runs.
 //!
+//! A battery's gauge says what is left in it.
+//!
 //! At the driver's posts, the brake's levers come down with a clunk and a hiss of air, a red lamp lit over
 //! them; its locked wheels squeal, throw sparks behind them, and the train jolts as it stops. The horn's
 //! button goes in under the hand, and the horns sound: their bells shake, blowing their air ahead. An end
@@ -16,10 +18,12 @@ use crate::settings::Settings;
 use bevy::prelude::*;
 use core::f32::consts::PI;
 use sukid_shared::arena::Arena;
+use sukid_shared::battery::Charge;
 use sukid_shared::city::tunnel::{GAUGE, car};
 use sukid_shared::props::PropKind;
 use sukid_shared::train::motion::FULL_SPEED;
 use sukid_shared::train::{Blasts, CarControls, CarPlace, Lever, layout};
+use sukid_shared::uses::SwitchedOff;
 
 /// How far an engine's lever leans a notch, in radians: upright at stop, towards its front ahead.
 const LEVER_LEAN: f32 = 0.35;
@@ -38,6 +42,9 @@ const FLYWHEEL: Vec3 = Vec3::new(-0.29, -0.2, -0.295);
 const PULLEY: Vec3 = Vec3::new(0.335, -0.15, -0.285);
 const PULLEY_SIZE: f32 = 0.45;
 const PULLEY_RATIO: f32 = 2.0;
+
+/// Where the light of a battery's gauge stands, on its front.
+const DIAL: Vec3 = Vec3::new(0.21, -0.032, -0.273);
 
 /// How far a brake's lever comes down, in radians, and how quickly, per second.
 const BRAKED: f32 = 1.75;
@@ -72,7 +79,12 @@ enum Moving {
     Wheel(f32),
 }
 
-/// Marks the engines whose lever and wheels are drawn, and the horns whose bells are.
+/// The light of a battery's gauge, as high as what is left.
+#[derive(Component)]
+struct Gauge;
+
+/// Marks the engines whose lever and wheels are drawn, the horns whose bells are and the batteries whose
+/// gauge is.
 #[derive(Component)]
 struct Fitted;
 
@@ -107,12 +119,13 @@ struct Shown {
 #[derive(Component)]
 struct Squeal;
 
-/// The models of what moves on engines and horns, and of a brake's lamp.
+/// The models of what moves on engines, horns and batteries, and of a brake's lamp.
 #[derive(Resource)]
 struct Pieces {
     lever: Vec<PartAssets>,
     wheel: Vec<PartAssets>,
     bells: Vec<PartAssets>,
+    gauge: Vec<PartAssets>,
     lamp: Vec<PartAssets>,
 }
 
@@ -122,6 +135,7 @@ impl FromWorld for Pieces {
             lever: Piece::EngineLever.load(world),
             wheel: Piece::EngineWheel.load(world),
             bells: Piece::HornBells.load(world),
+            gauge: models::prepare(models::gauge(), world),
             lamp: models::prepare(models::warning_lamp(), world),
         }
     }
@@ -141,7 +155,7 @@ pub(super) fn plugin(app: &mut App) {
             // Only the game plays loops: an editor's scene has no sound settings.
             (hum_engines, squeal)
                 .run_if(resource_exists::<Arena>.and_then(resource_exists::<Settings>)),
-            (throw_levers, move_engines),
+            (throw_levers, move_engines, fill_gauges),
             // Effects need the map.
             (show_controls, move_controls, grind, blow).run_if(resource_exists::<Arena>),
         )
@@ -185,7 +199,7 @@ fn fit_lamps(
     }
 }
 
-/// Gives every engine shown its lever and its wheels, and every horn its bells.
+/// Gives every engine shown its lever and its wheels, every horn its bells, every battery its gauge.
 fn fit_props(
     props: Query<(Entity, &PropKind), (With<Visibility>, Without<Fitted>)>,
     pieces: Res<Pieces>,
@@ -213,9 +227,32 @@ fn fit_props(
                 let bells = commands.spawn(bells).id();
                 models::attach(&mut commands, bells, &pieces.bells, &style);
             }
+            PropKind::Battery => {
+                let place = Transform::from_translation(DIAL);
+                let gauge = (ChildOf(prop), Gauge, place, Visibility::default());
+                let gauge = commands.spawn(gauge).id();
+                models::attach(&mut commands, gauge, &pieces.gauge, &style);
+            }
             _ => continue,
         }
         commands.entity(prop).insert(Fitted);
+    }
+}
+
+/// Raises the light of every battery's gauge to what is left in it.
+fn fill_gauges(
+    batteries: Query<&Charge>,
+    mut gauges: Query<(&ChildOf, &mut Transform), With<Gauge>>,
+) {
+    for (parent, mut gauge) in &mut gauges {
+        // Never flat: its normals would be lost.
+        let left = batteries
+            .get(parent.parent())
+            .map_or(1.0, |charge| charge.0);
+        let scale = Vec3::ONE.with_y(left.max(0.004));
+        if gauge.scale != scale {
+            gauge.scale = scale;
+        }
     }
 }
 
@@ -383,6 +420,7 @@ fn show_controls(
 fn move_controls(
     time: Res<Time>,
     cars: Query<&CarControls>,
+    flat: Query<(), With<SwitchedOff>>,
     mut posts: Query<(&mut Worked, &mut Transform, &Children)>,
     mut lamps: Query<(&Shining, &mut MeshMaterial3d<RetroMaterial>)>,
 ) {
@@ -412,7 +450,8 @@ fn move_controls(
                 transform.translation = rest + Vec3::X * rest.x.signum() * PUSH * depth;
             }
             Worked::Lamp(car) => {
-                let is_on = cars.get(car).is_ok_and(|controls| controls.brake);
+                let is_on =
+                    cars.get(car).is_ok_and(|controls| controls.brake) && !flat.contains(car);
                 for &child in children {
                     if let Ok((shining, mut material)) = lamps.get_mut(child) {
                         let look = if is_on { &shining.on } else { &shining.off };

@@ -1,7 +1,7 @@
 //! In-game overlays: the player's health, performance and network stats, and the pause menu.
 //!
 //! What the player reads at a glance is in the picture's bottom corners, on plates of ink of the same
-//! height: health on the left, with the chat over it, and on the right what is in hand, over the
+//! height: health on the left, over the player's battery, with the chat over them, and on the right what is in hand, over the
 //! slots ([`super::ammo_counter`], [`super::hotbar`]). The top is the world's, but for the stats.
 
 use super::GameState;
@@ -20,6 +20,7 @@ use bevy::ui_widgets::{Activate, observe};
 use core::time::Duration;
 use lightyear::prelude::client::Client;
 use lightyear::prelude::{Controlled, PingManager};
+use sukid_shared::battery::{self, Power};
 use sukid_shared::protocol::{Health, PlayerId};
 
 pub(super) fn plugin(app: &mut App) {
@@ -33,7 +34,10 @@ pub(super) fn plugin(app: &mut App) {
             on_timer(Duration::from_millis(250)).or_else(resource_changed::<Settings>),
         ),
     );
-    app.add_systems(Update, update_health.run_if(in_state(AppState::InGame)));
+    app.add_systems(
+        Update,
+        (update_health, update_power).run_if(in_state(AppState::InGame)),
+    );
 }
 
 #[derive(Component)]
@@ -50,8 +54,8 @@ pub(super) const VITALS_WIDTH: f32 = 160.0;
 const BAR_WIDTH: f32 = 106.0;
 /// Under this fraction, the health turns red.
 const LOW: f32 = 0.3;
-/// How long the bar stays lit once the health stops rising, in seconds: longer than between two sips
-/// of a samovar's warmth.
+/// How long the bar stays lit and outlined once the health stops rising, in seconds: longer than
+/// between two sips of a samovar's warmth.
 const MENDING: f32 = 1.3;
 /// How fast what a blow took leaves the bar, in bars per second, and how long it stays first.
 const LOSS_SPEED: f32 = 0.5;
@@ -61,13 +65,37 @@ const LOSS_STAYS: f32 = 0.4;
 #[derive(Component)]
 struct HealthFigure;
 
-/// The fill of the local player's life bar.
+/// The local player's life bar.
+#[derive(Component)]
+struct HealthTrack;
+
+/// Its fill.
 #[derive(Component)]
 struct HealthBar;
+
+/// The local player's battery, drawn as its cells, which go out one after the other; the first of them
+/// last. Hidden while the player has none that drains.
+#[derive(Component)]
+struct Cells;
+
+#[derive(Component)]
+struct Cell(u8);
+
+const CELLS: u8 = 12;
 
 /// What the last blows took of it, which leaves the bar a little later.
 #[derive(Component)]
 struct HealthLoss;
+
+/// The line around a bar while it fills, whatever fills it.
+fn outline(is_rising: bool) -> Outline {
+    let color = if is_rising {
+        palette::ACCENT
+    } else {
+        Color::NONE
+    };
+    Outline::new(px(1), px(1), color)
+}
 
 fn spawn_hud(mut commands: Commands) {
     let fill = |color: Color| {
@@ -107,13 +135,45 @@ fn spawn_hud(mut commands: Commands) {
             (
                 Node {
                     width: px(BAR_WIDTH),
-                    height: px(5),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(5),
                     ..default()
                 },
-                BackgroundColor(palette::FIELD_HOVERED),
                 children![
-                    (HealthLoss, fill(palette::ERROR)),
-                    (HealthBar, fill(palette::TEXT)),
+                    (
+                        HealthTrack,
+                        outline(false),
+                        Node {
+                            width: percent(100),
+                            height: px(5),
+                            ..default()
+                        },
+                        BackgroundColor(palette::FIELD_HOVERED),
+                        children![
+                            (HealthLoss, fill(palette::ERROR)),
+                            (HealthBar, fill(palette::TEXT)),
+                        ],
+                    ),
+                    (
+                        Cells,
+                        outline(false),
+                        Node {
+                            height: px(4),
+                            column_gap: px(2),
+                            display: Display::None,
+                            ..default()
+                        },
+                        Children::spawn(SpawnIter((0..CELLS).map(|cell| {
+                            (
+                                Cell(cell),
+                                Node {
+                                    flex_grow: 1.0,
+                                    ..default()
+                                },
+                                BackgroundColor(palette::FIELD_HOVERED),
+                            )
+                        }))),
+                    ),
                 ],
             ),
         ],
@@ -195,6 +255,7 @@ fn update_health(
     player: Query<&Health, (With<PlayerId>, With<Controlled>)>,
     mut bar: Single<(&mut Node, &mut BackgroundColor), (With<HealthBar>, Without<HealthLoss>)>,
     mut loss: Single<&mut Node, (With<HealthLoss>, Without<HealthBar>)>,
+    mut track: Single<&mut Outline, With<HealthTrack>>,
     mut figure: Single<(&mut Text, &mut TextColor), With<HealthFigure>>,
     mut last: Local<f32>,
     // How long the health is still shown as rising, and what the bar has left to lose: how much it
@@ -219,6 +280,7 @@ fn update_health(
         lost.0 -= LOSS_SPEED * time.delta_secs();
     }
     lost.0 = lost.0.max(left);
+    track.set_if_neq(outline(*mending > 0.0));
     let color = if *mending > 0.0 {
         palette::ACCENT
     } else if left < LOW {
@@ -236,6 +298,47 @@ fn update_health(
     let points = format!("{:.0}", (100.0 * left).ceil());
     if text.0 != points {
         text.0 = points;
+    }
+}
+
+fn update_power(
+    time: Res<Time>,
+    player: Query<&Power, (With<PlayerId>, With<Controlled>)>,
+    row: Single<(&mut Node, &mut Outline), With<Cells>>,
+    mut cells: Query<(&Cell, &mut BackgroundColor)>,
+    mut last: Local<f32>,
+    // How long it is still shown as charging: longer than between two steps of it.
+    mut charging: Local<f32>,
+) {
+    let (mut row, mut line) = row.into_inner();
+    let power = player.single().ok();
+    let display = match power {
+        Some(_) => Display::Flex,
+        None => Display::None,
+    };
+    if row.display != display {
+        row.display = display;
+    }
+    let Some(&Power(left)) = power else {
+        return;
+    };
+    let was = core::mem::replace(&mut *last, left);
+    *charging = match left > was && was > 0.0 {
+        true => MENDING,
+        false => *charging - time.delta_secs(),
+    };
+    line.set_if_neq(outline(*charging > 0.0));
+    let lit = if *charging > 0.0 {
+        palette::ACCENT
+    } else if left < battery::LOW {
+        palette::ERROR
+    } else {
+        palette::TEXT
+    };
+    for (cell, mut color) in &mut cells {
+        let is_lit = left * f32::from(CELLS) > f32::from(cell.0);
+        let shown = if is_lit { lit } else { palette::FIELD_HOVERED };
+        color.set_if_neq(BackgroundColor(shown));
     }
 }
 

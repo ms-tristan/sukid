@@ -3,9 +3,11 @@
 //! Like what players hold (see [`super::held_items`]), gestures are posed over the clips: after
 //! the animation, before the arm that holds an item is posed and the transforms are propagated.
 //! An emote turns the upper body and points both arms; a talking player's head bobs with the
-//! loudness of its voice, which is how the others see who speaks, without any icon. Before them,
+//! loudness of its voice, which is how the others see who speaks, without any icon. Giving its power to
+//! another, or being given some, is shown the same way (see [`super::giving`]). Before them,
 //! the heads of the others look up and down with their gaze.
 
+use super::giving::Flow;
 use super::held_items::{Arm, ArmPoseSystems};
 use super::players::{ArmBones, GestureBones};
 use super::voice::Talking;
@@ -18,6 +20,8 @@ use lightyear::prelude::Controlled;
 use sukid_shared::aim::Gaze;
 use sukid_shared::emotes::{Emote, EmoteKind};
 
+/// How high a player's shoulders are, in the space it is drawn in (see `player::SIZE`), in meters.
+const SHOULDERS: f32 = 1.4;
 /// How fast a gesture takes over the clip, and gives it back, per second.
 const BLEND_SPEED: f32 = 9.0;
 /// How fast the head follows the voice getting louder, and quieter, per second.
@@ -68,11 +72,60 @@ fn follow_gazes(
     }
 }
 
+/// What a player shows with its body.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Act {
+    Emote(EmoteKind),
+    /// Hands held out along this direction, in the space of the player, power going out of them...
+    Give(Vec3),
+    /// ...or into its chest.
+    Take,
+}
+
+impl Act {
+    fn pose(self, t: f32) -> Pose {
+        // Current makes the hands shake.
+        let shake = 0.05 * ops::sin(TAU * 13.0 * t);
+        match self {
+            Self::Emote(kind) => pose(kind, t),
+            Self::Give(way) => {
+                // A little over it: whoever gives sees its own hands.
+                let way = way + Vec3::Y * 0.3;
+                let side = Vec3::new(0.14, 0.03 + shake, 0.0);
+                Pose {
+                    right: Some((way + side, way + mirrored(side) * 0.5)),
+                    left: Some((way + mirrored(side), way + side * 0.5)),
+                    nod: 0.05,
+                    ..default()
+                }
+            }
+            // The chest out, the arms thrown back, the head up.
+            Self::Take => {
+                let (right, left) = both(
+                    Vec3::new(0.55, -1.0, 0.35 + shake),
+                    Vec3::new(0.5, -0.8, -0.15 - shake),
+                );
+                Pose {
+                    right,
+                    left,
+                    nod: 0.3 + shake,
+                    ..default()
+                }
+            }
+        }
+    }
+
+    /// Whether `self` goes on from `before`: hands held out follow whom they give to.
+    fn follows(self, before: Self) -> bool {
+        self == before || matches!((self, before), (Self::Give(_), Self::Give(_)))
+    }
+}
+
 /// How a player's gesture is shown.
 #[derive(Component, Default)]
 struct Gesture {
-    /// The emote shown, and for how long, in seconds. It stays once over, while the arms go back.
-    shown: Option<(EmoteKind, f32)>,
+    /// What is shown, and for how long, in seconds. It stays once over, while the arms go back.
+    shown: Option<(Act, f32)>,
     /// How much the pose wins over the clip, from 0 to 1.
     weight: f32,
     /// How loud the player's voice is, smoothed, from 0 to 1.
@@ -186,7 +239,7 @@ fn pose_gestures(
     time: Res<Time>,
     mut players: Query<(
         Entity,
-        &Emote,
+        (&Emote, Option<&Flow>),
         Option<&Talking>,
         &ArmBones,
         &GestureBones,
@@ -196,21 +249,32 @@ fn pose_gestures(
     mut commands: Commands,
 ) {
     let dt = time.delta_secs();
-    for (player, emote, talking, right_arm, bones, gesture) in &mut players {
+    for (player, (emote, flow), talking, right_arm, bones, gesture) in &mut players {
         let Some(mut gesture) = gesture else {
             commands.entity(player).insert(Gesture::default());
             continue;
         };
-        // Follow the server: a new emote starts over, a finished one stays while the arms go back.
-        match (emote.0, gesture.shown) {
-            (Some(kind), Some((shown, _))) if kind == shown => {}
-            (Some(kind), _) => gesture.shown = Some((kind, 0.0)),
+        let act = match flow {
+            Some(Flow::To(at)) => (transforms.get(player).ok())
+                .map(|space| space.to_matrix().inverse().transform_point3(*at))
+                // From between its shoulders.
+                .and_then(|at| (at - Vec3::Y * SHOULDERS).try_normalize())
+                .map(Act::Give),
+            Some(Flow::In) => Some(Act::Take),
+            None => emote.0.map(Act::Emote),
+        };
+        // Follow the server: a new one starts over, a finished one stays while the arms go back.
+        match (act, gesture.shown) {
+            (Some(act), Some((shown, elapsed))) if act.follows(shown) => {
+                gesture.shown = Some((act, elapsed));
+            }
+            (Some(act), _) => gesture.shown = Some((act, 0.0)),
             (None, _) => {}
         }
         if let Some((_, elapsed)) = &mut gesture.shown {
             *elapsed += dt;
         }
-        let wanted = if emote.0.is_some() { 1.0 } else { 0.0 };
+        let wanted = if act.is_some() { 1.0 } else { 0.0 };
         gesture.weight += (wanted - gesture.weight) * (1.0 - ops::exp(-BLEND_SPEED * dt));
         let level = talking.map_or(0.0, |talking| talking.level);
         let speed = if level > gesture.talk {
@@ -227,7 +291,7 @@ fn pose_gestures(
 
         let weight = gesture.weight;
         let mut pose = match gesture.shown {
-            Some((kind, elapsed)) if weight > 1e-3 => pose(kind, elapsed),
+            Some((act, elapsed)) if weight > 1e-3 => act.pose(elapsed),
             _ => Pose::default(),
         };
         // Syllables: a quick nod, and a slower sway, both as loud as the voice.

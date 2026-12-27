@@ -1,6 +1,7 @@
 //! What a zombie does to a train its prey is shut in: it comes up to the car's side, beats on the
 //! windows, and after a while goes and beats a little further. The glass holds: only who stands right
-//! behind it is within its reach (see [`super::zombie`]).
+//! behind it is within its reach (see [`super::zombie`]). Through a window that is broken already, it
+//! climbs in.
 
 use super::senses::Crowd;
 use super::{Goal, Intent, Me};
@@ -10,6 +11,7 @@ use sukid_shared::city::rng::Rng;
 use sukid_shared::city::tunnel::car;
 use sukid_shared::npc::Activity;
 use sukid_shared::player;
+use sukid_shared::train::layout;
 
 /// How far from the car's side it stands to beat on it, in meters, from its middle.
 const STANDS: f32 = player::RADIUS + 0.06;
@@ -26,6 +28,39 @@ const LEFT: f32 = 1.5;
 /// How long it beats at the same place, in seconds.
 const BOUT: (f32, f32) = (3.0, 6.0);
 
+/// How far aside of its way through a window it may be to go in, in meters.
+const ASIDE: f32 = 0.1;
+
+/// Where it goes to get in the car `prey` is shut in: before the nearest broken window on its side, then
+/// through it. `None` if there's none, or once it's in.
+pub(super) fn way_in(me: &Me, crowd: &Crowd, prey: Vec3) -> Option<Vec3> {
+    let (car, doors) = crowd.shelter(me.feet, prey)?;
+    let feet = car.to_local(me.feet);
+    let side = feet.z.signum();
+    let panes = layout().panes.iter().enumerate();
+    let window = panes
+        .filter(|(index, pane)| doors.broken & (1 << index) != 0 && pane.center.z * side > 0.0)
+        .map(|(_, pane)| pane)
+        .min_by(|a, b| {
+            let away = |x: f32| ops::abs(x - feet.x);
+            away(a.center.x).total_cmp(&away(b.center.x))
+        })?;
+    let over_floor = feet.y - car::FLOOR;
+    let sill = window.center.y - window.size.y / 2.0 - car::FLOOR;
+    let inside = over_floor < LEVEL && ops::abs(feet.z) < layout().inside.1.z;
+    if inside || !(-LEVEL..sill + LEVEL).contains(&over_floor) {
+        return None;
+    }
+    let room = window.size.x / 2.0 - player::RADIUS - ASIDE;
+    let x = (feet.x).clamp(window.center.x - room, window.center.x + room);
+    let z = if ops::abs(feet.x - x) < ASIDE {
+        0.0
+    } else {
+        side * (car::WIDTH / 2.0 + STANDS)
+    };
+    Some(car.to_world(Vec3::new(x, feet.y, z)))
+}
+
 /// Where it beats, if it does.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Siege(Option<Place>);
@@ -41,7 +76,8 @@ struct Place {
 
 impl Siege {
     /// Beats on the car `prey` is shut in, or walks up to it at `speed`. `None` if it isn't in one, if
-    /// the zombie isn't beside it yet, or if it can strike it from there, `reach` meters away.
+    /// the zombie isn't beside it yet, or is in it too, or if it can strike it from there, `reach`
+    /// meters away.
     pub fn go_on(
         &mut self,
         me: &Me,
@@ -51,12 +87,12 @@ impl Siege {
         rng: &mut Rng,
     ) -> Option<Intent> {
         let place = self.0.take();
-        let shelter = crowd.shelter(me.feet, prey)?;
+        let (shelter, _) = crowd.shelter(me.feet, prey)?;
         let (feet, prey) = (shelter.to_local(me.feet), shelter.to_local(prey));
         let side = feet.z.signum();
         let wall = car::WIDTH / 2.0;
         let beside = side * (wall + STANDS);
-        if ops::abs(feet.z) > wall + NEAR
+        if !(layout().inside.1.z..wall + NEAR).contains(&ops::abs(feet.z))
             || ops::abs(feet.y - car::FLOOR) > LEVEL
             || ops::abs(beside - prey.z) < reach
         {
@@ -181,5 +217,7 @@ mod tests {
         assert!(none(place, shut, platform.with_y(0.0), inside));
         // The doors open on the other side, across the track, are no way in.
         assert!(!none(place, CarDoors::sides([1.0, 0.0]), platform, inside));
+        // Shut in with it, a zombie doesn't go and beat on the wall.
+        assert!(none(place, shut, inside - Vec3::X * 6.0, inside));
     }
 }

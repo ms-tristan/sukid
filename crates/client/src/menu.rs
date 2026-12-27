@@ -557,6 +557,7 @@ fn update_status_text(
         }
         (None, ConnectionStatus::Connecting) => ("Connecting…", palette::TEXT_MUTED),
         (None, ConnectionStatus::Connected) => ("Connected", palette::TEXT_MUTED),
+        (None, ConnectionStatus::Rejoining) => ("Joining again…", palette::TEXT_MUTED),
     };
     let (mut text, mut text_color) = text.into_inner();
     if text.0 != message {

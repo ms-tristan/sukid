@@ -11,12 +11,10 @@
 //! An engine set on a car's mount drives its train by itself, as fast as its lever says (see
 //! [`driven`]): faster than any hand, so it never eases onto a platform; its driver stops it there, with its
 //! lever, or shorter with the brakes (see [`braked`]).
-//!
-//! A newcomer's train arrives by itself, through the tunnels, to couple to the trains of the
-//! players it joins: fast, then braking to meet them gently (see [`arriving`]).
 
 use super::rail::{self, RailPlace, Track};
 use crate::city::tunnel::heading;
+use serde::{Deserialize, Serialize};
 
 /// How fast players move a train by hand at most, in meters per second.
 pub const PUSH_SPEED: f32 = 1.5;
@@ -32,13 +30,8 @@ const STOP_EASE: f32 = 1.5;
 /// A train this near a platform's middle is there, in meters.
 const STOPPED: f32 = 0.005;
 
-/// How fast a newcomer's train arrives, in meters per second...
-pub const ARRIVAL_SPEED: f32 = 12.0;
-/// ...how hard it brakes before the trains it couples to, in meters per second squared...
+/// How hard a train slows down when its lever asks for less, in meters per second squared.
 pub const BRAKING: f32 = 1.2;
-/// ...and how fast it meets them, in meters per second.
-pub const COUPLING_SPEED: f32 = 0.4;
-
 /// How fast an engine drives its train, its lever at slow and at full, in meters per second...
 pub const SLOW_SPEED: f32 = 3.0;
 pub const FULL_SPEED: f32 = 8.0;
@@ -49,17 +42,9 @@ const ENGINE_FORCE: f32 = 0.6 * CAR_MASS;
 /// some twelve meters further, its wheels locked.
 pub const HARD_BRAKING: f32 = 2.6;
 
-/// How fast a train arriving to couple goes `left` meters short of the trains it couples to: at
-/// full speed, then braking in time to meet them at [`COUPLING_SPEED`].
-pub fn arriving(left: f32) -> f32 {
-    (2.0 * BRAKING * left.max(0.0))
-        .sqrt()
-        .clamp(COUPLING_SPEED, ARRIVAL_SPEED)
-}
-
 /// Where a train is on the track and how fast it goes along it, in meters per second (positive
 /// towards its front).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct Run {
     pub middle: RailPlace,
     pub speed: f32,

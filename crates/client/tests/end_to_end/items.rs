@@ -101,10 +101,10 @@ fn players_pick_up_use_and_throw_items() {
 }
 
 #[test]
-fn an_item_is_only_picked_up_once_and_dropped_when_leaving() {
+fn an_item_is_only_picked_up_once_and_kept_by_who_leaves() {
     let mut harness = Harness::new();
-    let (a, peer_a) = harness.join();
-    let (b, peer_b) = harness.join();
+    let (a, peer_a) = harness.join_as("Ada");
+    let (b, peer_b) = harness.join_as("Bob");
     harness.run_for(Duration::from_secs(1));
     let kind = PropKind::Item(ItemKind::Hammer);
     let count = harness.props(None, kind).len();
@@ -124,15 +124,15 @@ fn an_item_is_only_picked_up_once_and_dropped_when_leaving() {
     assert_eq!(held.iter().flatten().count(), 1, "{held:?}");
     assert_eq!(harness.props(None, kind).len(), count - 1);
 
-    // Whoever has it leaves: the item stays in the game.
+    // Whoever has it leaves with it, and has it when it is back.
     let (leaving, staying) = if held[0].is_some() { (a, b) } else { (b, a) };
     harness.clients[leaving].world_mut().trigger(LeaveServer);
-    harness.run_until("the hammer to be back in the world", |h| {
-        h.props(None, kind).len() == count && h.props(Some(staying), kind).len() == count
-    });
-    harness.run_for(Duration::from_secs(1));
-    let (_, dropped) = harness.prop_near(None, kind, position).unwrap();
-    assert!(dropped.distance(position) < 3.0, "dropped at {dropped}");
+    let left = if leaving == a { peer_a } else { peer_b };
+    harness.run_until("it to be gone", |h| h.server_player(left).is_none());
+    harness.run_for(Duration::from_millis(500));
+    assert_eq!(harness.props(Some(staying), kind).len(), count - 1);
+    let (back, peer) = harness.join_as(if leaving == a { "Ada" } else { "Bob" });
+    assert_eq!(harness.held_item(Some(back), peer), Some(ItemKind::Hammer));
 }
 
 #[test]

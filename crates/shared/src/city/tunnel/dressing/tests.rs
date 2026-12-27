@@ -109,14 +109,14 @@ fn every_room_opens_and_has_room_for_who_walks_in() {
 }
 
 #[test]
-fn what_is_found_lies_free_within_reach_and_the_first_station_has_an_engine_and_a_horn() {
+fn what_is_found_lies_free_within_reach_and_every_station_has_what_a_train_needs() {
     let mut in_bins = 0;
     for kind in stations() {
         for seed in 0..60 {
             let map = station(kind, seed);
             let arena = Arena::new(&map);
             let finds = finds(&map);
-            for part in [PropKind::Engine, PropKind::Horn] {
+            for part in [PropKind::Engine, PropKind::Battery, PropKind::Horn] {
                 assert!(finds.iter().any(|find| find.kind == part), "{part:?}");
             }
             // Not where the map places its own.
@@ -125,7 +125,7 @@ fn what_is_found_lies_free_within_reach_and_the_first_station_has_an_engine_and_
             mission.props.push(engine);
             let left = super::finds(&mission);
             assert!(left.iter().all(|find| find.kind != PropKind::Engine));
-            assert!(finds.len() <= 7, "{kind:?} {seed}: {} finds", finds.len());
+            assert!(finds.len() <= 8, "{kind:?} {seed}: {} finds", finds.len());
             for find in finds {
                 let at = find.pose.position;
                 let shape = find.kind.definition().shape;

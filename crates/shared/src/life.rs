@@ -22,6 +22,8 @@ pub const RESPAWN_DELAY: u32 = 3 * TICK_RATE_HZ as u32;
 
 /// How long a downed player lasts before it dies for good, in ticks (60 seconds).
 pub const BLEED_OUT: u32 = 60 * TICK_RATE_HZ as u32;
+/// How long holding Jump takes all of it away, for who gives up, in ticks (2 seconds).
+pub const GIVE_UP_TIME: u32 = 2 * TICK_RATE_HZ as u32;
 /// How long a teammate takes to revive it, holding the pick-up button, in ticks (3 seconds).
 pub const REVIVE_TIME: u32 = 3 * TICK_RATE_HZ as u32;
 /// The health it gets up with.
@@ -107,6 +109,8 @@ pub enum DeathCause {
     Drowned,
     /// It ran into something at a train's speed: a tunnel's mouth, riding on a roof.
     Smashed,
+    /// Its battery ran out (see [`crate::battery`]).
+    Drained,
 }
 
 impl Life {
@@ -150,6 +154,15 @@ impl Down {
     /// How long it still lasts at `now`, in ticks, if nobody revives it.
     pub fn ticks_left(&self, now: Tick) -> i32 {
         (self.until - now).max(0)
+    }
+
+    /// The same, a tick nearer its end for who holds on to giving up: what is left runs out as fast
+    /// as [`GIVE_UP_TIME`] says.
+    pub fn giving_up(self) -> Self {
+        Self {
+            until: self.until - BLEED_OUT / GIVE_UP_TIME,
+            ..self
+        }
     }
 }
 
@@ -269,6 +282,7 @@ mod tests {
         assert_eq!(life.corpse(), Some(3));
         assert_eq!(down.ticks_left(Tick(10)), 490);
         assert_eq!(down.ticks_left(Tick(501)), 0);
+        assert!(down.giving_up().ticks_left(Tick(10)) < 490);
         assert_eq!(revival.progress(Tick(90)), 0.0);
         assert_eq!(revival.progress(Tick(100 + REVIVE_TIME / 2)), 0.5);
         assert_eq!(revival.progress(Tick(101 + REVIVE_TIME)), 1.0);

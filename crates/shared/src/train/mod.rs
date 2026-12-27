@@ -515,11 +515,12 @@ impl Lever {
     }
 }
 
-/// The mounts of a car a prop of `kind` is set on: an engine, a horn.
+/// The mounts of a car a prop of `kind` is set on: an engine, a horn, a battery.
 fn mounts(kind: PropKind) -> impl Iterator<Item = &'static Mount> {
     let mounted = match kind {
         PropKind::Engine => Some(MountKind::Engine),
         PropKind::Horn => Some(MountKind::Horn),
+        PropKind::Battery => Some(MountKind::Battery),
         _ => None,
     };
     (layout().mounts.iter()).filter(move |mount| Some(mount.kind) == mounted)
@@ -556,8 +557,28 @@ pub fn cast_mount(
     range: f32,
 ) -> Option<f32> {
     let mount = mounts(kind).next()?;
-    let middle = place.to_world(mount.center + Vec3::Y * mount.size.y / 2.0);
-    Collider::cuboid(mount.size.x, mount.size.y, mount.size.z)
+    cast_room(place, (mount.center, mount.size), origin, direction, range)
+}
+
+/// The room a robot takes at a car's charger, standing on its plate.
+const CHARGER: Vec3 = Vec3::new(0.8, 1.9, 0.66);
+
+/// How far along the line from `origin` along `direction` (a unit vector) the charger of the car at
+/// `place` is, up to `range`.
+pub fn cast_charger(place: &CarPlace, origin: Vec3, direction: Vec3, range: f32) -> Option<f32> {
+    cast_room(place, (layout().charger, CHARGER), origin, direction, range)
+}
+
+/// How far along a line a room of the car at `place` is, `size` big, standing on the middle of its floor.
+fn cast_room(
+    place: &CarPlace,
+    (floor, size): (Vec3, Vec3),
+    origin: Vec3,
+    direction: Vec3,
+    range: f32,
+) -> Option<f32> {
+    let middle = place.to_world(floor + Vec3::Y * size.y / 2.0);
+    Collider::cuboid(size.x, size.y, size.z)
         .cast_ray(middle, place.rotation(), origin, direction, range, true)
         .map(|(distance, _)| distance)
 }

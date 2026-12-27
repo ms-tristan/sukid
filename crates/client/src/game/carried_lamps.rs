@@ -118,12 +118,12 @@ fn carry_coronas(
     }
 }
 
-/// What shines in a prop's model doesn't once its lamp is out.
+/// What shines in the model of what carries lamps doesn't once they are out.
 fn dim_shades(
-    props: Query<(Carrier, &Children), With<PropKind>>,
+    carriers: Query<(Carrier, &Children)>,
     mut parts: Query<(&Shining, &mut MeshMaterial3d<RetroMaterial>)>,
 ) {
-    for ((_, place, kind, off), children) in &props {
+    for ((_, place, kind, off), children) in &carriers {
         let is_lit = is_lit(place.rotation, kind, off);
         for &child in children {
             let Ok((shining, mut material)) = parts.get_mut(child) else {

@@ -667,6 +667,34 @@ impl Effects<'_, '_> {
         }
     }
 
+    /// A spark jumping from `from` to `to`, crooked, never twice the same way, and what it throws off there.
+    pub fn arc(&mut self, from: Vec3, to: Vec3) {
+        const KINKS: usize = 5;
+        let astray = 0.09 * from.distance(to).min(1.5);
+        let mut start = from;
+        for kink in 1..=KINKS {
+            let mut end = from.lerp(to, kink as f32 / KINKS as f32);
+            if kink < KINKS {
+                end += self.scatter(Vec3::ZERO, 1.0) * astray;
+            }
+            let Some(way) = (end - start).try_normalize() else {
+                continue;
+            };
+            let width = self.rng().range(0.05, 0.09);
+            self.spawn_sprite(
+                (start + end) / 2.0,
+                Sprite {
+                    facing: Facing::Axis(way),
+                    // Its glow fades towards its ends: they overlap.
+                    stretch: 1.5 * start.distance(end) / width,
+                    ..Sprite::new(Look::Spark, (width, width), 0.07)
+                },
+            );
+            start = end;
+        }
+        self.sparks(to, 1);
+    }
+
     /// `count` sparks streaming `back` (a unit vector) out of `at`, low over the rail, white-hot where they
     /// leave it: a wheel its brake locked, thrown behind it the harder the faster the train still goes,
     /// `speed` meters per second.

@@ -1,14 +1,16 @@
 //! Downed players: with a teammate standing, who loses its last health lies as a ragdoll, keeps what
 //! it carries, talks and looks around from its body, wherever that is dragged, and gets up once
-//! revived; not revived in time, or with nobody left standing, it dies for good and drops its things.
+//! revived; not revived in time, giving up, or with nobody left standing, it dies for good and drops its
+//! things.
 
 use bevy::prelude::*;
 use core::time::Duration;
 use lightyear::prelude::{LocalTimeline, PeerId};
 use sukid_shared::aim::{Aim, Aiming};
+use sukid_shared::config::TICK_RATE_HZ;
 use sukid_shared::inventory::Inventory;
 use sukid_shared::items::ItemKind;
-use sukid_shared::life::{Down, Life, REVIVED_HEALTH};
+use sukid_shared::life::{BLEED_OUT, Down, GIVE_UP_TIME, Life, REVIVED_HEALTH};
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, FramePosition, Health, PlayerInput, Position, Traversal};
 use sukid_shared::ragdoll::{BodyPart, Corpse, HumanPart};
@@ -189,6 +191,48 @@ fn a_downed_player_talks_is_dragged_and_revived_or_dies_for_good() {
             .is_some_and(|life| !life.is_alive())
     });
     assert!(down(&mut harness, None, peer_b).is_none());
+}
+
+#[test]
+fn a_downed_player_gives_up_holding_jump() {
+    let mut harness = Harness::new();
+    let (a, peer_a) = harness.join();
+    let jump = PlayerInput::new(Vec2::ZERO, Actions::JUMP);
+    let hold = Duration::from_secs(1) * GIVE_UP_TIME / TICK_RATE_HZ as u32;
+    let left = |h: &mut Harness| {
+        let now = h.server.world().resource::<LocalTimeline>().tick();
+        down(h, None, peer_a).map(|down| down.ticks_left(now) as u32)
+    };
+
+    // It falls jumping: the button it held doesn't give up for it.
+    harness.send(a, jump);
+    harness.run_until("A to jump", |h| h.server_player(peer_a).unwrap().1.y > 0.1);
+    // Someone has just joined, not heard from yet: that's enough for A to be down only.
+    harness.join();
+    fell(&mut harness, peer_a);
+    harness.run_until("A to go down", |h| down(h, None, peer_a).is_some());
+    harness.run_for(hold);
+    assert!(left(&mut harness).unwrap() > BLEED_OUT * 9 / 10);
+
+    // Pressed anew, it runs its time out, which A sees; let go, A hangs on.
+    harness.send(a, PlayerInput::default());
+    harness.run_for(Duration::from_millis(200));
+    harness.send(a, jump);
+    harness.run_until("A to see its time run out", |h| {
+        let now = h.clients[a].world().resource::<LocalTimeline>().tick();
+        down(h, Some(a), peer_a)
+            .is_some_and(|down| (down.ticks_left(now) as u32) < BLEED_OUT * 3 / 4)
+    });
+    harness.send(a, PlayerInput::default());
+    harness.run_for(hold);
+    assert!(left(&mut harness).unwrap() > BLEED_OUT / 10);
+
+    // Held on to, it dies for good.
+    harness.send(a, jump);
+    harness.run_until_within(hold * 2, "A to die", |h| {
+        h.player::<Life>(Some(a), peer_a)
+            .is_some_and(|life| life.death().is_some())
+    });
 }
 
 #[test]

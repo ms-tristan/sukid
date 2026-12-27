@@ -4,15 +4,16 @@ use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use clap::Parser;
 use core::net::{Ipv4Addr, SocketAddr};
+use core::time::Duration;
 use std::path::PathBuf;
 use sukid_server::console::ConsolePlugin;
-use sukid_server::{PRIVATE_KEY_ENV, Population, ServerPlugin, ServerSettings};
+use sukid_server::{NEW_GAME, PRIVATE_KEY_ENV, Population, Save, ServerPlugin, ServerSettings};
 use sukid_shared::city::tunnel::network::{NetworkParams, generate_under};
 use sukid_shared::config::{DEFAULT_PORT, DISCOVERY_PORT, TICK_DURATION};
-use sukid_shared::map;
-use sukid_shared::pack::MapPack;
+use sukid_shared::pack::{MapPack, PackError};
 
-/// Authoritative Sukid game server.
+/// Authoritative Sukid game server, for one team: it goes on with the game saved, or starts a new journey
+/// through tunnels of its own, as it does once a game is over.
 ///
 /// The game uses UDP on the given port, and connect tokens are issued over TCP on the same port:
 /// open both in your firewall.
@@ -43,13 +44,13 @@ struct Cli {
     #[arg(long, env = "SUKID_NPCS", default_value = "")]
     npcs: Population,
 
-    /// The map to run, a `.sukmap` pack or a RON file (see `crates/shared/maps/`), instead of the
-    /// town square.
+    /// Play new games on this map, a `.sukmap` pack or a RON file (see `crates/shared/maps/`), instead of
+    /// a journey. It is only saved with `--save`.
     #[arg(long, env = "SUKID_MAP")]
     map: Option<PathBuf>,
 
-    /// Grow a network of metro tunnels from this seed and run it, the towns over some of its
-    /// stations, instead of a map file: the same seed always gives the same network.
+    /// Grow the tunnels of the next new journey from this seed, which always gives the same, instead of
+    /// one drawn at random.
     #[arg(long, env = "SUKID_SEED", conflicts_with = "map")]
     seed: Option<u64>,
 
@@ -57,13 +58,15 @@ struct Cli {
     #[arg(long, env = "SUKID_DAY_MINUTES", default_value_t = 20.0, value_parser = day_minutes)]
     day_minutes: f32,
 
-    /// The folder players' trains are saved in, a file per player name.
-    #[arg(long, env = "SUKID_SAVES", default_value = "saves")]
-    saves: PathBuf,
+    /// The folder the game is saved in: the one found there goes on, whatever `--map` and `--seed` say
+    /// (`save` by default, for a journey).
+    #[arg(long, env = "SUKID_SAVE")]
+    save: Option<PathBuf>,
 }
 
-/// The towns laid over a network's stations (see `--seed`), built in: the server's image ships
-/// its binary alone.
+/// How long the ports of a game take to be free for the next one.
+const BETWEEN_GAMES: Duration = Duration::from_secs(1);
+/// The towns laid over a journey's stations, built in: the server's image ships its binary alone.
 const TOWNS: [&[u8]; 1] = [include_bytes!("../../shared/maps/kedrovy.sukmap")];
 
 fn day_minutes(text: &str) -> Result<f32, String> {
@@ -74,67 +77,99 @@ fn day_minutes(text: &str) -> Result<f32, String> {
         .ok_or_else(|| "between 0.1 and 1440 minutes".to_string())
 }
 
+/// The map of a new game.
+fn new_map(cli: &Cli, seed: u64) -> Result<MapPack, PackError> {
+    if let Some(path) = &cli.map {
+        return MapPack::load(path);
+    }
+    info!("A new journey starts, from the seed {seed}");
+    let params = NetworkParams {
+        introduction: true,
+        ..default()
+    };
+    MapPack::from_bytes(TOWNS[0]).map(|kedrovy| generate_under(seed, &params, &[kedrovy]).1)
+}
+
 fn main() -> AppExit {
-    let cli = Cli::parse();
+    let mut cli = Cli::parse();
+    let console = ConsolePlugin::default();
+    let mut is_first = true;
+    loop {
+        let exit = play(&cli, console.clone(), is_first);
+        if exit != AppExit::from_code(NEW_GAME) {
+            return exit;
+        }
+        is_first = false;
+        // The next journey is another one.
+        cli.seed = None;
+        std::thread::sleep(BETWEEN_GAMES);
+    }
+}
+
+/// Runs a game until the server stops, or it is over.
+fn play(cli: &Cli, console: ConsolePlugin, is_first: bool) -> AppExit {
+    let mut app = App::new();
+    // A failing system must not take the whole server (and every player) down.
+    app.set_error_handler(bevy::ecs::error::error);
+    app.add_plugins((
+        // Run the main loop at the tick rate instead of spinning a CPU core.
+        MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(TICK_DURATION)),
+        StatesPlugin,
+        TerminalCtrlCHandlerPlugin,
+    ));
+    // The log is the process's: the games after the first find it there.
+    if is_first {
+        app.add_plugins(LogPlugin {
+            // `lightyear_debug` traces are very verbose, and include events clients can trigger.
+            // Anyone could flood the log through the other two: the UDP endpoint logs every new
+            // address (its errors still show), and netcode warns about every malformed packet
+            // (`netcode_log` reports those, at a bounded rate).
+            filter: "info,lightyear_debug=off,lightyear_udp::endpoint=error,\
+                     lightyear_netcode::error=error"
+                .into(),
+            ..default()
+        });
+    }
     let private_key = match ServerSettings::private_key_from_env() {
         Ok(key) => key,
         Err(error) => {
-            eprintln!("error: {error}");
+            error!("{error}");
             return AppExit::error();
         }
     };
-    let params = NetworkParams {
-        introduction: true,
-        ..Default::default()
-    };
-    let pack = match (&cli.map, cli.seed) {
-        (Some(path), _) => MapPack::load(path),
-        (None, Some(seed)) => {
-            MapPack::from_bytes(TOWNS[0]).map(|kedrovy| generate_under(seed, &params, &[kedrovy]).1)
+    let new = || new_map(cli, cli.seed.unwrap_or_else(rand::random));
+    // A map someone tries isn't their game.
+    let folder = (cli.save.clone()).or_else(|| cli.map.is_none().then(|| "save".into()));
+    let opened = match folder {
+        Some(folder) => {
+            info!("The game is saved in {}", folder.display());
+            Save::open(folder, new).map(|(save, pack)| (Some(save), pack))
         }
-        (None, None) => MapPack::from_bytes(map::TOWN_SQUARE.as_bytes()),
+        None => new()
+            .map(|pack| (None, pack))
+            .map_err(std::io::Error::other),
     };
-    let MapPack { map, assets } = match pack {
-        Ok(pack) => pack,
+    let (save, MapPack { map, assets }) = match opened {
+        Ok(opened) => opened,
         Err(error) => {
-            eprintln!("error: {error}");
+            error!("{error}");
             return AppExit::error();
         }
     };
-
-    App::new()
-        // A failing system must not take the whole server (and every player) down.
-        .set_error_handler(bevy::ecs::error::error)
-        .add_plugins((
-            // Run the main loop at the tick rate instead of spinning a CPU core.
-            MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(TICK_DURATION)),
-            LogPlugin {
-                // `lightyear_debug` traces are very verbose, and include events clients can trigger.
-                // Anyone could flood the log through the other two: the UDP endpoint logs every new
-                // address (its errors still show), and netcode warns about every malformed packet
-                // (`netcode_log` reports those, at a bounded rate).
-                filter: "info,lightyear_debug=off,lightyear_udp::endpoint=error,\
-                         lightyear_netcode::error=error"
-                    .into(),
-                ..default()
-            },
-            StatesPlugin,
-            TerminalCtrlCHandlerPlugin,
-        ))
-        .add_plugins(ServerPlugin {
-            settings: ServerSettings {
-                bind: cli.bind,
-                max_players: cli.max_players,
-                name: cli.name,
-                discovery: (!cli.no_lan).then(|| SocketAddr::new(cli.bind.ip(), DISCOVERY_PORT)),
-                private_key,
-                npcs: cli.npcs,
-                map,
-                assets,
-                day_seconds: cli.day_minutes * 60.0,
-                saves: Some(cli.saves),
-            },
-        })
-        .add_plugins(ConsolePlugin)
-        .run()
+    app.add_plugins(ServerPlugin {
+        settings: ServerSettings {
+            bind: cli.bind,
+            max_players: cli.max_players,
+            name: cli.name.clone(),
+            discovery: (!cli.no_lan).then(|| SocketAddr::new(cli.bind.ip(), DISCOVERY_PORT)),
+            private_key,
+            npcs: cli.npcs.clone(),
+            map,
+            assets,
+            day_seconds: cli.day_minutes * 60.0,
+            save,
+        },
+    })
+    .add_plugins(console)
+    .run()
 }

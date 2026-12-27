@@ -1,5 +1,6 @@
 /target
-# Players' saves of a server run from here.
+# The game saved by a server run from here, and the players' trains older ones saved.
+/save
 /saves
 # Personal Claude Code settings; the shared ones are .claude/settings.json.
 /.claude/settings.local.json

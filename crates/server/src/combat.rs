@@ -17,20 +17,19 @@
 //! Creatures are hurt by items and props too, and judged the same way: clients show them in the
 //! past as well. Whoever's health runs out leaves a body (see [`crate::ragdolls`]). A player is only
 //! downed while another stands (see [`downed`]); dead for good, it leaves its items where it died,
-//! and comes back in its train, or at a spawn point, a few seconds later. Everything
+//! and comes back in the players' train, or at a spawn point, a few seconds later. Everything
 //! here is decided by the server alone: clients only see the replicated [`Health`] and [`Life`].
 
 mod downed;
 
 use crate::explosions::{self, Detonate, Wear, in_the_open};
 use crate::glass::{CarBreaks, SHATTERING};
-use crate::introduction::{Introduced, Introduction};
+use crate::introduction::Introduction;
 use crate::items::{hit_impulse, scatter_items};
 use crate::paint::{Painted, Sprayed};
 use crate::players::{Motion, PlayerActionSystems, spawn_point};
 use crate::ragdolls::Fallen;
-use crate::trains::rams;
-use crate::trains::{self, OwnTrain};
+use crate::trains::{Berths, rams};
 use avian3d::prelude::{
     Collider, ComputedMass, Forces, LinearVelocity, Sleeping, WriteRigidBodyForces,
 };
@@ -44,6 +43,7 @@ use lightyear::prelude::{
 };
 use std::collections::VecDeque;
 use sukid_shared::arena::Arena;
+use sukid_shared::battery::{Power, REVIVED, Stranded};
 use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::explosions::{BLAST_IMPULSE, EventChannel, blast_damage, blast_falloff};
 use sukid_shared::glass::{BEHIND_SURFACE, BrokenPanes};
@@ -62,7 +62,7 @@ use sukid_shared::protocol::{
     PlayerId, PlayerInput, Position, Stance, Traversal, VerticalVelocity,
 };
 use sukid_shared::ragdoll::{Corpse, Remains, Skeleton};
-use sukid_shared::train::{self, Car, CarDoors, CarPlace, Crash};
+use sukid_shared::train::{self, CarDoors, CarPlace, Crash};
 
 /// How far back the server looks for where a shooter saw its target, in ticks (250 ms). A client
 /// reports its own delay: this bounds what a modified one can claim.
@@ -94,6 +94,7 @@ pub(crate) fn plugin(app: &mut App) {
             run_over,
             hurt_by_props,
             drown,
+            run_out,
             slay,
             kill,
             downed::tend,
@@ -158,7 +159,6 @@ impl Vitals {
 pub(crate) fn daze(mut players: Query<(&Traversal, &mut Vitals)>) {
     for (traversal, mut vitals) in &mut players {
         vitals.dazed = match traversal {
-            Traversal::Asleep => DAZED_TICKS,
             Traversal::Waking(ticks) => DAZED_TICKS - u32::from(*ticks),
             _ => vitals.dazed.saturating_sub(1),
         };
@@ -690,6 +690,19 @@ fn drown(arena: Res<Arena>, mut bodies: Query<(&Position, &Life, &mut Health, &m
     }
 }
 
+/// A robot whose battery is flat goes down where it is.
+fn run_out(mut players: Query<(&Power, &Life, &mut Health, &mut Vitals)>) {
+    for (power, life, mut health, mut vitals) in &mut players {
+        if life.is_alive() && power.0 <= 0.0 {
+            health.damage(player::MAX_HEALTH);
+            vitals.last_hit = Some(Hit {
+                cause: DeathCause::Drained,
+                push: None,
+            });
+        }
+    }
+}
+
 /// How hard a current throws a drowned body, in newton-seconds per meter per second of it.
 const SWEPT: f32 = 25.0;
 
@@ -843,23 +856,28 @@ fn kill(
     }
 }
 
-/// The dead come back, as new, in their own train if it still stands, or else at a spawn point (at
-/// a camp of the introduction, for who has no train yet),
+/// The dead come back, as new, in the players' train, or while they have none, at a camp of the
+/// introduction or a spawn point,
 /// once they've waited and pressed Jump: they take their time to see what killed them. On the
 /// button's release, or the press would also jump where they come back (holding it jumps, see
-/// `JumpTiming`).
+/// `JumpTiming`). Nobody comes back in a train whose batteries are flat.
 fn respawn(
     timeline: Res<LocalTimeline>,
     arena: Res<Arena>,
     introduction: Res<Introduction>,
-    cars: Query<(&Car, &CarPlace)>,
+    berths: Berths,
     mut players: Query<(
-        (&PlayerId, Option<&OwnTrain>, Has<Introduced>),
+        (&PlayerId, Has<Stranded>),
         &ActionState<PlayerInput>,
         Standing,
+        Option<&mut Power>,
     )>,
 ) {
-    for ((id, own, introduced), input, mut player) in &mut players {
+    let mut aboard: Vec<FramePosition> = (players.iter())
+        .filter(|(_, _, player, _)| player.life.is_alive())
+        .map(|(_, _, player, _)| *player.frame)
+        .collect();
+    for ((id, is_stranded), input, mut player, power) in &mut players {
         let jump = &mut player.jump;
         let Some(death) = player.life.death().copied() else {
             continue;
@@ -870,36 +888,28 @@ fn respawn(
         if jump.held != held {
             jump.held = held;
         }
-        if timeline.tick() - death.respawn_tick() < 0 || !released {
+        if timeline.tick() - death.respawn_tick() < 0 || !released || is_stranded {
             continue;
         }
-        let berth = own.and_then(|own| cars.iter().find(|(car, _)| **car == own.0));
-        let (spawn, next) = match berth {
-            Some((&car, place)) => {
-                let feet = trains::berth();
-                let next = FramePosition {
-                    car: Some(car),
-                    feet,
-                };
-                (place.to_world(feet), next)
-            }
-            None => {
-                // Not always the same spawn point; out of the car it died in, if any.
-                let camp = introduced.then(|| introduction.camp(&arena)).flatten();
-                let spawn = camp.unwrap_or_else(|| {
-                    spawn_point(&arena, id.0.to_bits().wrapping_add(u64::from(death.corpse)))
-                });
-                (spawn, FramePosition::world(spawn))
-            }
-        };
-        // Back in its train, it gets up from its floor again, at once: its block may be on the
-        // move.
+        let (spawn, next) = berths.free(aboard.iter().copied()).unwrap_or_else(|| {
+            // Not always the same spawn point.
+            let seed = id.0.to_bits().wrapping_add(u64::from(death.corpse));
+            let camp = introduction.camp(&arena);
+            let spawn = camp.unwrap_or_else(|| spawn_point(&arena, seed));
+            (spawn, FramePosition::world(spawn))
+        });
+        // Back in their train, it gets up from its floor.
         let traversal = if next.car.is_some() {
             Traversal::Waking(0)
         } else {
             Traversal::Free
         };
+        aboard.push(next);
         player.stand(Health::full(), spawn, next, traversal);
+        // Enough to go and charge.
+        if let Some(mut power) = power {
+            power.0 = power.0.max(REVIVED);
+        }
     }
 }
 

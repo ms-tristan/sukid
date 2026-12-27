@@ -88,7 +88,7 @@ pub struct CarLamp {
 pub enum MountKind {
     /// What drives the car by itself: a bare shell is moved by hand.
     Engine,
-    /// What the engine draws on.
+    /// What the engine draws on, the lamps and the charger (see [`crate::battery`]).
     Battery,
     /// Where a crew leaves what it brings back.
     Cargo,
@@ -127,6 +127,8 @@ pub struct CarLayout {
     /// Where its couplers' faces are, the rear one first: another car's meets them there.
     pub couplers: Vec<Vec3>,
     pub mounts: Vec<Mount>,
+    /// Where robots charge, standing: the middle of its plate, on the floor.
+    pub charger: Vec3,
     /// Where a driver works it at each of its ends, the rear one first: the pivots of its brake's levers,
     /// and the buttons of its horn.
     pub brakes: Vec<Vec3>,

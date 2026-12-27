@@ -1,5 +1,5 @@
 //! The mission: an engine lies at one of the town's places, never in its station; dragged midway, it
-//! draws a pack of zombies, once, which everyone sees come from afar; another is there to find when
+//! draws a pack of zombies, once, which everyone sees come from afar; no other is there when
 //! it sinks. And a player brings it down the station's stairs, onto the platform.
 
 use avian3d::prelude::{LinearVelocity, Position as BodyPosition};
@@ -83,16 +83,18 @@ fn an_engine_waits_in_the_town_and_draws_a_pack_midway() {
     harness.run_for(Duration::from_millis(700));
     assert_eq!(harness.creatures(None, NpcKind::Zombie).len(), 7);
 
-    // Sunk in the river, it is lost: another lies at one of the places.
+    // Sunk in the river, it is lost: there was only one.
     let river = (0..200)
         .map(|z| Vec3::new(0.0, 0.0, 40.0 + z as f32 * 0.2))
         .find(|&at| harness.arena().drowns(at))
         .expect("a river to the south");
     put(&mut harness, prop, river);
-    harness.run_until("another engine to be there", |h| {
-        engine(h, Some(a)).is_some_and(|(_, at)| nearest(at) < 0.5)
-    });
-    assert_ne!(engine(&mut harness, None).unwrap().0, prop);
+    harness.run_for(Duration::from_millis(1500));
+    let engines = harness.props(None, PropKind::Engine);
+    assert!(
+        engines.iter().all(|(other, _)| *other == prop),
+        "{engines:?}"
+    );
 }
 
 #[test]

@@ -3,24 +3,22 @@
 //!
 //! [`run`] does what a line says and answers in plain text; [`ConsolePlugin`] feeds it the lines
 //! typed. It breaks no rule of the game's: it kills and heals by the messages [`crate::combat`]
-//! reads, and resets a player by letting it join as a new one.
+//! reads, and starts a new game as the end of one does (see [`crate::saves`]).
 
 use crate::combat::{Heal, Slay};
 use crate::npcs::HordeClock;
 use crate::players::Motion;
 use crate::props::PropSpawn;
-use crate::saves::{Kept, Kits, Saves};
+use crate::saves::{GameOver, Roster};
 use crate::settings::ServerSettings;
 use crate::sky::Clock;
 use crate::surprises::Blackouts;
-use crate::trains::{Anew, OwnTrain};
-use bevy::ecs::system::SystemState;
 use bevy::prelude::*;
 use clap::{Parser, Subcommand};
 use core::fmt::Write;
 use std::io::{self, BufRead};
-use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
 use sukid_shared::arena::Arena;
 use sukid_shared::inventory::{Carried, HotbarSlot, Inventory, SelectedSlot};
 use sukid_shared::items::AmmoKind;
@@ -40,15 +38,16 @@ const AHEAD: f32 = 0.9;
 const MAX_GIVEN: u8 = 20;
 
 /// Reads the console's commands on the standard input. Without one (a container, a service), there
-/// are none.
-pub struct ConsolePlugin;
+/// are none. One reads them for as long as the process runs, whatever games it starts.
+#[derive(Clone)]
+pub struct ConsolePlugin(Typed);
 
 /// The lines typed, from the thread that waits for them.
-#[derive(Resource)]
-struct Typed(Mutex<Receiver<String>>);
+#[derive(Resource, Clone)]
+struct Typed(Arc<Mutex<Receiver<String>>>);
 
-impl Plugin for ConsolePlugin {
-    fn build(&self, app: &mut App) {
+impl Default for ConsolePlugin {
+    fn default() -> Self {
         let (sender, receiver) = channel();
         // It waits for a line for as long as the server runs: a thread of its own, which goes with
         // the process.
@@ -59,7 +58,13 @@ impl Plugin for ConsolePlugin {
                 }
             }
         });
-        app.insert_resource(Typed(Mutex::new(receiver)));
+        Self(Typed(Arc::new(Mutex::new(receiver))))
+    }
+}
+
+impl Plugin for ConsolePlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(self.0.clone());
         app.add_systems(Update, obey);
         info!("Type `help` for the console's commands");
     }
@@ -90,7 +95,7 @@ struct Line {
 
 #[derive(Subcommand)]
 enum Command {
-    /// List the players in the game, and those saved
+    /// List the players in the game, and those who left it
     Players,
     /// Say everything about a player: where it is, its health, what it carries
     Info { player: String },
@@ -98,8 +103,8 @@ enum Command {
     Kill { player: String },
     /// Give a player its health back
     Heal { player: String },
-    /// Forget a player's save (`all` for everyone's): it starts over, in the introduction if the map has one
-    Reset { player: String },
+    /// End the game for everyone and start a new one, from the beginning
+    Reset,
     /// Give a player an item, or put a prop in front of it (without a thing: list them)
     Give {
         player: Option<String>,
@@ -120,7 +125,7 @@ enum Command {
         what: Option<String>,
         value: Option<String>,
     },
-    /// Save everyone and stop the server
+    /// Save the game and stop the server
     Stop,
 }
 
@@ -148,7 +153,10 @@ pub fn run(world: &mut World, line: &str) -> String {
             });
             "Done".to_owned()
         }),
-        Command::Reset { player } => reset(world, &player),
+        Command::Reset => {
+            world.write_message(GameOver);
+            Ok("A new game starts (this one's save is kept as .over files)".to_owned())
+        }
         Command::Give {
             player: Some(player),
             thing: Some(thing),
@@ -219,9 +227,11 @@ fn players(world: &mut World) -> String {
             latency.0
         );
     }
-    if let Some(saves) = world.get_resource::<Saves>() {
-        let names: Vec<String> = saves.names().iter().map(ToString::to_string).collect();
-        let _ = writeln!(answer, "Saved: {}", names.join(", "));
+    let away: Vec<String> = (world.resource::<Roster>().0.keys())
+        .map(ToString::to_string)
+        .collect();
+    if !away.is_empty() {
+        let _ = writeln!(answer, "Away: {}", away.join(", "));
     }
     answer
 }
@@ -240,10 +250,8 @@ fn info(world: &mut World, player: Entity) -> String {
         (&Health, &Life, &Stance, &Traversal),
         (&Position, &FramePosition, &Motion),
         (&Inventory, &SelectedSlot),
-        Option<&OwnTrain>,
-        Has<Kept>,
     )>();
-    let Ok((who, body, place, (inventory, selected), own, kept)) = query.get(world, player) else {
+    let Ok((who, body, place, (inventory, selected))) = query.get(world, player) else {
         return String::new();
     };
     let mut answer = format!("{} ({}, {} ms)\n", who.0, who.1.0, who.2.0);
@@ -264,8 +272,7 @@ fn info(world: &mut World, player: Entity) -> String {
     if let Some(car) = frame.car {
         let _ = write!(answer, ", in car {} of train {}", car.index, car.train);
     }
-    let own = own.map_or("none".to_owned(), |own| own.0.train.to_string());
-    let _ = writeln!(answer, "\n  its train: {own}; saved: {kept}");
+    answer.push('\n');
     for (index, slot) in HotbarSlot::all().enumerate() {
         if let Some(Carried { item, loaded, .. }) = inventory.carried(slot) {
             let held = if slot == selected.0 { ", in hand" } else { "" };
@@ -282,73 +289,6 @@ fn info(world: &mut World, player: Entity) -> String {
         let _ = writeln!(answer, "  {kind:?} rounds: {rounds}");
     }
     answer
-}
-
-fn reset(world: &mut World, name: &str) -> Result<String, String> {
-    let all = name == "all";
-    let playing: Vec<Entity> = match all {
-        true => world
-            .query_filtered::<Entity, With<PlayerName>>()
-            .iter(world)
-            .collect(),
-        false => find(world, name).ok().into_iter().collect(),
-    };
-    // On its feet: only combat raises the dead.
-    if playing
-        .iter()
-        .any(|&player| !world.get::<Life>(player).is_some_and(Life::is_alive))
-    {
-        return Err("Down or dead: wait until it's back".to_owned());
-    }
-    let mut names: Vec<PlayerName> = playing
-        .iter()
-        .filter_map(|&player| world.get::<PlayerName>(player).cloned())
-        .collect();
-    let saves = world.get_resource::<Saves>();
-    let saved = saves.map(Saves::names).unwrap_or_default();
-    names.extend(saved.into_iter().filter(|saved| {
-        all || playing.is_empty() && saved.as_str().to_lowercase() == name.to_lowercase()
-    }));
-    names.sort_by(|a, b| a.as_str().cmp(b.as_str()));
-    names.dedup();
-    if names.is_empty() {
-        return Err(format!("{name} is neither in the game nor saved"));
-    }
-    if let Some(saves) = saves {
-        for name in &names {
-            let forgotten = saves.forget(name);
-            forgotten.map_err(|error| format!("{name}'s save can't be set aside: {error}"))?;
-        }
-    }
-    for &player in &playing {
-        // What was in its train would have been saved: it goes too.
-        let mut kits = SystemState::<Kits>::new(world);
-        let kit = kits.get(world).ok().and_then(|kits| kits.of(player));
-        for prop in kit.map(|(_, props)| props).unwrap_or_default() {
-            world.despawn(prop);
-        }
-        let mut player = world.entity_mut(player);
-        player.remove::<Kept>();
-        player.insert(Anew);
-        if let Some(mut inventory) = player.get_mut::<Inventory>() {
-            *inventory = Inventory::default();
-        }
-        let target = player.id();
-        world.write_message(Heal {
-            target,
-            amount: MAX_HEALTH,
-        });
-    }
-    let names: Vec<String> = names.iter().map(ToString::to_string).collect();
-    let mut answer = format!(
-        "{} will start over (old saves are kept as .reset files)",
-        names.join(", ")
-    );
-    let introduction = world.resource::<crate::introduction::Introduction>();
-    if introduction.left && world.resource::<Arena>().introduction().is_some() {
-        answer += "\nThe introduction's train has left it: restart the server to wake there again";
-    }
-    Ok(answer)
 }
 
 /// Everything there is to give, by the name typed for it: `Item(Spray(Red))` goes by `red`.

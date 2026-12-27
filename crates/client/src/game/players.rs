@@ -557,12 +557,11 @@ fn animate(
         } = motion.footing(dt, on_ground, lifted);
         let climb = match traversal {
             Traversal::Climb(climb) => Some(*climb),
-            Traversal::Free | Traversal::Asleep | Traversal::Waking(_) => None,
+            Traversal::Free | Traversal::Waking(_) => None,
         };
-        // On the floor: how far up it got, and whether it's getting up.
+        // On the floor: how far up it got.
         let waking = match traversal {
-            Traversal::Asleep => Some((0.0, false)),
-            Traversal::Waking(ticks) => Some((f32::from(*ticks) / f32::from(GET_UP_TICKS), true)),
+            Traversal::Waking(ticks) => Some(f32::from(*ticks) / f32::from(GET_UP_TICKS)),
             Traversal::Free | Traversal::Climb(_) => None,
         };
         let clip = if climb.is_some() {
@@ -598,18 +597,13 @@ fn animate(
                     .set_speed(length / seconds)
                     .seek_to(climb.progress() * length);
             }
-        } else if let Some((progress, getting_up)) = waking {
-            // As long as getting up lasts, from where it is (others see it a little late); held
-            // on its first frame while asleep.
+        } else if let Some(progress) = waking {
+            // As long as getting up lasts, from where it is (others see it a little late).
             let length = character
                 .clip(Clip::GetUp)
                 .and_then(|clip| clips.get(clip))
                 .map_or(1.0, |clip| clip.duration());
-            let speed = if getting_up {
-                length / (f32::from(GET_UP_TICKS) * TICK_DURATION.as_secs_f32())
-            } else {
-                0.0
-            };
+            let speed = length / (f32::from(GET_UP_TICKS) * TICK_DURATION.as_secs_f32());
             if !animation_player.is_playing_animation(node) {
                 transitions
                     .play(&mut animation_player, node, Duration::ZERO)

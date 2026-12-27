@@ -13,8 +13,6 @@ use crate::combat::Heal;
 use crate::doors::{Opening, use_door};
 use crate::players::{JustPressed, Motion, PlayerActionSystems};
 use crate::props::PropSpawn;
-use crate::ragdolls::Bodies;
-use crate::saves::{Kept, is_carried_away};
 use crate::trains::{DoorTargets, Switches, Worked, use_car_doors};
 use crate::uses::Used;
 use bevy::math::ops;
@@ -22,6 +20,7 @@ use bevy::prelude::*;
 use core::f32::consts::TAU;
 use lightyear::prelude::input::native::ActionState;
 use sukid_shared::arena::Arena;
+use sukid_shared::battery::Giving;
 use sukid_shared::doors::{self, Door, DoorSwing, DoorTries};
 use sukid_shared::introduction::{Levers, used_lever};
 use sukid_shared::inventory::{Carried, Inventory, SelectedSlot};
@@ -29,9 +28,7 @@ use sukid_shared::life::Life;
 use sukid_shared::pickups::Supply;
 use sukid_shared::player;
 use sukid_shared::props::{Grabbed, PropCaster, PropKind};
-use sukid_shared::protocol::{
-    Actions, FramePosition, Health, PlayerId, PlayerInput, Position, Stance,
-};
+use sukid_shared::protocol::{Actions, Health, PlayerId, PlayerInput, Position, Stance};
 use sukid_shared::train::{self, CarDoors, CarPlace};
 
 /// How fast items are thrown, in meters per second, besides the player's own speed.
@@ -43,7 +40,7 @@ const THROW_DISTANCE: f32 = 0.6;
 const THROW_DROP: f32 = 0.3;
 /// How far thrown items appear from a wall the player faces, in meters.
 const THROW_CLEARANCE: f32 = 0.4;
-/// How fast the items of a player who leaves spread around it, in meters per second.
+/// How fast the items of a dead player spread around it, in meters per second.
 const SCATTER_SPEED: f32 = 1.5;
 /// A hit never changes the speed of a prop by more than this, in meters per second, however light.
 const MAX_HIT_SPEED: f32 = 14.0;
@@ -60,7 +57,6 @@ pub(crate) fn plugin(app: &mut App) {
             .chain()
             .in_set(PlayerActionSystems),
     );
-    app.add_observer(drop_items_of_leaving_players);
 }
 
 pub(crate) fn pick_up_items(
@@ -75,6 +71,7 @@ pub(crate) fn pick_up_items(
         &mut Inventory,
         &Health,
         &Life,
+        &Giving,
     )>,
     caster: PropCaster,
     grabbed: Query<&Grabbed>,
@@ -91,10 +88,11 @@ pub(crate) fn pick_up_items(
 ) {
     // Despawning is deferred: two players must not pick up the same item on the same tick.
     let mut taken = Vec::new();
-    for (player, id, pressed, input, feet, stance, selected, mut inventory, health, life) in
+    for (player, id, pressed, input, feet, stance, selected, mut inventory, health, life, giving) in
         &mut players
     {
-        if !pressed.contains(Actions::PICK_UP) || !life.is_alive() {
+        // A press on a teammate to give it power is for nothing else.
+        if !pressed.contains(Actions::PICK_UP) || !life.is_alive() || giving.0.is_some() {
             continue;
         }
         let eye = player::eye_position(feet.0, *stance);
@@ -271,22 +269,6 @@ fn throw_origin(arena: &Arena, eye: Vec3, direction: Vec3) -> Vec3 {
 /// How hard a hit pushes a prop, so that light ones don't fly away at absurd speeds.
 pub(crate) fn hit_impulse(impulse: f32, mass: f32) -> f32 {
     impulse.min(mass * MAX_HIT_SPEED)
-}
-
-/// Players drop everything they carry when they leave, unless it's saved with them.
-fn drop_items_of_leaving_players(
-    trigger: On<Remove<Inventory>>,
-    arena: Res<Arena>,
-    players: Query<(&Inventory, &Position, &Life, &FramePosition, Has<Kept>)>,
-    bodies: Bodies,
-    mut commands: Commands,
-) {
-    if let Ok((inventory, feet, life, frame, kept)) = players.get(trigger.entity)
-        && !(kept && is_carried_away(frame))
-    {
-        let feet = bodies.whereabouts(life, feet.0);
-        scatter_items(&mut commands, &arena, inventory, feet);
-    }
 }
 
 /// Puts the items of `inventory` back in the world, spread around feet at `feet`.

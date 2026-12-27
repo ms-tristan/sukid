@@ -60,8 +60,8 @@ pub fn parts(map: &Map) -> Vec<Part> {
 }
 
 /// The props lying in the stations of `map`, for the server to spawn: now and then something in a bin
-/// or on a table, and an engine in each technical room, unless the map places its own: those are gone
-/// then, taken up there.
+/// or on a table, and a battery and an engine in each technical room, unless the map places its own engine:
+/// those are gone then, taken up there.
 pub fn finds(map: &Map) -> Vec<Placement> {
     let introduction = Site::of(map).into_iter().flat_map(Site::props);
     let taken = (map.props.iter()).any(|prop| prop.kind == PropKind::Engine);
@@ -82,10 +82,10 @@ pub fn finds(map: &Map) -> Vec<Placement> {
 
 fn dressed(map: &Map) -> impl Iterator<Item = (Module, Dressing)> {
     let seed = map.seed;
-    stations(map).enumerate().map(move |(i, station)| {
+    stations(map).map(move |station| {
         let seed = (seed ^ place(&station)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let line = Line::of(map, &station);
-        (station, Dressing::of(station.kind, line, seed, i == 0))
+        (station, Dressing::of(station.kind, line, seed))
     })
 }
 
@@ -112,9 +112,8 @@ struct Dressing {
 }
 
 impl Dressing {
-    /// Dresses a station of `kind`, on `line`. The `first` of a map has a technical room, for the players to
-    /// find an engine.
-    fn of(kind: ModuleKind, line: Line, seed: u64, first: bool) -> Self {
+    /// Dresses a station of `kind`, on `line`.
+    fn of(kind: ModuleKind, line: Line, seed: u64) -> Self {
         let mut rng = Rng::new(seed);
         // The first numbers of seeds close together are close too.
         rng.unit();
@@ -128,15 +127,17 @@ impl Dressing {
             let half = Vec3::new(ROOM.x / 2.0 + 0.3, ROOM.y, ROOM.z);
             is_free(kind, Vec3::new(x, PLATFORM_HEIGHT, BACK), half)
         });
-        dressing.rooms(bays.collect(), first);
+        dressing.rooms(bays.collect());
         dressing.walls(kind);
         dressing.hall(kind, line);
         dressing
     }
 
-    fn rooms(&mut self, mut bays: Vec<f32>, first: bool) {
+    /// Fills the `bays` with rooms. One is technical in every station: a train that stops there needs a
+    /// battery.
+    fn rooms(&mut self, mut bays: Vec<f32>) {
         let mut rooms = vec![Room::Restroom, Room::Staff, Room::Kiosk, Room::Technical];
-        let mut must = first;
+        let mut must = true;
         while !bays.is_empty() && !rooms.is_empty() {
             let bay = bays.remove(self.rng.pick(bays.len()));
             let room = rooms.remove(match must {
@@ -409,7 +410,7 @@ impl Dressing {
         }
     }
 
-    /// What keeps the station running: humming cabinets, pipes, spares, an engine and a horn.
+    /// What keeps the station running: humming cabinets, pipes, spares, an engine, a battery and a horn.
     fn technical(&mut self, x: f32) {
         let side = self.side();
         let door = DoorStyle::Garage;
@@ -428,6 +429,8 @@ impl Dressing {
         // Before the door, for it to come out straight.
         let engine = floor + Vec3::new(side * 1.9, 0.0, BACK - 1.1);
         self.find(PropKind::Engine, engine, FRAC_PI_2);
+        let battery = floor + Vec3::new(side * 1.1, 0.0, BACK - 1.15);
+        self.find(PropKind::Battery, battery, FRAC_PI_2);
         let horn = floor + Vec3::new(side * 2.74, 0.0, BACK - 1.0);
         self.find(PropKind::Horn, horn, FRAC_PI_2);
         // Cabinets along the back wall, their lights on.

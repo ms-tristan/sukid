@@ -1,17 +1,17 @@
 //! The server's console: who runs the server kills, heals, arms and moves players, changes the sky,
-//! and has one start over, in its introduction, where who has a save doesn't wake.
+//! and has everyone start over, in a new game.
 
 use bevy::prelude::*;
-use core::time::Duration;
-use sukid_server::console;
+use sukid_client::connection::LeaveServer;
+use sukid_server::{NEW_GAME, console};
 use sukid_shared::items::ItemKind;
 use sukid_shared::life::Life;
+use sukid_shared::map::Map;
 use sukid_shared::props::PropKind;
-use sukid_shared::protocol::{FramePosition, Traversal};
+use sukid_shared::protocol::FramePosition;
 use sukid_shared::sky::Weather;
 
-use crate::harness::Harness;
-use crate::introduction::{line, site};
+use crate::harness::{Harness, folder};
 
 fn order(harness: &mut Harness, line: &str) -> String {
     console::run(harness.server.world_mut(), line)
@@ -59,7 +59,6 @@ fn the_console_rules_over_players() {
     harness.run_until("A to go down", |h| {
         life(h).is_some_and(|life| life.down().is_some())
     });
-    assert!(order(&mut harness, "reset ada").contains("wait"));
     order(&mut harness, "kill ada");
     harness.run_until("A to die", |h| {
         life(h).is_some_and(|life| life.death().is_some())
@@ -74,41 +73,29 @@ fn the_console_rules_over_players() {
 }
 
 #[test]
-fn a_player_reset_starts_over_in_the_introduction() {
-    let folder = std::env::temp_dir().join(format!("sukid-reset-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).unwrap();
-    // It played before: it wakes in a train of its own, with what it had.
-    let save = "V1((slots: [Some((item: Bat, loaded: 0))]))";
-    std::fs::write(folder.join("player-ada.ron"), save).unwrap();
-    let mut harness = Harness::with_saves(line(), folder.clone());
-    let (a, peer) = harness.join_as("ada");
-    harness.run_until("A to wake in its car", |h| {
-        h.player::<FramePosition>(Some(a), peer)
-            .is_some_and(|at| at.car.is_some())
-    });
-    assert_eq!(harness.held_item(None, peer), Some(ItemKind::Bat));
+fn a_reset_starts_a_new_game_for_everyone() {
+    let folder = folder("reset");
+    let mut harness = Harness::with_save(Map::town_square(), &folder);
+    let (a, _) = harness.join_as("Ada");
+    let (b, other) = harness.join_as("Bob");
+    order(&mut harness, "give ada bat");
+    harness.clients[b].world_mut().trigger(LeaveServer);
+    harness.run_until("B to leave", |h| h.server_player(other).is_none());
+    let players = order(&mut harness, "players");
+    assert!(players.contains("Away: Bob"), "{players}");
 
-    let answer = order(&mut harness, "reset ada");
-    assert!(answer.contains("ada will start over"), "{answer}");
-    let introduction = site(&harness);
-    harness.run_until("A to sleep on its cradle, with nothing", |h| {
-        h.player::<FramePosition>(Some(a), peer)
-            .is_some_and(|at| at.car.is_none() && introduction.contains(at.feet))
-            && h.held_item(Some(a), peer).is_none()
+    order(&mut harness, "reset");
+    harness.run_until("the server to stop", |h| h.server.should_exit().is_some());
+    let exit = harness.server.should_exit();
+    assert_eq!(exit, Some(AppExit::from_code(NEW_GAME)));
+    harness.restart(Map::town_square(), &folder);
+    harness.run_until("A to be in the new game", |h| {
+        let peer = h.peer_id(a);
+        peer.is_some_and(|peer| h.client_player(a, peer).is_some())
     });
-    harness.run_until("A to get up", |h| {
-        h.player::<Traversal>(None, peer) == Some(Traversal::default())
-    });
-    harness.run_for(Duration::from_millis(200));
-    assert!(!folder.join("player-ada.ron").exists());
-    assert!(folder.join("player-ada.ron.reset").exists());
-
-    // The same for who isn't there: everyone, with the names typed as they are.
-    std::fs::write(folder.join("player-%42ob.ron"), save).unwrap();
-    assert!(order(&mut harness, "players").contains("Bob"));
-    let answer = order(&mut harness, "reset bob");
-    assert!(answer.contains("Bob will start over"), "{answer}");
-    assert!(order(&mut harness, "reset bob").contains("neither"));
-    let _ = std::fs::remove_dir_all(&folder);
+    let peer = harness.peer_id(a).unwrap();
+    assert_eq!(harness.held_item(None, peer), None);
+    let players = order(&mut harness, "players");
+    assert!(!players.contains("Bob"), "{players}");
+    std::fs::remove_dir_all(&folder).unwrap();
 }
