@@ -51,8 +51,8 @@ impl Default for Charge {
     }
 }
 
-/// What is left in a player's own battery, from 0 to 1. Only those with a train have one that drains:
-/// the others would have nowhere to charge it.
+/// What is left in a player's own battery, from 0 to 1. It drains from the first step, wherever there is a
+/// train to charge it at.
 #[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Reflect)]
 pub struct Power(pub f32);
 

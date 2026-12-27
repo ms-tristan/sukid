@@ -192,11 +192,7 @@ fn spawn_player(
         })
     });
     let health = record.as_ref().map_or(Health::full(), Record::health);
-    // Without a train, there would be nowhere to charge.
-    let power = berths
-        .home
-        .0
-        .map(|_| record.as_ref().map(Record::power).unwrap_or_default());
+    let power = record.as_ref().map(Record::power).unwrap_or_default();
     let player = commands
         .spawn((
             Name::new(format!("Player {peer} ({name})")),
@@ -215,6 +211,7 @@ fn spawn_player(
             ),
             (
                 health,
+                power,
                 life,
                 inventory,
                 SelectedSlot::default(),
@@ -245,9 +242,6 @@ fn spawn_player(
             },
         ))
         .id();
-    if let Some(power) = power {
-        commands.entity(player).insert(power);
-    }
     info!("{peer} joined (player {player})");
 }
 

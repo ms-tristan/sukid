@@ -870,14 +870,14 @@ fn respawn(
         (&PlayerId, Has<Stranded>),
         &ActionState<PlayerInput>,
         Standing,
-        Option<&mut Power>,
+        &mut Power,
     )>,
 ) {
     let mut aboard: Vec<FramePosition> = (players.iter())
         .filter(|(_, _, player, _)| player.life.is_alive())
         .map(|(_, _, player, _)| *player.frame)
         .collect();
-    for ((id, is_stranded), input, mut player, power) in &mut players {
+    for ((id, is_stranded), input, mut player, mut power) in &mut players {
         let jump = &mut player.jump;
         let Some(death) = player.life.death().copied() else {
             continue;
@@ -906,10 +906,9 @@ fn respawn(
         };
         aboard.push(next);
         player.stand(Health::full(), spawn, next, traversal);
-        // Enough to go and charge.
-        if let Some(mut power) = power {
-            power.0 = power.0.max(REVIVED);
-        }
+        // Enough to go and charge, or as new where nothing charges.
+        let least = if next.car.is_some() { REVIVED } else { 1.0 };
+        power.0 = power.0.max(least);
     }
 }
 

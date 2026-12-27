@@ -41,7 +41,7 @@ pub(super) fn tend(
         &ActionState<PlayerInput>,
         &Position,
         &Stance,
-        Option<&Power>,
+        &Power,
         &mut Life,
     )>,
 ) {
@@ -69,7 +69,7 @@ pub(super) fn tend(
             continue;
         };
         // First it is given some (see `crate::giving`).
-        if power.is_some_and(|power| is_too_flat(&down, *power)) {
+        if is_too_flat(&down, *power) {
             continue;
         }
         let Some(body) = bodies.root(down.corpse) else {

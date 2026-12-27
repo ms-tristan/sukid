@@ -396,7 +396,7 @@ Everything runs on batteries (`shared/battery.rs`, `server/trains/battery.rs`), 
 - **The train's** (`PropKind::Battery`, 80 kg) is a prop on its mount, at the front of a car: every train comes with a full one. It
   lights its car for 40 minutes, and drives an engine at full speed for 12; coupled trains share theirs. The gauge on
   its front says what is left, and so does looking at it.
-- **The robot's** lasts 12 minutes, shown in cells under the health bar once a player has a train, outlined
+- **The robot's** lasts 12 minutes, shown in cells under the health bar, outlined
   while they fill (the charger, or a teammate's gift). It charges by standing on the **charger**, against the end wall
   at the rear of a car: 20 seconds from flat to full, for 6 % of a train's battery, walking off whenever it wants. Flat,
   the robot goes down where it is. Back from the dead, it has a fifth of its power at least, enough to go and charge.
@@ -412,8 +412,9 @@ Everything runs on batteries (`shared/battery.rs`, `server/trains/battery.rs`), 
 - **Game over.** Once nobody is alive and the train is flat, players have 12 seconds to read it, and it all starts over:
   a new game, from the introduction, on new tunnels (see [Saves](#saves)).
 
-Trains drain only while somebody is alive in the game, and robots only once they have a train: neither the
-introduction nor a map without track runs anybody down.
+Trains drain only while somebody is alive in the game, and robots from their first step: the car of
+[the introduction](#the-introduction) has a charger that works, and who dies before having a train comes back with a
+full one. A map without any train, thus any charger, runs nobody down.
 
 ## The horde
 

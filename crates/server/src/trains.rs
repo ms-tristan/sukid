@@ -48,7 +48,7 @@ use lightyear::prelude::server::ClientOf;
 use lightyear::prelude::*;
 use serde::{Deserialize, Serialize};
 use sukid_shared::arena::Arena;
-use sukid_shared::battery::{Charge, Power};
+use sukid_shared::battery::Charge;
 use sukid_shared::city::tunnel::car;
 use sukid_shared::explosions::EventChannel;
 use sukid_shared::introduction::{CAR, HOIST, HUNG, Levers};
@@ -546,15 +546,12 @@ fn in_car(place: &CarPlace, point: Vec3) -> bool {
     local.cmpge(layout().min).all() && local.cmple(layout().max).all()
 }
 
-/// Once the introduction's car is out of it, it is the players' train: they come back to it from then on,
-/// and their own batteries drain, now that they have where to charge them.
+/// Once the introduction's car is out of it, it is the players' train: they come back to it from then on.
 fn leave_the_introduction(
     arena: Res<Arena>,
     line: Res<Line>,
     mut home: ResMut<Home>,
     blocks: Query<&Block>,
-    players: Query<Entity, With<PlayerId>>,
-    mut commands: Commands,
 ) {
     let Some(site) = arena.introduction().filter(|_| home.0.is_none()) else {
         return;
@@ -563,9 +560,6 @@ fn leave_the_introduction(
     let block = blocks.iter().find(|block| block.has(car));
     if block.is_some_and(|block| !site.contains(rail::point(&line, block.run.middle))) {
         *home = car;
-        for player in &players {
-            commands.entity(player).insert(Power::default());
-        }
     }
 }
 

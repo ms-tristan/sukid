@@ -191,8 +191,8 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   walk down (the stations' stairs) starts a little under what leads to it. The end-to-end test hauls it
   down Kedrovy's.
 - **Everything runs on batteries** (`shared/src/battery.rs`: how long; `server/trains/battery.rs`: once a second). A
-  train's is a prop on its mount, never an item; the server alone writes `Charge`, and `Power` (a player's own, there
-  only once they have a train, or it would run out with nowhere to charge). A flat train is `SwitchedOff` on its cars: whatever a
+  train's is a prop on its mount, never an item; the server alone writes `Charge`, and `Power` (a player's own: it has one
+  from its first step, which drains wherever the map has a car, thus a charger). A flat train is `SwitchedOff` on its cars: whatever a
   car does with power asks that. `Stranded` keeps its dead dead, and all of them stranded is the end of the game. Every
   station needs a battery to be found: its technical room. What drains stops while nobody is alive. Nothing about
   power holds a player in place: it charges, gives and is given (`server/giving.rs`) as it walks.

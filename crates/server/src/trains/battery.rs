@@ -44,8 +44,11 @@ pub(super) fn drain(
 ) {
     // Nothing is lost while nobody is there to look for more; and only the players' train is lit for them.
     let is_played = players.iter().any(|(life, ..)| life.is_alive());
-    for (_, _, mut power) in (players.iter_mut()).filter(|(life, ..)| life.is_alive()) {
-        power.0 = (power.0 - EVERY / ROBOT).max(0.0);
+    // Nor where there is no car at all, thus no charger.
+    if !cars.is_empty() {
+        for (_, _, mut power) in (players.iter_mut()).filter(|(life, ..)| life.is_alive()) {
+            power.0 = (power.0 - EVERY / ROBOT).max(0.0);
+        }
     }
     for block in &blocks {
         let cars: Vec<_> = (cars.iter())

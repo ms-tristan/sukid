@@ -21,8 +21,9 @@ use sukid_shared::paint::Splat;
 use sukid_shared::player;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, FramePosition, PlayerInput, Position, Traversal};
-use sukid_shared::train::{self, Car, CarPlace, Lever};
+use sukid_shared::train::{self, Car, CarPlace, Lever, layout};
 
+use crate::battery::set_power;
 use crate::harness::{Harness, HoldingButtons, folder};
 use crate::train::long_line;
 
@@ -133,9 +134,18 @@ fn players_wake_in_the_introduction_come_back_at_its_camps_and_set_its_car_down(
     });
     assert!((height(&mut harness, Some(a)) - HUNG).abs() < 0.01);
 
-    // It comes back where it was, then at the last camp it came to.
+    // A robot like any other, it goes on its battery already.
+    let power = |h: &mut Harness| h.player::<Power>(Some(a), ada).unwrap().0;
+    harness.run_until("A to see its battery drain", |h| {
+        (0.9..1.0).contains(&power(h))
+    });
+
+    // It comes back where it was, then at the last camp it came to, its battery full: nothing charges there.
+    set_power(&mut harness, ada, 0.1);
+    harness.run_until("A to see its battery low", |h| power(h) <= 0.1);
     let back = dies_and_comes_back(&mut harness, a, ada);
     assert!(back.distance(cradle) < 0.5, "{back}");
+    harness.run_until("A to see its battery full again", |h| power(h) > 0.9);
     harness.teleport(a, ada, site.at(CAMPS[1]));
     harness.run_for(Duration::from_millis(100));
     harness.teleport(a, ada, site.at(CAMPS[0] + Vec3::X * 6.0));
@@ -163,6 +173,21 @@ fn players_wake_in_the_introduction_come_back_at_its_camps_and_set_its_car_down(
     });
     harness.run_until("the door to come down", |h| swing(h, a, 1) > 0.5);
     assert!(!harness.crashes(a).is_empty(), "it lands in silence");
+
+    // Its charger works, before it is anybody's train.
+    set_power(&mut harness, ada, 0.3);
+    harness.run_until("A to see its battery low again", |h| power(h) <= 0.3);
+    let (car, place) = cars(&mut harness, None)[0];
+    let (entity, _) = harness.server_player(ada).unwrap();
+    let charger = layout().charger;
+    harness.server.world_mut().entity_mut(entity).insert((
+        Position(place.to_world(charger)),
+        FramePosition {
+            car: Some(car),
+            feet: charger,
+        },
+    ));
+    harness.run_until("A to charge aboard", |h| power(h) > 0.4);
 }
 
 #[test]
@@ -236,7 +261,6 @@ fn players_leave_the_introduction_in_its_car_which_is_their_train() {
     let fits = |h: &mut Harness, client, peer| {
         assert_eq!(cars(h, Some(client)).len(), 1);
         assert_eq!(feet(h, None, peer).car, Some(car));
-        assert!(h.player::<Power>(Some(client), peer).is_some());
     };
     assert_eq!(feet(&mut harness, None, bob).car, None);
     dies_and_comes_back(&mut harness, b, bob);

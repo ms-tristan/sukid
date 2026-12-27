@@ -56,7 +56,7 @@ fn drain(h: &mut Harness, place: CarPlace, left: f32) {
     world.entity_mut(battery).insert(Charge(left));
 }
 
-fn set_power(h: &mut Harness, peer: PeerId, power: f32) {
+pub(crate) fn set_power(h: &mut Harness, peer: PeerId, power: f32) {
     let (player, _) = h.server_player(peer).unwrap();
     let world = h.server.world_mut();
     world.entity_mut(player).insert(Power(power));
@@ -373,4 +373,12 @@ fn a_robot_gives_its_battery_to_another_to_the_last_of_it() {
             .is_some_and(|down| down.cause == DeathCause::Drained)
     });
     assert!(power(&mut harness, peer_a) > REVIVED + 0.03);
+}
+
+#[test]
+fn nobody_runs_down_where_nothing_charges() {
+    let mut harness = Harness::new();
+    let (a, peer) = harness.join();
+    harness.run_for(Duration::from_millis(2500));
+    assert_eq!(harness.player(Some(a), peer), Some(Power(1.0)));
 }
