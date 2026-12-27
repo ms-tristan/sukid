@@ -155,7 +155,7 @@ pub(super) struct Reflections {
 }
 
 impl Reflections {
-    /// The last members of retro.wesl's `World`, for a camera at `eye`.
+    /// Of retro.wesl's `World`, `reflections` and `eye`, for a camera there.
     pub fn data(&self, eye: Vec3) -> Vec<Vec4> {
         let mut data = Vec::new();
         for shown in &self.shown {

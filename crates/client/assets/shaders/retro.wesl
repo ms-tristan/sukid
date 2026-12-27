@@ -41,6 +41,18 @@ struct Reflection {
     shown: vec4<f32>,
 }
 
+// A light that passes a car's windows on its right, in the mist (see beam.rs): where it is, its color (black for
+// none), and how much the mist takes of it; the middle of the car and how far its panes are from there; which way
+// it is turned (cosine, sine), half its length, and its roof; its panes, each its middle and half its size, along
+// the car and up.
+struct Beam {
+    at: vec4<f32>,
+    color: vec4<f32>,
+    car: vec4<f32>,
+    turn: vec4<f32>,
+    panes: array<vec4<f32>, 12>,
+}
+
 // What changes from frame to frame.
 struct World {
     // Towards the sun or the moon, and how hard it rains.
@@ -70,6 +82,7 @@ struct World {
     reflections: array<Reflection, 2>,
     // The camera's place: what is seen from elsewhere, in a mirror, has no such picture.
     eye: vec4<f32>,
+    beam: Beam,
 }
 
 // The map's lamps and, for each cell of the ground, the few that light it: (west, north, the cells' size, how
@@ -381,6 +394,85 @@ fn glow_of_the_air(eye: vec3<f32>, ray: vec3<f32>, reached: f32) -> vec3<f32> {
     return glow * world.haze.w;
 }
 
+fn in_the_car(p: vec3<f32>) -> vec3<f32> {
+    let d = p - world.beam.car.xyz;
+    let turn = world.beam.turn;
+    return vec3<f32>(d.x * turn.x - d.z * turn.y, d.y, d.x * turn.y + d.z * turn.x);
+}
+
+// How much of the beam comes to `p`, along `to_light` (a unit vector) from `distance` away: in the car, by its
+// windows only, their edges softer the further in; and past who stands there.
+fn beam_at(p: vec3<f32>, to_light: vec3<f32>, distance: f32, itself: bool) -> f32 {
+    let beam = world.beam;
+    let here = in_the_car(p);
+    let wall = beam.car.w;
+    let light = in_the_car(beam.at.xyz);
+    // It throws its light straight across the track, no wider than its hood lets it.
+    let aside = abs(here.x - light.x) / max(light.z - here.z, 0.4);
+    if aside >= beam.at.w {
+        return 0.0;
+    }
+    var lit = (1.0 - smoothstep(0.5 * beam.at.w, beam.at.w, aside)) / (1.0 + 0.045 * distance * distance);
+    if here.z < wall && abs(here.x) < beam.turn.z {
+        if here.z < -wall || here.y > beam.turn.w {
+            return 0.0;
+        }
+        let crossed = mix(here, light, (wall - here.z) / (light.z - wall + wall - here.z)).xy;
+        let soft = 0.015 + 0.05 * (wall - here.z) / (light.z - wall);
+        var open = 0.0;
+        for (var i = 0u; i < 12u; i++) {
+            let past = abs(crossed - beam.panes[i].xy) - beam.panes[i].zw;
+            open = max(open, 1.0 - smoothstep(-soft, soft, max(past.x, past.y)));
+        }
+        lit *= open;
+    }
+    if lit > 0.002 {
+        lit *= past_bodies(p, to_light, distance, itself);
+    }
+    return lit;
+}
+
+// The beam on a surface.
+fn beam_light(p: vec3<f32>, normal: vec3<f32>, eye: vec3<f32>, itself: bool) -> Lit {
+    var lit = Lit(vec3<f32>(0.0), vec3<f32>(0.0));
+    let to_light = world.beam.at.xyz - p;
+    let distance = length(to_light);
+    let l = to_light / distance;
+    let facing = dot(normal, l);
+    if facing <= 0.0 {
+        return lit;
+    }
+    let direct = facing * beam_at(p, l, distance, itself);
+    lit.diffuse = world.beam.color.rgb * direct;
+    if gloss > 0.0 {
+        let h = normalize(l + eye);
+        let hard = mix(12.0, 220.0, gloss * gloss);
+        let grazing = 0.05 + 0.95 * pow(1.0 - max(dot(eye, h), 0.0), 5.0);
+        lit.shine = lit.diffuse * (pow(max(dot(normal, h), 0.0), hard) * (hard + 8.0) / 25.0 * grazing * gloss);
+    }
+    return lit;
+}
+
+// The beam in the mist, between the eye and a point `reached` away along `ray`: looked for at a few places, not
+// the same for two pixels side by side, for its edges not to show as steps. Mist shines most towards the light.
+const PLACES: u32 = 20u;
+fn beam_in_the_air(eye: vec3<f32>, ray: vec3<f32>, reached: f32, pixel: vec2<f32>) -> vec3<f32> {
+    let far = min(reached, 15.0) / f32(PLACES);
+    let shift = fract(52.9829189 * fract(dot(floor(pixel), vec2<f32>(0.06711056, 0.00583715))));
+    var seen = 0.0;
+    for (var i = 0u; i < PLACES; i++) {
+        let p = eye + ray * ((f32(i) + shift) * far);
+        let to_light = world.beam.at.xyz - p;
+        let distance = length(to_light);
+        let l = to_light / distance;
+        let towards = 0.5 + 0.5 * dot(ray, l);
+        // The car is shut: the tunnel's air is the thicker, and who hangs on at a window is dark against it.
+        let thick = select(1.0, 8.0, in_the_car(p).z > world.beam.car.w + 0.6);
+        seen += beam_at(p, l, distance, false) * thick * (0.35 + 1.4 * towards * towards * towards);
+    }
+    return world.beam.color.rgb * (seen * far * world.beam.color.w);
+}
+
 // `n` made a unit vector, or up where there is none (the tip of a cone).
 fn upright(n: vec3<f32>) -> vec3<f32> {
     let long = length(n);
@@ -643,6 +735,11 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
                 shine += one.shine;
             }
         }
+        if world.beam.color.g > 0.0 {
+            let one = beam_light(p, normal, eye, itself);
+            light += one.diffuse;
+            shine += one.shine;
+        }
         lit = base * light + shine;
         if gloss >= 1.0 {
             // The more it is seen from the side, the more it shows of what is before it, and the less of what
@@ -665,6 +762,9 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     lit = mix(lit, air, haze);
     if material.tint.a >= 1.0 {
         lit += glow_of_the_air(view.world_position, -eye, distance);
+        if world.beam.color.g > 0.0 {
+            lit += beam_in_the_air(view.world_position, -eye, distance, in.position.xy);
+        }
     }
     if colour.a < 1.0 && material.alpha_cutoff == 0.0 {
         return vec4<f32>(lit, colour.a);

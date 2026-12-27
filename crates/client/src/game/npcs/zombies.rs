@@ -3,10 +3,11 @@
 //! are heard as they land. Up a ledge, their arms leave off reaching to pull them up. The Listener walks and runs with the same clips,
 //! its arms hanging but to strike, an ear always turned up.
 
-use super::super::camera::PlayerCamera;
+use super::super::camera::Viewer;
 use super::super::grips;
 use super::super::held_items::{Arm, ArmPoseSystems};
 use super::super::players::{ArmBones, CharacterAssets, Clip, GestureBones, Rig};
+use super::super::title::{self, Title};
 use super::NpcVisuals;
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect, distance_volume};
@@ -62,14 +63,14 @@ const POUND_APART: f32 = 0.14;
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        (play_clips, pound).run_if(in_state(AppState::InGame)),
+        (play_clips, pound).run_if(in_state(AppState::InGame).or_else(resource_exists::<Title>)),
     );
     app.add_systems(
         PostUpdate,
         reach_out
             .after(AnimationSystems)
             .before(ArmPoseSystems)
-            .run_if(in_state(AppState::InGame)),
+            .run_if(in_state(AppState::InGame).or_else(resource_exists::<Title>)),
     );
 }
 
@@ -215,11 +216,12 @@ fn play_clips(
 /// Beats on the windows, heard from where the fists land.
 fn pound(
     time: Res<Time>,
-    camera: Option<Single<&Transform, With<PlayerCamera>>>,
+    camera: Option<Single<&Transform, With<Viewer>>>,
     mut zombies: Query<
         (Entity, &Activity, &Transform, Option<&mut Pounding>),
         (With<NpcVisuals>, With<Shamble>),
     >,
+    title: Option<Res<Title>>,
     mut quiet: Local<f32>,
     mut commands: Commands,
 ) {
@@ -233,7 +235,7 @@ fn pound(
                 let pace = (entity.index_u32() as f32 * 0.618).fract();
                 commands.entity(entity).insert(Pounding {
                     elapsed: 0.0,
-                    beat: BEAT.0.lerp(BEAT.1, pace),
+                    beat: BEAT.0.lerp(BEAT.1, pace) * title.as_ref().map_or(1.0, |_| title::SLOWER),
                     weight: 0.0,
                 });
             }
@@ -254,8 +256,15 @@ fn pound(
             *quiet = POUND_APART;
             // Not two alike.
             let speed = 0.88 + 0.24 * (pounding.elapsed * 7.3).fract();
+            let (effect, volume) = match title {
+                Some(_) => (
+                    SoundEffect::TitleBlow,
+                    title::blow(pounding.heard(pounding.elapsed)),
+                ),
+                None => (SoundEffect::ZombiePound, volume),
+            };
             commands.trigger(
-                PlaySound::new(SoundEffect::ZombiePound)
+                PlaySound::new(effect)
                     .with_volume(volume)
                     .with_speed(speed)
                     .at(at),

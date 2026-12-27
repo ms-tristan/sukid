@@ -273,14 +273,21 @@ def write(name, samples, peak):
 
 
 def write_one(name, samples, peak):
+    write_sides(name, [samples], peak)
+
+
+def write_sides(name, sides, peak):
+    """Writes a sound of one side, or of two (left and right), as loud as each other as they were."""
     (OUTPUT / name).parent.mkdir(parents=True, exist_ok=True)
-    samples = vag([round(s * 32767) for s in normalize(samples, peak)])
+    count = len(sides[0])
+    both = normalize([s for side in sides for s in side], peak)
+    sides = [vag([round(s * 32767) for s in both[i * count:(i + 1) * count]]) for i in range(len(sides))]
     with wave.open(str(OUTPUT / name), "wb") as file:
-        file.setnchannels(1)
+        file.setnchannels(len(sides))
         file.setsampwidth(2)
         file.setframerate(SAMPLE_RATE)
-        file.writeframes(b"".join(struct.pack("<h", s) for s in samples))
-    print(f"{name}: {len(samples) / SAMPLE_RATE * 1000:.0f} ms")
+        file.writeframes(b"".join(struct.pack("<h", s) for samples in zip(*sides) for s in samples))
+    print(f"{name}: {count / SAMPLE_RATE * 1000:.0f} ms")
 
 
 def main():
@@ -383,6 +390,11 @@ def main():
     write("ambience_city.wav", seamless(recorded("city_night"), len(recorded("city_night"))), peak=0.5)
     write("ambience_winter.wav", winter(24.0), peak=0.14)
     write("ambience_tunnel.wav", tunnel(30.0), peak=0.5)
+    # The main menu's: what is behind it, and the blows on its windows, in a tail of their own.
+    write_sides("ambience_title.wav", title_ambience(32.0), peak=0.8)
+    blow = title_blow()
+    write_one("title_blow.wav", reverb(blow, 0.14), peak=0.9)
+    write_one("tunnel/title_blow.wav", cavern(blow), peak=0.9)
     for name, clip, peak in [
         ("ambient_hum.wav", "transformer", 0.45),
         ("ambient_boiler.wav", "boiler_room", 0.5),
@@ -509,6 +521,82 @@ def seamless(out, count, fade_seconds=0.5):
         a = i / fade
         out[i] = out[i] * a + out[count - fade + i] * (1 - a)
     return out[: count - fade]
+
+
+def cavern(samples):
+    """The bottom of the tunnels, for the main menu alone: a longer, darker tail than `tunnel_reverb`'s, a little
+    after the sound, for its blow to stay sharp."""
+    return mix(samples, reverb(samples, 1.0, seconds=3.4, size=3, longer=0.1, dark=0.5), offsets=[0.0, 0.028])
+
+
+def title_blow():
+    """A fist on the menu's car, as a film would have it: the knock, the weight under it, the steel ringing, and the
+    glass in its frame just after, all pressed together. It lands as long after its start as `zombie_pound` does."""
+    def hit(name, start, speed, seconds, gain):
+        clip = resampled(recorded(name)[int(start * SAMPLE_RATE):], speed)[: int(seconds * SAMPLE_RATE)]
+        return normalize(faded(clip, 0.001, seconds * 0.8), gain)
+
+    struck = mix(
+        hit("punch", 0.045, 0.75, 0.4, 0.8),
+        hit("wood_thud", 0.05, 0.7, 0.4, 1.0),
+        normalize(lowpass(hit("explosion", 0.0, 0.6, 0.7, 1.0), 0.95), 0.9),
+        hit("metal_slam", 0.32, 0.7, 0.9, 0.7),
+        hit("doorknob_rattle", 0.06, 0.8, 0.4, 0.4),
+        offsets=[0.0, 0.0, 0.0, 0.006, 0.05],
+    )
+    # Nothing under what speakers play, which would only take the room of the rest.
+    pressed = [math.tanh(2.2 * s) for s in normalize(highpass(struck, 0.985), 1.0)]
+    return [0.0] * int(0.08 * SAMPLE_RATE) + pressed
+
+
+def title_ambience(duration):
+    """Behind the main menu, in a car running through the dark, looping seamlessly, left and right: its motor slowed
+    down to a drone, the wheels under the floor, the wind down the bore. Far off, steel settles and groans, and once
+    a loop something that may be a voice."""
+    count = int(duration * SAMPLE_RATE)
+
+    def looped(name, speed, start=0.0):
+        clip = resampled(recorded(name), speed)
+        clip = seamless(clip, len(clip), fade_seconds=0.8)
+        first = int(start * len(clip))
+        return normalize([clip[(first + i) % len(clip)] for i in range(count)], 1.0)
+
+    # The brakes' squeal six times slower.
+    steel = highpass(recorded("train_brakes")[int(0.15 * SAMPLE_RATE): int(1.6 * SAMPLE_RATE)], 0.85)
+    steel = lowpass(lowpass(resampled(steel, 0.16), 0.8), 0.8)
+    far = [
+        # What, when (seconds), how loud, and how far to the right, from 0 to 1.
+        (lowpass(resampled(recorded("metal_slam"), 0.32), 0.85), 2.5, 1.0, 0.25),
+        (faded(steel, 3.0, 4.0), 8.0, 0.45, 0.8),
+        (lowpass(resampled(recorded("explosion"), 0.35), 0.93), 19.0, 1.0, 0.6),
+        (faded(lowpass(resampled(recorded("zombie_groan"), 0.5), 0.88), 0.8, 2.0), 23.0, 0.5, 0.2),
+    ]
+    # The low end is the same on both sides, as speakers want it; what is over it starts elsewhere in its
+    # recording on each, as wide as the tunnel is.
+    motor = lowpass(lowpass(looped("train_motor", 0.42), 0.92), 0.92)
+    hum = lowpass(lowpass(looped("transformer", 0.5), 0.96), 0.96)
+    drone = [1.3 * a + 0.5 * b for a, b in zip(motor, hum)]
+    sides = []
+    for side in (0, 1):
+        wheels = lowpass(looped("train_rolling", 0.72, 0.4 * side), 0.75)
+        wind = looped("underground_wind", 0.7, 0.45 * side)
+        events = [0.0] * count
+        for sound, at, gain, right in far:
+            sound = normalize(sound, gain * math.sqrt(right if side else 1.0 - right))
+            start = int((at + 0.013 * side) * SAMPLE_RATE)
+            for i, sample in enumerate(sound):
+                events[(start + i) % count] += sample
+        echoed = cavern(events)
+        for i in range(count, len(echoed)):
+            echoed[i - count] += echoed[i]
+        out = []
+        for i in range(count):
+            # The wind comes and goes once a loop.
+            gust = 0.3 + 0.7 * math.sin(math.pi * i / count) ** 2
+            out.append(drone[i] + 0.3 * wheels[i] + 0.35 * gust * wind[i] + 1.1 * echoed[i])
+        # Pushed into a tape's own limit: thicker, and heard on small speakers too.
+        sides.append(seamless([math.tanh(1.8 * s) for s in highpass(out, 0.99)], count))
+    return sides
 
 
 def winter(duration):

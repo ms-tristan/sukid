@@ -15,6 +15,7 @@ use super::materials::named_surfaces;
 use super::mirrors::Mirror;
 use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld, city_lamps};
 use super::textures::{Texture, TextureLibrary};
+use super::title::Title;
 use crate::AppState;
 use bevy::asset::RenderAssetUsages;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
@@ -57,7 +58,7 @@ pub(super) fn plugin(app: &mut App) {
         (
             forget_city.run_if(resource_exists_and_changed::<Map>),
             build_city
-                .run_if(in_state(AppState::InGame))
+                .run_if(in_state(AppState::InGame).or_else(resource_exists::<Title>))
                 .run_if(resource_exists::<Map>.and_then(resource_exists::<Arena>))
                 .run_if(models_ready),
         )

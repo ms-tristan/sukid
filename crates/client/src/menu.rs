@@ -26,9 +26,6 @@ const MAX_HOST_LEN: usize = 253;
 /// The height of a section, whatever it shows: the menu doesn't change size when switching, and
 /// the list of servers scrolls in it.
 const SECTION_HEIGHT: f32 = 150.0;
-/// The picture behind the menu, a view of the game: `cargo run -p sukid_client --example play` takes
-/// it from `tools/title.ron`. As tall as the game's own picture, it is never stretched.
-const BACKDROP: &str = "textures/title.png";
 
 pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<FormError>()
@@ -112,35 +109,12 @@ struct FormError(Option<String>);
 
 fn spawn_menu(
     mut commands: Commands,
-    assets: Res<AssetServer>,
     server: Res<ServerAddress>,
     settings: Res<Settings>,
     section: Res<CurrentSection>,
     mut form_error: ResMut<FormError>,
 ) {
     form_error.0 = None;
-    // On its own: it stays behind the settings, which hide the menu. The menu's ink covers what a
-    // picture as tall as the screen leaves bare on the left of a wide one.
-    commands.spawn((
-        Name::new("Backdrop"),
-        DespawnOnExit(AppState::Menu),
-        Node {
-            justify_content: JustifyContent::End,
-            overflow: Overflow::clip(),
-            ..ui::screen()
-        },
-        GlobalZIndex(-1),
-        BackgroundColor(palette::INK),
-        children![(
-            ImageNode::new(assets.load(BACKDROP)),
-            Node {
-                height: percent(100),
-                aspect_ratio: Some(16.0 / 9.0),
-                flex_shrink: 0.0,
-                ..default()
-            },
-        )],
-    ));
     let screen = commands
         .spawn((
             DespawnOnExit(AppState::Menu),

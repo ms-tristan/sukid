@@ -4,6 +4,7 @@
 mod aiming;
 mod ammo_counter;
 pub(crate) mod atmosphere;
+mod beam;
 mod camera;
 mod carried_lamps;
 mod chat;
@@ -62,6 +63,7 @@ mod surprises;
 mod swings;
 mod switches;
 mod textures;
+mod title;
 mod trains;
 mod vehicles;
 mod voice;
@@ -185,6 +187,7 @@ pub(crate) fn plugin(app: &mut App) {
         giving::plugin,
         grips::plugin,
         voice::plugin,
+        title::plugin,
     ));
     app.add_systems(
         Update,
