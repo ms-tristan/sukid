@@ -54,8 +54,8 @@ pub(super) const VITALS_WIDTH: f32 = 160.0;
 const BAR_WIDTH: f32 = 106.0;
 /// Under this fraction, the health turns red.
 const LOW: f32 = 0.3;
-/// How long the bar stays lit once the health stops rising, in seconds: longer than between two sips
-/// of a samovar's warmth.
+/// How long the bar stays lit and outlined once the health stops rising, in seconds: longer than
+/// between two sips of a samovar's warmth.
 const MENDING: f32 = 1.3;
 /// How fast what a blow took leaves the bar, in bars per second, and how long it stays first.
 const LOSS_SPEED: f32 = 0.5;
@@ -65,7 +65,11 @@ const LOSS_STAYS: f32 = 0.4;
 #[derive(Component)]
 struct HealthFigure;
 
-/// The fill of the local player's life bar.
+/// The local player's life bar.
+#[derive(Component)]
+struct HealthTrack;
+
+/// Its fill.
 #[derive(Component)]
 struct HealthBar;
 
@@ -82,6 +86,16 @@ const CELLS: u8 = 12;
 /// What the last blows took of it, which leaves the bar a little later.
 #[derive(Component)]
 struct HealthLoss;
+
+/// The line around a bar while it fills, whatever fills it.
+fn outline(is_rising: bool) -> Outline {
+    let color = if is_rising {
+        palette::ACCENT
+    } else {
+        Color::NONE
+    };
+    Outline::new(px(1), px(1), color)
+}
 
 fn spawn_hud(mut commands: Commands) {
     let fill = |color: Color| {
@@ -127,6 +141,8 @@ fn spawn_hud(mut commands: Commands) {
                 },
                 children![
                     (
+                        HealthTrack,
+                        outline(false),
                         Node {
                             width: percent(100),
                             height: px(5),
@@ -140,6 +156,7 @@ fn spawn_hud(mut commands: Commands) {
                     ),
                     (
                         Cells,
+                        outline(false),
                         Node {
                             height: px(4),
                             column_gap: px(2),
@@ -238,6 +255,7 @@ fn update_health(
     player: Query<&Health, (With<PlayerId>, With<Controlled>)>,
     mut bar: Single<(&mut Node, &mut BackgroundColor), (With<HealthBar>, Without<HealthLoss>)>,
     mut loss: Single<&mut Node, (With<HealthLoss>, Without<HealthBar>)>,
+    mut track: Single<&mut Outline, With<HealthTrack>>,
     mut figure: Single<(&mut Text, &mut TextColor), With<HealthFigure>>,
     mut last: Local<f32>,
     // How long the health is still shown as rising, and what the bar has left to lose: how much it
@@ -262,6 +280,7 @@ fn update_health(
         lost.0 -= LOSS_SPEED * time.delta_secs();
     }
     lost.0 = lost.0.max(left);
+    track.set_if_neq(outline(*mending > 0.0));
     let color = if *mending > 0.0 {
         palette::ACCENT
     } else if left < LOW {
@@ -285,12 +304,13 @@ fn update_health(
 fn update_power(
     time: Res<Time>,
     player: Query<&Power, (With<PlayerId>, With<Controlled>)>,
-    mut row: Single<&mut Node, With<Cells>>,
+    row: Single<(&mut Node, &mut Outline), With<Cells>>,
     mut cells: Query<(&Cell, &mut BackgroundColor)>,
     mut last: Local<f32>,
     // How long it is still shown as charging: longer than between two steps of it.
     mut charging: Local<f32>,
 ) {
+    let (mut row, mut line) = row.into_inner();
     let power = player.single().ok();
     let display = match power {
         Some(_) => Display::Flex,
@@ -307,6 +327,7 @@ fn update_power(
         true => MENDING,
         false => *charging - time.delta_secs(),
     };
+    line.set_if_neq(outline(*charging > 0.0));
     let lit = if *charging > 0.0 {
         palette::ACCENT
     } else if left < battery::LOW {

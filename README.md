@@ -392,10 +392,10 @@ Everything runs on batteries (`shared/battery.rs`, `server/trains/battery.rs`), 
 - **The train's** (`PropKind::Battery`, 80 kg) is a prop on its mount, at the front of a car: every train comes with a full one. It
   lights its car for 40 minutes, and drives an engine at full speed for 12; coupled trains share theirs. The gauge on
   its front says what is left, and so does looking at it.
-- **The robot's** lasts 12 minutes, shown in cells under the health bar once a player has a train. It
-  charges by standing on the **charger**, against the end wall at the rear of a car: 20 seconds from flat to full, for 6 %
-  of a train's battery, walking off whenever it wants. Flat, the robot goes down where it is. Back from the dead, it has a fifth
-  of its power at least, enough to go and charge.
+- **The robot's** lasts 12 minutes, shown in cells under the health bar once a player has a train, outlined
+  while they fill (the charger, or a teammate's gift). It charges by standing on the **charger**, against the end wall
+  at the rear of a car: 20 seconds from flat to full, for 6 % of a train's battery, walking off whenever it wants. Flat,
+  the robot goes down where it is. Back from the dead, it has a fifth of its power at least, enough to go and charge.
 - **Given.** A robot gives another its own power by holding the use button on it (`server/giving.rs`): from full to flat in
   ten seconds, to the last of it if it holds on, and then goes down itself. Both walk meanwhile, within an arm's length
   or so of each other. Nobody can give to who is full. A robot down for lack of power can't be revived until it is given a fifth,
@@ -443,7 +443,7 @@ back. A zombie that hears one goes and looks around there, half a minute at most
 - **The samovar** it stands by is Kedrovy's other haul: 60 kg of brass, which draws a pack midway as an engine
   does. Standing upright, on the ground or in a train, it gives 2 health points a second to
   who is within 3 m (`server/samovar.rs`): as far as the fire in its stem lights. Hauled into a train, it heals the
-  crew between stations; aimed at, it says so, and the health bar is lit while it heals. Spilt, it is out.
+  crew between stations; aimed at, it says so, and the health bar is lit and outlined while it heals. Spilt, it is out.
 - **In the streets** (`server/surprises.rs`): a parked car pushed or hit sounds its alarm for 20 s, heard 80 m
   away; a field radio left somewhere calls in Morse beside its owner's supplies, until someone moves it; every
   four to seven minutes that players are up there, the power is cut for half a minute, and a few zombies come.
