@@ -1,7 +1,6 @@
 //! A light that passes a train's car in the mist, as the lamp of a way out of the tunnel does: it comes in by the
-//! windows alone, crosses the car in beams, and who hangs on at a window stands in them. `retro.wesl` works it out
-//! for every pixel, what it lands on as what it crosses. There is one at most, and only the main menu has it (see
-//! `title`): nothing of it is paid for in game.
+//! windows alone, and crosses the car in beams. `retro.wesl` works it out for every pixel, what it lands on as what
+//! it crosses. There is one at most, and only the main menu has it (see `title`): nothing of it is paid for in game.
 
 use bevy::prelude::*;
 use sukid_shared::city::tunnel::car;

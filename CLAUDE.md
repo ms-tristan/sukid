@@ -364,8 +364,8 @@ and sound" in the README.
   runs `in_state(InGame)` runs with `resource_exists::<Title>` too, and must bear its city going the frame after it
   is built (`try_insert`). Nothing of it is a rule, and nothing red flashes in it. Its key light is the `Beam` that passes
   (`game/beam.rs`), the only light with a visible shaft, black in game: its bulbs stay weak, or the shaft is lost. Its
-  ambience and blows (`title_ambience`, `title_blow` in `tools/generate_sounds.py`) are mixed to peak under full scale
-  together at the default volumes: measure them again after a change.
+  ambience (`title_ambience` in `tools/generate_sounds.py`) peaks under full scale at the default volumes: measure it
+  again after a change.
 - **Loops of the world are a `WorldLoop`** (`audio.rs`), whose volume is set as it should be heard: it has a
   player only while it can be. Never a looping `AudioPlayer` by hand: the audio thread mixes silent and paused
   ones too, and dozens make it late (`Buffer underrun`). A spatial one has a `SpatialAudioSink`, not an `AudioSink`.

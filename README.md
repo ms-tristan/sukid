@@ -910,11 +910,10 @@ palette of its own for every zone.
   figures (`ui/style.rs`). It isn't drawn in the window, so the mouse reaches it through a virtual
   pointer.
 - **The main menu** opens on the game itself (`game/title.rs`): a car of the players' train running for
-  ever round a ring of tunnels, nobody aboard, its bulbs swaying, zombies climbing onto it now and then to
-  beat on its side windows. The cold lamps of the ways out light it as they pass: a shaft through the windows and
-  the mist (`game/beam.rs`, `beam_at` in `retro.wesl`), against which the zombies are only shapes. It has its own
-  ambience, which swells with that light, and its own blows, slower and heavier than the game's. It is a map of the
-  client's own, drawn as a server's is, thirty times a second: no server runs, and it is gone once one's map is there.
+  ever round a ring of tunnels, nobody aboard, its bulbs swaying. The cold lamps of the ways out light it as
+  they pass: a shaft through the windows and the mist (`game/beam.rs`, `beam_at` in `retro.wesl`). It has its own
+  ambience, which swells with that light. It is a map of the client's own, drawn as a server's is, thirty times a
+  second: no server runs, and it is gone once one's map is there.
 - **One light for everything.** One material draws the world, still or moving (`game/render.rs`,
   `retro.wesl`), lit per pixel by the same rule: the sky's light, the sun or the moon with its shadow
   map (Bevy's cascades, 70 m), and the lamps, each shaped by its kind (a cone, a tube's wide one, a

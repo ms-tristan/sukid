@@ -1,6 +1,5 @@
 //! What is behind the main menu: a car of the players' train, nobody aboard, running for ever round a ring
-//! of the game's own tunnels, two lamps swaying from its ceiling, the far one failing. Zombies climb onto it
-//! now and then, and beat on its side windows until they fall off.
+//! of the game's own tunnels, two lamps swaying from its ceiling, the far one failing.
 //!
 //! The ring is a map, loaded as a server's is: everything draws it as it draws the game. No server runs and
 //! nothing is sent. The track never ends, so the scene has no start to come back to.
@@ -27,14 +26,12 @@ use bevy::camera::RenderTarget;
 use bevy::math::ops;
 use bevy::prelude::*;
 use bevy::render::view::{DebandDither, NoIndirectDrawing, Tonemapping};
-use core::f32::consts::{PI, TAU};
+use core::f32::consts::TAU;
 use sukid_shared::arena::Arena;
 use sukid_shared::battery::Supply;
 use sukid_shared::city::tunnel::{ModuleKind, Portal};
 use sukid_shared::city::{Element, LampKind, Module};
 use sukid_shared::map::{LoadMap, Map};
-use sukid_shared::npc::{Activity, Npc, NpcKind};
-use sukid_shared::protocol::{Heading, Position};
 use sukid_shared::train::rail::{self, RailPlace, Track};
 use sukid_shared::train::{Car, CarDoors};
 use sukid_shared::uses::SwitchedOff;
@@ -49,28 +46,13 @@ const HOOKS: [(Vec3, f32, f32); 2] = [
 ];
 /// How far under its hook the light of a lamp comes from, in meters.
 const BULB: f32 = 0.4;
-/// Where zombies hang on outside, in the car's frame, at the side windows the camera sees, and how long
-/// after the menu opened the first comes.
-const HOLDS: [(Vec3, f32); 3] = [
-    (Vec3::new(3.9, 1.1, 1.92), 5.0),
-    (Vec3::new(4.3, 1.1, -1.92), 9.0),
-    (Vec3::new(4.8, 1.1, 1.92), 14.0),
-];
-/// How often one climbs there and how long it holds on, in seconds; how far down it comes from and falls to,
-/// out of sight, in meters.
-const RETURNS: f32 = 38.0;
-const HOLDS_ON: f32 = 13.0;
-const OUT_OF_SIGHT: f32 = 2.2;
 /// The lamps of the ways out, on the tunnel's wall, just higher than the windows let see: where one is as the car
-/// passes it, in the car's frame, when it passes the first, and how often. The first finds the car empty, the next a
-/// zombie at every hold, the third nobody left; and so on, as they come back.
+/// passes it, in the car's frame, when it passes the first, and how often, in seconds.
 const EXIT: Vec3 = Vec3::new(0.0, 3.7, 3.3);
 const PASSES: f32 = 4.5;
-const PASSES_AGAIN: f32 = RETURNS / 3.0;
+const PASSES_AGAIN: f32 = 12.7;
 /// Their light: cold against the car's lamps, and far stronger, it is what the scene is lit by.
 const DAYLIGHT: Vec3 = Vec3::new(0.2, 0.27, 0.29);
-/// How much slower zombies beat here than in game: each blow has the time to ring.
-pub(super) const SLOWER: f32 = 2.2;
 /// How long the ambience takes to rise, in seconds.
 const RISES: f32 = 5.0;
 /// How long a picture of the scene stays, in seconds, just under a thirtieth: it costs nearly what the game's do, and
@@ -119,10 +101,6 @@ struct Hanging {
     hook: Vec3,
     ahead: f32,
 }
-
-/// A zombie that beats on the car's windows, from its place among [`HOLDS`].
-#[derive(Component)]
-struct Clinging(usize);
 
 /// The ink over the scene until it is all there.
 #[derive(Component)]
@@ -239,19 +217,6 @@ fn start(world: &mut World) {
             &ModelStyle::default(),
         );
     }
-    for hold in 0..HOLDS.len() {
-        world.spawn((
-            TitlePart,
-            Clinging(hold),
-            Npc {
-                kind: NpcKind::Zombie,
-                variant: hold as u8,
-            },
-            Position::default(),
-            Heading::default(),
-            Activity::default(),
-        ));
-    }
     world.flush();
 
     let target = world.resource::<Pictures>().world_target();
@@ -340,27 +305,10 @@ fn view(seconds: f32) -> Transform {
     Transform::from_translation(at).looking_to(Quat::from_rotation_y(left) * Vec3::X, Vec3::Y)
 }
 
-/// How far up on the car a zombie is, from 0 (out of sight) to 1, `seconds` after the first time it came.
-fn climbed(seconds: f32) -> f32 {
-    if seconds < 0.0 {
-        return 0.0;
-    }
-    let since = seconds % RETURNS;
-    // It pulls itself up, and lets go at once.
-    let up = (since / 1.4).min(1.0);
-    let down = ((since - HOLDS_ON) / 0.5).clamp(0.0, 1.0);
-    up * (2.0 - up) * (1.0 - down * down)
-}
-
 /// How far ahead of the car's middle the nearest way out is, in meters.
 fn exit_ahead(seconds: f32) -> f32 {
     let half = PASSES_AGAIN / 2.0;
     (half - (seconds - PASSES + half).rem_euclid(PASSES_AGAIN)) * SPEED
-}
-
-/// How loud a zombie's `nth` blow is, from 0: the first is the hardest, then no two in a row are alike.
-pub(super) fn blow(nth: i32) -> f32 {
-    [1.0, 0.6, 0.85, 0.5, 0.95, 0.7][nth.rem_euclid(6) as usize]
 }
 
 /// Runs the car on, and what goes with it.
@@ -370,7 +318,6 @@ fn run(
     mut title: ResMut<Title>,
     mut car: Single<&mut sukid_shared::train::CarPlace, With<TitlePart>>,
     mut lamps: Query<(&Hanging, &mut Transform)>,
-    mut zombies: Query<(&Clinging, &mut Position, &mut Heading, &mut Activity)>,
     view_from: Single<
         (&mut Transform, &mut Camera, &mut RenderTarget),
         (With<Viewer>, Without<Hanging>),
@@ -386,18 +333,6 @@ fn run(
         *transform = frame * hangs;
     }
     title.seconds += time.delta_secs();
-    for (&Clinging(hold), mut position, mut heading, mut activity) in &mut zombies {
-        let (at, first) = HOLDS[hold];
-        let up = climbed(title.seconds - first);
-        position.0 = car.to_world(at - Vec3::Y * (1.0 - up) * OUT_OF_SIGHT);
-        // Facing the window.
-        *heading = Heading::new(car.yaw + if at.z < 0.0 { PI } else { 0.0 });
-        activity.set_if_neq(if up == 1.0 {
-            Activity::Pound
-        } else {
-            Activity::Idle
-        });
-    }
     commands.insert_resource(Beam {
         car: **car,
         at: EXIT.with_x(exit_ahead(title.seconds)),
