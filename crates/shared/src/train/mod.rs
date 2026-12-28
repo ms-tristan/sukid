@@ -561,7 +561,7 @@ pub fn cast_mount(
 }
 
 /// The room a robot takes at a car's charger, standing on its plate.
-const CHARGER: Vec3 = Vec3::new(0.8, 1.9, 0.66);
+const CHARGER: Vec3 = Vec3::new(0.66, 1.9, 0.8);
 
 /// How far along the line from `origin` along `direction` (a unit vector) the charger of the car at
 /// `place` is, up to `range`.

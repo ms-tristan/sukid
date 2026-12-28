@@ -326,28 +326,31 @@ def far_corner(c):
 
 
 def charger(c):
-    """Where a robot charges, on the end wall at the rear, left of the gangway: it stands on the plate, its
-    back against the pad, between two arms whose contacts take it at the shoulders."""
-    wall, z = -HALF_LENGTH + WALL, -1.03
-    at = lambda out, y, across=0.0: (wall + out, FLOOR + y, z + across)
+    """Where a robot charges, against the right side, between the front door and the battery: it stands on the
+    plate, its back against the pad, between two arms whose contacts take it at the shoulders."""
+    # Its back stands on the window's frame, as thick as that is.
+    x, frame = 7.45, 0.035
+    wall = HALF_WIDTH - WALL - frame
+    at = lambda out, y, across=0.0: (x + across, FLOOR + y, wall - out)
+    size = lambda out, y, across: (across, y, out)
     # What it stands on, edged as the mounts are.
-    c.box("metal_grey", at(0.42, 0.012), (0.72, 0.024, 0.6), hide=("bottom",))
+    c.box("metal_grey", at(0.36, 0.012), size(0.72, 0.024, 0.6), hide=("bottom",))
     for across in (-0.3, 0.3):
-        c.box("metal_yellow", at(0.42, 0.014, across), (0.78, 0.028, 0.06), hide=("bottom",))
-    c.box("metal_yellow", at(0.8, 0.014), (0.06, 0.028, 0.66), hide=("bottom",))
+        c.box("metal_yellow", at(0.36, 0.014, across), size(0.79, 0.028, 0.06), hide=("bottom",))
+    c.box("metal_yellow", at(0.725, 0.014), size(0.06, 0.028, 0.66), hide=("bottom",))
     for across in (-0.12, 0.12):
-        c.box("brass", at(0.4, 0.027, across), (0.3, 0.008, 0.11), hide=("bottom",))
-    # Its back: a steel sheet bolted to the wall, what is leant on.
-    c.box("metal_dark", at(0.015, 0.98), (0.03, 1.8, 0.56))
+        c.box("brass", at(0.4, 0.027, across), size(0.3, 0.008, 0.11), hide=("bottom",))
+    # Its back: a steel sheet bolted across the window, what is leant on.
+    c.box("metal_dark", at(0.015 - frame / 2, 0.98), size(0.03 + frame, 1.8, 0.56))
     for y in (0.14, 1.82):
         for across in (-0.24, 0.24):
             c.tube("metal_grey", at(0.028, y, across), at(0.042, y, across), 0.014)
     for y in (0.72, 0.9, 1.08, 1.26):
-        c.box("leather", at(0.055, y), (0.055, 0.16, 0.26))
-    c.box("leather", at(0.06, 1.52), (0.065, 0.17, 0.2))
+        c.box("leather", at(0.055, y), size(0.055, 0.16, 0.26))
+    c.box("leather", at(0.06, 1.52), size(0.065, 0.17, 0.2))
     # The arms, their contacts, and the cables that feed them.
     for s in (-1, 1):
-        c.box("metal_yellow", at(0.05, 1.2, s * 0.25), (0.07, 0.16, 0.07))
+        c.box("metal_yellow", at(0.05, 1.2, s * 0.25), size(0.07, 0.16, 0.07))
         c.tube("metal_grey", at(0.06, 1.2, s * 0.25), at(0.3, 1.24, s * 0.3), 0.02, sides=8)
         c.tube("brass", at(0.3, 1.24, s * 0.31), at(0.3, 1.24, s * 0.25), 0.036, sides=10)
         c.tube("rubber", at(0.07, 1.28, s * 0.25), at(0.05, 1.62, s * 0.2), 0.014)
@@ -356,8 +359,8 @@ def charger(c):
     # Its lamp, over the head, and its name.
     c.tube("brass", at(0.03, 1.72), at(0.05, 1.72), 0.045, sides=12)
     c.tube("bulb", at(0.05, 1.72), at(0.062, 1.72), 0.034, sides=12)
-    c.box("metal_yellow", at(0.012, 1.98), (0.024, 0.11, 0.52))
-    c.f.text("metal_dark", "ЗАРЯДКА", true(at(0.026, 1.95)), 0.075 / SCALE, yaw=math.pi / 2, depth=0.0)
+    c.box("metal_yellow", at(0.012 - frame / 2, 1.98), size(0.024 + frame, 0.11, 0.52))
+    c.f.text("metal_dark", "ЗАРЯДКА", true(at(0.026, 1.95)), 0.075 / SCALE, yaw=math.pi, depth=0.0)
     c.charger = at(0.42, 0.0)
 
 

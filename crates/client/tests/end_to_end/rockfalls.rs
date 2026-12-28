@@ -15,8 +15,9 @@ use sukid_shared::train::{self, Lever, layout};
 use crate::harness::{Harness, folder, slot};
 use crate::train::{long_line, place_of};
 
-/// Where the rocks are along the long line: between its station and the players' train, at its other end.
-const ROCKS: Vec3 = Vec3::new(275.0, 2.5, 0.0);
+/// Where the map has the rocks along the long line: between its station and the players' train, which stands
+/// at random towards its other end. The test brings them near it.
+const ROCKS: Vec3 = Vec3::new(150.0, 2.5, 0.0);
 
 fn map() -> Map {
     let mut map = long_line();
@@ -53,6 +54,9 @@ fn a_barrel_clears_the_rockfall_that_stops_a_train_for_good() {
     let (engine, _) = harness.props(None, PropKind::Engine)[0];
     let seat = place.to_world(train::seat(PropKind::Engine).unwrap());
     put(&mut harness, engine, seat);
+    let (rocks, _) = harness.props(None, PropKind::Rockfall)[0];
+    let at = ROCKS.with_x(place.position.x - 25.0);
+    put(&mut harness, rocks, at);
     let back = -(place.rotation() * Vec3::X).x.signum();
     let drive = |h: &mut Harness, lever: f32| {
         let lever = Lever(lever as i8);
@@ -63,21 +67,20 @@ fn a_barrel_clears_the_rockfall_that_stops_a_train_for_good() {
     let gap = half.x + layout().max.x;
     let stopped = |h: &mut Harness, world: Option<usize>| {
         let place = place_of(h, world, car).unwrap();
-        place.speed == 0.0 && (place.position.x - ROCKS.x - gap).abs() < 0.2
+        place.speed == 0.0 && (place.position.x - at.x - gap).abs() < 0.2
     };
     harness.run_until_within(Duration::from_secs(30), "the train to hit the rocks", |h| {
         everyone.into_iter().all(|world| stopped(h, world))
-            && (h.crashes(a).iter()).any(|crash| (ROCKS.x - crash.position.x).abs() < 3.0)
+            && (h.crashes(a).iter()).any(|crash| (at.x - crash.position.x).abs() < 3.0)
     });
     harness.run_for(Duration::from_secs(1));
     assert!(stopped(&mut harness, None), "it goes through");
     drive(&mut harness, 0.0);
 
     // On the other side, bare hands do nothing to them, and nobody walks through them.
-    let beyond = ROCKS.x - half.x;
+    let beyond = at.x - half.x;
     harness.teleport(a, ada, Vec3::new(beyond - 1.5, 0.1, 0.0));
-    let (rocks, _) = harness.props(None, PropKind::Rockfall)[0];
-    let input = harness.aiming_at(a, ada, ROCKS.with_y(1.5));
+    let input = harness.aiming_at(a, ada, at.with_y(1.5));
     let hold = PlayerInput::new(Vec2::X, Actions::USE).with_aim(input.aim());
     harness.send(a, hold);
     for _ in 0..20 {
@@ -104,8 +107,8 @@ fn a_barrel_clears_the_rockfall_that_stops_a_train_for_good() {
         (h.prop_near(Some(a), PropKind::Barrel, beside))
             .is_some_and(|(_, at)| at.distance(beside) < 0.5)
     });
-    let at = harness.server_prop(barrel);
-    let input = harness.aiming_at(a, ada, at);
+    let target = harness.server_prop(barrel);
+    let input = harness.aiming_at(a, ada, target);
     harness.press(a, input, Actions::USE);
     harness.run_until("everyone to see the rocks gone", |h| {
         everyone
@@ -119,7 +122,7 @@ fn a_barrel_clears_the_rockfall_that_stops_a_train_for_good() {
     harness.teleport(a, ada, Vec3::new(40.0, 1.3, 5.0));
     drive(&mut harness, 2.0 * back);
     harness.run_until_within(Duration::from_secs(20), "the train to go on", |h| {
-        place_of(h, Some(a), car).is_some_and(|place| place.position.x < ROCKS.x)
+        place_of(h, Some(a), car).is_some_and(|place| place.position.x < at.x)
     });
     harness.server.world_mut().write_message(AppExit::Success);
     harness.run_for(Duration::from_millis(300));

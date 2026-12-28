@@ -390,11 +390,8 @@ def main():
     write("ambience_city.wav", seamless(recorded("city_night"), len(recorded("city_night"))), peak=0.5)
     write("ambience_winter.wav", winter(24.0), peak=0.14)
     write("ambience_tunnel.wav", tunnel(30.0), peak=0.5)
-    # The main menu's: what is behind it, and the blows on its windows, in a tail of their own.
+    # What is behind the main menu.
     write_sides("ambience_title.wav", title_ambience(32.0), peak=0.8)
-    blow = title_blow()
-    write_one("title_blow.wav", reverb(blow, 0.14), peak=0.9)
-    write_one("tunnel/title_blow.wav", cavern(blow), peak=0.9)
     for name, clip, peak in [
         ("ambient_hum.wav", "transformer", 0.45),
         ("ambient_boiler.wav", "boiler_room", 0.5),
@@ -525,28 +522,8 @@ def seamless(out, count, fade_seconds=0.5):
 
 def cavern(samples):
     """The bottom of the tunnels, for the main menu alone: a longer, darker tail than `tunnel_reverb`'s, a little
-    after the sound, for its blow to stay sharp."""
+    after the sound, for what strikes to stay sharp."""
     return mix(samples, reverb(samples, 1.0, seconds=3.4, size=3, longer=0.1, dark=0.5), offsets=[0.0, 0.028])
-
-
-def title_blow():
-    """A fist on the menu's car, as a film would have it: the knock, the weight under it, the steel ringing, and the
-    glass in its frame just after, all pressed together. It lands as long after its start as `zombie_pound` does."""
-    def hit(name, start, speed, seconds, gain):
-        clip = resampled(recorded(name)[int(start * SAMPLE_RATE):], speed)[: int(seconds * SAMPLE_RATE)]
-        return normalize(faded(clip, 0.001, seconds * 0.8), gain)
-
-    struck = mix(
-        hit("punch", 0.045, 0.75, 0.4, 0.8),
-        hit("wood_thud", 0.05, 0.7, 0.4, 1.0),
-        normalize(lowpass(hit("explosion", 0.0, 0.6, 0.7, 1.0), 0.95), 0.9),
-        hit("metal_slam", 0.32, 0.7, 0.9, 0.7),
-        hit("doorknob_rattle", 0.06, 0.8, 0.4, 0.4),
-        offsets=[0.0, 0.0, 0.0, 0.006, 0.05],
-    )
-    # Nothing under what speakers play, which would only take the room of the rest.
-    pressed = [math.tanh(2.2 * s) for s in normalize(highpass(struck, 0.985), 1.0)]
-    return [0.0] * int(0.08 * SAMPLE_RATE) + pressed
 
 
 def title_ambience(duration):

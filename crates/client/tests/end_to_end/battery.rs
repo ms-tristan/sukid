@@ -124,11 +124,11 @@ fn a_robot_charges_from_the_battery_its_train_goes_on() {
     let (_, left) = battery(&mut harness, None, place).unwrap();
     assert!((0.45..0.496).contains(&left), "{left}");
 
-    // It walks off when it wants, and keeps what it has.
-    harness.set_input(a, Vec2::X);
+    // It walks off when it wants, away from the train's battery beside it, and keeps what it has.
+    harness.set_input(a, Vec2::NEG_X);
     harness.run_until("A to walk off the charger", |h| {
         own_car(h, Some(a), peer) == Some(car)
-            && (h.player::<FramePosition>(None, peer)).is_some_and(|at| at.feet.x > feet.x + 1.5)
+            && (h.player::<FramePosition>(None, peer)).is_some_and(|at| at.feet.x < feet.x - 1.5)
     });
     harness.set_input(a, Vec2::ZERO);
     let kept = harness.player::<Power>(None, peer).unwrap().0;
