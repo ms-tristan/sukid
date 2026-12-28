@@ -400,8 +400,8 @@ Everything runs on batteries (`shared/battery.rs`, `server/trains/battery.rs`), 
   lamps falter: now and then, then more and more often, all the time on the last of it, under three flashes a second
   (`client/game/carried_lamps.rs`, from the `Supply` of each car).
 - **The robot's** lasts 12 minutes, shown in cells under the health bar, outlined
-  while they fill (the charger, or a teammate's gift). It charges by standing on the **charger**, against the end wall
-  at the rear of a car: 20 seconds from flat to full, for 6 % of a train's battery, walking off whenever it wants. Flat,
+  while they fill (the charger, or a teammate's gift). It charges by standing on the **charger**, against the side of
+  a car, next to its battery: 20 seconds from flat to full, for 6 % of a train's battery, walking off whenever it wants. Flat,
   the robot goes down where it is. Back from the dead, it has a fifth of its power at least, enough to go and charge,
   which takes 1.2 % of the train's battery each time (`battery::REBIRTH`).
 - **Given.** A robot gives another its own power by holding the use button on it (`server/giving.rs`): from full to flat in

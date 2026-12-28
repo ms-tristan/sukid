@@ -138,6 +138,10 @@ fn players_fit_through_its_doors_and_stand_in_it() {
         // Clear of the lane between the gangways: what is mounted never stops who walks through.
         let lane = layout.gangway.width / 2.0;
         assert!(a.z >= lane || b.z <= -lane, "{mount:?} stands in the lane");
+        // Nor who charges.
+        let (feet, room) = (layout.charger.xz(), Vec2::splat(player::RADIUS));
+        let apart = (feet + room).cmple(a.xz()) | (feet - room).cmpge(b.xz());
+        assert!(apart.any(), "{mount:?} is in the way of the charger");
     }
 }
 
