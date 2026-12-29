@@ -372,9 +372,17 @@ impl Arena {
             .chain(glazing)
             .chain(clips.iter().map(|&s| s.into()))
             .collect();
-        // A train far from any rail stands nowhere (the editor says so).
-        let trains = trains
+        let modules: Vec<city::Module> = map
+            .elements
             .iter()
+            .filter_map(|element| match element {
+                city::Element::Module(module) => Some(*module),
+                _ => None,
+            })
+            .collect();
+        // A train far from any rail stands nowhere (the editor says so).
+        let handcar = Site::among(modules.iter().copied()).map(|site| site.handcar());
+        let trains = (trains.iter().chain(&handcar))
             .filter_map(|train| {
                 Some(city::StandingTrain {
                     middle: rail::snap(&rails, train.point(), rail::REACH)?,
@@ -387,14 +395,6 @@ impl Arena {
         let stops = stops
             .iter()
             .filter_map(|&at| rail::snap(&rails, at, rail::REACH))
-            .collect();
-        let modules: Vec<city::Module> = map
-            .elements
-            .iter()
-            .filter_map(|element| match element {
-                city::Element::Module(module) => Some(*module),
-                _ => None,
-            })
             .collect();
         let holes = city::openings(map);
         // The flat ground props fall on at worst is under all of it.
@@ -438,7 +438,7 @@ impl Arena {
         &self.rails
     }
 
-    /// The trains the map stands on its rails, in its order (see [`rail::train_places`]).
+    /// The trains the map stands on its rails, in its order, the introduction's handcar last (see [`rail::train_places`]).
     pub fn trains(&self) -> &[city::StandingTrain] {
         &self.trains
     }

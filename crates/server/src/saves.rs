@@ -669,7 +669,13 @@ fn lay(
         for entity in &fresh.2 {
             commands.entity(entity).despawn();
         }
-        for block in &game.trains {
+        // An older save, left before its players made their handcar, has none: the map's stands there.
+        let is_missing = arena.introduction().is_some()
+            && game.home.0.is_none()
+            && !game.trains.iter().any(Block::has_a_handcar);
+        let ready = (0..).zip(arena.trains()).last().filter(|_| is_missing);
+        let ready = ready.map(|(id, train)| Block::parked(id, train));
+        for block in game.trains.iter().chain(&ready) {
             for (car, entity, place) in trains::spawn_block(&mut commands, &line, block.standing())
             {
                 let Some(coach) = game.cars.iter().find(|coach| coach.car == car) else {

@@ -10,7 +10,7 @@
 //! [`crate::trains`], which pulls it along the track).
 
 use crate::players::{JustPressed, PlayerActionSystems};
-use crate::trains::{Hung, has_pump};
+use crate::trains::has_pump;
 use avian3d::prelude::{
     Collider, ComputedAngularInertia, ComputedMass, Forces, ReadRigidBodyForces,
     WriteRigidBodyForces,
@@ -70,7 +70,7 @@ fn start_grabs(
     creatures: NpcCaster,
     props: Query<(&Position, &Orientation, &Collider, Has<Grabbed>), With<PropKind>>,
     parts: Query<(&PropKind, &Position)>,
-    held: Query<(), Or<(With<Hung>, With<Bolted>)>>,
+    held: Query<(), With<Bolted>>,
     cars: Query<(Entity, &CarPlace, &CarDoors, Has<Grabbed>)>,
     rides: Query<(&Car, &CarPlace)>,
     mut commands: Commands,

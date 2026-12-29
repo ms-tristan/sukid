@@ -10,7 +10,7 @@ use super::*;
 use bevy::math::{Quat, Vec3Swizzles};
 use sukid_shared::doors::DoorStyle;
 use sukid_shared::introduction::{
-    BEAMS, CAR, CHARGER, CRADLES, DOORS, FIRST_CRADLE, GALLERY as G, LEVERS, MACHINES as M,
+    BEAMS, CHARGER, CRADLES, DOORS, FIRST_CRADLE, GALLERY as G, HOIST, LEVERS, MACHINES as M,
     PLATFORM as P, SHELTER as S,
 };
 use sukid_shared::train::STAND;
@@ -321,9 +321,11 @@ impl Kit {
         }
     }
 
-    /// A guard rail along `x` from `from` to `to`.
+    /// A guard rail from `from` to `to`, along `x` or `z`.
     fn guard(&mut self, from: Vec3, to: Vec3) {
-        let size = Vec3::new(to.x - from.x, 1.05, 0.06);
+        let along = to - from;
+        let aside = if along.x > along.z { Vec3::Z } else { Vec3::X } * 0.03;
+        let size = along + aside * 2.0 + Vec3::Y * 1.05;
         self.part(
             (from + to) / 2.0 + Vec3::Y * 0.525,
             0.0,
@@ -331,14 +333,14 @@ impl Kit {
         );
         for y in [0.55, 1.05] {
             self.shown(
-                from + Vec3::new(0.0, y - 0.03, -0.03),
-                to + Vec3::new(0.0, y + 0.03, 0.03),
+                from + Vec3::Y * (y - 0.03) - aside,
+                to + Vec3::Y * (y + 0.03) + aside,
                 Material::MetalYellow,
             );
         }
-        let posts = (size.x / 1.5).ceil() as usize;
+        let posts = (along.length() / 1.5).ceil() as usize;
         for i in 0..=posts {
-            let at = from + Vec3::X * size.x * i as f32 / posts as f32;
+            let at = from + along * i as f32 / posts as f32;
             self.shown(
                 at - Vec3::new(0.03, 0.0, 0.03),
                 at + Vec3::new(0.03, 1.05, 0.03),
@@ -348,7 +350,7 @@ impl Kit {
     }
 }
 
-/// The tunnel from the station to the depot, and its track to the buffer under the car.
+/// The tunnel from the station to the depot, and its track to the buffer past the hoist.
 fn line(kit: &mut Kit) {
     kit.shell(from_origin(RECESS[0].x, 0.0), Style::BRICK);
     kit.shell(
@@ -369,12 +371,8 @@ fn line(kit: &mut Kit) {
 /// The platform where the first robot stopped, the engine beside it, under the only lamp.
 fn recess(kit: &mut Kit) {
     let [min, max] = RECESS;
-    let shell = [
-        -HALF_WIDTH - LINING,
-        HALF_WIDTH + LINING,
-        0.0,
-        HEIGHT + LINING,
-    ];
+    // Its south wall is the tunnel's: cut any wider, the ends would open on the sky beside it.
+    let shell = [-HALF_WIDTH - LINING, HALF_WIDTH, 0.0, HEIGHT + LINING];
     let brick = Some(Material::Brick);
     kit.walls(
         [min + Vec3::X * THICK, max - Vec3::X * THICK],
@@ -756,7 +754,7 @@ fn hoist(kit: &mut Kit) {
             Material::MetalYellow,
         );
     }
-    for x in [CAR - 1.2, CAR + 1.2] {
+    for x in [HOIST - 1.2, HOIST + 1.2] {
         kit.shown(
             Vec3::new(x - 0.4, BEAMS - 0.18, -1.35),
             Vec3::new(x + 0.4, BEAMS, 1.35),
@@ -793,8 +791,7 @@ fn hoist(kit: &mut Kit) {
     ]);
 }
 
-/// The gallery over the track's far side, reached over the hung pallet alone since its stairs fell, and the
-/// hoist's cabin on it.
+/// The gallery over the track's far side, up its stairs, and the hoist's cabin on it.
 fn gallery(kit: &mut Kit) {
     let (min, max) = (Vec3::new(80.0, G - 0.3, 2.65), Vec3::new(98.0, G, 8.0));
     kit.mass(min, max, Material::Concrete);
@@ -812,28 +809,51 @@ fn gallery(kit: &mut Kit) {
     }
     kit.guard(Vec3::new(80.0, G, 2.75), Vec3::new(82.9, G, 2.75));
     kit.guard(Vec3::new(85.1, G, 2.75), Vec3::new(98.0, G, 2.75));
-    // The fallen flight, against the gallery's end.
-    for step in 0..5 {
-        let at = Vec3::new(
-            78.4 - 0.5 * step as f32,
-            0.25 + 0.12 * (step % 2) as f32,
-            5.0 + 0.4 * (step % 3) as f32,
-        );
-        kit.tipped(
-            at,
-            0.5 * step as f32,
-            Vec2::new(0.2, 0.35),
-            Vec3::new(1.2, 0.16, 0.5),
-            Material::Concrete,
-        );
+    // Its stairs, on their slab, a rail on each side: the gallery's open end has one beside them.
+    let (steps, wide) = (18, 1.5);
+    let (foot, top) = (
+        Vec3::new(min.x - 0.3 * steps as f32, 0.0, 4.3),
+        Vec3::new(min.x, G, 4.3),
+    );
+    kit.stairs(foot, 0.0, wide, steps, G / steps as f32);
+    let (from, to) = (foot + Vec3::X * 0.35, top + Vec3::X * 0.05);
+    let under = Vec3::Y * 0.2;
+    kit.bar(
+        from - under,
+        to - under,
+        Vec2::new(0.2, wide),
+        Material::Concrete,
+    );
+    for side in [-1.0, 1.0] {
+        let out = Vec3::Z * side * (wide / 2.0 - 0.04);
+        for up in [0.55, 1.05] {
+            let up = out + Vec3::Y * up;
+            kit.bar(
+                foot + up,
+                top + up,
+                Vec2::splat(0.05),
+                Material::MetalYellow,
+            );
+        }
+        for post in 0..=4 {
+            let at = foot.lerp(top, post as f32 / 4.0) + out;
+            let half = Vec3::new(0.025, 0.0, 0.025);
+            kit.shown(at - half, at + half + Vec3::Y * 1.05, Material::MetalYellow);
+            if post < 4 {
+                let size = Vec3::new((top.x - foot.x) / 4.0, 1.95, 0.06);
+                let middle = at + Vec3::new(size.x / 2.0, size.y / 2.0, 0.0);
+                kit.part(middle, 0.0, PartShape::Collider { size, clip: true });
+            }
+        }
     }
-    kit.part(
-        Vec3::new(77.4, 0.35, 5.4),
-        0.2,
-        PartShape::Collider {
-            size: Vec3::new(3.0, 0.7, 1.6),
-            clip: false,
-        },
+    let end = Vec3::new(min.x + 0.05, G, 0.0);
+    for (from, to) in [(2.75, foot.z - wide / 2.0), (foot.z + wide / 2.0, max.z)] {
+        kit.guard(end.with_z(from), end.with_z(to));
+    }
+    kit.mass(
+        Vec3::new(77.6, 0.0, 3.75),
+        Vec3::new(77.9, 1.75, 4.85),
+        Material::Concrete,
     );
     // The cabin: glazed towards the car, its door on the side one comes from.
     let cabin = [Vec3::new(86.6, G, 3.1), Vec3::new(91.0, G + 2.6, 6.8)];

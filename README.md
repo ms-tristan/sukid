@@ -120,7 +120,7 @@ cats and zombies live in the city.
 - **Noise.** Shots, broken glass, blasts, trains, what falls and who talks draw the dead: hands and bats
   are quiet. In Kedrovy, something hears better than them. See [Noise and surprises](#noise-and-surprises).
 - **The introduction.** On a network, who never played wakes without a train, under an old depot, and leaves it
-  on one they made: a pallet on two axles, with a pump and a charger. Nothing is explained. See [The introduction](#the-introduction).
+  on a bare handcar, once they have set a pump and a charger on it. Nothing is explained. See [The introduction](#the-introduction).
 - **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
   close; cats stroll, sit and nap, run from running players, and can be petted; zombies wander, then shamble
   after the player who comes too near and hit it. They're hurt like players, and leave a ragdoll too.
@@ -477,14 +477,15 @@ light and what lies around show it, a red cross where not to go.
   round, takes hold of the bar and throws the harness up over it (`Traversal::Undocking`). That is how anyone wakes in a charger, from then on.
 - **Up.** Players climb out of a shelter, through a window to break, under a fallen pipe, up a well from ledge to ledge.
   A lever behind bars opens the stairs to the depot.
-- **The pallet** hangs over the rails from a hoist, a bridge from the containers to the gallery, where the hoist's
-  lever is. Two **axles** stand on the track either side: rolled under it, they take the pallet as the lever sets it
-  down, and that is the deck of [a handcar](#trains); else it lands on the ground (never on a player), and players lift
-  it onto them. The crash wakes what the red cross was about (one zombie and one more for each player, none with
-  `--npcs zombie=0`).
+- **The handcar** stands on the depot's track, wheels and deck, with nothing to drive it: what goes on it is set there
+  by hand. Its first roll screeches, and brings down the door of what the red cross was about (one zombie and one more
+  for each player, none with `--npcs zombie=0`).
+- **The hoist** over the track isn't needed: it is there to play with. Its lever, up the gallery's stairs, sends its hooks down for
+  whatever is under them, a prop or a [handcar](#trains) with who stands on it, and up again with it; pulled back, it sets that down, never
+  on a player. With nothing there, the lever springs back (`server/trains/hoist.rs`).
 - **The charger** they take along stands by the track in the depot, a battery near it to clip on its back: from then on, they
   come back there. It goes on the deck.
-- **The pump** waits further on, where the first robot fell. Players push the deck to the platform by
+- **The pump** waits further on, where the first robot fell. Players push the handcar to the platform by
   hand, set it on, and pump their way out through a barricade. Off the platform, the pump comes back up by the
   ramp at its end.
 - **Its story** is in what is left there: a drawing, tallies, a grave, four old chargers.
@@ -754,10 +755,8 @@ over its couplers, 3.1 m wide, its roof 4 m and its floor 1.1 m over the rails, 
 platform; a test checks it.
 
 **The handcar.** A car is of a **kind** (`CarKind`), which its `CarPlace` says: its layout, its length, its weight.
-The metro's is the one above; the other is the first train, which players make themselves (`server/trains/handcar.rs`)
-of props. An **axle** (`PropKind::Axle`, 70 kg) on the rails rolls along them, pushed by who walks into it or held, and
-comes off only pulled aside. A **pallet** (42 kg, one player lifts it) let go over two of them, 1 to 2.6 m apart, takes
-their place with them: a car 3.2 m long, open to everything, which players can already push by hand. A **pump**
+The metro's is the one above; the other is the first train, which waits in the introduction: a pallet on two axles,
+3.2 m long, open to everything, which players can already push by hand. A **pump**
 (46 kg) set on its deck, as an engine on its mount, drives it (`train/pump.rs`): whoever stands at an end of it holds
 the use button on its handle, and pushes the car the way they face, at 2.2 m/s, or 3.5 with a second one across from
 them. Set in a metro car, it drives that, twelve times as heavy, as fast once it is going. An engine set there instead does without
@@ -1269,6 +1268,7 @@ network). `help` lists the commands, `help give` explains one:
 | `info ada` | Everything about a player: where it is, its health, its train, what it carries |
 | `reset` | End the game for everyone, and start a new one (see [Saves](#saves)) |
 | `kill ada`, `heal ada` | Kill a player (with others standing it goes down first: again finishes it), or give it its health back |
+| `godmode ada` | Let a player fly through everything, hurt by nothing, its battery always full, where it looks (Jump goes up, Crouch down, Run faster); again puts it back on its feet |
 | `give ada rifle`, `give ada engine` | Put an item in its hands, or a prop in front of it, up to 20 at once (`give ada crate 5`); `give` alone lists them |
 | `tp ada bob`, `tp ada 10 4 -20` | Move a player to another, or to a place |
 | `set time 22`, `set weather fog`, `set zombie 0` | Change the hour, the weather, the length of a day, when the horde and the next blackout come, how many of each creature live there; `set` alone lists them with their values |
@@ -1477,7 +1477,7 @@ crates/
 │   │                 opens their doors for who uses them, slides them, never shut on a body, sets
 │   │                 the junctions' switches; trains/controls.rs: their brakes and horns; trains/battery.rs:
 │   │                 what drains their batteries and the robots', and the end of the game;
-│   │                 trains/handcar.rs: the axles on the rails, and the handcar made with them;
+│   │                 trains/hoist.rs: the introduction's hoist, and what hangs from it;
 │   │                 trains/wrecks.rs: what others left on the rails, unbolted, brought back to life
 │   ├── saves.rs      the whole game, saved to a file and laid over its map again, and its end
 │   ├── glass.rs      the broken panes, and which panes a shot or a blast breaks
@@ -1490,7 +1490,7 @@ crates/
 │   ├── level.rs      spawns the props the map lists, and what lies in its stations (`dressing::finds`)
 │   ├── mission.rs    the engine to find in the town, and the pack it draws midway
 │   ├── surprises.rs  car alarms, a radio calling, blackouts, what a strongbox keeps
-│   ├── introduction.rs  the introduction: its camps, its levers, what the falling pallet wakes
+│   ├── introduction.rs  the introduction: its camps, its levers, what the handcar's first roll wakes
 │   ├── samovar.rs    the samovars' warmth
 │   ├── uses.rs       what a player uses: an engine's lever, a lamp's switch
 │   ├── chat.rs       relays chat lines, announces arrivals and departures

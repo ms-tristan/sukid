@@ -1,5 +1,5 @@
-//! The introduction: new players wake on their cradles, come back at its camps, pull its levers, make a
-//! handcar of what they find, and leave on it, through what bars the line: that is the train of them all
+//! The introduction: new players wake on their cradles, come back at its camps, pull its levers, load the
+//! handcar that stands there with what they find, and leave on it, through what bars the line: that is the train of them all
 //! from then on. Who joins later wakes in it, and a game saved meanwhile goes on where it was.
 
 use avian3d::prelude::{LinearVelocity, Position as BodyPosition};
@@ -10,10 +10,10 @@ use sukid_client::connection::LeaveServer;
 use sukid_server::Population;
 use sukid_shared::battery::{Power, stands_at};
 use sukid_shared::city::tunnel::ModuleKind;
-use sukid_shared::city::{Element, Module};
+use sukid_shared::city::{Element, Module, ParkedTrain};
 use sukid_shared::doors::{Door, DoorSwing};
 use sukid_shared::introduction::{
-    CAMPS, CAR, CHARGER, CRADLES, CROSS, LEVERS, Levers, PALLET, PUMP, Site,
+    CAMPS, CHARGER, CRADLES, CROSS, HANDCAR, HOIST, HOIST_LEVER, Hooks, LEVERS, Levers, PUMP, Site,
 };
 use sukid_shared::life::{Death, DeathCause, Life, RESPAWN_DELAY};
 use sukid_shared::map::Map;
@@ -26,7 +26,7 @@ use sukid_shared::protocol::{Actions, FramePosition, PlayerInput, Position, Trav
 use sukid_shared::train::{self, Car, CarKind, CarPlace};
 
 use crate::battery::{clip, pose, set_power};
-use crate::handcar::{aboard, lay, pumping};
+use crate::handcar::{aboard, lay, place_of, pumping};
 use crate::harness::{Harness, HoldingButtons, folder};
 use crate::train::long_line;
 
@@ -60,12 +60,14 @@ fn cars(harness: &mut Harness, client: Option<usize>) -> Vec<(Car, CarPlace)> {
     cars
 }
 
-/// Where the pallet is, as a world knows it.
-fn pallet(harness: &mut Harness, client: Option<usize>) -> Vec3 {
-    let [(_, at)] = harness.props(client, PropKind::Pallet)[..] else {
-        panic!("not one pallet");
-    };
-    at
+/// Where the thing left under the hoist is, as a world knows it.
+fn under_the_hoist(harness: &mut Harness, client: Option<usize>) -> (Entity, Vec3) {
+    let hoist = site(harness).at(Vec3::X * HOIST).xz();
+    let crates = harness.props(client, PropKind::HeavyCrate);
+    let mut crates = crates.into_iter();
+    crates
+        .find(|(_, at)| at.xz().distance(hoist) < 1.0)
+        .expect("a crate")
 }
 
 /// How open the `index`th of the introduction's doors is, as a client sees it.
@@ -120,24 +122,25 @@ fn pulls(harness: &mut Harness, client: usize, peer: PeerId, index: usize, from:
 }
 
 #[test]
-fn players_wake_in_the_introduction_come_back_at_its_camps_and_set_its_pallet_down() {
+fn players_wake_in_the_introduction_and_come_back_at_its_camps() {
     let mut harness = Harness::with_map(line());
     let site = site(&harness);
     let (a, ada) = harness.join_as("Ada");
 
-    // On its cradle, without a train; the pallet hangs, and the first robot's cross is there.
+    // On its cradle; the handcar stands bare on its track, not theirs yet, and the first robot's cross is there.
     let woke = feet(&mut harness, Some(a), ada);
     assert_eq!(woke.car, None);
     let cradle = site.at(CRADLES[0]);
     assert!(woke.feet.distance(cradle) < 0.1, "{woke:?}, not {cradle}");
-    harness.run_until("A to see the pallet hang and the cross", |h| {
+    harness.run_until("A to see the handcar and the cross", |h| {
         let world = h.world_mut(Some(a));
         let marks = world.query::<&Splat>().iter(world).count();
-        marks == CROSS.len() && h.props(Some(a), PropKind::Pallet).len() == 1
+        marks == CROSS.len() && cars(h, Some(a)).len() == 1
     });
-    let hangs = site.at(PALLET);
-    assert!(pallet(&mut harness, Some(a)).distance(hangs) < 0.02);
-    assert!(cars(&mut harness, None).is_empty());
+    let (_, place) = cars(&mut harness, Some(a))[0];
+    assert_eq!(place.kind, CarKind::Handcar);
+    let stands = site.at(Vec3::X * HANDCAR).xz();
+    assert!(place.position.xz().distance(stands) < 0.1, "{place:?}");
 
     // A robot like any other, it goes on its battery already.
     let power = |h: &mut Harness| h.player::<Power>(Some(a), ada).unwrap().0;
@@ -159,36 +162,96 @@ fn players_wake_in_the_introduction_come_back_at_its_camps_and_set_its_pallet_do
     assert!(back.distance(site.at(CAMPS[1])) < 0.5, "{back}");
 
     // The first lever opens the way up.
-    let mut inside = LEVERS[0].0 + Vec3::new(1.4, 0.0, 1.1);
+    let inside = LEVERS[0].0 + Vec3::new(1.4, 0.0, 1.1);
     pulls(&mut harness, a, ada, 0, inside);
     harness.run_until("the way up to open", |h| swing(h, a, 0) > 1.0);
-
-    // The second sets the pallet down, not on B, who wakes there too and stands under it.
-    let (b, bob) = harness.join_as("Bob");
-    let woke = feet(&mut harness, Some(b), bob).feet;
-    assert!(
-        (CRADLES.iter()).any(|cradle| woke.distance(site.at(*cradle)) < 0.1),
-        "{woke}"
-    );
-    harness.teleport(b, bob, site.at(Vec3::new(CAR, 0.0, 0.0)));
-    inside = LEVERS[1].0 + Vec3::new(-0.6, 0.0, 1.0);
-    pulls(&mut harness, a, ada, 1, inside);
-    harness.run_for(Duration::from_secs(1));
-    assert!(pallet(&mut harness, None).distance(hangs) < 0.01);
-    assert_eq!(swing(&mut harness, a, 1), 0.0);
-    harness.teleport(b, bob, site.at(CAMPS[2]));
-    // No axle was rolled under it: on the ground, for players to lift it onto them.
-    harness.run_until_within(Duration::from_secs(14), "the pallet to land", |h| {
-        [a, b]
-            .into_iter()
-            .all(|client| pallet(h, Some(client)).y < 0.2)
-    });
-    harness.run_until("the door to come down", |h| swing(h, a, 1) > 0.5);
-    assert!(!harness.crashes(a).is_empty(), "it lands in silence");
 }
 
 #[test]
-fn players_leave_the_introduction_on_the_handcar_they_make_which_is_their_train() {
+fn the_hoist_lifts_what_is_under_it_and_sets_it_down_on_nobody() {
+    let mut harness = Harness::with_map(line());
+    let site = site(&harness);
+    let (a, ada) = harness.join_as("Ada");
+    let (b, bob) = harness.join_as("Bob");
+    let up = |h: &mut Harness, client: usize| under_the_hoist(h, Some(client)).1.y;
+    let at_the_lever = LEVERS[HOIST_LEVER].0 + Vec3::new(-0.6, 0.0, 1.0);
+    let lies = under_the_hoist(&mut harness, None).1.y;
+    pulls(&mut harness, a, ada, HOIST_LEVER, at_the_lever);
+    harness.run_until_within(Duration::from_secs(16), "both to see it lifted", |h| {
+        [a, b].into_iter().all(|client| up(h, client) > lies + 2.8)
+    });
+
+    // Pulled back, it waits for B to be out from under it.
+    harness.teleport(b, bob, site.at(Vec3::X * HOIST));
+    let input = {
+        let handle = site.at(LEVERS[HOIST_LEVER].0 + Vec3::Y * 0.6);
+        harness.aiming_at(a, ada, handle)
+    };
+    harness.press(a, input, Actions::PICK_UP);
+    harness.run_for(Duration::from_secs(1));
+    assert!(up(&mut harness, a) > lies + 2.8);
+    harness.teleport(b, bob, site.at(CAMPS[2]));
+    harness.run_until_within(Duration::from_secs(14), "it to land", |h| {
+        up(h, a) < lies + 0.05
+    });
+    harness.run_until("A to hear it land", |h| !h.crashes(a).is_empty());
+    let life = harness.player::<Life>(None, bob);
+    assert_eq!(life, Some(Life::Alive));
+
+    // Nothing left there, the hooks go down and up again, and the lever springs back.
+    let (left, _) = under_the_hoist(&mut harness, None);
+    lay(&mut harness, left, site.at(Vec3::new(72.0, 0.6, -5.0)));
+    harness.press(a, input, Actions::PICK_UP);
+    let hooks = |h: &mut Harness| {
+        let world = h.world_mut(Some(a));
+        let mut hoist = world.query::<(&Hooks, &Levers)>();
+        let (hooks, levers) = hoist.single(world).unwrap();
+        (hooks.at.y, levers.is_pulled(HOIST_LEVER))
+    };
+    harness.run_until("the hooks to come down", |h| hooks(h).0 < 3.0);
+    harness.run_until_within(Duration::from_secs(12), "them to be up again", |h| {
+        hooks(h) == (Hooks::default().at.y, false)
+    });
+}
+
+#[test]
+fn the_hoist_lifts_a_handcar_with_who_stands_on_it() {
+    let mut map = line();
+    let site = Site::of(&map).unwrap();
+    let under = site.at(Vec3::X * HOIST);
+    map.elements.push(Element::Train(ParkedTrain {
+        at: under.xz(),
+        height: under.y,
+        cars: 1,
+        kind: CarKind::Handcar,
+        dead: false,
+    }));
+    let mut harness = Harness::with_map(map);
+    let (a, ada) = harness.join_as("Ada");
+    let (b, bob) = harness.join_as("Bob");
+    let (left, _) = under_the_hoist(&mut harness, None);
+    lay(&mut harness, left, site.at(Vec3::new(72.0, 0.6, -5.0)));
+    let all = cars(&mut harness, None);
+    let there = |(_, place): &&(Car, CarPlace)| place.position.distance(under) < 1.0;
+    let &(car, place) = all.iter().find(there).expect("a handcar");
+    let deck = Vec3::new(0.0, place.kind.layout().floor(), 0.9);
+    aboard(&mut harness, bob, car, deck);
+    let at_the_lever = LEVERS[HOIST_LEVER].0 + Vec3::new(-0.6, 0.0, 1.0);
+    pulls(&mut harness, a, ada, HOIST_LEVER, at_the_lever);
+    harness.run_until_within(Duration::from_secs(16), "B to see itself go up", |h| {
+        let feet = h.player::<Position>(Some(b), bob).unwrap().0;
+        place_of(h, Some(b), car).position.y > place.position.y + 2.0 && feet.y > under.y + 2.8
+    });
+    let input = harness.aiming_at(a, ada, site.at(LEVERS[HOIST_LEVER].0 + Vec3::Y * 0.6));
+    harness.press(a, input, Actions::PICK_UP);
+    harness.run_until_within(Duration::from_secs(14), "it to be on its rails", |h| {
+        place_of(h, Some(b), car).position.distance(place.position) < 0.01
+    });
+    assert_eq!(feet(&mut harness, None, bob).car, Some(car));
+}
+
+#[test]
+fn players_leave_the_introduction_on_its_handcar_which_is_their_train_from_then_on() {
     let folder = folder("introduction");
     let mut harness = Harness::with_save(line(), &folder);
     let site = site(&harness);
@@ -203,22 +266,6 @@ fn players_leave_the_introduction_on_the_handcar_they_make_which_is_their_train(
     let back = feet(&mut harness, Some(eve), peer);
     assert!(back.car.is_none() && back.feet.distance(left) < 0.1);
     harness.clients[eve].world_mut().trigger(LeaveServer);
-    // Two axles rolled under the pallet, it is set down on them: the deck of a handcar.
-    let axles = harness.props(None, PropKind::Axle);
-    for ((axle, _), aside) in axles.into_iter().zip([-0.9, 0.8]) {
-        lay(
-            &mut harness,
-            axle,
-            site.at(Vec3::new(CAR + aside, 0.62, 0.0)),
-        );
-    }
-    let world = harness.server.world_mut();
-    let mut levers = world.query::<&mut Levers>();
-    levers.single_mut(world).unwrap().pull(1);
-    harness.run_until_within(Duration::from_secs(14), "the handcar to stand", |h| {
-        cars(h, Some(a)).len() == 1 && h.props(Some(a), PropKind::Pallet).is_empty()
-    });
-    assert!(harness.props(None, PropKind::Axle).is_empty());
     let [(car, place)] = cars(&mut harness, None)[..] else {
         panic!("not one car");
     };
@@ -372,21 +419,31 @@ fn a_player_alone_hauls_the_pump_back_up_from_the_track() {
 }
 
 #[test]
-fn the_pallet_landing_lets_out_whoever_was_shut_in() {
+fn the_handcars_first_roll_lets_out_whoever_was_shut_in() {
     let npcs = Population::none().with(NpcKind::Zombie, 1);
     let mut harness = Harness::with(None, npcs, MapPack::of(line()));
     let site = site(&harness);
-    let (a, _) = harness.join();
+    let (a, ada) = harness.join();
     let inside = |h: &mut Harness, client| {
         let zombies = h.creatures(client, NpcKind::Zombie);
         zombies.iter().filter(|(_, at)| site.contains(*at)).count()
     };
-    assert_eq!(inside(&mut harness, None), 0);
-    let world = harness.server.world_mut();
-    let mut levers = world.query::<&mut Levers>();
-    levers.single_mut(world).unwrap().pull(1);
+    harness.run_for(Duration::from_millis(500));
+    assert_eq!(
+        (inside(&mut harness, None), swing(&mut harness, a, 1)),
+        (0, 0.0)
+    );
+    let (car, place) = cars(&mut harness, None)[0];
+    let (pump, _) = harness.props(None, PropKind::Pump)[0];
+    let seat = train::seat(place.kind, PropKind::Pump).unwrap();
+    lay(&mut harness, pump, place.to_world(seat));
+    harness.run_for(Duration::from_millis(200));
+    pumping(&mut harness, (a, ada), car, 1.0);
     // One, and one more for each player.
     harness.run_until_within(Duration::from_secs(16), "two of them to come out", |h| {
         swing(h, a, 1) > 0.5 && inside(h, None) == 2 && inside(h, Some(a)) == 2
     });
+    // Only once.
+    harness.run_for(Duration::from_secs(1));
+    assert_eq!(inside(&mut harness, None), 2);
 }

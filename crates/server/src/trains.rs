@@ -29,10 +29,10 @@
 
 mod battery;
 mod controls;
-mod handcar;
+mod hoist;
 mod wrecks;
 
-pub(crate) use handcar::Hung;
+pub(crate) use hoist::Load;
 
 use crate::grabs::{Holders, SLIP_DISTANCE, held_by};
 use crate::items::pick_up_items;
@@ -56,7 +56,6 @@ use sukid_shared::battery::{Charger, is_at_charger, stands_at};
 use sukid_shared::city::StandingTrain;
 use sukid_shared::city::tunnel::car;
 use sukid_shared::explosions::EventChannel;
-use sukid_shared::introduction::{HOIST, HUNG, Levers};
 use sukid_shared::life::Life;
 use sukid_shared::obstacles;
 use sukid_shared::player::{self, PlayerMovementSystems, STRENGTH};
@@ -116,10 +115,6 @@ impl PlayersTrain<'_, '_> {
     }
 }
 
-/// The introduction's car stands on the track.
-#[derive(Message, Clone, Copy, Debug)]
-pub(crate) struct Landed;
-
 /// The car the players live in, that of their charger, once there is one. Their train is the block it is in.
 #[derive(Resource, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Home(pub(crate) Option<Car>);
@@ -149,11 +144,23 @@ struct Train {
 pub(crate) struct Block {
     trains: Vec<Train>,
     run: Run,
-    /// How high over the track it hangs: the introduction's car, until it is set down.
+    /// How high over the track the introduction's hoist holds it.
     hung: f32,
 }
 
 impl Block {
+    /// A train of the map, as it stands there.
+    pub(crate) fn parked(id: u16, train: &StandingTrain) -> Self {
+        let &StandingTrain {
+            middle, cars, kind, ..
+        } = train;
+        Self {
+            trains: vec![Train { id, cars, kind }],
+            run: Run { middle, speed: 0.0 },
+            hung: 0.0,
+        }
+    }
+
     fn cars(&self) -> u8 {
         self.trains
             .iter()
@@ -179,16 +186,17 @@ impl Block {
         on_track && self.cars() > 0 && rail::fits(rails, self.run.middle, self.half())
     }
 
-    /// The same where it is, at a standstill: nobody may be aboard any more.
+    /// The same where it is, on the track at a standstill: nobody may be aboard any more.
     pub(crate) fn standing(&self) -> Self {
         let mut block = self.clone();
         block.run.speed = 0.0;
-        block.hung = if block.hung > 0.0 {
-            HUNG.min(block.hung)
-        } else {
-            0.0
-        };
+        block.hung = 0.0;
         block
+    }
+
+    /// Whether a handcar is among its cars.
+    pub(crate) fn has_a_handcar(&self) -> bool {
+        self.kinds().contains(&CarKind::Handcar)
     }
 
     /// Whether it is the players' train.
@@ -236,10 +244,6 @@ const SEATED: f32 = 0.01;
 const CRASH: f32 = 0.5;
 /// How fast a train rams what is on the track, in meters per second: faster than pushed by hand.
 const FAST: f32 = 2.0;
-/// How far around the car being set down nobody may stand, in meters.
-const UNDER: f32 = 0.4;
-/// How hard it lands, as a train that hits something this fast, in meters per second.
-const LANDING: f32 = 2.5;
 /// How near its end what it rams is, in meters: more than a body's radius and a tick's way.
 const BUMPER: f32 = 0.7;
 /// How many trains a block holds at most.
@@ -250,7 +254,6 @@ pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<Home>();
     app.init_resource::<Drawn>();
     app.add_message::<Crash>();
-    app.add_message::<Landed>();
     app.add_message::<Worked>();
     app.add_observer(battery::let_go);
     app.add_systems(
@@ -266,14 +269,12 @@ pub(crate) fn plugin(app: &mut App) {
         (
             (
                 drop_riders,
-                (set_down, run_trains, ram_props, open_gangways, seat_props)
-                    .chain()
-                    .run_if(resource_exists::<Arena>),
                 (
-                    handcar::hang,
-                    handcar::lower,
-                    handcar::roll,
-                    handcar::assemble,
+                    hoist::work,
+                    run_trains,
+                    ram_props,
+                    open_gangways,
+                    seat_props,
                 )
                     .chain()
                     .run_if(resource_exists::<Arena>),
@@ -330,17 +331,9 @@ fn park_trains(
     }
     let mut park = |id: u16, train: StandingTrain| {
         let StandingTrain {
-            middle,
-            cars,
-            kind,
-            dead,
+            middle, kind, dead, ..
         } = train;
-        let block = Block {
-            trains: vec![Train { id, cars, kind }],
-            run: Run { middle, speed: 0.0 },
-            hung: 0.0,
-        };
-        let cars = spawn_block(&mut commands, &line, block);
+        let cars = spawn_block(&mut commands, &line, Block::parked(id, &train));
         if let Some(&(_, first, place)) = cars.first() {
             match dead {
                 true => {
@@ -348,7 +341,9 @@ fn park_trains(
                     commands.entity(first).insert(left);
                     wrecks::dress(&mut commands, &line, middle, place);
                 }
-                false => power_up(&mut commands, place),
+                // A handcar gets its charger by hand.
+                false if kind.is_closed() => power_up(&mut commands, place),
+                false => {}
             }
         }
     };
@@ -362,7 +357,7 @@ fn park_trains(
     let Some(car) = players_car(&arena) else {
         return;
     };
-    // In the introduction, they make theirs (see [`handcar`]).
+    // In the introduction, theirs is the handcar, once they leave on it.
     if arena.introduction().is_none()
         && let Some(middle) = wake_place(&arena, &line)
     {
@@ -377,50 +372,13 @@ fn park_trains(
     }
 }
 
-/// The car the players start with, named after the map's trains.
+/// The car the players start with, named after the map's trains, of which the introduction's handcar is the last.
 fn players_car(arena: &Arena) -> Option<Car> {
+    let trains = arena.trains().len() - usize::from(arena.introduction().is_some());
     Some(Car {
-        train: u16::try_from(arena.trains().len()).ok()?,
+        train: u16::try_from(trains).ok()?,
         index: 0,
     })
-}
-
-/// Sets the introduction's car down once its lever is pulled, not on whoever is under it.
-fn set_down(
-    time: Res<Time<Fixed>>,
-    line: Res<Line>,
-    levers: Query<&Levers>,
-    mut blocks: Query<&mut Block>,
-    players: Query<(&Position, &Life), With<PlayerId>>,
-    mut landed: MessageWriter<Landed>,
-    mut crashes: MessageWriter<Crash>,
-) {
-    if !levers.iter().any(|levers| levers.is_pulled(1)) {
-        return;
-    }
-    for mut block in blocks.iter_mut().filter(|block| block.hung > 0.0) {
-        let Some(kind) = block.trains.first().map(|train| train.kind) else {
-            continue;
-        };
-        let place = rail::car_place(&line, block.run.middle, kind);
-        let is_under = |feet: Vec3| {
-            let at = place.to_local(feet);
-            at.y < block.hung
-                && at.x.abs() < kind.length() / 2.0 + UNDER
-                && at.z.abs() < car::WIDTH / 2.0 + UNDER
-        };
-        if (players.iter()).any(|(feet, life)| life.is_alive() && is_under(feet.0)) {
-            continue;
-        }
-        block.hung = (block.hung - HOIST * time.delta_secs()).max(0.0);
-        if block.hung == 0.0 {
-            landed.write(Landed);
-            crashes.write(Crash {
-                position: place.position,
-                speed: LANDING,
-            });
-        }
-    }
 }
 
 /// `block` on the track, its doors shut: one entity for it, and one per car, returned with where it is,

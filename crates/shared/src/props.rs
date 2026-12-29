@@ -129,9 +129,9 @@ pub enum PropKind {
     /// What came down from a tunnel's ceiling and fills it, wall to wall: nothing goes by, trains no more
     /// than players, until a blast beside it clears it.
     Rockfall,
-    /// Two wheels on their axle, lying: on the rails, it rolls along them (see the server's `trains/handcar.rs`).
+    /// Two wheels on their axle, lying, as under a handcar.
     Axle,
-    /// A freight pallet: set on two axles on the rails, the deck of a handcar.
+    /// A freight pallet, as a handcar's deck.
     Pallet,
     /// What a handcar is driven by, set on its deck (see [`crate::train::pump`]).
     Pump,

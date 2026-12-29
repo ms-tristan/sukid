@@ -43,9 +43,10 @@ pub(super) fn fill(
 }
 
 /// Clips a battery let go of against a charger on it. And a charger let go of in a car is where the crew lives from
-/// then on, once it is on its way.
+/// then on, once it is on its way or out of the introduction.
 pub(super) fn let_go(
     trigger: On<Remove<Grabbed>>,
+    arena: Option<Res<Arena>>,
     props: Query<(&PropKind, &Position, Option<&Charge>)>,
     mut chargers: Query<(&Position, &Orientation, &mut Charger), Without<Grabbed>>,
     cars: Query<(&Car, &CarPlace)>,
@@ -66,9 +67,12 @@ pub(super) fn let_go(
                 commands.entity(trigger.entity).try_despawn();
             }
         }
-        PropKind::Charger if home.0.is_some() => {
-            let on =
-                (cars.iter()).find(|(_, place)| is_seated(place.kind, *kind, place.to_local(at.0)));
+        PropKind::Charger => {
+            let site = arena.as_ref().and_then(|arena| arena.introduction());
+            let is_waking = home.0.is_none() && site.is_some_and(|site| site.contains(at.0));
+            let on = (cars.iter())
+                .filter(|_| !is_waking)
+                .find(|(_, place)| is_seated(place.kind, *kind, place.to_local(at.0)));
             if let Some((car, _)) = on.filter(|(car, _)| home.0 != Some(**car)) {
                 info!("The crew moves into another car");
                 home.0 = Some(*car);
