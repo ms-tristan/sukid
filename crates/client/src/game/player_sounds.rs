@@ -110,7 +110,9 @@ fn play_movement_sounds(
     {
         // Players also walk on top of props: they're only in the air while rising or falling.
         let airborne = vertical_velocity.0 != 0.0;
+        // Neither climbing nor flying makes steps, nor lands.
         let climbing = matches!(traversal, Traversal::Climb(_));
+        let flying = *traversal == Traversal::Flying;
         let sliding = *stance == Stance::Sliding;
         match (sounds.airborne, airborne) {
             (false, true) if vertical_velocity.0 > 0.0 => {
@@ -134,7 +136,7 @@ fn play_movement_sounds(
 
         // Where the legs are in their cycle: no steps in the air, up a wall, or on one's back.
         let clip = motion.clip();
-        let gait = (!airborne && !climbing && !sliding)
+        let gait = (!airborne && !climbing && !sliding && !flying)
             .then(|| {
                 let rig = animation_players.get(rig?.0).ok()?;
                 let active = rig.animation(character.node(clip)?)?;

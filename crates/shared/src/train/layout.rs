@@ -192,7 +192,7 @@ pub enum CarKind {
     /// A car of the metro, which the tunnels are built for (see [`car`]).
     #[default]
     Metro,
-    /// The handcar a team makes itself: a pallet on two axles, pumped along by hand, open to everything.
+    /// The handcar a team starts with: a pallet on two axles, pumped along by hand, open to everything.
     Handcar,
     /// A flat wagon, for what a crew hauls: a deck, open to everything, which nothing drives.
     Flat,

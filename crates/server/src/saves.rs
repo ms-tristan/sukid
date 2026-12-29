@@ -563,7 +563,15 @@ fn lay(
     for entity in props.map(|(prop, _)| prop).chain(&fresh.1) {
         commands.entity(entity).try_despawn();
     }
+    // An older save, left before its players made their handcar, has the parts of one: the map's stands there instead.
+    let own = arena
+        .introduction()
+        .and_then(|_| trains::players_car(&arena));
+    let is_unmade = own.is_some() && !game.trains.iter().any(|block| block.has(Home(own)));
     for thing in &game.props {
+        if is_unmade && matches!(thing.kind, PropKind::Axle | PropKind::Pallet) {
+            continue;
+        }
         // Files are edited and damaged: the physics panics on what isn't a number.
         let sound = thing.at.is_finite()
             && thing.turn.is_normalized()
@@ -669,7 +677,9 @@ fn lay(
         for entity in &fresh.2 {
             commands.entity(entity).despawn();
         }
-        for block in &game.trains {
+        let ready = (0..).zip(arena.trains()).last().filter(|_| is_unmade);
+        let ready = ready.map(|(id, train)| Block::parked(id, train));
+        for block in game.trains.iter().chain(&ready) {
             for (car, entity, place) in trains::spawn_block(&mut commands, &line, block.standing())
             {
                 let Some(coach) = game.cars.iter().find(|coach| coach.car == car) else {

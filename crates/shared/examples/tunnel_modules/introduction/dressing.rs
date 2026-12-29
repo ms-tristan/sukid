@@ -812,7 +812,7 @@ pub(super) fn depot(kit: &mut Kit) {
             &Light::bulb(260_000.0, 8.0),
         );
     }
-    // Over the car, the bench, the way in, the gallery.
+    // Over the handcar, the hoist, the stairs, the way in.
     let cold = Light::tube(600_000.0, 13.0);
     for (x, y, z) in [
         (75.6, 6.1, -3.0),
@@ -833,14 +833,14 @@ pub(super) fn depot(kit: &mut Kit) {
         max.y,
         &Light::bulb(300_000.0, 7.0),
     );
-    // Where one lands on the gallery, and over the desk at its end.
+    // On the gallery, at the head of its stairs, and over the desk at its end.
     let landing = Vec3::new(83.2, 6.1, 5.0);
     kit.hung(landing, max.y, false, &Light::tube(260_000.0, 9.0));
     let desk = Vec3::new(92.2, G + 1.9, 6.6);
     kit.pendant(desk, max.y, &Light::bulb(90_000.0, 5.0));
     let mouth = Vec3::new(65.7, max.y - 0.36, 5.4);
     kit.pendant(mouth - Vec3::Y * 1.6, max.y, &Light::bulb(300_000.0, 10.0));
-    // By the way up, over the tools and the crate one climbs from.
+    // By the way in, over the tools and the crate.
     let lamp = Vec3::new(92.0, 3.3, min.z);
     kit.fixture(FixtureKind::TunnelLamp, lamp, PI);
     // Red over what is shut in.

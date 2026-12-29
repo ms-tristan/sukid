@@ -31,7 +31,7 @@ use crate::players::{Motion, PlayerActionSystems, spawn_point};
 use crate::ragdolls::Fallen;
 use crate::trains::{Berth, Berths, Drawn, rams};
 use avian3d::prelude::{
-    Collider, ComputedMass, Forces, LinearVelocity, Sleeping, WriteRigidBodyForces,
+    AngularVelocity, Collider, ComputedMass, Forces, LinearVelocity, Sleeping, WriteRigidBodyForces,
 };
 use bevy::ecs::query::QueryData;
 use bevy::prelude::*;
@@ -95,6 +95,7 @@ pub(crate) fn plugin(app: &mut App) {
             hurt_by_props,
             drown,
             run_out,
+            spare,
             slay,
             kill,
             downed::tend,
@@ -568,6 +569,18 @@ fn heal(mut heals: MessageReader<Heal>, mut bodies: Query<(&Life, &mut Health)>)
     }
 }
 
+/// Nothing that happened hurts who flies (see [`Traversal::Flying`]), nor flattens its battery: the console alone
+/// can, after this.
+fn spare(mut players: Query<(&Traversal, &Life, &mut Health, &mut Power, &mut Vitals)>) {
+    for (traversal, life, mut health, mut power, mut vitals) in &mut players {
+        if *traversal == Traversal::Flying && life.is_alive() {
+            health.set_if_neq(Health::full());
+            power.set_if_neq(Power(1.0));
+            vitals.last_hit = None;
+        }
+    }
+}
+
 /// Who the console kills has no health left, or no time, if it was down already.
 fn slay(
     timeline: Res<LocalTimeline>,
@@ -709,7 +722,8 @@ const SWEPT: f32 = 25.0;
 /// Props coming at players and creatures too fast hurt them.
 ///
 /// Neither are rigid bodies: the physics doesn't stop a prop at them. This looks at the props
-/// touching each body and how fast they come towards it.
+/// touching each body and how fast they come towards it, over the ground and in the car it rides: the
+/// charger beside a passenger goes as fast as both, and comes at nobody.
 fn hurt_by_props(
     timeline: Res<LocalTimeline>,
     mut bodies: Query<(
@@ -735,6 +749,7 @@ fn hurt_by_props(
         // A prop at rest strikes no one: only those moving are checked against every body.
         Without<Sleeping>,
     >,
+    cars: Query<(&CarPlace, &LinearVelocity, &AngularVelocity)>,
 ) {
     let now = timeline.tick();
     for (id, feet, stance, npc, life, mut health, mut vitals) in &mut bodies {
@@ -767,7 +782,14 @@ fn hurt_by_props(
                 continue;
             };
             // The normal goes from the prop towards the body.
-            let speed = velocity.0.dot(contact.normal);
+            let ridden = cars.iter().find(|(place, ..)| {
+                place.is_near(feet.0) && train::carries(place.kind, place.to_local(feet.0))
+            });
+            let carried = ridden.map_or(Vec3::ZERO, |(place, linear, angular)| {
+                linear.0 + angular.0.cross(position.0 - place.position)
+            });
+            let over_ground = velocity.0.dot(contact.normal);
+            let speed = over_ground.min((velocity.0 - carried).dot(contact.normal));
             let damage = impact_damage(mass.value(), speed);
             if damage > 0.0 {
                 health.damage(damage);

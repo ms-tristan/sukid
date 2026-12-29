@@ -1,5 +1,5 @@
-//! The hoist of the introduction (see `sukid_shared::introduction`): four cables hold the pallet by its
-//! edges, and pay out, rumbling, as it is set down; once it lies, they let it go and wind up.
+//! The hoist of the introduction (see `sukid_shared::introduction`): four hooks at the end of their cables, which
+//! the server moves to what they take, by its corners; heard, rumbling, while they move.
 
 use super::draw_distance::DrawDistance;
 use super::models::{self, ModelStyle, PartAssets};
@@ -9,27 +9,19 @@ use crate::audio::{HOIST, WorldLoop, distance_volume};
 use crate::settings::Settings;
 use bevy::prelude::*;
 use sukid_shared::arena::Arena;
-use sukid_shared::city::tunnel::RAIL_TOP;
-use sukid_shared::introduction::{BEAMS, CAR, Levers};
-use sukid_shared::props::PropKind;
-use sukid_shared::protocol::Position;
+use sukid_shared::introduction::{BEAMS, HOIST as MIDDLE, Hooks};
 
-/// Where the cables come down: along the pallet from its middle, and beside it.
+/// Which side of the middle each cable comes down on: along the track, and across it.
 const CABLES: [Vec2; 4] = [
-    Vec2::new(-1.2, -1.26),
-    Vec2::new(1.2, -1.26),
-    Vec2::new(-1.2, 1.26),
-    Vec2::new(1.2, 1.26),
+    Vec2::new(-1.0, -1.0),
+    Vec2::new(1.0, -1.0),
+    Vec2::new(-1.0, 1.0),
+    Vec2::new(1.0, 1.0),
 ];
-/// How far under its middle they hold it, in meters.
-const SILL: f32 = -0.08;
-/// How far from where their hooks are a pallet is still in them, in meters: not one carried by under them.
-const HELD: f32 = 0.3;
-/// How far under the beams their hooks stay once wound up, and how fast they get there, in meters
-/// and meters per second.
-const WOUND: f32 = 0.8;
-const WINDING: f32 = 0.7;
-/// How long the hoist is still heard after the pallet last moved, in seconds.
+/// How quickly the hooks shown catch up with the server's, and open or close on what they take, per second.
+const FOLLOWS: f32 = 12.0;
+const CLOSES: f32 = 2.5;
+/// How long the hoist is still heard after its hooks last moved, in seconds.
 const RUN_ON: f32 = 0.2;
 
 /// The models of a hook, and of a cable a meter long, up from it.
@@ -42,19 +34,25 @@ impl FromWorld for HoistModels {
     }
 }
 
-/// The hoist: its sound, and how high its hooks are over the floor.
-#[derive(Component)]
+/// The hoist: its sound, and its hooks as they are shown.
+#[derive(Component, Default)]
 struct Hoist {
-    hooks: f32,
+    hooks: Hooks,
     /// How long it has stood still, in seconds.
     still: f32,
 }
 
+/// A hook, and which side of the middle it is on (see [`CABLES`]).
 #[derive(Component)]
-struct Hook;
+struct Hook(Vec2);
 
 #[derive(Component)]
-struct Cable;
+struct Cable(Vec2);
+
+/// Where the cable or the hook on a side is, from the middle, its hooks held apart by `arms`.
+fn corner(side: Vec2, arms: [Vec2; 2]) -> Vec2 {
+    arms[0] * side.x + arms[1] * side.y
+}
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<HoistModels>();
@@ -85,14 +83,14 @@ fn rig(
     }
     let [hook_model, cable_model] = &models.0;
     let style = ModelStyle::default();
-    let at = Transform::from_translation(site.at(Vec3::X * CAR))
+    let at = Transform::from_translation(site.at(Vec3::X * MIDDLE))
         .with_rotation(Quat::from_rotation_y(site.yaw(0.0)));
     let hoist = commands
         .spawn((
             Name::new("Hoist"),
             Hoist {
-                hooks: BEAMS - WOUND,
                 still: RUN_ON,
+                ..default()
             },
             DespawnOnExit(AppState::InGame),
             at,
@@ -101,12 +99,12 @@ fn rig(
             WorldLoop::new(assets.load(HOIST)),
         ))
         .id();
-    for cable in CABLES {
+    for side in CABLES {
         let hook = commands
             .spawn((
                 ChildOf(hoist),
-                Hook,
-                Transform::from_xyz(cable.x, BEAMS - WOUND, cable.y),
+                Hook(side),
+                Transform::default(),
                 Visibility::default(),
             ))
             .id();
@@ -114,8 +112,8 @@ fn rig(
         let cable = commands
             .spawn((
                 ChildOf(hook),
-                Cable,
-                Transform::from_scale(Vec3::new(1.0, WOUND, 1.0)),
+                Cable(side),
+                Transform::default(),
                 Visibility::default(),
             ))
             .id();
@@ -123,12 +121,7 @@ fn rig(
     }
 }
 
-/// How high over the rails the pallet hangs, `at` how far its middle is from them there: not once it lies.
-fn hung(at: Vec3) -> Option<f32> {
-    (at.xz().length() < 1.0 && at.y > 0.01).then_some(at.y)
-}
-
-/// Brings the hooks to the pallet while it hangs, or back up; heard while it moves.
+/// Shows the hooks where the server has them, each at the end of its cable; heard while they move.
 #[allow(clippy::type_complexity)]
 fn wind(
     time: Res<Time>,
@@ -136,58 +129,41 @@ fn wind(
     settings: Res<Settings>,
     global: Res<GlobalVolume>,
     listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
-    pallets: Query<(&PropKind, &Position)>,
-    levers: Query<&Levers>,
+    moved: Query<&Hooks>,
     mut hoist: Query<(&mut Hoist, &mut WorldLoop)>,
-    mut hooks: Query<&mut Transform, (With<Hook>, Without<Cable>)>,
-    mut cables: Query<&mut Transform, With<Cable>>,
+    mut hooks: Query<(&Hook, &mut Transform), Without<Cable>>,
+    mut cables: Query<(&Cable, &mut Transform)>,
 ) {
-    let (Some(site), Ok((mut hoist, mut world_loop))) = (arena.introduction(), hoist.single_mut())
-    else {
+    let (Some(site), Ok((mut hoist, mut world_loop)), Some(to)) = (
+        arena.introduction(),
+        hoist.single_mut(),
+        moved.iter().next(),
+    ) else {
         return;
     };
-    let stands = site.at(Vec3::new(CAR, RAIL_TOP, 0.0));
-    let is_let_down = levers.iter().any(|levers| levers.is_pulled(1));
-    let hanging = (pallets.iter())
-        .filter(|(kind, _)| **kind == PropKind::Pallet)
-        .find_map(|(_, at)| hung(at.0 - stands))
-        .filter(|height| !is_let_down || (RAIL_TOP + height + SILL - hoist.hooks).abs() < HELD);
-    let top = BEAMS - WOUND;
     let dt = time.delta_secs();
-    let to = match hanging {
-        Some(height) => RAIL_TOP + height + SILL,
-        None => (hoist.hooks + WINDING * dt).min(top),
-    };
-    hoist.still = if (to - hoist.hooks).abs() > 1e-4 {
-        0.0
-    } else {
-        hoist.still + dt
-    };
-    hoist.hooks = to;
-    for mut hook in &mut hooks {
-        hook.translation.y = to;
+    let left = to.at.distance(hoist.hooks.at);
+    hoist.still = if left > 1e-3 { 0.0 } else { hoist.still + dt };
+    let at = hoist.hooks.at.lerp(to.at, 1.0 - (-FOLLOWS * dt).exp());
+    let closer = 1.0 - (-CLOSES * dt).exp();
+    let arms = [0, 1].map(|arm| hoist.hooks.arms[arm].lerp(to.arms[arm], closer));
+    hoist.hooks = Hooks { at, arms };
+    let middle = at - Vec3::X * MIDDLE;
+    let hook = |side: Vec2| middle + corner(side, arms).extend(0.0).xzy();
+    for (&Hook(side), mut transform) in &mut hooks {
+        transform.translation = hook(side);
     }
-    for mut cable in &mut cables {
-        cable.scale.y = BEAMS - to;
+    for (&Cable(side), mut transform) in &mut cables {
+        // From where it comes out of the beams, whatever its hook leans to.
+        let up = corner(side, Hooks::default().arms).extend(BEAMS).xzy() - hook(side);
+        transform.rotation = Quat::from_rotation_arc(Vec3::Y, up.normalize_or(Vec3::Y));
+        transform.scale.y = up.length();
     }
     if let Some(listener) = listener {
         let heard = match hoist.still < RUN_ON {
-            true => distance_volume(listener.translation(), stands),
+            true => distance_volume(listener.translation(), site.at(at)),
             false => 0.0,
         };
         world_loop.set(effects_gain(&settings, &global) * heard, 1.0);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_hooks_hold_the_pallet_only_while_it_hangs() {
-        assert_eq!(hung(Vec3::new(0.02, 2.0, 0.0)), Some(2.0));
-        assert_eq!(hung(Vec3::ZERO), None);
-        // Taken away along the track.
-        assert_eq!(hung(Vec3::new(-6.0, 0.3, 0.0)), None);
     }
 }

@@ -190,10 +190,11 @@ both sides, done by `trains/controls.rs` to the whole block and shown by `game/d
 prop only beside the line (`PropHit::in_front`). At a junction, the
 way on is its switch's (`train/switch.rs`), set by a lever by the track: the server moves trains
 on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are all straight on.
-- **Players make their first train** (`server/trains/handcar.rs`): two axles, props held on the rails there, a pallet let go
-  over them, which are despawned for a car of the kind `Handcar`, and a pump, a prop on its mount as an engine is, whose
-  handles push it the way who holds one faces (`shared/src/train/pump.rs`). It has no walls (`CarKind::is_closed`): nothing
-  shelters on it. The introduction has no car before that, and its hung pallet is the only bridge to the hoist's lever.
+- **Players' first train is a bare handcar** (`CarKind::Handcar`), which stands ready in the introduction (`Site::handcar`, the last of
+  `Arena::trains`): nobody makes it (the user's choice). What is set on it by hand is the charger and a pump, a prop on its mount as an
+  engine is, whose handles push it the way who holds one faces (`shared/src/train/pump.rs`). It has no walls
+  (`CarKind::is_closed`): nothing shelters on it. The hoist beside it (`server/trains/hoist.rs`) lifts whatever is under its hooks, for
+  the fun of it: nothing on the way may need it. `PropKind::Axle` and `Pallet` are props like any other.
   A pump goes on a metro car's engine mount too: no car has an engine by itself. The gears from there to an axle are the car's,
   drawn only (`game/gears.rs`): a gear moved is moved in its chain, whose test meshes them.
 - **What a crew finds for its train is a prop on a mount** (`train::seats`: a car may have several of a kind, each held
@@ -242,12 +243,13 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   `crates/shared/tests/introduction.rs` walking it, by what players can do alone. What is only seen, and the lamps, are
   in `introduction/dressing.rs`: a lamp over each step of the way (look at it with `play` after a change); its solid
   boxes alone throw shadows. A map with an
-  `Introduction` module wakes its players there, trainless, until a first one rides out on the handcar they make, which is their
+  `Introduction` module wakes its players there, trainless, until a first one rides out on its handcar, which is their
   train from then on: that is why `maps/tunnels.ron` has none.
 - **Surprises are quiet without zombies** (`server/surprises.rs`): tests run with `Population::none()`, so
   whatever happens by itself in the streets is gated on zombies, as the horde is. The blackout is `Horde::dark`.
 - **The console is the server's terminal** (`server/console.rs`), never the network: a command goes through
   what the game has (combat's messages, `GameOver`), and `console::run` takes a line for tests to call.
+  `godmode` is a movement (`Traversal::Flying`, through everything, predicted as the others are): `combat::spare` keeps who flies whole.
   `reset` ends the game, as a game over does (`saves::GameOver`).
 - **One server, one team, one save** (`server/saves.rs`). The whole game is saved, its map with it, and laid over that
   map's again when the server starts. New state that lasts, of the world, a prop, a car, a creature or a player, goes in

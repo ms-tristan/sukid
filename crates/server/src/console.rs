@@ -103,6 +103,9 @@ enum Command {
     Kill { player: String },
     /// Give a player its health back
     Heal { player: String },
+    /// Let a player fly through everything, hurt by nothing, or stop it (Jump goes up, Crouch down, Run faster)
+    #[command(alias = "godmod")]
+    Godmode { player: String },
     /// End the game for everyone and start a new one, from the beginning
     Reset,
     /// Give a player an item, or put a prop in front of it (without a thing: list them)
@@ -153,6 +156,9 @@ pub fn run(world: &mut World, line: &str) -> String {
             });
             "Done".to_owned()
         }),
+        Command::Godmode { player } => {
+            find(world, &player).and_then(|player| toggle_flight(world, player))
+        }
         Command::Reset => {
             world.write_message(GameOver);
             Ok("A new game starts (this one's save is kept as .over files)".to_owned())
@@ -376,6 +382,19 @@ fn teleport(world: &mut World, player: Entity, to: &[String]) -> Result<String, 
         motion.reset(at);
     }
     Ok(format!("Moved to {at:.1}"))
+}
+
+fn toggle_flight(world: &mut World, player: Entity) -> Result<String, String> {
+    if !(world.get::<Life>(player)).is_some_and(Life::is_alive) {
+        return Err("It is down or dead".to_owned());
+    }
+    let flies = world.get::<Traversal>(player) == Some(&Traversal::Flying);
+    let (next, answer) = match flies {
+        true => (Traversal::Free, "It is a player like any other again"),
+        false => (Traversal::Flying, "It flies, and nothing hurts it"),
+    };
+    world.entity_mut(player).insert(next);
+    Ok(answer.to_owned())
 }
 
 const WEATHERS: [Weather; 5] = [

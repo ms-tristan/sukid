@@ -261,10 +261,10 @@ mod tests {
             // The metro car isn't the first thing met.
             let far = network.distances()[left[2].0];
             assert!(far > 200.0, "seed {seed}: {far} m");
-            // Whole on the rails, each where it was meant to be, and apart.
+            // Whole on the rails, each where it was meant to be, and apart; and the introduction's handcar.
             let arena = Arena::new(&map);
             let trains = arena.trains();
-            assert_eq!(trains.len(), left.len(), "seed {seed}");
+            assert_eq!(trains.len(), left.len() + 1, "seed {seed}");
             for (train, (_, parked)) in trains.iter().zip(&left) {
                 assert!(train.dead && train.kind == parked.kind);
                 let half = train.kind.length() / 2.0;

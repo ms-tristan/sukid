@@ -1,5 +1,5 @@
-//! The parts of the first train (see the server's `trains/handcar.rs`), and what its crew finds for it (its
-//! `trains/wrecks.rs`), drawn as they are found and once they are put together, and what moves of them: the axles turn as they roll, under blocks that stay
+//! The first train, a bare handcar, its pump, and what its crew finds for it (the server's
+//! `trains/wrecks.rs`), drawn as they are found and once they are on it, and what moves of them: the axles turn as they roll, under blocks that stay
 //! upright, and the pump rocks with the handcar's wheels, geared to them, whoever drives it (see
 //! `handcar.py` and `upgrades.py` in `tools/blender/fixtures/models/`), with the hands of who stands at it.
 
@@ -205,7 +205,7 @@ fn fit_props(
     }
 }
 
-/// The handcar as it is once put together: the pallet on its axles.
+/// The bare handcar: the pallet on its axles.
 pub(super) fn fit_car(on: &mut ChildSpawnerCommands, models: &TrainModels) {
     let kind = CarKind::Handcar;
     let thick = PropKind::Pallet.definition().shape.size().y;

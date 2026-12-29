@@ -19,7 +19,7 @@ use sukid_shared::arena::Arena;
 use sukid_shared::battery::{self, Charger, Power};
 use sukid_shared::city::tunnel;
 use sukid_shared::doors::{self, Door, DoorSwing};
-use sukid_shared::introduction::{Levers, PALLET, used_lever};
+use sukid_shared::introduction::{Levers, used_lever};
 use sukid_shared::life::Life;
 use sukid_shared::map::Map;
 use sukid_shared::npc::{NpcCaster, NpcHit, petted};
@@ -207,7 +207,7 @@ impl Aiming<'_, '_> {
         if self.pumps(eye, aim) {
             return Target::Pump;
         }
-        let prop = (self.props.target(eye, aim)).filter(|prop| !self.is_hung(prop.entity));
+        let prop = self.props.target(eye, aim);
         match petted(self.creatures.target(eye, aim), prop) {
             Some(creature) => Target::Creature(creature),
             None => (self.switch(eye, aim, prop.map(|prop| prop.distance)))
@@ -224,16 +224,6 @@ impl Aiming<'_, '_> {
                 .or_else(|| self.empty_mount(eye, aim))
                 .unwrap_or_default(),
         }
-    }
-
-    /// Whether a prop is the pallet the introduction's hoist still holds: nobody drags it.
-    fn is_hung(&self, prop: Entity) -> bool {
-        let hangs = (self.arena.introduction())
-            .filter(|_| !(self.levers.iter()).any(|levers| levers.is_pulled(1)))
-            .map(|site| site.at(PALLET));
-        (self.states.get(prop).ok().zip(hangs)).is_some_and(|((kind, at, _), hangs)| {
-            *kind == PropKind::Pallet && at.0.distance(hangs) < 0.5
-        })
     }
 
     /// Whether the player is at a handle of the pump of the handcar it rides, its hands empty or not.

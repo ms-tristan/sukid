@@ -42,7 +42,7 @@ pub(super) fn plugin(app: &mut App) {
 /// Whether a player's body faces where it looks: always, but feet first in a slide and against
 /// the wall it climbs (see [`sukid_shared::player::step`]).
 pub(super) fn faces_the_view(stance: Stance, traversal: Traversal) -> bool {
-    stance != Stance::Sliding && traversal == Traversal::Free
+    stance != Stance::Sliding && matches!(traversal, Traversal::Free | Traversal::Flying)
 }
 
 /// Turns the local player's body with the camera, every frame: the simulation turns it the same
