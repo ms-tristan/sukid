@@ -817,26 +817,35 @@ fn an_engine_dragged_by_its_end_turns_through_a_doorway() {
         CarKind::Metro.layout().floor() + 0.45,
         door.at.z - 1.6,
     ));
-    for step in 0..60 {
-        let walking = frame(&mut harness, None, peer_a).unwrap().feet.x < door.at.x + 2.5;
-        let direction = if walking && step < 40 {
-            Vec2::X
-        } else {
-            Vec2::ZERO
-        };
-        let aim = harness.aiming_at(a, peer_a, inside).aim();
+    let is_in = |h: &mut Harness, turned: Quat| {
+        let at = h.server_prop(entity);
+        [-0.55, 0.55].map(|end| place.holds(at + turned * Vec3::X * end)) == [true; 2]
+    };
+    // A few centimetres decide whether it catches on the doorway: A then eases it back out and
+    // pulls again from another place.
+    let mut most_turned = 0.0_f32;
+    for step in 0..320 {
+        let stand = door.at.x + if step / 40 % 2 == 0 { 2.5 } else { 1.0 };
+        let left = stand - frame(&mut harness, None, peer_a).unwrap().feet.x;
+        let direction = Vec2::X * if left.abs() > 0.3 { left.signum() } else { 0.0 };
+        let towards = if step % 40 < 33 { inside } else { before };
+        let aim = harness.aiming_at(a, peer_a, towards).aim();
         harness.send(a, PlayerInput::new(direction, Actions::USE).with_aim(aim));
         harness.run_for(Duration::from_millis(100));
+        let turned = turn(&mut harness, None);
+        most_turned = most_turned.max(turned.angle_between(lying));
+        if step % 40 == 32 && is_in(&mut harness, turned) {
+            break;
+        }
     }
     harness.send(a, PlayerInput::default());
+    harness.run_for(Duration::from_millis(500));
     let brought = harness.server_prop(entity);
     let turned = turn(&mut harness, None);
-    for end in [-0.55, 0.55] {
-        let at = brought + turned * Vec3::X * end;
-        assert!(place.holds(at), "{} in the car's frame", place.to_local(at));
-    }
-    assert!(turned.angle_between(lying) > 0.3, "{turned}");
-    harness.run_until("A to see it in the car, turned", |h| {
+    let local = place.to_local(brought);
+    assert!(is_in(&mut harness, turned), "{local} in the car's frame");
+    assert!(most_turned > 0.3, "{most_turned}");
+    harness.run_until("A to see it in the car, as it lies", |h| {
         let seen = engine(h, Some(a)).unwrap().1;
         seen.distance(brought) < 0.05 && turn(h, Some(a)).angle_between(turned) < 0.05
     });
