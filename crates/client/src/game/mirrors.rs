@@ -9,7 +9,7 @@
 //! One mirror shows the world at a time, the nearest seen: the others keep what they showed last.
 
 use super::camera::Viewer;
-use super::city::CityPart;
+use super::city::{CityBuilding, CityPart};
 use super::players::{GestureBones, LocalPlayer};
 use super::render::{Lighting, RetroMaterial, RetroWorld};
 use super::{PresentationSystems, first_person};
@@ -41,7 +41,8 @@ const MIRRORED: f32 = 40.0;
 const LAYER: usize = 3;
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(Update, (hang, copy_own_body));
+    // Once the last city is gone: a mirror of its own, just built, would leave its camera behind.
+    app.add_systems(Update, (hang.after(CityBuilding), copy_own_body));
     app.add_systems(
         PostUpdate,
         look_through
