@@ -31,6 +31,7 @@ use super::glass::Glass;
 use super::handcar::{self, Piece};
 use super::handles::DoorHandle;
 use super::materials::material_look;
+use super::merchant;
 use super::models::Shining;
 use super::players::LocalPlayer;
 use super::render::{Lamp, Lighting, RetroMaterial, RetroWorld};
@@ -121,7 +122,7 @@ pub(super) type Drawn = (Handle<Mesh>, Handle<RetroMaterial>, Option<Shining>);
 /// loaded, their parts.
 #[derive(Resource)]
 pub(super) struct TrainModels {
-    files: [Handle<Gltf>; 26],
+    files: Vec<Handle<Gltf>>,
     parts: Option<TrainParts>,
 }
 
@@ -136,6 +137,14 @@ impl TrainModels {
         let parts = self.parts.as_ref();
         parts.map_or(&[], |parts| &parts.pieces[piece as usize])
     }
+
+    /// Those of a figure of the merchant's (see [`merchant::FIGURES`]).
+    pub fn figure(&self, name: &str) -> &[Drawn] {
+        let index = merchant::FIGURES.iter().position(|figure| *figure == name);
+        debug_assert!(index.is_some(), "no figure {name}");
+        let parts = self.parts.as_ref().zip(index);
+        parts.map_or(&[], |(parts, index)| &parts.figures[index])
+    }
 }
 
 struct TrainParts {
@@ -145,7 +154,9 @@ struct TrainParts {
     button: Parts,
     handle: Parts,
     /// Those of the handcar and what is found for it, in the order of [`Piece::ALL`].
-    pieces: [Parts; 21],
+    pieces: Vec<Parts>,
+    /// The merchant's, in the order of [`merchant::FIGURES`].
+    figures: Vec<Parts>,
     /// The panes of its windows, in the layout's order, and a leaf's.
     windows: Vec<Handle<Mesh>>,
     leaf_pane: Handle<Mesh>,
@@ -226,16 +237,12 @@ pub(super) fn plugin(app: &mut App) {
 }
 
 fn load_models(assets: Res<AssetServer>, mut commands: Commands) {
-    commands.insert_resource(TrainModels {
-        files: core::array::from_fn(|index| {
-            let name = match index.checked_sub(5) {
-                Some(piece) => Piece::ALL[piece].file(),
-                None => ["car", "door", "brake", "button", "handle"][index],
-            };
-            assets.load(format!("models/fixtures/train_{name}.glb"))
-        }),
-        parts: None,
-    });
+    let files = (["car", "door", "brake", "button", "handle"].into_iter())
+        .chain(Piece::ALL.map(Piece::file))
+        .chain(merchant::FIGURES.iter().copied())
+        .map(|name| assets.load(format!("models/fixtures/train_{name}.glb")))
+        .collect();
+    commands.insert_resource(TrainModels { files, parts: None });
 }
 
 /// Once the files are loaded: each part with its texture projected by position; and the glass,
@@ -289,6 +296,13 @@ fn prepare_models(
             let (material, shining) = looks
                 .entry(name.clone())
                 .or_insert_with(|| {
+                    // A shop's window, or a jar: it doesn't show what is before it, but what is behind.
+                    if name == "glass_clear" {
+                        let clear = Color::srgba(0.5, 0.55, 0.52, 0.08);
+                        let glass = world.material(clear, Lighting::Moving);
+                        let glass = glass.with_finish_of(None).with_alpha_mode(AlphaMode::Blend);
+                        return (materials.add(glass), None);
+                    }
                     let mut look = |lighting| {
                         let material = world.material(tint, lighting).with_finish_of(texture);
                         let texture = texture.map(|texture| textures.get(texture));
@@ -315,8 +329,13 @@ fn prepare_models(
         }
         parts
     };
-    let [car, leaf, brake, button, handle, pieces @ ..] =
-        models.files.each_ref().map(&mut parts_of);
+    let mut files = models.files.iter();
+    let [car, leaf, brake, button, handle] =
+        core::array::from_fn(|_| files.next().map_or_else(Vec::new, &mut parts_of));
+    let pieces = (files.by_ref().take(Piece::ALL.len()))
+        .map(&mut parts_of)
+        .collect();
+    let figures = files.map(&mut parts_of).collect();
     let glass = world.glass(Color::srgba(0.32, 0.4, 0.46, 0.28), Lighting::Moving);
     // Coloured as its broken pieces are: they are drawn the same way, which is ready when they fall.
     let mut pane = |pane: &Block| {
@@ -332,6 +351,7 @@ fn prepare_models(
         button,
         handle,
         pieces,
+        figures,
         windows: metro.panes.iter().map(&mut pane).collect(),
         leaf_pane: pane(&metro.leaf_pane),
         glass: materials.add(glass),
@@ -416,6 +436,7 @@ pub(super) fn dress(
                     CarKind::Metro => draw_parts(car, &parts.car),
                     CarKind::Handcar => handcar::fit_car(car, &models),
                     CarKind::Flat => handcar::fit_flat(car, &models),
+                    CarKind::Merchant => merchant::fit(car, &models),
                 }
                 for (index, (mesh, pane)) in parts.windows.iter().zip(&layout.panes).enumerate() {
                     car.spawn(glass(entity, index, mesh, pane.center));
@@ -776,17 +797,22 @@ const HOME: Vec3 = Vec3::new(1.35, 0.92, 0.52);
 
 /// The lamps of a car of a `kind`, in its frame: none is failing, only its batteries make them falter.
 fn car_lamps(kind: CarKind) -> Carries {
-    let lamps = kind.layout().lamps.iter().map(|lamp| Lamp {
-        // Its own light, day and night, the colour of home.
-        underground: true,
-        color: HOME,
-        carried: true,
-        ..Lamp::new(
-            &Transform::from_translation(lamp.at),
-            lamp.intensity,
-            lamp.range,
-            lamp.kind,
-        )
+    let lamps = kind.layout().lamps.iter().enumerate().map(|(index, lamp)| {
+        let at = Transform::from_translation(lamp.at);
+        let shines = Lamp::new(&at, lamp.intensity, lamp.range, lamp.kind);
+        Lamp {
+            // Its own light, day and night, the colour of home.
+            underground: true,
+            color: HOME,
+            carried: true,
+            aim: match (kind, index) {
+                (CarKind::Merchant, merchant::FOOTLIGHTS) => merchant::STAGE,
+                // Its headlamps, down the track.
+                (CarKind::Merchant, 4..) => Vec3::new(lamp.at.x.signum(), -0.12, 0.0),
+                _ => shines.aim,
+            },
+            ..shines
+        }
     });
     Carries(lamps.collect())
 }

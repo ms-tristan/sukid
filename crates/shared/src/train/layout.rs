@@ -1,6 +1,6 @@
 //! What the rules need of a car, in its own frame (see [`super::CarPlace`]): `trains/car.ron` and
-//! `trains/handcar.ron` in this crate, and `trains/flat.ron`, written with their models by `train.py`,
-//! `handcar.py` and `upgrades.py` in `tools/blender/fixtures/models/`.
+//! `trains/handcar.ron` in this crate, `trains/flat.ron` and `trains/merchant.ron`, written with their models by
+//! `train.py`, `handcar.py`, `upgrades.py` and `merchant.py` in `tools/blender/fixtures/models/`.
 
 use std::sync::LazyLock;
 
@@ -8,6 +8,7 @@ use avian3d::prelude::Collider;
 use bevy::math::Vec3;
 use serde::{Deserialize, Serialize};
 
+use super::stall::StallLayout;
 use crate::city::LampKind;
 use crate::city::tunnel::car;
 
@@ -17,6 +18,7 @@ pub const FILES: &[&str] = &[
     include_str!("../../trains/car.ron"),
     include_str!("../../trains/handcar.ron"),
     include_str!("../../trains/flat.ron"),
+    include_str!("../../trains/merchant.ron"),
 ];
 
 /// A side of a car, seen from inside facing its front.
@@ -145,6 +147,9 @@ pub struct CarLayout {
     /// and the buttons of its horn.
     pub brakes: Vec<Vec3>,
     pub buttons: Vec<Vec3>,
+    /// What the merchant's alone has.
+    #[serde(default)]
+    pub stall: Option<StallLayout>,
 }
 
 impl CarLayout {
@@ -196,10 +201,13 @@ pub enum CarKind {
     Handcar,
     /// A flat wagon, for what a crew hauls: a deck, open to everything, which nothing drives.
     Flat,
+    /// The merchant's: an old tram, whose side opens onto what it sells (see [`super::stall`]).
+    /// Nobody gets in, and nothing couples to it.
+    Merchant,
 }
 
 impl CarKind {
-    pub const ALL: [Self; 3] = [Self::Metro, Self::Handcar, Self::Flat];
+    pub const ALL: [Self; 4] = [Self::Metro, Self::Handcar, Self::Flat, Self::Merchant];
 
     /// Its layout (see the module's documentation).
     pub fn layout(self) -> &'static CarLayout {
@@ -211,12 +219,18 @@ impl CarKind {
         self.layout().gangway.is_some()
     }
 
+    /// Whether players pull it by hand: not the merchant's.
+    pub fn is_pulled(self) -> bool {
+        self != Self::Merchant
+    }
+
     /// Its length along the track, from coupler to coupler, in meters.
     pub const fn length(self) -> f32 {
         match self {
             Self::Metro => car::LENGTH,
             Self::Handcar => 3.2,
             Self::Flat => 7.0,
+            Self::Merchant => 13.2,
         }
     }
 
@@ -226,6 +240,7 @@ impl CarKind {
             Self::Metro => car::WIDTH,
             Self::Handcar => 2.4,
             Self::Flat => 2.7,
+            Self::Merchant => car::WIDTH,
         }
     }
 
@@ -235,6 +250,7 @@ impl CarKind {
             Self::Metro => car::BOGIES,
             Self::Handcar => 1.6,
             Self::Flat => 3.8,
+            Self::Merchant => 7.2,
         }
     }
 
@@ -244,6 +260,7 @@ impl CarKind {
             Self::Metro => super::motion::CAR_MASS,
             Self::Handcar => 250.0,
             Self::Flat => 600.0,
+            Self::Merchant => super::motion::CAR_MASS,
         }
     }
 

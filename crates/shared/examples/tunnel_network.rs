@@ -154,7 +154,7 @@ fn main() {
         let color = match train.kind {
             CarKind::Flat => "#e0b020",
             CarKind::Handcar => "#8a5a30",
-            CarKind::Metro => "#2070e0",
+            CarKind::Metro | CarKind::Merchant => "#2070e0",
         };
         let _ = writeln!(
             svg,

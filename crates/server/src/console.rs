@@ -6,13 +6,14 @@
 //! reads, and starts a new game as the end of one does (see [`crate::saves`]).
 
 use crate::combat::{Heal, Slay};
-use crate::npcs::HordeClock;
 use crate::players::Motion;
 use crate::props::PropSpawn;
 use crate::saves::{GameOver, Roster};
 use crate::settings::ServerSettings;
 use crate::sky::Clock;
 use crate::surprises::Blackouts;
+use crate::trains::merchant::Merchant;
+use crate::uses::Used;
 use bevy::prelude::*;
 use clap::{Parser, Subcommand};
 use core::fmt::Write;
@@ -31,6 +32,7 @@ use sukid_shared::protocol::{
     FramePosition, Heading, Health, Latency, Momentum, PlayerId, Position, Stance, Traversal,
 };
 use sukid_shared::sky::Weather;
+use sukid_shared::uses::Usage;
 
 /// How far in front of a player what it is given appears, in meters, besides its own size.
 const AHEAD: f32 = 0.9;
@@ -115,6 +117,8 @@ enum Command {
         #[arg(default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=i64::from(MAX_GIVEN)))]
         count: u8,
     },
+    /// Call the merchant to the station nearest a player, whether it is out or not
+    Merchant { player: String },
     /// Move a player to another one, or to a place: `tp tristan 10 4 -20`
     #[command(allow_negative_numbers = true)]
     Tp {
@@ -174,6 +178,9 @@ pub fn run(world: &mut World, line: &str) -> String {
                 "give <player> <thing> [count]: {}",
                 things.join(", ")
             ))
+        }
+        Command::Merchant { player } => {
+            find(world, &player).and_then(|player| call_merchant(world, player))
         }
         Command::Tp { player, to } => {
             find(world, &player).and_then(|player| teleport(world, player, &to))
@@ -297,6 +304,25 @@ fn info(world: &mut World, player: Entity) -> String {
     answer
 }
 
+fn call_merchant(world: &mut World, player: Entity) -> Result<String, String> {
+    let at = world
+        .get::<Position>(player)
+        .map(|at| at.0)
+        .unwrap_or_default();
+    let mut props = world.query::<(Entity, &PropKind, &Position)>();
+    let (prop, ..) = (props.iter(world))
+        .filter(|(_, kind, _)| **kind == PropKind::Telephone)
+        .min_by(|(.., a), (.., b)| a.distance(at).total_cmp(&b.distance(at)))
+        .ok_or("There is no telephone on this map")?;
+    world.resource_mut::<Merchant>().busy = 0.0;
+    world.write_message(Used {
+        prop,
+        usage: Usage::Call,
+        at,
+    });
+    Ok("The nearest telephone rings".to_owned())
+}
+
 /// Everything there is to give, by the name typed for it: `Item(Spray(Red))` goes by `red`.
 fn things() -> impl Iterator<Item = (String, PropKind)> {
     PropKind::all().map(|kind| {
@@ -320,10 +346,10 @@ fn give(world: &mut World, player: Entity, thing: &str, count: u8) -> Result<Str
             .unwrap_or_default();
         if let Some(item) = kind.item()
             && let Some(mut inventory) = world.get_mut::<Inventory>(player)
-            && inventory.free_slot(selected.0).is_some()
+            && inventory.slot_for(item, selected.0).is_some()
         {
             // Full, whatever it holds.
-            inventory.insert(Carried::new(item, u16::MAX), selected.0);
+            inventory.insert(item, selected.0);
             carried += 1;
         } else if let Some(at) = in_front(world, player, kind) {
             world.spawn(PropSpawn::new(kind, at).bundle());
@@ -412,13 +438,11 @@ fn settings(world: &World) -> String {
     let mut answer = format!(
         "time {:.0}:{:02.0} (an hour, 0 to 24)\nweather {:?} (clear, overcast, rain, fog, snow)\n\
          day {:.1} (minutes from one noon to the next)\n\
-         horde {:.0} (seconds the train has stood: the first wave comes at 300)\n\
          blackout {:.0} (seconds until the next, while someone is in the streets)\n",
         time.floor(),
         (time.fract() * 60.0).floor(),
         sky.weather,
         sky.day_seconds / 60.0,
-        world.resource::<HordeClock>().stood,
         world.resource::<Blackouts>().until,
     );
     for kind in NpcKind::ALL {
@@ -451,7 +475,6 @@ fn set(world: &mut World, what: &str, value: &str) -> Result<String, String> {
                 .ok_or("The weather is clear, overcast, rain, fog or snow")?;
             (world.resource_mut::<Clock>()).change(|sky| sky.weather = weather);
         }
-        "horde" => world.resource_mut::<HordeClock>().stood = number(0.0..=3600.0)?,
         "blackout" => world.resource_mut::<Blackouts>().until = number(0.0..=3600.0)?,
         name => {
             let kind = NpcKind::ALL

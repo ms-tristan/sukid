@@ -3,7 +3,7 @@
 //! - a parked car hit or pushed sounds its horn a while, and wakes the neighbourhood ([`Alarm`]);
 //! - somewhere, someone's radio still calls ([`Calling`]), its supplies beside it: the dead hear it
 //!   too, and stand around;
-//! - now and then the power is cut, every lamp out (see [`Horde::dark`]), and something comes;
+//! - now and then the power is cut, every lamp out (see [`Blackout`]), and something comes;
 //! - a strongbox opens for whoever beats it long enough, or blows it up, both heard from afar
 //!   (see [`crate::explosions`]).
 //!
@@ -15,11 +15,12 @@ use crate::props::PropSpawn;
 use crate::settings::ServerSettings;
 use avian3d::prelude::LinearVelocity;
 use bevy::prelude::*;
+use lightyear::prelude::*;
 use serde::{Deserialize, Serialize};
 use sukid_shared::arena::Arena;
+use sukid_shared::blackout::Blackout;
 use sukid_shared::city::rng::Rng;
 use sukid_shared::decorations::{Calling, DecorationKind};
-use sukid_shared::horde::Horde;
 use sukid_shared::items::ItemKind;
 use sukid_shared::life::Life;
 use sukid_shared::npc::NpcKind;
@@ -52,6 +53,13 @@ pub(crate) fn plugin(app: &mut App) {
     });
     let zombies = |settings: Res<ServerSettings>| settings.npcs.of(NpcKind::Zombie) > 0;
     app.add_systems(Startup, leave_a_radio.run_if(zombies));
+    app.add_systems(Startup, |mut commands: Commands| {
+        commands.spawn((
+            Name::new("Blackout"),
+            Blackout::default(),
+            Replicate::to_clients(NetworkTarget::All),
+        ));
+    });
     app.add_systems(FixedUpdate, open_strongboxes);
     app.add_systems(
         FixedUpdate,
@@ -187,15 +195,14 @@ fn cut_the_power(
     arena: Res<Arena>,
     mut blackouts: ResMut<Blackouts>,
     players: Query<(&Position, &Life), With<PlayerId>>,
-    mut horde: Query<&mut Horde>,
+    mut cut: Query<&mut Blackout>,
     mut packs: MessageWriter<Pack>,
 ) {
     let dt = time.delta_secs();
-    let was_dark = blackouts.left > 0.0;
     let outside = players
         .iter()
         .find(|(at, life)| life.is_alive() && !arena.is_underground(at.0));
-    if was_dark {
+    if blackouts.left > 0.0 {
         blackouts.left -= dt;
     } else if let Some((at, _)) = outside {
         blackouts.until -= dt;
@@ -208,15 +215,11 @@ fn cut_the_power(
             packs.write(Pack {
                 around: at.0,
                 count: 1 + 2 * players.iter().count(),
-                horde: false,
             });
         }
     }
-    let dark = blackouts.left > 0.0;
-    if dark != was_dark {
-        for mut horde in &mut horde {
-            horde.dark = dark;
-        }
+    for mut cut in &mut cut {
+        cut.set_if_neq(Blackout(blackouts.left > 0.0));
     }
 }
 

@@ -11,10 +11,12 @@ use bevy::ecs::system::SystemParam;
 use bevy::math::Isometry3d;
 use bevy::prelude::*;
 use std::collections::BTreeSet;
+use sukid_shared::items::Salvage;
 use sukid_shared::life::Life;
+use sukid_shared::npc::NpcKind;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{PlayerId, Position};
-use sukid_shared::ragdoll::{BodyJoint, BodyPart, Corpse};
+use sukid_shared::ragdoll::{BodyJoint, BodyPart, Corpse, Remains};
 
 /// The part of a body that takes a hit gets this much of its push on its own: the body folds
 /// around the blow instead of flying off in one piece.
@@ -237,6 +239,9 @@ impl Fallen {
                     commands.spawn((spawn.bundle(), self.corpse, BODY_PARTS, inertia(part, size)));
                 if part == skeleton.root() {
                     entity.insert(Settling::default());
+                    if matches!(self.corpse.of, Remains::Npc(npc) if npc.kind == NpcKind::Zombie) {
+                        entity.insert(Salvage::default());
+                    }
                 }
                 entity.id()
             })
@@ -314,9 +319,9 @@ mod tests {
     use lightyear::prelude::PeerId;
     use sukid_shared::config::TICK_DURATION;
     use sukid_shared::map::{LoadMap, Map};
-    use sukid_shared::npc::{Npc, NpcKind};
+    use sukid_shared::npc::Npc;
     use sukid_shared::props::PropPlugin;
-    use sukid_shared::ragdoll::{HumanPart, Remains, Skeleton};
+    use sukid_shared::ragdoll::{HumanPart, Skeleton};
 
     fn simulation() -> App {
         let mut app = App::new();

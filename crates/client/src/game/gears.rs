@@ -48,7 +48,7 @@ fn train(kind: CarKind) -> &'static [(Vec2, f32)] {
     match kind {
         CarKind::Metro => METRO,
         CarKind::Handcar => HANDCAR,
-        CarKind::Flat => &[],
+        CarKind::Flat | CarKind::Merchant => &[],
     }
 }
 

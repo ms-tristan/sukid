@@ -885,6 +885,9 @@ TEXTURES = [
     ("boards", photo("boards", lambda u, v: (0.46, 0.43, 0.39), saturation=0.8), 256, 256),
     ("cast_iron", photo("cast_iron", lambda u, v: (0.4, 0.27, 0.19), saturation=0.8), 256, 256),
     ("chipped_paint", photo("chipped_paint", lambda u, v: (0.3, 0.38, 0.27), saturation=0.9), 256, 256),
+    # Neutral, tinted by what is painted or gilded.
+    ("crackle", photo("crackle", lambda u, v: (0.74, 0.74, 0.73), saturation=0.25, contrast=0.6), 256, 256),
+    ("rosewood", photo("rosewood", lambda u, v: (0.4, 0.17, 0.08), saturation=0.6), 256, 256),
 ]
 
 

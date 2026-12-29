@@ -29,7 +29,7 @@ use crate::items::{hit_impulse, scatter_items};
 use crate::paint::{Painted, Sprayed};
 use crate::players::{Motion, PlayerActionSystems, spawn_point};
 use crate::ragdolls::Fallen;
-use crate::trains::{Berth, Berths, Drawn, rams};
+use crate::trains::{Berth, Berths, Drawn, merchant, rams};
 use avian3d::prelude::{
     AngularVelocity, Collider, ComputedMass, Forces, LinearVelocity, Sleeping, WriteRigidBodyForces,
 };
@@ -62,7 +62,7 @@ use sukid_shared::protocol::{
     PlayerId, PlayerInput, Position, Stance, Traversal, VerticalVelocity,
 };
 use sukid_shared::ragdoll::{Corpse, Remains, Skeleton};
-use sukid_shared::train::{self, CarDoors, CarPlace, Crash};
+use sukid_shared::train::{self, CarDoors, CarPlace, Crash, stall};
 
 /// How far back the server looks for where a shooter saw its target, in ticks (250 ms). A client
 /// reports its own delay: this bounds what a modified one can claim.
@@ -322,7 +322,7 @@ fn hit_with_items(
     mut car_breaks: MessageWriter<CarBreaks>,
     mut wear: ResMut<Wear>,
     mut detonations: MessageWriter<Detonate>,
-    mut sprays: MessageWriter<Sprayed>,
+    (mut sprays, mut shots): (MessageWriter<Sprayed>, MessageWriter<merchant::Shot>),
     mut confirmations: Query<&mut MessageSender<HitConfirmed>, (With<ClientOf>, With<Connected>)>,
 ) {
     let now = timeline.tick();
@@ -422,6 +422,11 @@ fn hit_with_items(
             if panes != doors.broken {
                 car_breaks.write(CarBreaks { car, panes });
             }
+        }
+        let struck =
+            |place: &CarPlace| stall::hits_keeper(*place, eye, direction, hit.min(range)).is_some();
+        if shot && cars.iter().any(|(_, place, _)| struck(place)) {
+            shots.write(merchant::Shot(usage.damage));
         }
         if let Ok(broken) = glazing.single() {
             let wall = wall.filter(|_| !door);

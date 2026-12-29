@@ -30,6 +30,7 @@
 mod battery;
 mod controls;
 mod hoist;
+pub(crate) mod merchant;
 mod wrecks;
 
 pub(crate) use hoist::Load;
@@ -79,39 +80,24 @@ pub(crate) struct Line(Track);
 pub(crate) struct Switches<'w, 's> {
     line: ResMut<'w, Line>,
     blocks: Query<'w, 's, &'static Block>,
+    visits: Query<'w, 's, &'static merchant::Visit>,
 }
 
 impl Switches<'_, '_> {
     /// Sets the `index`th switch the other way: not under a train, whose bogies would part.
     pub(crate) fn throw(&mut self, index: usize) {
-        let held = self.blocks.iter().any(|block| {
-            let under = self.line.switches_under(block.run.middle, block.half());
-            under.iter().any(|&(switch, _)| switch == index)
-        });
+        let merchant = CarKind::Merchant.length() / 2.0;
+        let held = (self.blocks.iter())
+            .map(|block| (block.run.middle, block.half()))
+            .chain(self.visits.iter().map(|visit| (visit.middle, merchant)))
+            .any(|(middle, half)| {
+                let under = self.line.switches_under(middle, half);
+                under.iter().any(|&(switch, _)| switch == index)
+            });
         if !held {
             let branch = !self.line.is_set(index);
             self.line.set(index, branch);
         }
-    }
-}
-
-/// The players' train, for the horde that finds it.
-#[derive(SystemParam)]
-pub(crate) struct PlayersTrain<'w, 's> {
-    line: Res<'w, Line>,
-    home: Res<'w, Home>,
-    blocks: Query<'w, 's, &'static Block>,
-}
-
-impl PlayersTrain<'_, '_> {
-    /// Its middle on the track, and how many cars it has, if there is one.
-    pub(crate) fn place(&self) -> Option<(RailPlace, u8)> {
-        let block = self.blocks.iter().find(|block| block.has(*self.home))?;
-        Some((block.run.middle, block.cars()))
-    }
-
-    pub(crate) fn rails(&self) -> &Track {
-        &self.line
     }
 }
 
@@ -250,6 +236,7 @@ pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<Drawn>();
     app.add_message::<Crash>();
     app.add_message::<Worked>();
+    app.add_plugins(merchant::plugin);
     app.add_observer(battery::let_go);
     app.add_systems(
         PreUpdate,
@@ -267,6 +254,7 @@ pub(crate) fn plugin(app: &mut App) {
                 (
                     hoist::work,
                     run_trains,
+                    merchant::run,
                     ram_props,
                     open_gangways,
                     seat_props,
@@ -386,23 +374,28 @@ pub(crate) fn spawn_block(
     let cars = block
         .places(rails)
         .map(|(car, place)| {
-            let entity = commands.spawn((
-                Name::new("Car"),
-                car,
-                place,
-                doors(place.kind, CarDoors::default()),
-                CarControls::default(),
-                Replicate::to_clients(NetworkTarget::All),
-                InterpolationTarget::to_clients(NetworkTarget::All),
-                RigidBody::Kinematic,
-                BodyPosition(place.position),
-                BodyRotation(place.rotation()),
-            ));
+            let entity = commands.spawn(vehicle(car, place, CarDoors::default()));
             (car, entity.id(), place)
         })
         .collect();
     commands.spawn((Name::new("Train"), block));
     cars
+}
+
+/// A `car` standing at `place`, its doors `open` or shut, staying so.
+fn vehicle(car: Car, place: CarPlace, open: CarDoors) -> impl Bundle {
+    (
+        Name::new("Car"),
+        car,
+        place,
+        doors(place.kind, open),
+        CarControls::default(),
+        Replicate::to_clients(NetworkTarget::All),
+        InterpolationTarget::to_clients(NetworkTarget::All),
+        RigidBody::Kinematic,
+        BodyPosition(place.position),
+        BodyRotation(place.rotation()),
+    )
 }
 
 /// The doors of a car of a `kind` open or shut as `doors` says, staying so.
@@ -784,6 +777,7 @@ fn run_trains(
     mut line: ResMut<Line>,
     home: Res<Home>,
     mut blocks: Query<(Entity, &mut Block)>,
+    mut visits: Query<&mut merchant::Visit>,
     mut cars: Query<(
         (Entity, &Car),
         &mut CarPlace,
@@ -924,6 +918,10 @@ fn run_trains(
                 speed: struck,
             }));
         }
+        if met == Some(merchant::CAR.train) {
+            // Nothing couples to it: it makes way.
+            visits.iter_mut().for_each(|mut visit| visit.pushed = true);
+        }
         meetings.extend(met.map(|met| (entity, met, behind)));
         block.run = run;
         // Out of a way its switch isn't set to, it pushes it over.
@@ -951,14 +949,14 @@ fn run_trains(
             if controls.brake != braked {
                 controls.brake = braked;
             }
-            // From where it is to where it goes, over the tick; a turn the shortest way round.
-            position.0 = place.position;
-            rotation.0 = place.rotation();
-            linear.0 = (next.position - place.position) / dt;
-            let turn = (next.yaw - place.yaw + core::f32::consts::PI)
-                .rem_euclid(core::f32::consts::TAU)
-                - core::f32::consts::PI;
-            angular.0 = Vec3::Y * turn / dt;
+            roll(
+                (*place, next),
+                dt,
+                &mut position,
+                &mut rotation,
+                &mut linear,
+                &mut angular,
+            );
             place.set_if_neq(CarPlace {
                 speed: run.speed,
                 ..next
@@ -981,6 +979,24 @@ fn run_trains(
             break;
         }
     }
+}
+
+/// Moves a car's body from where it is to where it goes over a tick of `dt` seconds, by its velocity, a turn the
+/// shortest way round.
+fn roll(
+    (from, to): (CarPlace, CarPlace),
+    dt: f32,
+    position: &mut BodyPosition,
+    rotation: &mut BodyRotation,
+    linear: &mut LinearVelocity,
+    angular: &mut AngularVelocity,
+) {
+    position.0 = from.position;
+    *rotation = from.rotation().into();
+    linear.0 = (to.position - from.position) / dt;
+    let turn = (to.yaw - from.yaw + core::f32::consts::PI).rem_euclid(core::f32::consts::TAU)
+        - core::f32::consts::PI;
+    angular.0 = Vec3::Y * turn / dt;
 }
 
 /// Shows clients the switches as they are set.

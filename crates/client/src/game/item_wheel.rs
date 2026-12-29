@@ -276,10 +276,16 @@ fn show(
     for (slot, mut image, mut visibility) in &mut items {
         show_item(item(slot.0), &mut image, &mut visibility);
     }
-    let name = item(chosen).map_or("Empty", |item| item.definition().prop.label);
+    let name = match inventory.and_then(|inventory| inventory.carried(chosen)) {
+        Some(stack) if stack.item.stacks() => {
+            format!("{} x{}", stack.item.definition().prop.label, stack.loaded)
+        }
+        Some(carried) => carried.item.definition().prop.label.to_owned(),
+        None => "Empty".to_owned(),
+    };
     for mut text in &mut label {
         if text.0 != name {
-            name.clone_into(&mut text.0);
+            text.0.clone_from(&name);
         }
     }
 }

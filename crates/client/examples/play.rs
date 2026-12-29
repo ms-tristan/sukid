@@ -124,6 +124,8 @@ enum Step {
     Wakes(String, f32),
     /// That other player holds the pick-up press on a point, or lets it go.
     Tend(String, Option<Vec3>),
+    /// Types a command in the server's console.
+    Console(String),
     /// Takes the interface away, for good.
     Bare,
     Picture(String),
@@ -498,6 +500,12 @@ fn go_on(
                 host.player(PLAYER, |player| {
                     player.insert(Health::new(left * MAX_HEALTH));
                 });
+            }),
+            Step::Console(line) => server.order(move |host| {
+                println!(
+                    "{}",
+                    sukid_server::console::run(host.server.world_mut(), &line)
+                );
             }),
             Step::Creature(kind, at) => server.order(move |host| {
                 let world = host.server.world_mut();

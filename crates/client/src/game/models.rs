@@ -376,6 +376,17 @@ fn modelled(kind: PropKind) -> Option<(&'static str, &'static [Zone])> {
             let zones = &[("wood", VARNISH), ("paint", LACQUER), BRIGHT, STEEL, CLOTH];
             ("hammer", zones)
         }
+        PropKind::Item(ItemKind::Part) => {
+            let zones = &[
+                STEEL,
+                BRIGHT,
+                zones::BRASS,
+                zones::COPPER,
+                zones::ENAMELLED,
+                ("rubber", RUBBER),
+            ];
+            ("part", zones)
+        }
         PropKind::Pickup(PickupKind::Ammo) => {
             let zones = &[
                 ("tin", TIN),
@@ -463,17 +474,20 @@ fn parts(kind: PropKind) -> Vec<Part> {
         PropKind::Rockfall => rockfall(kind.definition().shape.size()),
         PropKind::Decoration(decoration) => decoration_parts(decoration),
         // Modelled (see `modelled`).
-        PropKind::Item(ItemKind::Bat | ItemKind::Hammer | ItemKind::Pistol | ItemKind::Rifle)
+        PropKind::Item(
+            ItemKind::Bat | ItemKind::Hammer | ItemKind::Pistol | ItemKind::Rifle | ItemKind::Part,
+        )
         | PropKind::Pickup(_)
         | PropKind::Engine
         | PropKind::Horn
         | PropKind::Battery => Vec::new(),
-        // Drawn as the trains are (see `handcar` and `charger`).
+        // Drawn as the trains are (see `handcar`, `charger` and `merchant`).
         PropKind::Axle
         | PropKind::Pallet
         | PropKind::Pump
         | PropKind::Headlamp
         | PropKind::Side
+        | PropKind::Telephone
         | PropKind::Charger => Vec::new(),
         // Upright, its nozzle facing `-Z`: where it sprays from is `held_items::NOZZLE`.
         PropKind::Item(ItemKind::Spray(paint)) => {
@@ -1101,6 +1115,7 @@ mod tests {
             PropKind::Headlamp,
             PropKind::Side,
             PropKind::Charger,
+            PropKind::Telephone,
         ];
         for kind in PropKind::all().filter(|kind| !elsewhere.contains(kind)) {
             let drawn = parts(kind).is_empty();

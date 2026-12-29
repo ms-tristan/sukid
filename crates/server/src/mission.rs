@@ -55,7 +55,6 @@ fn draw_the_pack(
                 around: position.0,
                 // Six for who is alone, three more a teammate.
                 count: 3 + 3 * players.iter().count(),
-                horde: false,
             });
         }
     }

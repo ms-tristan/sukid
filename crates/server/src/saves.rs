@@ -11,15 +11,15 @@
 use crate::doors::{self, Opening};
 use crate::explosions::Wear;
 use crate::introduction::Introduction;
-use crate::items::Loaded;
 use crate::mission::Sought;
-use crate::npcs::{Brains, HordeClock, NpcSpawn, OfTheHorde, Placed, Zombie};
+use crate::npcs::{Brains, NpcSpawn, Placed, Zombie};
 use crate::paint::{MAX_ON_ONE, MAX_ON_THE_WORLD};
 use crate::props::PropSpawn;
 use crate::ragdolls::Bodies;
 use crate::settings::ServerSettings;
 use crate::sky::Clock;
 use crate::surprises::{Blackouts, LeftAt};
+use crate::trains::merchant::{Merchant, Visit};
 use crate::trains::{self, Berths, Block, Home, Line};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::ecs::system::SystemParam;
@@ -39,7 +39,7 @@ use sukid_shared::doors::Door;
 use sukid_shared::glass::BrokenPanes;
 use sukid_shared::introduction::Levers;
 use sukid_shared::inventory::{Carried, HotbarSlot, Inventory};
-use sukid_shared::items::AmmoKind;
+use sukid_shared::items::{AmmoKind, Loaded};
 use sukid_shared::life::{DeathCause, Life};
 use sukid_shared::names::PlayerName;
 use sukid_shared::npc::{Npc, NpcKind};
@@ -161,8 +161,9 @@ struct Game {
     home: Home,
     introduction: Introduction,
     levers: Levers,
-    horde: HordeClock,
     blackouts: Blackouts,
+    /// Not its visit: it is out of sight once the game starts again.
+    merchant: Merchant,
     /// The time of day and the weather.
     sky: Option<(f32, Weather)>,
 }
@@ -217,11 +218,9 @@ struct Creature {
     at: Vec3,
     heading: Heading,
     health: f32,
-    /// Whether the population doesn't count it, and whether it is of the horde.
+    /// Whether the population doesn't count it.
     #[serde(default)]
     placed: bool,
-    #[serde(default)]
-    horde: bool,
     /// Whether it knows where players are, however far, and whether it is after one.
     #[serde(default)]
     hunter: bool,
@@ -386,7 +385,7 @@ struct Scene<'w, 's> {
         (
             (&'static Npc, &'static Position, &'static Heading),
             (&'static Life, &'static Health),
-            (Has<Placed>, Has<OfTheHorde>, Option<&'static Zombie>),
+            (Has<Placed>, Option<&'static Zombie>),
         ),
     >,
     canvas: Query<'w, 's, Entity, With<Canvas>>,
@@ -403,14 +402,15 @@ struct Scene<'w, 's> {
             &'static CarDoors,
             &'static CarControls,
         ),
+        Without<Visit>,
     >,
     blocks: Query<'w, 's, &'static Block>,
     levers: Query<'w, 's, &'static Levers>,
     rules: (
         Res<'w, Line>,
         Res<'w, Introduction>,
-        Res<'w, HordeClock>,
         Res<'w, Blackouts>,
+        Res<'w, Merchant>,
         Res<'w, Clock>,
         Res<'w, Wear>,
     ),
@@ -418,7 +418,7 @@ struct Scene<'w, 's> {
 
 impl Scene<'_, '_> {
     fn game(&self) -> Game {
-        let (line, introduction, horde, blackouts, clock, wear) = &self.rules;
+        let (line, introduction, blackouts, merchant, clock, wear) = &self.rules;
         let mut players = self.roster.0.clone();
         players.extend(self.connected.iter().filter_map(|id| self.records.of(id)));
         let props = (self.props.iter())
@@ -454,13 +454,12 @@ impl Scene<'_, '_> {
         let creatures = (self.creatures.iter())
             .filter(|(_, (life, _), _)| life.is_alive())
             .map(
-                |((npc, at, heading), (_, health), (placed, horde, zombie))| Creature {
+                |((npc, at, heading), (_, health), (placed, zombie))| Creature {
                     npc: *npc,
                     at: at.0,
                     heading: *heading,
                     health: health.current(),
                     placed,
-                    horde,
                     hunter: zombie.is_some_and(|zombie| zombie.hunter),
                     chasing: zombie.is_some_and(|zombie| zombie.chasing),
                 },
@@ -493,8 +492,8 @@ impl Scene<'_, '_> {
             home: *self.records.berths.home,
             introduction: (*introduction).clone(),
             levers: self.levers.iter().next().copied().unwrap_or_default(),
-            horde: (*horde).clone(),
             blackouts: (*blackouts).clone(),
+            merchant: (*merchant).clone(),
             sky: Some((clock.sky.time, clock.sky.weather)),
         }
     }
@@ -556,8 +555,12 @@ fn lay(
     info!("The game goes on where it was left");
     // An older save has no charger, without which nobody comes back: the map's stays, or its train gets one.
     let has_charger = (game.props.iter()).any(|thing| thing.kind == PropKind::Charger);
-    let stays = |kind: PropKind| {
-        kind == PropKind::Charger && !has_charger && game.home.0.is_none() || !can_be_saved(kind)
+    // Nor telephones: the map's stay.
+    let has_telephone = (game.props.iter()).any(|thing| thing.kind == PropKind::Telephone);
+    let stays = |kind: PropKind| match kind {
+        PropKind::Charger => !has_charger && game.home.0.is_none(),
+        PropKind::Telephone => !has_telephone,
+        _ => !can_be_saved(kind),
     };
     let props = (fresh.0.iter()).filter(|(_, kind)| !stays(**kind));
     for entity in props.map(|(prop, _)| prop).chain(&fresh.1) {
@@ -647,9 +650,6 @@ fn lay(
         if creature.placed {
             entity.insert(Placed);
         }
-        if creature.horde {
-            entity.insert(OfTheHorde);
-        }
     }
     for canvas in &canvas {
         paint(&mut commands, canvas, &game.paint, MAX_ON_THE_WORLD);
@@ -714,8 +714,8 @@ fn lay(
         });
     }
     commands.insert_resource(game.introduction.clone());
-    commands.insert_resource(game.horde.clone());
     commands.insert_resource(game.blackouts.clone());
+    commands.insert_resource(game.merchant.clone());
     commands.insert_resource(Roster(game.players.clone()));
 }
 

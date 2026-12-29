@@ -20,13 +20,16 @@ use sukid_shared::battery::{self, Charger, Power};
 use sukid_shared::city::tunnel;
 use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::introduction::{Levers, used_lever};
+use sukid_shared::items::Salvage;
 use sukid_shared::life::Life;
 use sukid_shared::map::Map;
-use sukid_shared::npc::{NpcCaster, NpcHit, petted};
+use sukid_shared::npc::{NpcCaster, NpcHit, NpcKind, petted};
 use sukid_shared::obstacles;
 use sukid_shared::player;
 use sukid_shared::props::{Grabbed, PropCaster, PropHit, PropKind};
 use sukid_shared::protocol::{FramePosition, PlayerId, Position, Stance};
+use sukid_shared::ragdoll::{Corpse, Remains};
+use sukid_shared::train::stall::{Good, Stall, Tone};
 use sukid_shared::train::{
     self, Bolted, Car, CarControls, CarDoors, CarPlace, Control, Points, pump, used_control,
     used_switch,
@@ -45,6 +48,8 @@ pub(super) enum Target {
     Prop(PropHit),
     /// A piece others left bolted there, within reach, and how far it is loosened, in hundredths.
     Bolted(PropKind, u8),
+    /// A zombie's body with a part left in it, within reach, and how far it is out, in hundredths.
+    Strip(NpcKind, u8),
     /// A creature to pet, within reach.
     Creature(NpcHit),
     /// The lever of a junction's switch, within reach: which way it is set, 0 straight on, 1 to a
@@ -62,6 +67,8 @@ pub(super) enum Target {
     HornButton(bool),
     /// A handle of a handcar's pump, within reach.
     Pump,
+    /// Something for sale in the merchant's car, within reach.
+    Good(Good),
     /// A teammate on its feet, within reach, who may be given power.
     Teammate(PeerId),
     /// The mount of an engine, a charger or a horn with nothing on it, and whether the engine to find is up in a town
@@ -83,6 +90,10 @@ pub(super) enum Use {
     TakeOut,
     SwitchOn,
     SwitchOff,
+    /// A telephone on its hook.
+    Call,
+    /// One off it.
+    Listen,
 }
 
 pub(super) fn plugin(app: &mut App) {
@@ -169,7 +180,11 @@ pub(super) struct Aiming<'w, 's> {
     flat: Query<'w, 's, &'static CarPlace, With<SwitchedOff>>,
     states: Query<'w, 's, (&'static PropKind, &'static Position, Has<SwitchedOff>)>,
     bolted: Query<'w, 's, &'static Bolted>,
+    corpses: Query<'w, 's, &'static Corpse>,
+    salvages: Query<'w, 's, (&'static Corpse, &'static Salvage)>,
     chargers: Query<'w, 's, &'static Charger>,
+    stalls: Query<'w, 's, (&'static CarPlace, &'static CarDoors, &'static Stall)>,
+    tones: Query<'w, 's, (), With<Tone>>,
     map: Res<'w, Map>,
 }
 
@@ -208,6 +223,9 @@ impl Aiming<'_, '_> {
             return Target::Pump;
         }
         let prop = self.props.target(eye, aim);
+        if let Some(good) = self.good(eye, aim, prop.map(|prop| prop.distance)) {
+            return Target::Good(good);
+        }
         match petted(self.creatures.target(eye, aim), prop) {
             Some(creature) => Target::Creature(creature),
             None => (self.switch(eye, aim, prop.map(|prop| prop.distance)))
@@ -217,6 +235,7 @@ impl Aiming<'_, '_> {
                     let Bolted(loosened) = *self.bolted.get(prop.entity).ok()?;
                     Some(Target::Bolted(prop.kind, (loosened * 100.0) as u8))
                 }))
+                .or(prop.and_then(|prop| self.strip(prop)))
                 .or(prop.map(|prop| match self.usage(prop) {
                     Some(usage) => Target::Usable(prop, usage),
                     None => Target::Prop(prop),
@@ -224,6 +243,16 @@ impl Aiming<'_, '_> {
                 .or_else(|| self.empty_mount(eye, aim))
                 .unwrap_or_default(),
         }
+    }
+
+    /// What the merchant would sell the player, no prop in front of it.
+    fn good(&self, eye: Vec3, aim: Aim, prop: Option<f32>) -> Option<Good> {
+        self.stalls.iter().find_map(|(place, doors, stall)| {
+            let car = (*place, *doors);
+            let (stand, distance) = stall.aimed(&self.arena, car, eye, aim.direction())?;
+            let is_first = prop.is_none_or(|prop| distance < prop);
+            is_first.then(|| stall.goods.get(stand).copied().flatten())?
+        })
     }
 
     /// Whether the player is at a handle of the pump of the handcar it rides, its hands empty or not.
@@ -238,6 +267,16 @@ impl Aiming<'_, '_> {
                 *kind == PropKind::Pump && train::is_seated(place.kind, *kind, place.to_local(at.0))
             })
         })
+    }
+
+    /// The body `prop` is of, if there is a part left in it.
+    fn strip(&self, prop: PropHit) -> Option<Target> {
+        let body = self.corpses.get(prop.entity).ok()?;
+        let (_, salvage) = (self.salvages.iter()).find(|(corpse, _)| corpse.id == body.id)?;
+        match body.of {
+            Remains::Npc(npc) => Some(Target::Strip(npc.kind, (salvage.0 * 100.0) as u8)),
+            Remains::Player(_) => None,
+        }
     }
 
     /// The teammate the player looks at, nothing in front of it, if both run on batteries.
@@ -283,6 +322,8 @@ impl Aiming<'_, '_> {
             }
             Usage::Switch if is_off => Some(Use::SwitchOn),
             Usage::Switch => Some(Use::SwitchOff),
+            Usage::Call if self.tones.contains(prop.entity) => Some(Use::Listen),
+            Usage::Call => Some(Use::Call),
         }
     }
 

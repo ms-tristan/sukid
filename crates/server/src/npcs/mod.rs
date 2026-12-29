@@ -18,7 +18,6 @@
 //! and the combat are shared.
 
 mod cat;
-mod horde;
 mod hunting;
 mod listener;
 mod locomotion;
@@ -30,9 +29,8 @@ mod senses;
 mod siege;
 mod zombie;
 
-pub use horde::HordeClock;
 pub(crate) use noise::Noise;
-pub(crate) use population::{OfTheHorde, Pack, Placed, somewhere_open};
+pub(crate) use population::{Pack, Placed, somewhere_open};
 pub use population::{Population, PopulationError};
 pub(crate) use zombie::Zombie;
 
@@ -82,7 +80,6 @@ pub(crate) fn plugin(app: &mut App) {
         noise::plugin,
         locomotion::plugin,
         population::plugin,
-        horde::plugin,
         petting::plugin,
     ));
     app.add_behavior::<pigeon::Pigeon>()

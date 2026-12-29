@@ -54,6 +54,25 @@ pub enum ItemKind {
     Spray(Paint),
     /// The Listener's, which still screams.
     Throat,
+    /// A piece of a robot's works, out of a zombie's body (see [`Salvage`]): what the merchant takes for
+    /// money. All those a player has are one stack, however many.
+    Part,
+}
+
+/// What is left in an item lying in the world: the rounds in a gun, the paint in a can, how many parts a pile is
+/// of. One without it is new (see [`crate::inventory::Carried`]).
+#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Reflect)]
+#[component(immutable)]
+pub struct Loaded(pub u16);
+
+/// A body with a part left in it, and how far players holding the pick-up button on it have got it out, from 0
+/// to 1. On its root.
+#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Reflect)]
+pub struct Salvage(pub f32);
+
+impl Salvage {
+    /// How many pulls get the part out, each of them heard.
+    pub const PULLS: f32 = 5.0;
 }
 
 /// A throat's breath: it spends it all in a scream, and catches a point of it again each second that
@@ -133,7 +152,7 @@ impl AmmoKind {
 
 impl ItemKind {
     /// Every item.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Bat,
         Self::Hammer,
         Self::Pistol,
@@ -145,6 +164,7 @@ impl ItemKind {
         Self::Spray(Paint::White),
         Self::Spray(Paint::Black),
         Self::Throat,
+        Self::Part,
     ];
 
     pub const fn definition(self) -> ItemDefinition {
@@ -287,6 +307,28 @@ impl ItemKind {
                     magazine: None,
                 },
             },
+            Self::Part => ItemDefinition {
+                prop: PropDefinition {
+                    label: "Robot Part",
+                    shape: PropShape::Cuboid {
+                        size: Vec3::new(0.16, 0.14, 0.2),
+                    },
+                    mass: 0.8,
+                    friction: 0.8,
+                    restitution: 0.1,
+                },
+                // Good for nothing but to be paid with: a fist closed on it.
+                usage: ItemUsage {
+                    style: UseStyle::Swing,
+                    range: 2.0,
+                    radius: 0.3,
+                    impulse: 90.0,
+                    damage: 16.0,
+                    cooldown: 30,
+                    repeats: true,
+                    magazine: None,
+                },
+            },
         }
     }
 
@@ -295,12 +337,19 @@ impl ItemKind {
         self.definition().usage.magazine
     }
 
-    /// How many rounds its magazine holds, splats a can, or how much breath a throat: 0 for what
-    /// never runs out.
+    /// Whether all those a player has are in one slot, however many: [`crate::inventory::Carried::loaded`] is how
+    /// many then.
+    pub const fn stacks(self) -> bool {
+        matches!(self, Self::Part)
+    }
+
+    /// How many rounds its magazine holds, splats a can, how much breath a throat, or how many a stack: 0
+    /// for what never runs out.
     pub const fn capacity(self) -> u16 {
         match (self, self.magazine()) {
             (Self::Spray(_), _) => paint::CAN,
             (Self::Throat, _) => BREATH,
+            (Self::Part, _) => u16::MAX,
             (_, Some(magazine)) => magazine.capacity as u16,
             (_, None) => 0,
         }
@@ -310,7 +359,7 @@ impl ItemKind {
     pub const fn spends(self) -> u16 {
         match (self, self.capacity()) {
             (Self::Throat, _) => BREATH,
-            (_, 0) => 0,
+            (Self::Part, _) | (_, 0) => 0,
             _ => 1,
         }
     }

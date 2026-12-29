@@ -5,8 +5,8 @@ use avian3d::prelude::LinearVelocity;
 use bevy::prelude::*;
 use core::time::Duration;
 use sukid_server::{Blackouts, Population};
+use sukid_shared::blackout::Blackout;
 use sukid_shared::decorations::{Calling, DecorationKind};
-use sukid_shared::horde::Horde;
 use sukid_shared::map::{Creature, Map, Placement};
 use sukid_shared::npc::NpcKind;
 use sukid_shared::pack::MapPack;
@@ -108,7 +108,7 @@ fn the_power_is_cut_while_players_are_up_and_a_pack_comes() {
     let (a, _) = harness.join();
     let dark = |h: &mut Harness| {
         let world = h.world_mut(Some(a));
-        world.query::<&Horde>().iter(world).any(|horde| horde.dark)
+        world.query::<&Blackout>().iter(world).any(|cut| cut.0)
     };
     harness.run_for(Duration::from_millis(500));
     assert!(!dark(&mut harness));

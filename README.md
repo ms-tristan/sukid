@@ -23,7 +23,7 @@ cats and zombies live in the city.
 - [Getting started](#getting-started)
 - [Playing](#playing)
 - [The mission](#the-mission)
-- [The horde](#the-horde)
+- [Robots' parts and the merchant](#robots-parts-and-the-merchant)
 - [Noise and surprises](#noise-and-surprises)
 - [The introduction](#the-introduction)
 - [Kedrovy](#kedrovy)
@@ -115,8 +115,9 @@ cats and zombies live in the city.
   wake in it, come back in it, and charge against it, and whatever train it stands on goes on the batteries clipped to its
   back, which drain. Without power, a train is dark, drives nowhere and nobody comes back: players look for another
   battery in the stations. A teammate can give some of its own. See [Batteries](#batteries).
-- **The horde.** It finds a train that stays: the lamps falter, groans come down the stairs, then waves of
-  zombies from the surface. Going on loses it. See [The horde](#the-horde).
+- **Parts, and the merchant.** Zombies are stripped for parts, which pay a government automaton: called from a station's
+  telephone, it pumps its old tram up to the platform, bells ringing, and hands over what is bought from its windows. See
+  [Robots' parts and the merchant](#robots-parts-and-the-merchant).
 - **Noise.** Shots, broken glass, blasts, trains, what falls and who talks draw the dead: hands and bats
   are quiet. In Kedrovy, something hears better than them. See [Noise and surprises](#noise-and-surprises).
 - **The introduction.** On a network, who never played wakes without a train, under an old depot, and leaves it
@@ -217,7 +218,9 @@ button.
 | Strike with what is in hand, or bare hands | <kbd>F</kbd> |
 | Drag a prop, with empty hands | Hold left click |
 | Pet a cat, with empty hands | Left click it |
-| Pick up the item aimed at, open or close the door, pull the lever, brake the train, sound its horn, switch the lamp / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
+| Pick up the item aimed at, open or close the door, pull the lever, brake the train, sound its horn, switch the lamp, call or buy from the merchant / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
+| Drop the whole stack held | Crouch and <kbd>Z</kbd> |
+| Strip a zombie's body of its part | Hold <kbd>E</kbd> on it |
 | Revive a downed teammate | Hold <kbd>E</kbd> on its body |
 | Give up, downed | Hold <kbd>Space</kbd> |
 | Select a hotbar slot | <kbd>1</kbd> to <kbd>5</kbd>, or the wheel |
@@ -426,22 +429,28 @@ Trains drain only while somebody is alive in the game, and robots from their fir
 [the introduction](#the-introduction) charges them once a battery is on it, and who dies before that comes
 back with a full one. A map without any train, thus any charger, runs nobody down.
 
-## The horde
+## Robots' parts and the merchant
 
-The longer the players' train stands at a station with stairs to the surface, the nearer the horde (`server/npcs/horde.rs`). Nothing on screen
-counts it down: players hear it and see it coming.
+A zombie leaves one thing: a **part** of its works. Holding the pick-up button on its body for three seconds strips it (`server/salvage.rs`), which
+the others nearby hear, and the part falls out, for whoever takes it. Parts stack in a slot, as many as there are; dropping them lets go
+of one, dropping them crouched of the whole pile, and who dies leaves them with its body. Each player has its own: a crew that wants
+something dear puts its parts together in one player's hands.
 
-- **It stirs.** After two minutes, groans come from the station's stairs, louder every time, and the city's lamps falter more and more often (a train's cars have
-  their own power: theirs falter with its [battery](#batteries)). Fifteen seconds before a wave, they all falter and the horde is heard close
-  (`client/game/horde.rs`), under three flashes a second for photosensitive players.
-- **It comes.** A first wave after five minutes, then one every two minutes, each two zombies bigger: four
-  for a player alone at first, two more for each teammate, never more of them alive at once than six
-  and four for each player. They appear on the surface, 30 to 50 m around the stairs, and come down them
-  to whoever is closest, up in the town too.
-- **It is lost** when the train goes 60 m further: the count starts over, and those left behind are gone.
+They are the money of the **merchant** (`shared/train/stall.rs`, `server/trains/merchant.rs`, `client/game/merchant.rs`), a very old automaton
+that the government runs on the line, in an old street tram made over into a shop and a cabinet of curiosities.
 
-None comes on a server without zombies (`--npcs zombie=0`), while no player has a train, nor at a
-station without a way out: nothing comes from the tunnels.
+- **It is called** from a government telephone, which every other station has, against its back wall. It rings, someone answers, and the merchant comes up
+  the track from the dark, one headlamp lit and its bells ringing, pumping its tram along by a lever, to the end of the players' train that stands there, or to the middle of the
+  platform. A busy line is one it can't come by: it is out already, or its way is taken.
+- **It sells what is behind its windows**, each thing with its price on a ticket (`stall::price`): ammunition, first aid, spray cans, a hammer, guns on its
+  shelves; a battery always, and a pump, an engine or a piece for the train in its bay. Aim at one and press the pick-up button. It takes it off its shelf,
+  stamps the sale, and puts it down in the tray under its counter; what is heavy is rolled out onto the platform, once nobody stands
+  there. It only sells, one thing at a time, and honks at who can't pay. Nobody gets in.
+- **It leaves** when nobody has been near it for half a minute, when the players' train goes, or after seven minutes, and answers again a minute later.
+- **It can be broken**, shot through its window or blown up. Its goods stay in: its shutters fall, its car goes off by itself, and
+  the line is busy for five minutes. The one that comes then isn't quite the same: repaired, or another.
+
+A new game knows no merchant; a save remembers which one it is, and how long its line is busy.
 
 ## Noise and surprises
 
@@ -453,7 +462,7 @@ back. A zombie that hears one goes and looks around there, half a minute at most
   away and who walks 6 m away, not who crouches or stands still, and every noise half as far again as zombies.
   It charges there at 6 m/s, slower than who runs, strikes for 45, listens a while, and goes back. It takes five times what a zombie does.
   Killed, it leaves its **throat** (`NpcDefinition::drops`), a loudspeaker's horn on its hose, an item that still screams: every zombie within 18 m,
-  the hunters of a pack or of the horde too, runs away for 6 s, and those further off, up to 70 m, come and see.
+  the hunters of a pack too, runs away for 6 s, and those further off, up to 70 m, come and see.
   It screams with all its breath, which it takes 25 s to catch again while someone carries it.
 - **The samovar** it stands by is Kedrovy's other haul: 60 kg of brass, which draws a pack midway as an engine
   does. Standing upright, on the ground or in a train, it gives 2 health points a second to
@@ -688,7 +697,7 @@ sounds (hardly any carries through the ground) and the camera's air alike.
 
 **Creatures** walk straight at what they follow; when one of them is underground and the other
 isn't, they head for the nearest opening instead (`Arena::way`): in front of its top end, down
-its stairs and on, or up them from their foot. A horde chasing players back to their train
+its stairs and on, or up them from their foot. A pack chasing players back to their train
 follows them down.
 
 **What is in a station.** The modules only have benches, lamps and a name board. The rest is
@@ -929,7 +938,7 @@ in the past: the server's word corrects it then, a small jump.
 A server runs the game of one team, and saves all of it (`server/saves.rs`): someone has a save, friends join it. In
 the `--save` folder, `map.sukmap` is the map it is played on, written once as the game starts, and `world.ron` what players changed
 of it: the trains and their doors, every prop and what is left in it, the paint, the map's doors, broken panes and
-switches, the creatures (where they are, how hurt, and whether they are after somebody), the horde's clock, the hour
+switches, the creatures (where they are, how hurt, and whether they are after somebody), which merchant is on the line and how long it is busy, the hour
 and the weather, and each player, there or away.
 
 - **It saves itself**, every 10 s if something changed, and as the server stops. The server started again goes on from
@@ -1271,7 +1280,8 @@ network). `help` lists the commands, `help give` explains one:
 | `godmode ada` | Let a player fly through everything, hurt by nothing, its battery always full, where it looks (Jump goes up, Crouch down, Run faster); again puts it back on its feet |
 | `give ada rifle`, `give ada engine` | Put an item in its hands, or a prop in front of it, up to 20 at once (`give ada crate 5`); `give` alone lists them |
 | `tp ada bob`, `tp ada 10 4 -20` | Move a player to another, or to a place |
-| `set time 22`, `set weather fog`, `set zombie 0` | Change the hour, the weather, the length of a day, when the horde and the next blackout come, how many of each creature live there; `set` alone lists them with their values |
+| `set time 22`, `set weather fog`, `set zombie 0` | Change the hour, the weather, the length of a day, when the next blackout comes, how many of each creature live there; `set` alone lists them with their values |
+| `merchant ada` | Call the merchant to the station nearest a player, even while its line is busy |
 | `stop` | Save the game and stop |
 
 A player goes by the beginning of its name, in "quotes" if it has spaces. In the background of a shell, start the server with `< /dev/null`.
@@ -1406,7 +1416,7 @@ crates/
 │   │                 creatures, terrain, sky; loading it, and keeping the arena in step with it
 │   ├── doors.rs      doors: their styles, where a leaf is at a swing, which way it opens, which
 │   │                 door a player uses
-│   ├── horde.rs      how near the horde is, as players are told, and whether the power is cut
+│   ├── blackout.rs   whether the power is cut
 │   ├── introduction.rs  the introduction's places (old chargers, camps, levers, props, marks) and its levers
 │   ├── samovar.rs    how far a samovar warms, and when
 │   ├── battery.rs    the crew's charger, its batteries and the robots' own: how long they last, charging
@@ -1420,7 +1430,8 @@ crates/
 │   │                 `motion.rs` how a train moves along it, pulled by hand, `pump.rs` who pumps a
 │   │                 handcar, and which way, `switch.rs` the
 │   │                 junctions' switches, set by hand, `controls.rs` what a driver works: the brake,
-│   │                 the horn's button, the end doors' handles
+│   │                 the horn's button, the end doors' handles, `stall.rs` what the merchant sells, its
+│   │                 prices, where it hands things over
 │   ├── terrain.rs    the relief: a grid of heights (centimeters) and what each cell is painted with
 │   ├── relief.rs     the whole ground: the terrain and the towns' finer terrains laid over it
 │   ├── pose.rs       how a thing of the map stands (position, yaw, pitch, roll, scale) and
@@ -1452,7 +1463,7 @@ crates/
 │   │                 tunnels.ron, every tunnel module end to end; outpost.ron, a
 │   │                 snowfield over a station
 │   ├── tunnels/      the tunnel modules, maps of parts built into both binaries
-│   ├── trains/       car.ron, handcar.ron and flat.ron, the layouts of the trains' cars, written by tools/blender/fixtures
+│   ├── trains/       car.ron, handcar.ron, flat.ron and merchant.ron, the layouts of the trains' cars, written by tools/blender/fixtures
 │   └── examples/     kedrovy.rs, which laid Kedrovy out; break_apart.rs, which breaks a map's
 │                     fixtures into parts; refit.rs, which brings a rebuilt fixture to a map where
 │                     it was broken apart; tunnel_modules.rs, which laid the tunnel modules out, and
@@ -1478,15 +1489,17 @@ crates/
 │   │                 the junctions' switches; trains/controls.rs: their brakes and horns; trains/battery.rs:
 │   │                 what drains their batteries and the robots', and the end of the game;
 │   │                 trains/hoist.rs: the introduction's hoist, and what hangs from it;
-│   │                 trains/wrecks.rs: what others left on the rails, unbolted, brought back to life
+│   │                 trains/wrecks.rs: what others left on the rails, unbolted, brought back to life;
+│   │                 trains/merchant.rs: the merchant's telephones, its visits, its sales and its end
 │   ├── saves.rs      the whole game, saved to a file and laid over its map again, and its end
 │   ├── glass.rs      the broken panes, and which panes a shot or a blast breaks
 │   ├── paint.rs      the splats of spray cans, in the frame of what they land on, paint in the eyes
 │   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, blasts, drowning,
 │   │                 first aid, deaths and respawns, with combat/: reviving the downed, or losing them
 │   ├── npcs/         creatures: senses, noises, behaviors (pigeon, cat, zombie, listener, and how
-│   │                 the last two hunt, and the siege of a train), locomotion, population, petting, the horde
+│   │                 the last two hunt, and the siege of a train), locomotion, population, petting
 │   ├── ragdolls.rs   the bodies of the dead: jointed props, put to sleep once still
+│   ├── salvage.rs    stripping a zombie's body of its part
 │   ├── level.rs      spawns the props the map lists, and what lies in its stations (`dressing::finds`)
 │   ├── mission.rs    the engine to find in the town, and the pack it draws midway
 │   ├── surprises.rs  car alarms, a radio calling, blackouts, what a strongbox keeps
@@ -1538,7 +1551,7 @@ crates/
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
     │                 creatures, thumbnails of them
     ├── game/         the main menu's scene (title) and the light that passes it (beam), city (and the fixtures' materials), doors, their handles, rain and snow, the spray of
-    │                 waterfalls, glass, what it reflects (reflections), mirrors, swings, vehicles, trains, what drives them (driving), their couplings and gears, the crew's charger, the horde's signs, the streets' surprises, the map of the lines (line_map), players, creatures
+    │                 waterfalls, glass, what it reflects (reflections), mirrors, swings, vehicles, trains, what drives them (driving), their couplings and gears, the crew's charger, the merchant and its telephones, the blackout, the streets' surprises, the map of the lines (line_map), players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
     │                 wounds, hitmarker, effects (gunfire, explosions, pieces of glass), marks (bullet holes, blood and oil on walls), flames, blows (melee), decals, paint (splats,
@@ -1749,6 +1762,9 @@ Before going to production:
 - **Trains:** the car is `train_car` in `tools/blender/fixtures/models/train.py`, which writes its
   model and its layout (`crates/shared/trains/car.ron`): rebuild both after a change, and keep it in
   `tunnel::car`'s room (a test checks). The layout is part of `PROTOCOL_ID`.
+- **What the merchant sells:** a price in `stall::price`, and its place in what it brings (`stock`, `server/trains/merchant.rs`). Its car is
+  `tools/blender/fixtures/models/merchant.py`, what moves in it `automata.py`: a new figure is a `Part` of `game/merchant.rs`, with its
+  model's name in `FIGURES`.
 - **New creatures:** add an `NpcKind` and its `NpcDefinition` in `npc.rs` (and a skeleton in
   `ragdoll/` if none fits), implement `Behavior` for its state of mind in the server's `npcs/` and
   register it with `add_behavior`, then give it a look on the client: shapes in

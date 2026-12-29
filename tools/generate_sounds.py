@@ -368,12 +368,6 @@ def main():
         offsets=[0.0, 0.05, 0.03],
     )
     write("zombie_pound.wav", reverb(blow, 0.14), peak=0.55)
-    # The horde, far down a tunnel: many of them groaning at once, low and drawn out, their highs lost
-    # on the way, but for the steps of their voices. In a tunnel, its echo included, it has to end within
-    # the 12 seconds the game plays a sound for.
-    voices = [(0.55, 0.0), (0.7, 0.5), (0.48, 1.1), (0.62, 1.9), (0.8, 2.6), (0.52, 2.2)]
-    crowd = mix(*[resampled(groan, speed * 1.15) for speed, _ in voices], offsets=[start for _, start in voices])
-    write("horde.wav", reverb(faded(lowpass(crowd, 0.75), 0.6, 1.5), 0.6, seconds=1.4, size=2, longer=0.08, dark=0.35), peak=0.6)
     # A blow landing on an animal: a dull, wet thud, with a short squelch. On a robot, the same weight on
     # sheet metal, which rings low and short, and the parts loose inside it.
     write("hit_flesh.wav", reverb(faded(recorded("punch"), 0.0, 0.15), 0.08), peak=0.55)
@@ -514,6 +508,105 @@ def main():
         ),
         peak=0.7,
     )
+    merchant()
+
+
+# The merchant's waltz, the game's own: each bar's tune (semitones from the A above middle C, beats; None is
+# a pipe that no longer speaks) and what is played under it (semitones from the A two octaves, then one, below).
+WALTZ = [
+    ([(7, 2), (6, 1)], 0, (0, 3, 7)),
+    ([(7, 1), (3, 1), (0, 1)], -5, (0, 3, 7)),
+    ([(2, 2), (1, 1)], -5, (-1, 2, 7)),
+    ([(2, 1), (-1, 1), (-5, 1)], 2, (-1, 2, 7)),
+    ([(5, 2), (4, 1)], -5, (-1, 2, 5)),
+    ([(5, 1), (2, 1), (-1, 1)], 2, (-1, 2, 5)),
+    ([(3, 1), (None, 1), (3, 1)], 0, (0, 3, 7)),
+    ([(0, 3)], -5, (0, 3, 7)),
+    ([(8, 2), (7, 1)], 5, (0, 5, 8)),
+    ([(8, 1), (5, 1), (0, 1)], 0, (0, 5, 8)),
+    ([(7, 2), (6, 1)], 0, (0, 3, 7)),
+    ([(7, 1), (3, 1), (0, 1)], -5, (0, 3, 7)),
+    ([(9, 1), (6, 1), (2, 1)], 2, (0, 2, 6)),
+    ([(7, 1), (None, 1), (-1, 1)], -5, (-1, 2, 5)),
+    ([(0, 1), (3, 1), (2, 1)], 0, (0, 3, 7)),
+    ([(0, 2)], -5, (0, 3)),
+]
+# Beats a second: `merchant.rs` moves its figures to it.
+TEMPO = 2.1
+
+
+def organ():
+    """An old mechanical organ playing `WALTZ`, looping seamlessly: a harmonium's reeds, a bell and wooden clappers.
+    Its bellows leak: each bar sinks a little in pitch, and what follows its first beat drags."""
+    low, high = recorded("harmonium_low"), recorded("harmonium_high")
+    bell, clap = resampled(recorded("counter_bell"), 1.25), recorded("wooden_clicks")[: int(0.09 * SAMPLE_RATE)]
+    beat = 1.0 / TEMPO
+    count = round(3 * len(WALTZ) * beat * SAMPLE_RATE)
+    out = [0.0] * count
+
+    def play(samples, at, gain):
+        start = int(at * SAMPLE_RATE)
+        for i, sample in enumerate(samples):
+            out[(start + i) % count] += gain * sample
+
+    def pipe(clip, semitones, beats, at, gain):
+        sunk = 1.0 - 0.012 * ((at / beat) % 3) / 3
+        note = resampled(clip[: int(6.0 * SAMPLE_RATE)], 2 ** (semitones / 12) * sunk)
+        play(faded(note[: int(beats * beat * SAMPLE_RATE)], 0.025, 0.07), at, gain)
+
+    for bar, (tune, bass, chord) in enumerate(WALTZ):
+        start = 3 * bar * beat
+        pipe(low, bass, 0.9, start, 0.9)
+        for k in (1, 2):
+            late = start + (k + 0.07) * beat
+            for note in chord:
+                pipe(high, note, 0.45, late, 0.26)
+            play(clap, late, 0.3)
+        at = start
+        for note, beats in tune:
+            if note is not None:
+                # Two ranks of pipes, the higher one out of tune.
+                pipe(high, 12 + note, beats * 0.93, at, 0.55)
+                pipe(high, 24.25 + note, beats * 0.9, at + 0.012, 0.16)
+            at += beats * beat * (1.0 if beats > 1 else 1.02)
+        if bar % 2 == 0:
+            play(bell, start, 0.8)
+    return out
+
+
+def merchant():
+    """The merchant, an old automaton, its tram and the telephones it is called from."""
+    # Out of its horn, more buzz than organ: no low end.
+    tune = highpass(organ(), 0.9)
+    write_one("merchant_organ.wav", tune, peak=0.6)
+    # Its voice, a chip's as the zombies' are, but one that sells.
+    patter = resampled(recorded("gibberish"), 0.88)
+    patter = mix(scaled(crushed(patter, 4, 4), 0.7), scaled(one_bit(patter, 0.7), 0.35))
+    spoken = torn_speaker(faded(glitched(patter[: int(2.3 * SAMPLE_RATE)], seed=5, chance=0.12), 0.0, 0.2), drive=1.6)
+    write("merchant_speaks.wav", reverb(spoken, 0.12, seconds=0.35), peak=0.5)
+    # Who can't pay is honked at, twice, the second one lower.
+    honk = recorded("bulb_horn")[int(0.52 * SAMPLE_RATE): int(0.8 * SAMPLE_RATE)]
+    honk = faded(honk, 0.005, 0.05)
+    write("merchant_refuses.wav", reverb(mix(honk, resampled(honk, 0.78), offsets=[0.0, 0.3]), 0.12, seconds=0.35), peak=0.5)
+    write("merchant_stamps.wav", reverb(faded(recorded("office_stamp"), 0.0, 0.1), 0.12, seconds=0.3), peak=0.7)
+    write("merchant_rings.wav", faded(recorded("counter_bell"), 0.0, 0.4), peak=0.4)
+    # Its tram's bell, struck twice by foot: a bell on a table, as low as one under a floor.
+    gong = mix(resampled(recorded("tram_bell"), 0.52), scaled(resampled(recorded("tram_bell"), 1.04), 0.22))
+    ding = mix(gong, scaled(gong, 0.85), offsets=[0.0, 0.3])
+    write("merchant_bell.wav", reverb(faded(ding[: int(2.6 * SAMPLE_RATE)], 0.0, 1.2), 0.18), peak=0.7)
+    write("merchant_ratchet.wav", reverb(faded(resampled(recorded("winch_ratchet"), 0.9), 0.0, 0.1), 0.12, seconds=0.25), peak=0.45)
+    write("jaw_clacks.wav", faded(resampled(recorded("wooden_clicks")[: int(0.09 * SAMPLE_RATE)], 0.8), 0.0, 0.03), peak=0.5)
+    write("shutter.wav", reverb(faded(recorded("shutter_roll"), 0.05, 0.5), 0.15), peak=0.55)
+    # What is heard in a telephone: the line keeps the middle of a sound alone.
+    def line(samples):
+        return lowpass(highpass(samples, 0.88), 0.45)
+
+    bell = line(recorded("telephone_bell"))
+    write("phone_rings.wav", faded(bell, 0.02, 0.3), peak=0.35)
+    lifted = recorded("handset")
+    write("phone_answers.wav", mix(line(lifted), scaled(line(spoken), 1.4), offsets=[0.0, 0.5]), peak=0.45)
+    write("phone_busy.wav", faded(line(recorded("busy_line")), 0.01, 0.1), peak=0.3)
+    write("phone_clicks.wav", faded(lifted, 0.0, 0.1), peak=0.5)
 
 
 def seamless(out, count, fade_seconds=0.5):
