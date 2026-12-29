@@ -62,7 +62,8 @@ pub(super) fn plugin(app: &mut App) {
                 .run_if(resource_exists::<Map>.and_then(resource_exists::<Arena>))
                 .run_if(models_ready),
         )
-            .chain(),
+            .chain()
+            .in_set(CityBuilding),
     );
 }
 
@@ -83,6 +84,10 @@ struct CityModels {
     /// The models of the fixtures' parts that aren't boxes (see [`Model::Part`]).
     part_models: Vec<(FixtureKind, Handle<Gltf>)>,
 }
+
+/// When the city of a new map takes the place of the last one's.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct CityBuilding;
 
 /// The city's entities, despawned when leaving the game.
 #[derive(Component)]
