@@ -581,6 +581,24 @@ impl Arena {
         self.patches.iter().any(|patch| patch.covers(p.xz()))
     }
 
+    /// How thick the fog round the towns is at `p`, from 0 to 1: on the surface alone.
+    pub fn fog(&self, p: Vec3) -> f32 {
+        if self.patches.is_empty() || self.is_underground(p) {
+            return 0.0;
+        }
+        let thick = self.patches.iter().map(|patch| patch.fog(p.xz()));
+        thick.fold(0.0, f32::max)
+    }
+
+    /// The `velocity` a body at `feet` keeps in the fog round the towns (see [`Patch::slowed`]).
+    pub fn slowed_by_fog(&self, feet: Vec3, velocity: Vec2) -> Vec2 {
+        if self.fog(feet) == 0.0 {
+            return velocity;
+        }
+        let towns = self.patches.iter();
+        towns.fold(velocity, |velocity, town| town.slowed(feet.xz(), velocity))
+    }
+
     /// Whether `p` is down in a tunnel module, under the terrain: there the terrain is the ground
     /// of the surface above, not a floor, and the module's floors are. A station's stairs come
     /// up through a hole of the ground (see [`Hole`]).

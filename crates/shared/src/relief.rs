@@ -13,6 +13,14 @@ use crate::city::turn_by;
 use crate::sky::MapSky;
 use crate::terrain::{Hole, MAX_HEIGHT, Surface, Terrain};
 
+/// How wide the fog round a town is, in meters: the last of its ground on every side, its horizon,
+/// where nothing is played. It is thickest halfway, and nobody walks through that, from the town
+/// nor from the snowfield: a town is left by its station alone.
+pub const FOG: f32 = 60.0;
+/// How much of the way to the middle of the fog leads to its thickest: what is left is as thick, a
+/// few meters no one gets into.
+const THICKEST: f32 = 0.9;
+
 /// A town's terrain laid over the map's: its grid centered on `at`, turned by `yaw`, and the sky
 /// over it, the town's own (a winter night over Kedrovy), which clients see while they are in it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -40,6 +48,44 @@ impl Patch {
         self.local(p).abs().cmple(self.terrain.half_size()).all()
     }
 
+    /// How thick the fog round the town is at `p`: from 0, out of it, to 1.
+    pub fn fog(&self, p: Vec2) -> f32 {
+        thickness(self.off_the_middle(self.local(p)).max_element())
+    }
+
+    /// Half the size of its ground the fog leaves clear.
+    pub fn clear(&self) -> Vec2 {
+        (self.terrain.half_size() - FOG).max(Vec2::ZERO)
+    }
+
+    /// How far `local` (on its grid) is out of the middle of the fog, along each side: below zero on
+    /// the town's side of it.
+    fn off_the_middle(&self, local: Vec2) -> Vec2 {
+        local.abs() - (self.terrain.half_size() - FOG / 2.0)
+    }
+
+    /// The `velocity` a body at `p` keeps in the fog: the thicker it is, the slower it goes further
+    /// in, to a stop where it is thickest. Along it and back out, it goes as fast as ever.
+    pub fn slowed(&self, p: Vec2, velocity: Vec2) -> Vec2 {
+        if self.fog(p) == 0.0 {
+            return velocity;
+        }
+        let local = self.local(p);
+        let off = self.off_the_middle(local);
+        let kept = Vec2::new(1.0 - thickness(off.x), 1.0 - thickness(off.y));
+        // Away from the town's middle, along each side.
+        let out = local.signum();
+        let mut speed = turn_by(velocity, -self.yaw) * out;
+        if off.max_element() < 0.0 {
+            speed = speed.min(speed * kept);
+        } else if off.x > off.y {
+            speed.x = speed.x.max(speed.x * kept.x);
+        } else {
+            speed.y = speed.y.max(speed.y * kept.y);
+        }
+        turn_by(speed * out, self.yaw)
+    }
+
     /// Its bounds, as a hole of the ground under it (whatever the height).
     pub fn bounds(&self) -> Hole {
         let half = self.terrain.half_size();
@@ -59,6 +105,11 @@ impl Patch {
             ..*hole
         }
     }
+}
+
+/// How thick a town's fog is `off` meters from its middle, on either side.
+fn thickness(off: f32) -> f32 {
+    ((1.0 - off.abs() / (FOG / 2.0)) / THICKEST).clamp(0.0, 1.0)
 }
 
 /// How far down a patch's edge hangs, in meters: where the map's coarser grid meets it, the two
@@ -252,6 +303,51 @@ mod tests {
         assert_eq!(relief.height_at(Vec2::new(10.0, 2.1)), Some(1.0));
         assert_eq!(relief.height_at(Vec2::new(11.1, 0.0)), Some(1.0));
         assert_eq!(Relief::default().height_at(Vec2::ZERO), None);
+    }
+
+    #[test]
+    fn the_fog_stops_who_goes_in_from_either_side_and_lets_them_back_out() {
+        let patch = Patch {
+            at: Vec2::new(10.0, 0.0),
+            yaw: 0.4,
+            terrain: Terrain::flat(10.0, 31, 21).unwrap(),
+            sky: None,
+        };
+        // 150 m by 100 m around its middle, the fog over the last 60 m, thickest at 120 m by 70 m.
+        assert_eq!(patch.clear(), Vec2::new(90.0, 40.0));
+        assert_eq!(patch.fog(patch.world(Vec2::new(89.0, 39.0))), 0.0);
+        assert_eq!(patch.fog(patch.world(Vec2::new(0.0, -70.0))), 1.0);
+        assert_eq!(patch.fog(patch.world(Vec2::new(151.0, 0.0))), 0.0);
+        let walk = |from: Vec2, way: Vec2| {
+            let mut at = patch.world(from);
+            let velocity = turn_by(way.normalize() * 10.0, patch.yaw);
+            for _ in 0..(120 * 64) {
+                at += patch.slowed(at, velocity) / 64.0;
+            }
+            patch.local(at)
+        };
+        let is_in = |p: Vec2| p.abs().cmplt(Vec2::new(120.0, 70.0)).all();
+        for i in 0..48 {
+            let way = Vec2::from_angle(i as f32 * core::f32::consts::TAU / 48.0);
+            for from in [Vec2::new(60.0, 30.0), Vec2::new(-85.0, -35.0)] {
+                assert!(is_in(walk(from, way)), "out from {from} along {way}");
+            }
+            // From outside, towards every place of the town.
+            let from = way * 250.0;
+            for to in [Vec2::ZERO, Vec2::new(110.0, 60.0), Vec2::new(-110.0, 65.0)] {
+                let mut at = patch.world(from);
+                for _ in 0..(60 * 64) {
+                    let velocity = (patch.world(to) - at).normalize() * 10.0;
+                    at += patch.slowed(at, velocity) / 64.0;
+                }
+                assert!(!is_in(patch.local(at)), "in from {from} to {to}");
+            }
+        }
+        // Where it is thickest, nothing goes further in, and nothing slows who turns back.
+        let deep = patch.world(Vec2::new(119.0, 0.0));
+        let out = turn_by(Vec2::X * 6.0, patch.yaw);
+        assert!(patch.slowed(deep, out).length() < 1e-4);
+        assert!(patch.slowed(deep, -out).distance(-out) < 1e-4);
     }
 
     #[test]

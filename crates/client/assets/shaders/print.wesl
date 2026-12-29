@@ -6,7 +6,7 @@ import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 
 struct Print {
     clip_from_world: mat4x4<f32>,
-    // The eye, and the rays through the picture's middle, right and top edges.
+    // The eye (and how far things have lines), and the rays through the picture's middle, right and top edges.
     eye: vec4<f32>,
     forward: vec4<f32>,
     right: vec4<f32>,
@@ -164,7 +164,7 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let step = floor(value * bands + 0.5 + (grain - 0.5) * print.marks.y) / bands;
         c *= mix(1.0, step / value, print.tone.w);
     }
-    let line = smoothstep(0.035, 0.12, bend) * clamp(1.2 - distance / 45.0, 0.0, 1.0) * print.marks.x;
+    let line = smoothstep(0.035, 0.12, bend) * clamp(1.2 - distance / print.eye.w, 0.0, 1.0) * print.marks.x;
     c = mix(c, print.dark_ink.rgb * 0.1, line);
     return vec4<f32>(pow(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(2.2)), 1.0);
 }

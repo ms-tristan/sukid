@@ -5,7 +5,8 @@
 //!
 //! The network grows as it does alone: the towns only choose among its stations, at random from the
 //! seed among those they fit over. A town fits where nothing of the tunnels comes up through its
-//! ground but its own station, and it overlaps no other town; one that fits nowhere is left out.
+//! ground but its own station, no other station's stairs come up on it, inside its fog (see
+//! [`crate::relief::FOG`]), and it overlaps no other town; one that fits nowhere is left out.
 
 use bevy::math::{Vec2, Vec3, Vec3Swizzles};
 
@@ -128,6 +129,7 @@ impl Network {
         let mut taken: Vec<usize> = Vec::new();
         let mut rng = Rng::new(self.seed ^ 0x7057_5357);
         let parts = self.parts();
+        let exits = crate::city::openings(&pack.map);
         for (number, town) in towns.iter().enumerate() {
             let Some(anchor) = anchor(town) else {
                 continue;
@@ -162,8 +164,16 @@ impl Network {
                         raise(&mut patch, placing.rise());
                         soften(&mut patch, playable);
                         let others = parts.iter().filter(|part| part.module != index);
+                        let on_its_ground = |at: Vec2| {
+                            let half = patch.terrain.half_size();
+                            local_on(&patch, at).abs().cmple(half).all()
+                        };
+                        let the_only_way_up = exits.iter().all(|exit| {
+                            host.contains(exit.center) || !on_its_ground(exit.center.xz())
+                        });
                         let fits =
-                            others.clone().all(|part| part.under(&patch, playable))
+                            the_only_way_up
+                                && others.clone().all(|part| part.under(&patch, playable))
                                 && pack.map.patches.iter().all(|other| {
                                     !other.bounds().overlaps(&patch.bounds().corners())
                                 });
