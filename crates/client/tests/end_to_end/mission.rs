@@ -173,7 +173,9 @@ fn a_player_hauls_the_samovar_out_of_the_boiler_house() {
         assert_eq!(h.holder(samovar), Some(peer), "it slipped at {samovar_at}");
         // To the middle of the way out, then through it, waiting for what is behind.
         let slow = feet.distance(samovar_at) > 2.4;
-        let walk = Vec2::new(44.85 - feet.x, 1.0) * if slow { 0.1 } else { 0.4 };
+        // Straight through the first door, not across its frame.
+        let middle = if samovar_at.z < -41.2 { 44.4 } else { 44.85 };
+        let walk = Vec2::new(middle - feet.x, 1.0) * if slow { 0.1 } else { 0.4 };
         let towing = Aim::from_direction(Vec3::new(0.0, -1.1, -1.5));
         h.send(a, PlayerInput::new(walk, Actions::USE).with_aim(towing));
         samovar_at.z > street

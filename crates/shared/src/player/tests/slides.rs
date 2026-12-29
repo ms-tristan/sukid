@@ -30,7 +30,7 @@ fn running_players_who_crouch_slide_on() {
     let stopped = slide_out(crouch, sliding, 64 * 3);
     // Further than crouching for as long, slowing down all the way.
     let distance = running.position.z - stopped.position.z;
-    assert!(distance > 7.0, "slid {distance} m");
+    assert!(distance > 5.0, "slid {distance} m");
     assert_eq!(stopped.stance, Stance::Crouching);
     assert!(stopped.is_grounded());
     // Crouching on: no second slide.

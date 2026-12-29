@@ -445,7 +445,7 @@ back. A zombie that hears one goes and looks around there, half a minute at most
 
 - **The Listener** (`server/npcs/listener.rs`) waits in Kedrovy's boiler house. Blind, it hears who runs 18 m
   away and who walks 6 m away, not who crouches or stands still, and every noise half as far again as zombies.
-  It charges there at 8 m/s, slower than who runs, strikes for 45, listens a while, and goes back. It takes five times what a zombie does.
+  It charges there at 6 m/s, slower than who runs, strikes for 45, listens a while, and goes back. It takes five times what a zombie does.
   Killed, it leaves its **throat** (`NpcDefinition::drops`), a loudspeaker's horn on its hose, an item that still screams: every zombie within 18 m,
   the hunters of a pack or of the horde too, runs away for 6 s, and those further off, up to 70 m, come and see.
   It screams with all its breath, which it takes 25 s to catch again while someone carries it.

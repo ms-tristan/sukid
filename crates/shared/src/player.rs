@@ -23,11 +23,11 @@ use lightyear::prelude::PeerId;
 use lightyear::prelude::input::native::ActionState;
 
 /// Ground speed of a walking player, in meters per second.
-pub const WALK_SPEED: f32 = 6.0;
+pub const WALK_SPEED: f32 = 4.5;
 /// Ground speed of a running player, in meters per second.
-pub const RUN_SPEED: f32 = 10.0;
+pub const RUN_SPEED: f32 = 7.5;
 /// Ground speed of a crouching player, in meters per second.
-pub const CROUCH_SPEED: f32 = 3.0;
+pub const CROUCH_SPEED: f32 = 2.25;
 /// Vertical speed at the start of a jump, in meters per second.
 pub const JUMP_SPEED: f32 = 8.0;
 /// Downward acceleration, in meters per second squared. With [`JUMP_SPEED`], a jump rises about
