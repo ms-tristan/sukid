@@ -1,7 +1,7 @@
 //! What a journey meets in its tunnels: rockfalls that block the track, the map of the lines to find, which
 //! shows them, and what others left on the rails, for a crew to take (see the server's `trains/wrecks.rs`): a
 //! flat wagon at the end of a side branch, its headlamp still shining, another crew's handcar at the end of
-//! another, and a metro car, dead, on the way.
+//! another, and a metro car, dead, at the end of the last: never on the way, to be looked for.
 //!
 //! Only a network that begins with the introduction has any: its players all start there, so which side of a
 //! rockfall they are on is known. What clears it, a barrel, is always on theirs (see [`super::super::dressing`]):
@@ -22,12 +22,10 @@ use crate::train::CarKind;
 
 /// How many rockfalls a journey has at most: fewer where its lines have no place for them.
 const ROCKFALLS: usize = 2;
-/// What stands at the end of a side branch, the nearest first.
-const LEFT: [CarKind; 2] = [CarKind::Flat, CarKind::Handcar];
+/// What stands at the end of a side branch, the nearest first: the best of it the furthest.
+const LEFT: [CarKind; 3] = [CarKind::Flat, CarKind::Handcar, CarKind::Metro];
 /// How far from the end of the rail there, in meters.
 const FROM_THE_END: f32 = 0.4;
-/// How far down the line a dead metro car stands at least, if the lines go that far, in meters of track.
-const DOWN_THE_LINE: f32 = 300.0;
 /// How many modules a side branch has at most, from its junction to its end.
 const BRANCH: usize = 3;
 
@@ -66,8 +64,7 @@ impl Network {
         distances
     }
 
-    /// The trains others left on the rails, and the module each is in: at the ends of the nearest side branches,
-    /// and a dead metro car on a line.
+    /// The trains others left on the rails, and the module each is in: at the ends of the nearest side branches.
     fn left(&self) -> Vec<(usize, ParkedTrain)> {
         let (before, distances) = (self.before(), self.distances());
         let course = |module: usize| self.modules[module].kind.course();
@@ -91,28 +88,13 @@ impl Network {
                 dead: true,
             }
         };
-        let mut left: Vec<_> = (ends.into_iter().zip(LEFT))
+        let left: Vec<_> = (ends.into_iter().zip(LEFT))
             .map(|(end, kind)| {
                 let rail = shape(self.modules[end].kind).track;
                 let along = rail - kind.length() / 2.0 - FROM_THE_END;
                 (end, standing(end, along, kind))
             })
             .collect();
-        // On the way to a station, past the first ones: a crew has had its handcar a while. As near as that is, or
-        // else as far as the lines go.
-        let short = |module: usize| (DOWN_THE_LINE - distances[module]).max(0.0);
-        let mut straights: Vec<usize> = (self.stations.iter())
-            .flat_map(|station| way(station.module))
-            .filter(|&module| course(module) == Course::Straight)
-            .collect();
-        straights.sort_by(|&a, &b| {
-            (short(a).total_cmp(&short(b))).then(distances[a].total_cmp(&distances[b]))
-        });
-        let on_the_way = straights.first().copied();
-        left.extend(on_the_way.map(|module| {
-            let middle = shape(self.modules[module].kind).track / 2.0;
-            (module, standing(module, middle, CarKind::Metro))
-        }));
         left
     }
 

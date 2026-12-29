@@ -37,6 +37,9 @@ def sculpted(f, name, materials):
     `materials` gives it by name: Sculta's Z up turned to the game's Y up (its +y going to -z)."""
     points, objects = read_obj(name)
     for obj, faces in sorted(objects.items()):
+        # What moves is a model of its own.
+        if materials[obj] is None:
+            continue
         used = sorted({i for face in faces for i in face})
         index = {old: new for new, old in enumerate(used)}
         local = [(x / SCALE, z / SCALE, -y / SCALE) for x, y, z in (points[i] for i in used)]

@@ -45,10 +45,14 @@ pub(super) enum Piece {
     Headlamp,
     Side,
     Flat,
+    /// What moves at a coupler (see [`super::coupling`]).
+    Uncoupler,
+    Hose,
+    Chain,
 }
 
 impl Piece {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 12] = [
         Self::Pallet,
         Self::Axle,
         Self::Blocks,
@@ -58,6 +62,9 @@ impl Piece {
         Self::Headlamp,
         Self::Side,
         Self::Flat,
+        Self::Uncoupler,
+        Self::Hose,
+        Self::Chain,
     ];
 
     pub const fn file(self) -> &'static str {
@@ -71,6 +78,9 @@ impl Piece {
             Self::Headlamp => "headlamp",
             Self::Side => "side",
             Self::Flat => "flat",
+            Self::Uncoupler => "uncoupler",
+            Self::Hose => "hose",
+            Self::Chain => "chain",
         }
     }
 }

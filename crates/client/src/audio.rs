@@ -183,6 +183,10 @@ pub(crate) enum SoundEffect {
     Brakes,
     /// Two trains coupled.
     Coupling,
+    /// The lock of a coupler dropped home, or was lifted.
+    CouplerLatch,
+    /// A handcar's hook was thrown on its chain.
+    CouplerChain,
     /// A car's wheels went over a joint of the rails.
     RailClack,
     /// The horde stirs, down the tunnel.
@@ -202,7 +206,7 @@ pub(crate) enum SoundEffect {
 }
 
 impl SoundEffect {
-    const ALL: [Self; 61] = [
+    const ALL: [Self; 63] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -256,6 +260,8 @@ impl SoundEffect {
         Self::GlassBreak,
         Self::Brakes,
         Self::Coupling,
+        Self::CouplerLatch,
+        Self::CouplerChain,
         Self::RailClack,
         Self::Horde,
         Self::TrainDoorOpen,
@@ -322,6 +328,8 @@ impl SoundEffect {
             Self::GlassBreak => "sounds/glass_break.wav",
             Self::Brakes => "sounds/train_brakes.wav",
             Self::Coupling => "sounds/train_coupling.wav",
+            Self::CouplerLatch => "sounds/train_latch.wav",
+            Self::CouplerChain => "sounds/train_chain.wav",
             Self::RailClack => "sounds/rail_clack.wav",
             Self::Horde => "sounds/horde.wav",
             Self::TrainDoorOpen => "sounds/train_door_open.wav",
@@ -395,6 +403,8 @@ impl SoundEffect {
             | Self::GlassBreak
             | Self::Brakes
             | Self::Coupling
+            | Self::CouplerLatch
+            | Self::CouplerChain
             | Self::RailClack
             | Self::Horde
             | Self::TrainDoorOpen

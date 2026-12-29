@@ -282,7 +282,11 @@ pub(crate) fn plugin(app: &mut App) {
                 .before(PlayerMovementSystems),
             slide_doors.after(PlayerMovementSystems),
             (show_points, tell_crashes).after(PlayerActionSystems),
-            (controls::fit_horns, controls::work_controls)
+            (
+                controls::fit_horns,
+                controls::work_controls,
+                controls::uncouple,
+            )
                 .chain()
                 .in_set(PlayerActionSystems)
                 .after(pick_up_items),
@@ -1011,20 +1015,41 @@ fn seat_props(
     }
 }
 
-/// Opens the end doors of every car onto the gangway to the next car of its block, and shuts those
-/// with none there.
+/// Opens the end doors of every car onto the gangway to the next car of its block, if that has walls too, and
+/// shuts the others: onto a bare deck, whatever climbs it would walk in. And says which of its ends hold
+/// another train.
 fn open_gangways(
     blocks: Query<&Block>,
-    mut cars: Query<(&Car, &CarPlace, &mut CarDoors, &mut Collider)>,
+    mut cars: Query<(
+        &Car,
+        &CarPlace,
+        &mut CarDoors,
+        &mut CarControls,
+        &mut Collider,
+    )>,
 ) {
-    for (car, place, mut doors, mut collider) in &mut cars {
+    for (car, place, mut doors, mut controls, mut collider) in &mut cars {
         let Some((block, index)) = blocks
             .iter()
             .find_map(|block| Some((block, block.index_of(*car)?)))
         else {
             continue;
         };
-        let ends = [index + 1 < usize::from(block.cars()), index > 0];
+        let kinds = block.kinds();
+        let beside = [Some(index + 1), index.checked_sub(1)];
+        let ends = beside.map(|next| {
+            next.and_then(|next| kinds.get(next))
+                .is_some_and(|next| next.is_closed() && place.kind.is_closed())
+        });
+        let train = (block.trains.iter()).position(|train| train.id == car.train);
+        let cars = train.map_or(1, |train| block.trains[train].cars);
+        let coupled = [
+            car.index + 1 == cars && train.is_some_and(|train| train + 1 < block.trains.len()),
+            car.index == 0 && train.is_some_and(|train| train > 0),
+        ];
+        if controls.coupled != coupled {
+            controls.coupled = coupled;
+        }
         if doors.ends != ends {
             doors.ends = ends;
             *collider = train::body(place.kind, *doors);

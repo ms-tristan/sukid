@@ -441,6 +441,12 @@ def main():
     # Two cars coupling: the heavy thump of the buffers, the ring of their steel, then the latch
     # dropping home.
     write("train_coupling.wav", reverb(resampled(recorded("metal_slam"), 0.75), 0.25), peak=0.9)
+    # The lock of a coupler dropping home, or lifted: a heavy latch, its steel ringing; and a hook thrown on its
+    # chain.
+    latch = mix(resampled(recorded("truck_latch"), 0.62), scaled(faded(resampled(recorded("metal_clang"), 0.8), 0.0, 0.3), 0.45), offsets=[0.0, 0.03])
+    write("train_latch.wav", reverb(faded(latch, 0.0, 0.2), 0.2), peak=0.7)
+    links = resampled(recorded("chains"), 0.9)[: int(0.9 * SAMPLE_RATE)]
+    write("train_chain.wav", reverb(faded(links, 0.01, 0.35), 0.15), peak=0.55)
     # A car's wheels over a joint of the rails; its side doors hissing open, then sliding shut on
     # their rubber; its wheels rolling and an engine's hum, as loops whose speed the game follows.
     write("rail_clack.wav", reverb(faded(highpass(recorded("rail_clack"), 0.98), 0.0, 0.15), 0.1), peak=0.85)

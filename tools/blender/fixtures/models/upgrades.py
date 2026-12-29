@@ -201,7 +201,8 @@ def springs(s, x, z):
 
 
 def buffer(c, e):
-    """The end of the wagon: the metro's coupler, a claw on its shank, and a step at each corner."""
+    """The end of the wagon: the metro's coupler, a claw on its shank, and a step at each corner. What
+    moves of it is in coupling.py."""
     s = c.s
     at = lambda x, y, z: (e * (COUPLER + x), 0.8 + y, e * z)
     s.box("cast_iron", at(-0.34, 0.0, 0.0), (0.4, 0.13, 0.13), bevel=0.012)
@@ -213,12 +214,6 @@ def buffer(c, e):
             (-0.015, 0.075), (0.0, 0.15), (-0.06, 0.185), (-0.16, 0.16), (-0.24, 0.075)]
     s.slab("cast_iron", at(0.0, 0.0, 0.0), claw, 0.25, bevel=0.014, turn=e)
     s.box("metal_dark", at(-0.075, -0.01, -0.025), (0.06, 0.15, 0.07), bevel=0.01)
-    s.rod("cast_iron", [at(-0.13, 0.125, 0.06), at(-0.13, 0.17, 0.06), at(-0.16, 0.185, 0.16), at(-0.17, 0.12, 0.5),
-                        at(-0.17, -0.03, 0.53)], 0.011, sides=6)
-    hose = [at(-0.36, 0.0, -0.32), at(-0.24, -0.02, -0.32), at(-0.14, -0.14, -0.31), at(-0.1, -0.3, -0.28),
-            at(-0.04, -0.37, -0.24)]
-    s.rod("rubber", hose, 0.022, sides=7)
-    s.lathe("brass", hose[-1], (e * 0.9, -0.2, e * 0.3), [(-0.02, 0.028), (0.03, 0.03), (0.05, 0.02)], sides=8)
     for sz in (-1, 1):
         x, z = e * (LENGTH - 0.25), sz * (WIDTH - 0.03)
         s.rod("cast_iron", [(x - 0.16, FLOOR - 0.18, z), (x - 0.16, 0.56, z), (x - 0.13, 0.52, z), (x + 0.13, 0.52, z),

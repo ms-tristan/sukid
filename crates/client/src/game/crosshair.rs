@@ -117,6 +117,7 @@ fn update(
         | Target::Lever
         | Target::Brake(_)
         | Target::Pump
+        | Target::Coupler
         | Target::Bolted(..)
         | Target::HornButton(_)
         | Target::Usable(..)
@@ -127,6 +128,7 @@ fn update(
         Target::Usable(_, usage) => usage != Use::Unpowered,
         Target::Switch(_) | Target::Lever | Target::Brake(_) | Target::HornButton(true) => true,
         Target::Pump => hands.are_empty,
+        Target::Coupler => true,
         _ => false,
     };
     let size = px(if is_usable { RING } else { SIZE });
@@ -320,6 +322,10 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
                 0 => format!("{label}, bolted on\n[{hold}] Hold to unbolt"),
                 _ => format!("{label}, {loosened}% unbolted\n[{hold}] Hold to unbolt"),
             };
+        }
+        Target::Coupler => {
+            let press = settings.bindings.label(Action::PickUp, device);
+            return format!("Coupling\n[{press}] Uncouple");
         }
         Target::Pump if hands.are_empty => {
             let hold = settings.bindings.label(Action::Use, device);

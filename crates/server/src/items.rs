@@ -29,7 +29,7 @@ use sukid_shared::pickups::Supply;
 use sukid_shared::player;
 use sukid_shared::props::{Grabbed, PropCaster, PropKind};
 use sukid_shared::protocol::{Actions, Health, PlayerId, PlayerInput, Position, Stance};
-use sukid_shared::train::{self, CarDoors, CarPlace};
+use sukid_shared::train::{self, CarControls, CarDoors, CarPlace};
 
 /// How fast items are thrown, in meters per second, besides the player's own speed.
 const THROW_SPEED: f32 = 7.0;
@@ -79,6 +79,7 @@ pub(crate) fn pick_up_items(
     arena: Res<Arena>,
     mut doors: Query<(Entity, &Door, &DoorSwing, &mut Opening, &mut DoorTries)>,
     mut cars: Query<(Entity, &CarPlace, &CarDoors, &mut DoorTargets)>,
+    controls: Query<&CarControls>,
     mut switches: Switches,
     mut levers: Query<&mut Levers>,
     mut heals: MessageWriter<Heal>,
@@ -128,8 +129,10 @@ pub(crate) fn pick_up_items(
         }
         let control = (cars.iter())
             .filter_map(|(car, place, car_doors, _)| {
+                let coupled = controls.get(car).map_or([false; 2], |on| on.coupled);
+                let worked = (*car_doors, coupled);
                 let (control, distance) =
-                    train::used_control(&arena, *place, *car_doors, eye, direction, nearer)?;
+                    train::used_control(&arena, *place, worked, eye, direction, nearer)?;
                 Some((Worked { car, control }, distance))
             })
             .min_by(|(_, a), (_, b)| a.total_cmp(b));

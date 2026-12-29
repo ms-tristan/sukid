@@ -11,7 +11,9 @@ use sukid_shared::map::Placement;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, FramePosition, Orientation, PlayerInput, Position};
 use sukid_shared::train::motion::PUMPED;
-use sukid_shared::train::{self, Blasts, Bolted, Car, CarKind, CarPlace, Lever};
+use sukid_shared::train::{
+    self, Blasts, Bolted, Car, CarControls, CarDoors, CarKind, CarPlace, Lever,
+};
 use sukid_shared::uses::SwitchedOff;
 
 use crate::handcar::{laid, lay, make, parts, place_of, pumping};
@@ -180,6 +182,50 @@ fn a_dead_car_met_comes_back_to_life_and_its_crew_lives_there() {
     let (_, bob) = harness.join_as("Bob");
     let frame = harness.player::<FramePosition>(None, bob).unwrap();
     assert_eq!(frame.car, Some(dead));
+
+    // Its end door stays shut onto the bare deck, for nothing to walk in.
+    let of = |h: &mut Harness, client: Option<usize>, wanted: Car| {
+        let world = h.world_mut(client);
+        let mut cars = world.query::<(&Car, &CarDoors, &CarControls)>();
+        let found = cars.iter(world).find(|(car, ..)| **car == wanted);
+        found
+            .map(|(_, doors, controls)| (doors.ends, controls.coupled))
+            .unwrap()
+    };
+    let (ends, coupled) = of(&mut harness, None, dead);
+    assert_eq!(ends, [false; 2]);
+    let end = coupled
+        .iter()
+        .position(|coupled| *coupled)
+        .expect("coupled");
+
+    // From beside the track, the lever at their coupler lets go of it: each stands apart, and it is dark again,
+    // the battery being on the other.
+    harness.run_until_within(Duration::from_secs(20), "them to stand", |h| {
+        place_of(h, None, dead).speed == 0.0
+    });
+    let place = place_of(&mut harness, None, dead);
+    let joint = place.to_world(place.kind.layout().couplers[end]);
+    harness.teleport(a, ada, Vec3::new(joint.x, 0.1, 2.4));
+    let input = harness.aiming_at(a, ada, joint);
+    harness.press(a, input, Actions::PICK_UP);
+    harness.run_until("A to see them let go", |h| {
+        [dead, car]
+            .into_iter()
+            .all(|car| of(h, Some(a), car).1 == [false; 2])
+    });
+    let apart = |h: &mut Harness| {
+        let (a, b) = (place_of(h, None, dead), place_of(h, None, car));
+        a.position.distance(b.position) - (a.kind.length() + b.kind.length()) / 2.0
+    };
+    harness.run_until_within(Duration::from_secs(20), "them to stand apart", |h| {
+        let still = [dead, car].map(|car| place_of(h, None, car).speed == 0.0);
+        still == [true; 2] && apart(h) > 0.15
+    });
+    assert!(apart(&mut harness) < 3.0);
+    harness.run_until_within(Duration::from_secs(4), "it to be dark again", |h| {
+        metro(h, Some(a)).is_some_and(|(_, off)| off)
+    });
 }
 
 #[test]

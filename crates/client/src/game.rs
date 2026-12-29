@@ -11,6 +11,7 @@ mod chat;
 pub(crate) mod city;
 mod coronas;
 mod corpses;
+mod coupling;
 mod crosshair;
 mod death;
 mod decals;
@@ -172,7 +173,7 @@ pub(crate) fn plugin(app: &mut App) {
         (glass::plugin, mirrors::plugin, reflections::plugin),
         swings::plugin,
         vehicles::plugin,
-        (trains::plugin, handcar::plugin),
+        (trains::plugin, handcar::plugin, coupling::plugin),
         driving::plugin,
         switches::plugin,
         surprises::plugin,

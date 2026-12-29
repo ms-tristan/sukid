@@ -1,5 +1,6 @@
 //! What a driver works in a car, at the post by each of its ends: the lever of its brake, the button of the
-//! horn, and the handles of its end doors, which turn for nothing while no car is coupled there.
+//! horn, and the handles of its end doors, which turn for nothing while no car is coupled there; and, from
+//! the track, the lever of its coupler, which lets go of the train coupled to it.
 //!
 //! All with the pick-up press, as its side doors: the server decides which ([`used_control`]) and what it
 //! does, and clients move what was worked as [`CarControls`] says.
@@ -22,6 +23,12 @@ const BUTTON: Block = Block {
     size: Vec3::new(0.16, 0.24, 0.2),
 };
 
+/// What is reached of a coupler to let it go, around its face: from either side of the track.
+const COUPLER: Block = Block {
+    center: Vec3::ZERO,
+    size: Vec3::new(0.7, 0.6, 1.5),
+};
+
 /// How a car's controls stand, an entry for each of its ends where there are two, the rear one first.
 #[derive(
     Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect,
@@ -33,6 +40,8 @@ pub struct CarControls {
     /// clients show each one.
     pub pressed: [u8; 2],
     pub tried: [u8; 2],
+    /// Whether another train is coupled at each end: what its lever there lets go of. Not a car of its own.
+    pub coupled: [bool; 2],
 }
 
 /// How many times a horn sounded, wrapping round: clients sound it each time.
@@ -48,6 +57,8 @@ pub enum Control {
     Button(usize),
     /// An end door nothing is coupled to: it stays shut.
     EndDoor(usize),
+    /// The coupler holding another train.
+    Coupler(usize),
 }
 
 /// The control of the car at `place` a player whose eyes are at `eye`, aiming along `direction` (a unit
@@ -58,7 +69,7 @@ pub enum Control {
 pub fn used_control(
     arena: &Arena,
     place: CarPlace,
-    doors: CarDoors,
+    (doors, coupled): (CarDoors, [bool; 2]),
     eye: Vec3,
     direction: Vec3,
     nearer: Option<f32>,
@@ -93,6 +104,11 @@ pub fn used_control(
             (0..2)
                 .filter(|&end| !doors.ends[end])
                 .filter_map(|end| Some((Control::EndDoor(end), layout.passage(end)?))),
+        )
+        .chain(
+            (layout.couplers.iter().enumerate())
+                .filter(|&(end, _)| coupled.get(end) == Some(&true))
+                .map(|(end, &at)| (Control::Coupler(end), around(at, COUPLER))),
         )
         .filter_map(|(control, block)| Some((control, cast(block)?)))
         .min_by(|(_, a), (_, b)| a.total_cmp(b))?;

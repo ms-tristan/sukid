@@ -56,6 +56,8 @@ pub(super) enum Target {
     Usable(PropHit, Use),
     /// The brake of a train, within reach, on or off.
     Brake(bool),
+    /// The lever of a coupler holding another train, within reach.
+    Coupler,
     /// The button of its horn, within reach, and whether the train has one.
     HornButton(bool),
     /// A handle of a handcar's pump, within reach.
@@ -337,8 +339,9 @@ impl Aiming<'_, '_> {
         let direction = aim.direction();
         let (place, brake, control, _) = (self.cars.iter())
             .filter_map(|(place, doors, controls)| {
+                let coupled = controls.map_or([false; 2], |controls| controls.coupled);
                 let (control, distance) =
-                    used_control(&self.arena, *place, *doors, eye, direction, prop)?;
+                    used_control(&self.arena, *place, (*doors, coupled), eye, direction, prop)?;
                 Some((place, controls?.brake, control, distance))
             })
             .min_by(|(.., a), (.., b)| a.total_cmp(b))?;
@@ -346,6 +349,7 @@ impl Aiming<'_, '_> {
             Control::Brake(_) => Some(Target::Brake(brake)),
             Control::Button(_) => Some(Target::HornButton(self.has_horn(place))),
             Control::EndDoor(_) => None,
+            Control::Coupler(_) => Some(Target::Coupler),
         }
     }
 

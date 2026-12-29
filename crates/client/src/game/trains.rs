@@ -20,6 +20,7 @@
 use super::PresentationSystems;
 use super::camera::{CameraShake, PlayerCamera};
 use super::carried_lamps::Carries;
+use super::coupling::{self, Joints};
 use super::doors::with_projected_uvs;
 use super::draw_distance::DrawDistance;
 use super::driving::{self, Post};
@@ -95,7 +96,7 @@ pub(super) type Drawn = (Handle<Mesh>, Handle<RetroMaterial>, Option<Shining>);
 /// loaded, their parts.
 #[derive(Resource)]
 pub(super) struct TrainModels {
-    files: [Handle<Gltf>; 14],
+    files: [Handle<Gltf>; 17],
     parts: Option<TrainParts>,
 }
 
@@ -119,7 +120,7 @@ struct TrainParts {
     button: Parts,
     handle: Parts,
     /// Those of the handcar and what is found for it, in the order of [`Piece::ALL`].
-    pieces: [Parts; 9],
+    pieces: [Parts; 12],
     /// The panes of its windows, in the layout's order, and a leaf's.
     windows: Vec<Handle<Mesh>>,
     leaf_pane: Handle<Mesh>,
@@ -350,7 +351,7 @@ fn handle_lies(edge: f32) -> Quat {
 }
 
 /// Puts its model and its leaves on every car that has none, once the models are ready.
-fn dress(
+pub(super) fn dress(
     models: Res<TrainModels>,
     cars: Query<(Entity, &CarPlace, &CarDoors), Without<Dressed>>,
     mut commands: Commands,
@@ -434,6 +435,7 @@ fn dress(
                             .with_children(|leaf| draw(leaf, CarHandle::End(entity, end), edge));
                     }
                 }
+                coupling::fit(car, place.kind, &models);
                 driving::fit_post(car, (entity, place.kind), |on, part| {
                     draw_parts(
                         on,
@@ -450,12 +452,23 @@ fn dress(
 /// Moves the cars where the server says (interpolated), slides their leaves, and shows the end
 /// doors shut.
 fn place_cars(
-    mut cars: Query<(&CarPlace, &CarDoors, &mut Transform, &Children), With<Dressed>>,
+    mut cars: Query<
+        (
+            &CarPlace,
+            &CarDoors,
+            Option<&Joints>,
+            &mut Transform,
+            &Children,
+        ),
+        With<Dressed>,
+    >,
     mut leaves: Query<(&Leaf, &mut Transform), Without<Dressed>>,
     mut end_leaves: Query<(&EndLeaf, &mut Visibility)>,
 ) {
-    for (place, doors, mut transform, children) in &mut cars {
-        transform.set_if_neq(place.transform());
+    for (place, doors, joints, mut transform, children) in &mut cars {
+        // Jolted by what it couples to, as it is seen alone.
+        let jolt = Vec3::X * joints.map_or(0.0, Joints::jolt);
+        transform.set_if_neq(place.transform().with_translation(place.to_world(jolt)));
         for &child in children {
             if let Ok((leaf, mut transform)) = leaves.get_mut(child) {
                 transform.set_if_neq(leaf_transform(place.kind, *leaf, *doors));
@@ -477,13 +490,11 @@ pub(super) fn train_volume(listener: Vec3, at: Vec3) -> f32 {
 }
 
 /// A side's doors that start opening hiss open, those that start closing shut, heard from their
-/// middle doorway, their handles turned. A car whose front end door opens has just coupled to the car ahead: they clank,
-/// throw sparks and shake whoever stands near.
+/// middle doorway, their handles turned.
 fn hear_doors(
     listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
     mut cars: Query<(Entity, &CarPlace, &CarDoors, &mut Dressed)>,
     mut handles: Query<(&CarHandle, &mut DoorHandle)>,
-    mut jolt: Jolt,
     mut effects: Effects,
     mut commands: Commands,
 ) {
@@ -496,16 +507,6 @@ fn hear_doors(
             continue;
         }
         dressed.heard = *doors;
-        if doors.ends[1] && !heard.ends[1] {
-            let at = place.to_world(place.kind.layout().couplers[1]);
-            effects.sparks(at, 40);
-            commands.trigger(
-                PlaySound::new(SoundEffect::Coupling)
-                    .at(at)
-                    .with_volume(train_volume(listener.translation(), at)),
-            );
-            jolt.feel(at, 0.7);
-        }
         for (_, pane) in train::panes(place.kind, *doors)
             .filter(|(index, _)| doors.broken & !heard.broken & (1 << index) != 0)
         {

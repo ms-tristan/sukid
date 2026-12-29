@@ -446,7 +446,7 @@ def end(c, e):
     c.f.text("sodium", "ДЕПО", true((face + e * 0.026, 3.25, 0.0)), 0.17 / SCALE, yaw=e * math.pi / 2, depth=0.0)
     with c.f.at(*true((e * COUPLER, 0.0, 0.0)), yaw=0.0 if e > 0 else math.pi):
         sculpted(c.f, "train_coupler", {
-            "shank": "metal_dark", "head": "metal_dark", "pin": "metal_grey", "hose": "rubber",
+            "shank": "metal_dark", "head": "metal_dark", "pin": "metal_grey", "hose": None,
             "beam": "metal_red",
         })
     # What a body walking into the coupler meets.

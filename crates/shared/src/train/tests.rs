@@ -650,7 +650,8 @@ fn a_driver_works_what_it_aims_at_from_inside_the_car() {
     };
     let used = |from: Vec3, at: Vec3, doors, nearer| {
         let (eye, at) = (place.to_world(from), place.to_world(at));
-        used_control(&arena, place, doors, eye, (at - eye).normalize(), nearer)
+        let worked = (doors, [true, false]);
+        used_control(&arena, place, worked, eye, (at - eye).normalize(), nearer)
             .map(|(control, _)| control)
     };
     let shut = CarDoors::default();
