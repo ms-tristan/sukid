@@ -37,6 +37,7 @@ Add a photograph only if it is public domain, and list it here.
 | `cobbles.png` | [Cobblestone Floor 08](https://polyhaven.com/a/cobblestone_floor_08) | Rob Tuytel |
 | `concrete.png` | [Concrete Floor 02](https://polyhaven.com/a/concrete_floor_02) | Rob Tuytel |
 | `corrugated.png` | [Corrugated Iron](https://polyhaven.com/a/corrugated_iron) | Jenelle van Heerden, Dimitrios Savva |
+| `crackle.png` | [Worn Cracked Plaster](https://polyhaven.com/a/worn_cracked_plaster) | Amal Kumar |
 | `curtain.png` | [Denim Fabric 03](https://polyhaven.com/a/denim_fabric_03) | colormass, Rico Cilliers |
 | `dirt.png` | [Rocks Ground 02](https://polyhaven.com/a/rocks_ground_02) | Rob Tuytel |
 | `fabric.png` | [Fabric Pattern 05](https://polyhaven.com/a/fabric_pattern_05) | Rob Tuytel |
@@ -54,6 +55,7 @@ Add a photograph only if it is public domain, and list it here.
 | `parquet.png` | [Herringbone Parquet](https://polyhaven.com/a/herringbone_parquet) | Jenelle van Heerden, Sergej Majboroda |
 | `planks.png` | [Weathered Brown Planks](https://polyhaven.com/a/weathered_brown_planks) | Dimitrios Savva, Rico Cilliers |
 | `plaster.png` | [Plastered Wall](https://polyhaven.com/a/plastered_wall) | Amal Kumar |
+| `rosewood.png` | [Rosewood Veneer1](https://polyhaven.com/a/rosewood_veneer1) | Jenelle van Heerden |
 | `rust.png` | [Rusty Metal 04](https://polyhaven.com/a/rusty_metal_04) | Amal Kumar |
 | `sand.png` | [Coast Sand 01](https://polyhaven.com/a/coast_sand_01) | Rob Tuytel |
 | `slate.png` | [Roof Slates 03](https://polyhaven.com/a/roof_slates_03) | Rob Tuytel |

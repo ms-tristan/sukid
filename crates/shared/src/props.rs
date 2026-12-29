@@ -137,6 +137,8 @@ pub enum PropKind {
     Pump,
     /// What lights the track ahead of a train, once set on its front: with that train's power.
     Headlamp,
+    /// The government's, in a station: calls the merchant (see [`crate::train::stall`]).
+    Telephone,
     /// A sheet of steel out of a car's side, which stands on the edge of a deck.
     Side,
     /// Where robots wake, charge and come back to, wherever it is carried: it holds the batteries that feed them,
@@ -201,7 +203,7 @@ pub enum PlayerContact {
 
 impl PropKind {
     /// Every kind of prop, besides the items and the bodies.
-    pub const BASIC: [Self; 18] = [
+    pub const BASIC: [Self; 19] = [
         Self::Crate,
         Self::Barrel,
         Self::Ball,
@@ -220,6 +222,7 @@ impl PropKind {
         Self::Headlamp,
         Self::Side,
         Self::Charger,
+        Self::Telephone,
     ];
 
     /// Every kind of prop the level places: all of them but the bodies, which only dead players
@@ -253,7 +256,7 @@ impl PropKind {
 
     /// Whether nothing moves it: no hand, no blow, no train.
     pub const fn is_fixed(self) -> bool {
-        matches!(self, Self::Rockfall)
+        matches!(self, Self::Rockfall | Self::Telephone)
     }
 
     /// The item players get by picking the prop up, if it's one.
@@ -437,6 +440,16 @@ impl PropKind {
                     size: Vec3::new(0.75, 0.95, 0.7),
                 },
                 mass: 260.0,
+                friction: 0.6,
+                restitution: 0.0,
+            },
+            // An iron post against a station's wall, as high as who calls.
+            Self::Telephone => PropDefinition {
+                label: "Government telephone",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(0.56, 1.8, 0.4),
+                },
+                mass: 200.0,
                 friction: 0.6,
                 restitution: 0.0,
             },

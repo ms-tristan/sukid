@@ -55,7 +55,7 @@ const POUND_BLEND: f32 = 12.0;
 /// How far a blow throws the back forward, in radians.
 const POUND_LEAN: f32 = 0.14;
 /// The recording's blow comes this long after its start, and two are at least this far apart, whoever
-/// beats: a horde's would be dozens of sounds at once. In seconds.
+/// beats: a pack's would be dozens of sounds at once. In seconds.
 const POUND_LEAD: f32 = 0.09;
 const POUND_APART: f32 = 0.14;
 

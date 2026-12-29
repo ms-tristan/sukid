@@ -68,9 +68,17 @@ pub fn parts(map: &Map) -> Vec<Part> {
 pub fn finds(map: &Map) -> Vec<Placement> {
     let introduction = Site::of(map).into_iter().flat_map(Site::props);
     let taken = (map.props.iter()).any(|prop| prop.kind == PropKind::Engine);
+    // The government has a telephone in every other station.
+    let telephones = (stations(map).step_by(2)).filter_map(|station| {
+        let half = PropKind::Telephone.definition().shape.size() / 2.0;
+        let foot = telephone(station.kind)? + Vec3::new(0.0, half.y + 0.02, -half.z - 0.01);
+        Some((station, vec![Placement::new(PropKind::Telephone, foot, PI)]))
+    });
     dressed(map)
-        .flat_map(|(station, dressing)| {
-            dressing.finds.into_iter().map(move |mut find| {
+        .map(|(station, dressing)| (station, dressing.finds))
+        .chain(telephones)
+        .flat_map(|(station, finds)| {
+            finds.into_iter().map(move |mut find| {
                 let at = find.pose.position;
                 let flat = turn_by(at.xz(), station.yaw);
                 find.pose.position = Vec3::new(flat.x, at.y, flat.y) + station.pivot();
@@ -862,6 +870,15 @@ pub(super) fn free_spot(kind: ModuleKind, half: Vec3) -> Option<Vec3> {
     (BENCHES.into_iter())
         .map(|bench| Vec3::new(bench - 2.7, PLATFORM_HEIGHT, BACK))
         .find(|&foot| is_free(kind, foot, half))
+}
+
+/// Where the telephone stands in a station of `kind`, against its back wall: past a bench, on the other side than
+/// [`free_spot`], short of the next room.
+fn telephone(kind: ModuleKind) -> Option<Vec3> {
+    let size = PropKind::Telephone.definition().shape.size();
+    (BENCHES[..3].iter())
+        .map(|bench| Vec3::new(bench + 2.65, PLATFORM_HEIGHT, BACK))
+        .find(|&foot| is_free(kind, foot, Vec3::new(size.x / 2.0, size.y, size.z)))
 }
 
 /// The least and greatest corners around `parts`, whichever way each is turned.

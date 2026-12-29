@@ -168,6 +168,10 @@ impl Plugin for ProtocolPlugin {
         // Where an engine's lever stands, what a driver worked and what a horn sounded, shown as it comes.
         app.component::<crate::train::Lever>().replicate();
         app.component::<crate::train::Bolted>().replicate();
+        app.component::<crate::train::stall::Stall>().replicate();
+        app.component::<crate::train::stall::Tone>().replicate();
+        app.component::<crate::items::Loaded>().replicate();
+        app.component::<crate::items::Salvage>().replicate();
         app.component::<crate::train::CarControls>().replicate();
         app.component::<crate::train::Blasts>().replicate();
         // What is left in the trains' batteries and the players' own, a second apart: only shown.
@@ -179,7 +183,7 @@ impl Plugin for ProtocolPlugin {
         app.component::<crate::battery::Stranded>().replicate();
         // Which way the junctions' switches are set: one component for all of them.
         app.component::<crate::train::Points>().replicate();
-        app.component::<crate::horde::Horde>().replicate();
+        app.component::<crate::blackout::Blackout>().replicate();
         // Which panes of glass are broken: one component for all of them, shown as it comes.
         app.component::<crate::glass::BrokenPanes>().replicate();
         app.component::<crate::introduction::Levers>().replicate();

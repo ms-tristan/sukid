@@ -20,6 +20,8 @@ pub enum Usage {
     TakeOut,
     /// A switch, which turns it off, then on again (see [`SwitchedOff`]).
     Switch,
+    /// A government telephone, which the merchant answers (see [`crate::train::stall`]).
+    Call,
 }
 
 /// On a prop its switch turned off: one without it is on, as every new one. On a train's car too, whose
@@ -37,6 +39,7 @@ impl PropKind {
             Self::Horn => Some(Usage::Sound),
             Self::Charger => Some(Usage::TakeOut),
             Self::Decoration(DecorationKind::StandingLamp) => Some(Usage::Switch),
+            Self::Telephone => Some(Usage::Call),
             _ => None,
         }
     }

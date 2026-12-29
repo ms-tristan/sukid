@@ -215,18 +215,25 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   The server alone writes `Charge`, `Charger`, and `Power` (a player's own: it has one
   from its first step, which drains wherever the map has a car, thus a charger). A flat train is `SwitchedOff` on its cars: whatever a
   car does with power asks that. What its cars have left (`Supply`) is told by their lamps faltering, never by a figure on
-  the HUD; the station's lamps falter for the horde. `Stranded` keeps its dead dead, and all of them stranded is the end of the game. Every
+  the HUD. `Stranded` keeps its dead dead, and all of them stranded is the end of the game. Every
   station needs a battery to be found: its technical room. What drains stops while nobody is alive. Nothing about
   power holds a player in place: it charges, gives and is given (`server/giving.rs`) as it walks.
-- **The horde finds a train that stays** (`server/npcs/horde.rs`): its waves are timed by `HordeClock` alone
-  (a test sets it, rather than wait), and players only know what `Horde` says, by lamps
-  (`render::LampPower`) and groans: never show them a timer. It comes from the
-  surface, never from the tunnels, by the way out nearest the train (`Arena::exit_near`): at a station
-  without one, the clock doesn't run. A zombie down on a track climbs up the platform's edge, or if a train
+- **No horde comes for a train that stays** (the user's choice: it was removed). Players take their time at a station.
+- **Robots' parts are the money** (`ItemKind::Part`, `server/salvage.rs`): one a body, taken by hand, from zombies alone. They
+  stack without a limit (`Loaded` says how many a prop is), stay with the dead, and the merchant takes them only from who buys: nothing buys
+  them back, so what gives more of them changes every price (`stall::price`).
+- **The merchant is a car of its own** (`server/trains/merchant.rs`; what both sides agree on, `train/stall.rs`): no `Block` holds it, nothing couples
+  to it, nobody gets in. It is there only while called (a `Telephone`, a fixed prop of every other station's `dressing`), and only its
+  `Merchant` is saved: which one it is, how long the line is busy. What is bought becomes a prop once it is handed over
+  (`HANDOVER`), and what is heavy waits for who stands where it goes (`Stall::is_waiting`, asked by both sides, whose clocks stop
+  alike). Clients play it from its `Stall` (`game/merchant.rs`: one `Show`, whose `place` says where each `Part` is at any time, which a
+  test runs through): it hands over nothing the server hasn't sold. Its tune is the game's own (`WALTZ` in `generate_sounds.py`), whose
+  `TEMPO` its figures keep. It tells of itself by what it does and by its tickets: no menu. It is a clerk in an old street tram, not
+  a circus's (the user's choice): varnished wood, two paints, thin lines.
+- **Zombies notice who comes near** (`npcs/zombie.rs`), and only packs
+  (`Zombie::hunter`) know where players are. One down on a track climbs up the platform's edge, or if a train
   is in the way, goes up by the stairs it finds in the arena: a new station needs stairs from its track (a test
-  walks them all).
-- **Zombies notice who comes near** (`npcs/zombie.rs`), and only packs and the horde
-  (`Zombie::hunter`) know where players are. Over a network, creatures live in its towns. Whose prey is shut in
+  walks them all). Over a network, creatures live in its towns. Whose prey is shut in
   a train beats on its windows (`npcs/siege.rs`, `Activity::Pound`), which never breaks them, and climbs in by a
   broken one.
 - **Zombies climb what stops them** (`npcs/locomotion.rs`, `shamble`), by players' own `climb::find`, up to
@@ -246,7 +253,7 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   `Introduction` module wakes its players there, trainless, until a first one rides out on its handcar, which is their
   train from then on: that is why `maps/tunnels.ron` has none.
 - **Surprises are quiet without zombies** (`server/surprises.rs`): tests run with `Population::none()`, so
-  whatever happens by itself in the streets is gated on zombies, as the horde is. The blackout is `Horde::dark`.
+  whatever happens by itself in the streets is gated on zombies. The blackout is `Blackout`, one entity.
 - **The console is the server's terminal** (`server/console.rs`), never the network: a command goes through
   what the game has (combat's messages, `GameOver`), and `console::run` takes a line for tests to call.
   `godmode` is a movement (`Traversal::Flying`, through everything, predicted as the others are): `combat::spare` keeps who flies whole.
@@ -368,7 +375,7 @@ and sound" in the README.
   What is seen from a step away brings its own (`tools/blender/fixtures/shapes.py`): each board or iron cut from
   another place of its photograph, edges broken, looked at in the game before it is done.
 - **Models are low-poly:** 3,000 to 5,000 triangles for a character, a few thousand for a building, twelve
-  for the train's car, where players live.
+  for the train's car, where players live, and twenty-four for the merchant's, which stands alone and is looked at closely.
   Lighten heavy models with a script in `tools/blender/`, not by hand.
 - **The picture is 448 lines** (`screen.rs`), world and interface alike, stretched smoothly with
   an optional composite filter. Keep the authentic resolution the default.
@@ -462,9 +469,10 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
 - `tools/generate_button_font.py`: regenerates `SukidButtons.ttf`, the gamepad symbols. Text that
   names gamepad buttons is written through `ui::GlyphText`.
 - `tools/blender/fixtures/shapes.py`: bevelled boards, castings, rods and bolts with texture coordinates of their own, for
-  what is seen from a step away (`models/handcar.py`, `models/upgrades.py`, `models/charger.py`, `models/coupling.py`, `models/gears.py`).
+  what is seen from a step away (`models/handcar.py`, `models/upgrades.py`, `models/charger.py`, `models/coupling.py`, `models/gears.py`,
+  `models/merchant.py`, `models/automata.py`).
 - `tools/blender/fixtures/`: builds the fixtures, the doors' leaves and their handles (see the rule above), the trains' cars,
-  the handcar's parts and the charger.
+  the handcar's parts, the charger, the merchant's car and its automata.
 - `crates/shared/examples/tunnel_modules.rs`: laid the tunnel modules out once (the editor is their
   source since, but the introduction's, which it still builds) and writes `maps/tunnels.ron`, which `crates/shared/tests/tunnels.rs` walks.
 - `crates/shared/examples/kedrovy.rs`: laid Kedrovy out once, before it was broken apart and its

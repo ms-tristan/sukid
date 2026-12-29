@@ -395,6 +395,9 @@ impl Entry {
                 "Fills a tunnel: nothing goes by until a barrel goes off beside it. Lift its middle 2.5 m \
                  over the tunnel's floor."
             }
+            Self::Prop(PropKind::Telephone) => {
+                "Calls the merchant to the nearest station. Its back against a wall: nothing moves it."
+            }
             Self::Prop(_) => "A physical object: players push, drag and climb it.",
             Self::Creature(_) => {
                 "A creature standing here when the server starts. Q and E turn it as you place it."

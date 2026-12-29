@@ -24,6 +24,7 @@ use sukid_shared::battery::Giving;
 use sukid_shared::doors::{self, Door, DoorSwing, DoorTries};
 use sukid_shared::introduction::{Levers, used_lever};
 use sukid_shared::inventory::{Carried, Inventory, SelectedSlot};
+use sukid_shared::items::Loaded;
 use sukid_shared::life::Life;
 use sukid_shared::pickups::Supply;
 use sukid_shared::player;
@@ -44,11 +45,6 @@ const THROW_CLEARANCE: f32 = 0.4;
 const SCATTER_SPEED: f32 = 1.5;
 /// A hit never changes the speed of a prop by more than this, in meters per second, however light.
 const MAX_HIT_SPEED: f32 = 14.0;
-
-/// The rounds left in a gun (or the paint in a can) lying in the world. One without it is new, and
-/// full.
-#[derive(Component, Clone, Copy, Debug)]
-pub(crate) struct Loaded(pub(crate) u16);
 
 pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
@@ -191,9 +187,10 @@ pub(crate) fn pick_up_items(
         // A full inventory isn't accessed mutably: it would count as changed, and be re-sent.
         let picked = match (hit.kind.item(), hit.kind.pickup()) {
             (Some(item), _) => {
-                let rounds = loaded.get(hit.entity).map_or(u16::MAX, |loaded| loaded.0);
-                inventory.free_slot(selected.0).is_some()
-                    && inventory.insert(Carried::new(item, rounds), selected.0)
+                let carried = (loaded.get(hit.entity))
+                    .map_or(item.into(), |loaded| Carried::new(item, loaded.0));
+                inventory.slot_for(item, selected.0).is_some()
+                    && inventory.insert(carried, selected.0)
             }
             // Supplies are only taken by who needs them.
             (None, Some(pickup)) => match pickup.supply() {
@@ -250,7 +247,9 @@ fn throw_items(
         {
             continue;
         }
-        let Some(carried) = inventory.take(selected.0) else {
+        // Crouched, a player drops a whole stack; on its feet, one of it.
+        let whole = *stance == Stance::Crouching;
+        let Some(carried) = inventory.take(selected.0, whole) else {
             continue;
         };
         let direction = input.0.aim().direction();

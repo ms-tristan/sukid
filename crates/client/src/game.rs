@@ -5,6 +5,7 @@ mod aiming;
 mod ammo_counter;
 pub(crate) mod atmosphere;
 mod beam;
+mod blackout;
 mod camera;
 mod carried_lamps;
 mod charger;
@@ -32,7 +33,6 @@ mod handcar;
 mod handles;
 mod held_items;
 mod hitmarker;
-mod horde;
 mod hotbar;
 mod hud;
 mod impact_sounds;
@@ -46,6 +46,7 @@ mod line_map;
 mod marks;
 mod materials;
 mod melee;
+mod merchant;
 mod mirrors;
 mod models;
 mod name_tags;
@@ -178,6 +179,7 @@ pub(crate) fn plugin(app: &mut App) {
         (
             trains::plugin,
             handcar::plugin,
+            merchant::plugin,
             coupling::plugin,
             gears::plugin,
             charger::plugin,
@@ -187,7 +189,7 @@ pub(crate) fn plugin(app: &mut App) {
         surprises::plugin,
         line_map::plugin,
         introduction::plugin,
-        horde::plugin,
+        blackout::plugin,
     ))
     .add_plugins((
         name_tags::plugin,

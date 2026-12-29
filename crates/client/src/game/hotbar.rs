@@ -10,7 +10,7 @@ use super::players::LocalPlayer;
 use crate::AppState;
 use crate::gamepad::ActiveGamepad;
 use crate::settings::{Action, InputButton, InputButtonSystems, Settings, WheelNotches};
-use crate::ui::{self, palette};
+use crate::ui::{self, DISPLAY_FONT, palette};
 use bevy::picking::Pickable;
 use bevy::prelude::*;
 use sukid_shared::inventory::{HotbarSlot, Inventory, SLOT_COUNT, SelectedSlot};
@@ -87,6 +87,10 @@ struct SlotKey(HotbarSlot);
 #[derive(Component, Clone, Copy)]
 struct SlotItem(HotbarSlot);
 
+/// How many are in a slot, for what stacks.
+#[derive(Component, Clone, Copy)]
+struct SlotCount(HotbarSlot);
+
 /// Which of the two layouts something belongs to: only the one of the device in use is shown.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum Layout {
@@ -148,6 +152,25 @@ fn slot_item(slot: HotbarSlot, size: f32, icons: &ItemIcons) -> impl Bundle {
     )
 }
 
+/// The figure in the corner of a slot under its icon, on the ink of its plate.
+fn slot_count(slot: HotbarSlot) -> impl Bundle {
+    (
+        SlotCount(slot),
+        Text::default(),
+        TextFont::from_font_size(12.0).with_font(DISPLAY_FONT),
+        TextColor(palette::TEXT),
+        ui::text_shadow(1.0),
+        TextLayout::no_wrap(),
+        Node {
+            position_type: PositionType::Absolute,
+            right: px(3),
+            bottom: px(0),
+            ..default()
+        },
+        Pickable::IGNORE,
+    )
+}
+
 fn spawn(icons: Res<ItemIcons>, mut commands: Commands) {
     spawn_bar(&icons, &mut commands);
     spawn_wheel(&icons, &mut commands);
@@ -189,6 +212,7 @@ fn spawn_bar(icons: &ItemIcons, commands: &mut Commands) {
                     },
                     Pickable::IGNORE,
                 ),
+                slot_count(slot),
             ],
         ));
     }
@@ -230,7 +254,7 @@ fn spawn_wheel(icons: &ItemIcons, commands: &mut Commands) {
         commands.spawn((
             ChildOf(wheel),
             slot_view(slot, MINI_SLOT_SIZE, node),
-            children![slot_item(slot, MINI_ICON_SIZE, icons)],
+            children![slot_item(slot, MINI_ICON_SIZE, icons), slot_count(slot)],
         ));
     }
 }
@@ -257,6 +281,7 @@ fn update(
     settings: Res<Settings>,
     device: Res<ActiveGamepad>,
     mut hints: Query<(&PadHint, &mut Text), Without<SlotKey>>,
+    mut counts: Query<(&SlotCount, &mut Text), (Without<SlotKey>, Without<PadHint>)>,
     mut views: Query<(&SlotView, &mut BorderColor, &mut BackgroundColor)>,
     mut keys: Query<(&SlotKey, &mut Text)>,
     mut items: Query<(&SlotItem, &mut ImageNode, &mut Visibility)>,
@@ -279,6 +304,14 @@ fn update(
         };
         if text.0 != label {
             text.0 = label;
+        }
+    }
+    for (slot, mut text) in &mut counts {
+        let carried = player.and_then(|(inventory, _)| inventory.carried(slot.0));
+        let count = (carried.filter(|carried| carried.item.stacks()))
+            .map_or(String::new(), |stack| stack.loaded.to_string());
+        if text.0 != count {
+            text.0 = count;
         }
     }
     for (slot, mut image, mut visibility) in &mut items {

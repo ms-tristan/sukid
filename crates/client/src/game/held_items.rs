@@ -176,7 +176,11 @@ struct Gun {
 
 fn gun(item: Option<ItemKind>) -> Option<Gun> {
     match item? {
-        ItemKind::Bat | ItemKind::Hammer | ItemKind::Spray(_) | ItemKind::Throat => None,
+        ItemKind::Bat
+        | ItemKind::Hammer
+        | ItemKind::Spray(_)
+        | ItemKind::Throat
+        | ItemKind::Part => None,
         ItemKind::Pistol => Some(Gun {
             muzzle: Vec3::new(0.0, 0.05, -0.125),
             support: Vec3::new(-0.06, -0.09, 0.09),
@@ -216,9 +220,13 @@ fn carry(item: Option<ItemKind>) -> Quat {
         }
         // The barrel (`-Z`) along the fingers, the grip (`-Y`) along the thumb: a can's nozzle and
         // its bottom, a throat's open end and its underside.
-        Some(ItemKind::Pistol | ItemKind::Rifle | ItemKind::Spray(_) | ItemKind::Throat) => {
-            Quat::from_mat3(&Mat3::from_cols(-Vec3::Z, Vec3::X, -Vec3::Y))
-        }
+        Some(
+            ItemKind::Pistol
+            | ItemKind::Rifle
+            | ItemKind::Spray(_)
+            | ItemKind::Throat
+            | ItemKind::Part,
+        ) => Quat::from_mat3(&Mat3::from_cols(-Vec3::Z, Vec3::X, -Vec3::Y)),
         None => Quat::IDENTITY,
     }
 }
@@ -228,9 +236,13 @@ fn carry(item: Option<ItemKind>) -> Quat {
 fn pointing(item: Option<ItemKind>) -> Quat {
     match item {
         // A can upright, its nozzle (`-Z`) where the arm points.
-        Some(ItemKind::Pistol | ItemKind::Rifle | ItemKind::Spray(_) | ItemKind::Throat) => {
-            Quat::IDENTITY
-        }
+        Some(
+            ItemKind::Pistol
+            | ItemKind::Rifle
+            | ItemKind::Spray(_)
+            | ItemKind::Throat
+            | ItemKind::Part,
+        ) => Quat::IDENTITY,
         Some(ItemKind::Bat | ItemKind::Hammer) => Quat::from_rotation_x(-FRAC_PI_2),
         None => Quat::from_rotation_x(-FRAC_PI_2) * carry(None).inverse(),
     }
@@ -245,6 +257,7 @@ fn handle(item: ItemKind) -> Vec3 {
         ItemKind::Rifle => Vec3::new(0.0, 0.05, -0.1),
         ItemKind::Spray(_) => Vec3::ZERO,
         ItemKind::Throat => Vec3::new(0.0, 0.0, -0.06),
+        ItemKind::Part => Vec3::new(0.0, 0.0, -0.05),
     }
 }
 
@@ -499,11 +512,14 @@ fn arm_target(shown: &ShownUse, item: Option<ItemKind>, aim: Option<Vec3>) -> Op
         return Some(direction);
     }
     let aim = aim?;
-    match item.map(|item| item.definition().usage.style) {
+    match item
+        .filter(|item| !item.stacks())
+        .map(|item| item.definition().usage.style)
+    {
         // A club is held up, ready to strike.
         Some(UseStyle::Swing) => Some(raised(READY + ops::asin(aim.y.clamp(-1.0, 1.0)) * 0.5)),
-        // A gun, a can or a throat points where the player aims, an empty hand reaches out for what
-        // it grabs.
+        // A gun, a can or a throat points where the player aims, a hand empty or with parts in it reaches out
+        // for what it grabs.
         Some(UseStyle::Shot | UseStyle::Spray | UseStyle::Scream) | None => Some(aim),
     }
 }
@@ -880,9 +896,11 @@ mod tests {
         for item in ItemKind::ALL {
             // In the hand, a club's length runs along the thumb, a gun's barrel along the fingers.
             let (axis, hand_axis) = match item {
-                ItemKind::Pistol | ItemKind::Rifle | ItemKind::Spray(_) | ItemKind::Throat => {
-                    (Vec3::NEG_Z, Vec3::Y)
-                }
+                ItemKind::Pistol
+                | ItemKind::Rifle
+                | ItemKind::Spray(_)
+                | ItemKind::Throat
+                | ItemKind::Part => (Vec3::NEG_Z, Vec3::Y),
                 ItemKind::Bat | ItemKind::Hammer => (Vec3::Y, Vec3::X),
             };
             assert!(

@@ -181,6 +181,10 @@ fn what_is_found_lies_free_within_reach_and_every_station_has_what_a_train_needs
             mission.props.push(engine);
             let left = super::finds(&mission);
             assert!(left.iter().all(|find| find.kind != PropKind::Engine));
+            // A telephone isn't found: it stays there.
+            let finds: Vec<_> = (finds.into_iter())
+                .filter(|find| !find.kind.is_fixed())
+                .collect();
             assert!(finds.len() <= 8, "{kind:?} {seed}: {} finds", finds.len());
             for find in finds {
                 lies_free(&arena, &find);

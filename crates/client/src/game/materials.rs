@@ -76,6 +76,15 @@ const MATERIALS: &[(&str, [f32; 3], Option<Texture>, Lighting)] = &[
     ("mirror", [0.5, 0.56, 0.6], None, Lighting::Still),
     ("leather", [0.44, 0.2, 0.17], Some(Texture::Fabric), Lighting::Still),
     ("brass", [0.86, 0.68, 0.3], Some(Texture::Paint), Lighting::Still),
+    // The merchant's: old paint, gilding and fine woods.
+    ("porcelain", [1.0, 0.92, 0.78], Some(Texture::Crackle), Lighting::Still),
+    ("gilt", [1.0, 0.72, 0.26], Some(Texture::Crackle), Lighting::Still),
+    ("enamel_red", [0.72, 0.13, 0.1], Some(Texture::Crackle), Lighting::Still),
+    ("enamel_green", [0.2, 0.52, 0.34], Some(Texture::Crackle), Lighting::Still),
+    ("enamel_cream", [1.0, 0.91, 0.7], Some(Texture::Crackle), Lighting::Still),
+    ("rosewood", [1.0, 1.0, 1.0], Some(Texture::Rosewood), Lighting::Still),
+    ("serge", [0.2, 0.25, 0.36], Some(Texture::Fabric), Lighting::Still),
+    ("lacquer", [0.1, 0.09, 0.1], Some(Texture::Paint), Lighting::Still),
 ];
 
 /// How a material of the fixtures looks: its tint, its texture and how it is lit; `None` for a

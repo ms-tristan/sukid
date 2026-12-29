@@ -57,6 +57,8 @@ pub(crate) const TRAIN_MOTOR: &str = "sounds/train_motor.wav";
 pub(crate) const POWER_HUM: &str = "sounds/ambient_hum.wav";
 /// The introduction's hoist as it sets the car down: a loop.
 pub(crate) const HOIST: &str = "sounds/hoist.wav";
+/// The tune of the merchant's organ: a loop.
+pub(crate) const MERCHANT_ORGAN: &str = "sounds/merchant_organ.wav";
 /// A prop dragged over the ground: a loop whose volume and pitch follow how fast it slides.
 pub(crate) const PROP_SCRAPE: &str = "sounds/prop_scrape.wav";
 
@@ -189,8 +191,6 @@ pub(crate) enum SoundEffect {
     CouplerChain,
     /// A car's wheels went over a joint of the rails.
     RailClack,
-    /// The horde stirs, down the tunnel.
-    Horde,
     /// A car's side doors started opening: a hiss of air.
     TrainDoorOpen,
     /// A car's side doors shut.
@@ -203,10 +203,34 @@ pub(crate) enum SoundEffect {
     Spray,
     /// A can of paint taken in hand: its ball rattles.
     SprayRattle,
+    /// The merchant calls out, out of its horn.
+    MerchantSpeaks,
+    /// It honks at who can't pay.
+    MerchantRefuses,
+    /// It stamps a sale.
+    MerchantStamps,
+    /// The bell on its counter, as it is paid.
+    MerchantRings,
+    /// The bell of the merchant's tram, struck twice.
+    MerchantBell,
+    /// Its sash wound up, its lever pumped.
+    MerchantRatchet,
+    /// An automaton's jaw claps shut.
+    JawClacks,
+    /// Its car's shutters roll.
+    Shutter,
+    /// In a telephone: it rings at the other end.
+    PhoneRings,
+    /// In a telephone: somebody picks it up.
+    PhoneAnswers,
+    /// In a telephone: the line is busy.
+    PhoneBusy,
+    /// A telephone is hung up.
+    PhoneClicks,
 }
 
 impl SoundEffect {
-    const ALL: [Self; 63] = [
+    const ALL: [Self; 74] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -263,13 +287,24 @@ impl SoundEffect {
         Self::CouplerLatch,
         Self::CouplerChain,
         Self::RailClack,
-        Self::Horde,
         Self::TrainDoorOpen,
         Self::TrainDoorClose,
         Self::TrainAir,
         Self::TrainHorn,
         Self::Spray,
         Self::SprayRattle,
+        Self::MerchantSpeaks,
+        Self::MerchantRefuses,
+        Self::MerchantStamps,
+        Self::MerchantRings,
+        Self::MerchantBell,
+        Self::MerchantRatchet,
+        Self::JawClacks,
+        Self::Shutter,
+        Self::PhoneRings,
+        Self::PhoneAnswers,
+        Self::PhoneBusy,
+        Self::PhoneClicks,
     ];
 
     /// The sound file, relative to the `assets` folder.
@@ -331,13 +366,24 @@ impl SoundEffect {
             Self::CouplerLatch => "sounds/train_latch.wav",
             Self::CouplerChain => "sounds/train_chain.wav",
             Self::RailClack => "sounds/rail_clack.wav",
-            Self::Horde => "sounds/horde.wav",
             Self::TrainDoorOpen => "sounds/train_door_open.wav",
             Self::TrainDoorClose => "sounds/train_door_close.wav",
             Self::TrainAir => "sounds/train_air.wav",
             Self::TrainHorn => "sounds/train_horn.wav",
             Self::Spray => "sounds/spray.wav",
             Self::SprayRattle => "sounds/spray_rattle.wav",
+            Self::MerchantSpeaks => "sounds/merchant_speaks.wav",
+            Self::MerchantRefuses => "sounds/merchant_refuses.wav",
+            Self::MerchantStamps => "sounds/merchant_stamps.wav",
+            Self::MerchantRings => "sounds/merchant_rings.wav",
+            Self::MerchantBell => "sounds/merchant_bell.wav",
+            Self::MerchantRatchet => "sounds/merchant_ratchet.wav",
+            Self::JawClacks => "sounds/jaw_clacks.wav",
+            Self::Shutter => "sounds/shutter.wav",
+            Self::PhoneRings => "sounds/phone_rings.wav",
+            Self::PhoneAnswers => "sounds/phone_answers.wav",
+            Self::PhoneBusy => "sounds/phone_busy.wav",
+            Self::PhoneClicks => "sounds/phone_clicks.wav",
         }
     }
 
@@ -406,11 +452,22 @@ impl SoundEffect {
             | Self::CouplerLatch
             | Self::CouplerChain
             | Self::RailClack
-            | Self::Horde
             | Self::TrainDoorOpen
             | Self::TrainDoorClose
             | Self::TrainAir
-            | Self::TrainHorn => SoundCategory::Effects,
+            | Self::TrainHorn
+            | Self::MerchantSpeaks
+            | Self::MerchantRefuses
+            | Self::MerchantStamps
+            | Self::MerchantRings
+            | Self::MerchantBell
+            | Self::MerchantRatchet
+            | Self::JawClacks
+            | Self::Shutter
+            | Self::PhoneRings
+            | Self::PhoneAnswers
+            | Self::PhoneBusy
+            | Self::PhoneClicks => SoundCategory::Effects,
         }
     }
 }
@@ -844,6 +901,7 @@ mod tests {
                     TRAIN_MOTOR,
                     TRAIN_SQUEAL,
                     HOIST,
+                    MERCHANT_ORGAN,
                     PROP_SCRAPE,
                 ])
                 .chain(places),

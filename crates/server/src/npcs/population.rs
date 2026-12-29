@@ -42,8 +42,6 @@ pub(super) fn plugin(app: &mut App) {
 pub(crate) struct Pack {
     pub around: Vec3,
     pub count: usize,
-    /// Whether they are the horde's, which the train loses (see [`super::horde`]).
-    pub horde: bool,
 }
 
 /// How near its place a pack appears, and how far, in meters.
@@ -60,10 +58,6 @@ fn ring(around: Vec3, side: f32, rng: &mut Rng) -> Vec3 {
 /// A creature that isn't of the population, which doesn't count it: placed by the map or a pack's.
 #[derive(Component)]
 pub(crate) struct Placed;
-
-/// A zombie of the horde.
-#[derive(Component)]
-pub(crate) struct OfTheHorde;
 
 /// Spawns the packs called, all from about the same side, on the surface: none on a server without
 /// zombies.
@@ -102,11 +96,7 @@ fn call_packs(
                 seed: rand::random(),
             };
             if let Some(entity) = spawn.spawn(&brains, &mut commands) {
-                let mut zombie = commands.entity(entity);
-                zombie.insert((Placed, Zombie::minding(true, false)));
-                if pack.horde {
-                    zombie.insert(OfTheHorde);
-                }
+                (commands.entity(entity)).insert((Placed, Zombie::minding(true, false)));
             }
         }
     }

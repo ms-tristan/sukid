@@ -98,8 +98,8 @@ fn start_grabs(
             .car
             .is_none()
             .then(|| {
-                let near = cars
-                    .iter()
+                let near = (cars.iter())
+                    .filter(|(_, place, ..)| place.kind.is_pulled())
                     .map(|(entity, place, doors, _)| (entity, place, doors));
                 train::nearest(near, eye, direction, REACH)
             })

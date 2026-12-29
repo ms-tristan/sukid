@@ -93,6 +93,7 @@ class Car:
         self.buttons = []
         self.panes = []
         self.pump = None
+        self.stall = None
 
     def box(self, mat, center, size, hide=(), mats=None):
         self.f.box(mat, true(center), true(size), hide=hide, mats=mats)
@@ -174,6 +175,8 @@ class Car:
             for at in controls:
                 lines.append(f"        {v(at)},")
             lines.append("    ],")
+        if self.stall:
+            lines.append(f"    stall: {self.stall},")
         lines.append(")")
         TRAINS.mkdir(parents=True, exist_ok=True)
         self.layout.write_text("\n".join(lines) + "\n")
