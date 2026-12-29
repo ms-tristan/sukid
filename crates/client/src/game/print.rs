@@ -6,6 +6,7 @@
 //! then print.wesl prints it: mirrors on polished floors, shaded corners, the inks, the bands of
 //! light and the dark lines around things.
 
+use super::atmosphere::{Atmosphere, Depth};
 use super::camera::Viewer;
 use bevy::camera::Hdr;
 use bevy::core_pipeline::fullscreen_material::{FullscreenMaterial, FullscreenMaterialPlugin};
@@ -360,10 +361,17 @@ pub fn press() -> impl Bundle {
 /// The lines, the grain, the corners' shade and the mirrors.
 const MARKS: Vec4 = Vec4::new(0.8, 1.0, 1.0, 0.9);
 
+/// How far things have lines around them, in meters: no further than one sees, or they would show
+/// through the fog.
+const LINED: f32 = 45.0;
+
 fn set_the_press(
     zone: Res<Zone>,
+    atmosphere: Res<Atmosphere>,
+    depth: Res<Depth>,
     mut cameras: Query<(&GlobalTransform, &Projection, &mut Print), With<Viewer>>,
 ) {
+    let lined = LINED.min(atmosphere.fog_end).lerp(LINED, depth.0);
     for (place, projection, mut print) in &mut cameras {
         let Projection::Perspective(lens) = projection else {
             continue;
@@ -378,7 +386,7 @@ fn set_the_press(
         } = zone.0;
         *print = Print {
             clip_from_world: projection.get_clip_from_view() * place.affine().inverse(),
-            eye: place.translation().extend(0.0),
+            eye: place.translation().extend(lined),
             forward: Vec3::from(place.forward()).extend(0.0),
             right: (Vec3::from(place.right()) * high * lens.aspect_ratio).extend(0.0),
             up: (Vec3::from(place.up()) * high).extend(0.0),

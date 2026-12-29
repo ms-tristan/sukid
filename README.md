@@ -648,7 +648,7 @@ or falls to meet its edges over 40 m, and what of the town's ground lies outside
 rises from its edge at 45° at most (the back of its horizon faces the snowfield now). A town fits over a station where nothing of the tunnels
 comes up through its ground where it is played (the river's bed is lower than a tunnel's roof),
 outside of which the ground is raised into an embankment over any tunnel passing under, and where
-it overlaps no other town; among those, the seed chooses. A town that fits over no station of a
+it overlaps no other town, nor another station's stairs up; among those, the seed chooses. A town that fits over no station of a
 network is left out: only one network in four has room for Kedrovy. The server lays Kedrovy, built into
 the server, over its network, grown again from seeds derived from it until the town fits
 (`network::generate_under`). A patch keeps its town's sky
@@ -656,6 +656,14 @@ the server, over its network, grown again from seeds derived from it until the t
 of the server's, easing in and out over 4 s (`SkyClock`), and hears its ambience. Players wake at
 the town's platform, its stairs leading into it, and the train waiting at the network's first
 station waits at another when a town is over that one.
+
+**A fog closes each town** over the last 60 m of its ground, its horizon, where nothing is played
+(`relief::FOG`, so a town needs that much ground around where it is played). It slows whoever goes
+into it, to a stop halfway through (`Arena::slowed_by_fog`, in `player::step`), from the town as from
+the snowfield, and lets them back out as fast as ever: a town is left by its station, never on foot
+over the surface. The view closes with it, down to 6 m (`Atmosphere::in_fog`), before the end of the
+town's ground can be seen, and creatures appear on the town's side of it. Kedrovy played alone
+(`--map`) has none: its edge stops players as any map's does.
 
 ### Stations
 

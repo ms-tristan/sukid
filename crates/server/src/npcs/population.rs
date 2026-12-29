@@ -308,7 +308,8 @@ fn place(
 }
 
 /// Somewhere a kind of creature lives. Its habitat, laid out for the town square, may be off another
-/// map: anywhere in it then. Over a network, in one of its towns: nothing lives in the snow between.
+/// map: anywhere in it then. Over a network, in one of its towns, clear of the fog round it, which it
+/// wouldn't come through: nothing lives in the snow between.
 fn home(arena: &Arena, habitat: impl Fn(&Arena, &mut Rng) -> Vec3, rng: &mut Rng) -> Vec3 {
     let within = |half: Vec2, rng: &mut Rng| {
         let inside = half * 0.95;
@@ -319,7 +320,7 @@ fn home(arena: &Arena, habitat: impl Fn(&Arena, &mut Rng) -> Vec3, rng: &mut Rng
     };
     if let towns @ [_, ..] = arena.towns() {
         let town = &towns[rng.pick(towns.len())];
-        let point = town.world(within(town.terrain.half_size(), rng));
+        let point = town.world(within(town.clear(), rng));
         return Vec3::new(point.x, 0.0, point.y);
     }
     let point = habitat(arena, rng);

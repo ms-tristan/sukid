@@ -155,6 +155,8 @@ README).
   its growth: their terrains are `Map::patches` (`relief.rs`), which everything reading the ground
   goes through (`Map::relief`, `Arena`), not `Map::terrain` alone. A patch keeps its town's sky,
 which clients see and hear while their camera is in it (`SkyClock`): the server's stays the map's.
+  The last `relief::FOG` meters of its ground are fog, which stops whoever walks into it from either side
+  (`Arena::slowed_by_fog`) and closes the view: nothing to reach lies there, and a town is left by its station alone.
 - **What blocks a journey is cleared from the players' side** (`city/tunnel/network/journey.rs`): a rockfall
   (`PropKind::Rockfall`, a prop which `is_fixed`: nothing moves it, trains stop at it) goes with a barrel's blast
   beside it, and each has a station of its own before it, whose technical room has the barrel. Never one on the way to

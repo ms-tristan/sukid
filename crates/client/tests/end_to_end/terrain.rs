@@ -8,6 +8,7 @@ use sukid_shared::city::{Element, Tree};
 use sukid_shared::map::{Creature, Map};
 use sukid_shared::npc::NpcKind;
 use sukid_shared::pose::Pose;
+use sukid_shared::relief::Patch;
 use sukid_shared::terrain::{Surface, Terrain};
 
 use crate::harness::Harness;
@@ -97,4 +98,43 @@ fn players_walk_uphill_and_the_map_places_creatures() {
         assert!(at.y >= ground - 0.5 && at.y < ground + 3.0, "{at}");
     }
     assert!(harness.creatures(None, NpcKind::Zombie).is_empty());
+}
+
+#[test]
+fn the_fog_round_a_town_turns_players_back() {
+    // A town 200 m wide on the snow, the player in the fog over its last 60 m, a few steps from
+    // where it is thickest.
+    let mut map = Map::empty(Vec2::splat(140.0));
+    map.elements = vec![Element::Ground];
+    map.terrain = Some(Terrain::covering(Vec2::splat(140.0), 10.0).unwrap());
+    map.patches = vec![Patch {
+        at: Vec2::ZERO,
+        yaw: 0.0,
+        terrain: Terrain::flat(10.0, 21, 21).unwrap(),
+        sky: None,
+    }];
+    map.spawns = vec![Pose {
+        position: Vec3::X * 62.0,
+        ..Pose::default()
+    }];
+    let mut harness = Harness::with_map(map);
+    let (a, peer) = harness.join();
+    let (_, start) = harness.server_player(peer).unwrap();
+    // Out of the town: in three seconds it would be 18 m further, past the thickest at 70 m.
+    harness.set_input(a, Vec2::X);
+    harness.run_for(Duration::from_secs(3));
+    let (_, stopped) = harness.server_player(peer).unwrap();
+    assert!(stopped.x > start.x + 0.5, "{start} -> {stopped}");
+    assert!(stopped.x < 69.0, "through the fog: {stopped}");
+    // Back into the town, as fast as ever.
+    harness.set_input(a, -Vec2::X);
+    harness.run_for(Duration::from_secs(2));
+    harness.set_input(a, Vec2::ZERO);
+    harness.run_for(Duration::from_millis(500));
+    let (_, back) = harness.server_player(peer).unwrap();
+    assert!(back.x < stopped.x - 9.0, "{stopped} -> {back}");
+    harness.run_until("the client's prediction to match the server", |h| {
+        h.client_player(a, peer)
+            .is_some_and(|(_, predicted, _)| predicted.distance(back) < 0.02)
+    });
 }

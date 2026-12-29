@@ -15,6 +15,7 @@ use sukid_shared::map::Map;
 use sukid_shared::pack::MapPack;
 use sukid_shared::player::{PlayerState, step};
 use sukid_shared::protocol::{Actions, PlayerInput, Position};
+use sukid_shared::relief::FOG;
 use sukid_shared::terrain::Hole;
 use sukid_shared::train::rail;
 
@@ -207,7 +208,14 @@ fn a_network_is_grown_again_until_the_town_fits() {
             .map
     };
     for seed in [1, 2, NO_ROOM] {
-        assert_eq!(under(seed).patches.len(), 1, "seed {seed}");
+        let map = under(seed);
+        assert_eq!(map.patches.len(), 1, "seed {seed}");
+        // Its own station's stairs alone come up on its ground, inside the fog round it.
+        let exits = city::openings(&map);
+        let on_it = exits
+            .iter()
+            .filter(|exit| map.patches[0].covers(exit.center.xz()));
+        assert_eq!(on_it.count(), 1, "seed {seed}");
     }
     assert_eq!(under(NO_ROOM), under(NO_ROOM));
     // One that has room is left as it is.
@@ -241,6 +249,53 @@ fn the_town_lies_over_a_station_and_the_snowfield_meets_its_edges() {
             (inside - outside).abs() < 0.25,
             "{inside} inside, {outside} outside at {edge}"
         );
+    }
+}
+
+#[test]
+fn nobody_walks_through_the_fog_round_the_town() {
+    let map = with_town(NETWORK);
+    let [patch] = &map.patches[..] else {
+        panic!("{} towns", map.patches.len());
+    };
+    let arena = Arena::new(&map);
+    let half = patch.terrain.half_size();
+    let middle = half - Vec2::splat(FOG / 2.0);
+    let is_in = |p: Vec2| patch.local(p).abs().cmplt(middle).all();
+    // Running, jumping and climbing all the way, over the trees' trunks and the banks.
+    let run = |from: Vec2, way: Vec2| {
+        let mut state = PlayerState {
+            position: Position(Vec3::new(from.x, arena.floor(from), from.y)),
+            ..Default::default()
+        };
+        for tick in 0..(20.0 / DT) as usize {
+            let jump = if tick % 64 < 32 {
+                Actions::JUMP
+            } else {
+                Actions::NONE
+            };
+            let input = PlayerInput::new(way, Actions::RUN | jump);
+            state = step(input, state, &arena, core::iter::empty(), DT);
+        }
+        state.position.0.xz()
+    };
+    for i in 0..32 {
+        let round = Vec2::from_angle(i as f32 / 32.0 * core::f32::consts::TAU);
+        // On the town's side of the fog and on the snowfield's, on the way from its middle.
+        let to_the_edge = (half / round.abs()).min_element();
+        let edge = round * to_the_edge;
+        let inside = patch.world(edge.clamp(-patch.clear(), patch.clear()));
+        let outside = patch.world(edge + round * 5.0);
+        let out = (outside - inside).normalize();
+        let clear = Vec3::new(outside.x, arena.floor(outside), outside.y);
+        assert_eq!(arena.fog(clear), 0.0, "{clear}");
+        let left = run(inside, out);
+        assert!(is_in(left), "out of the town at {left}, from {inside}");
+        let came = run(outside, -out);
+        assert!(!is_in(came), "into the town at {came}, from {outside}");
+        // Back the way it came, as fast as ever.
+        let back = run(left, -out);
+        assert!(back.distance(left) > 30.0, "stuck at {back}, from {left}");
     }
 }
 
