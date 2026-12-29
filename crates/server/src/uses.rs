@@ -3,10 +3,11 @@
 
 use crate::items::pick_up_items;
 use crate::players::PlayerActionSystems;
+use crate::trains::Worked;
 use bevy::prelude::*;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Orientation, Position};
-use sukid_shared::train::{self, CarPlace, Lever};
+use sukid_shared::train::{self, CarPlace, Control, Lever};
 use sukid_shared::uses::{SwitchedOff, Usage};
 
 /// A player uses `prop`, aiming at the point `at` of it.
@@ -21,7 +22,7 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_message::<Used>();
     app.add_systems(
         FixedUpdate,
-        (move_levers, flip_switches)
+        (move_levers, flip_switches, sound_horns)
             .in_set(PlayerActionSystems)
             .after(pick_up_items),
     );
@@ -45,6 +46,26 @@ fn move_levers(
             let lever = lever.copied().unwrap_or_default().moved(ahead);
             commands.entity(used.prop).insert(lever);
         }
+    }
+}
+
+/// A press on a horn set on a car works that car's button, where it has none.
+fn sound_horns(
+    mut uses: MessageReader<Used>,
+    horns: Query<(&PropKind, &Position)>,
+    cars: Query<(Entity, &CarPlace)>,
+    mut works: MessageWriter<Worked>,
+) {
+    for used in uses.read().filter(|used| used.usage == Usage::Sound) {
+        let Ok((kind, at)) = horns.get(used.prop) else {
+            continue;
+        };
+        let on = (cars.iter())
+            .find(|(_, place)| train::is_seated(place.kind, *kind, place.to_local(at.0)));
+        works.write_batch(on.map(|(car, _)| Worked {
+            car,
+            control: Control::Button(1),
+        }));
     }
 }
 

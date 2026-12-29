@@ -524,16 +524,23 @@ impl Lever {
     }
 }
 
-/// What a prop of `kind` is mounted as on a car, if it is: an engine, a horn, a battery, a pump.
+/// What a prop of `kind` is mounted as on a car, if it is: an engine, a horn, a battery, a side.
 pub fn mounted(kind: PropKind) -> Option<MountKind> {
     match kind {
         PropKind::Engine => Some(MountKind::Engine),
         PropKind::Horn => Some(MountKind::Horn),
         PropKind::Battery => Some(MountKind::Battery),
         PropKind::Pump => Some(MountKind::Pump),
+        PropKind::Headlamp => Some(MountKind::Headlamp),
+        PropKind::Side => Some(MountKind::Side),
         _ => None,
     }
 }
+
+/// A piece still bolted where others left it, and how far it is loosened, from 0 to 1: nobody drags it before it
+/// is (see the server's `trains/wrecks.rs`).
+#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Reflect)]
+pub struct Bolted(pub f32);
 
 /// The mounts of a `car` a prop of `kind` is set on.
 fn mounts(car: CarKind, kind: PropKind) -> impl Iterator<Item = &'static Mount> {
@@ -541,10 +548,29 @@ fn mounts(car: CarKind, kind: PropKind) -> impl Iterator<Item = &'static Mount> 
     (car.layout().mounts.iter()).filter(move |mount| Some(mount.kind) == mounted)
 }
 
-/// Where a prop of `kind` sits on its mount, in the frame of a `car`: its middle.
+/// Where a prop of `kind` sits on its mount, in the frame of a `car`: its middle. On the first, if it has
+/// several.
 pub fn seat(car: CarKind, kind: PropKind) -> Option<Vec3> {
-    let height = kind.definition().shape.size().y;
-    Some(mounts(car, kind).next()?.center + Vec3::Y * height / 2.0)
+    seats(car, kind).next().map(|seat| seat.translation)
+}
+
+/// Where props of `kind` sit on their mounts, in the frame of a `car`: a side faces out, a headlamp
+/// away from the car, everything else as the car does.
+pub fn seats(car: CarKind, kind: PropKind) -> impl Iterator<Item = Transform> {
+    let up = Vec3::Y * kind.definition().shape.size().y / 2.0;
+    mounts(car, kind).map(move |mount| {
+        let is_turned = match mount.kind {
+            MountKind::Side => mount.center.z < 0.0,
+            MountKind::Headlamp => mount.center.x < 0.0,
+            _ => false,
+        };
+        let yaw = if is_turned {
+            core::f32::consts::PI
+        } else {
+            0.0
+        };
+        Transform::from_translation(mount.center + up).with_rotation(Quat::from_rotation_y(yaw))
+    })
 }
 
 /// How far out of a mount's room a prop let go of is still taken, in meters: one held up from the
@@ -583,7 +609,7 @@ const CHARGER: Vec3 = Vec3::new(0.66, 1.9, 0.8);
 pub fn cast_charger(place: &CarPlace, origin: Vec3, direction: Vec3, range: f32) -> Option<f32> {
     cast_room(
         place,
-        (place.kind.layout().charger, CHARGER),
+        (place.kind.layout().charger?, CHARGER),
         origin,
         direction,
         range,

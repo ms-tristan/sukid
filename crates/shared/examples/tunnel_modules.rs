@@ -1012,6 +1012,8 @@ fn chain() -> Map {
                 at: Vec2::new(middle.x, middle.z),
                 height: middle.y,
                 cars: 2,
+                kind: sukid_shared::train::CarKind::Metro,
+                dead: false,
             }));
         }
         if let Some(branch) = portals.get(2) {

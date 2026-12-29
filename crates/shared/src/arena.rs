@@ -309,7 +309,7 @@ pub struct Arena {
     rails: Track,
     portals: Vec<city::tunnel::Portal>,
     /// The trains the map stands on its rails: each one's middle on the track, and its cars.
-    trains: Vec<(RailPlace, u8)>,
+    trains: Vec<city::StandingTrain>,
     /// The middles of the stations' platforms on the track, where trains stop.
     stops: Vec<RailPlace>,
     /// The tunnel modules: under the terrain, the ground of the surface, what is down in one
@@ -375,7 +375,14 @@ impl Arena {
         // A train far from any rail stands nowhere (the editor says so).
         let trains = trains
             .iter()
-            .filter_map(|&(at, cars)| Some((rail::snap(&rails, at, rail::REACH)?, cars)))
+            .filter_map(|train| {
+                Some(city::StandingTrain {
+                    middle: rail::snap(&rails, train.point(), rail::REACH)?,
+                    cars: train.cars,
+                    kind: train.kind,
+                    dead: train.dead,
+                })
+            })
             .collect();
         let stops = stops
             .iter()
@@ -431,9 +438,8 @@ impl Arena {
         &self.rails
     }
 
-    /// The trains the map stands on its rails, in its order: each one's middle on the track, and
-    /// how many cars it has (see [`rail::train_places`]).
-    pub fn trains(&self) -> &[(RailPlace, u8)] {
+    /// The trains the map stands on its rails, in its order (see [`rail::train_places`]).
+    pub fn trains(&self) -> &[city::StandingTrain] {
         &self.trains
     }
 

@@ -225,7 +225,12 @@ fn players_leave_the_introduction_on_the_handcar_they_make_which_is_their_train(
     let on = |kind| place.to_world(train::seat(CarKind::Handcar, kind).unwrap());
     lay(&mut harness, battery, on(PropKind::Battery));
     set_power(&mut harness, ada, 0.3);
-    aboard(&mut harness, ada, car, CarKind::Handcar.layout().charger);
+    aboard(
+        &mut harness,
+        ada,
+        car,
+        CarKind::Handcar.layout().charger.unwrap(),
+    );
     harness.run_until("A to charge aboard", |h| {
         h.player::<Power>(Some(a), ada).unwrap().0 > 0.4
     });

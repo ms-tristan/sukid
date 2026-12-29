@@ -31,6 +31,7 @@ use crate::city::{Element, Module, ParkedTrain};
 use crate::map::Map;
 use crate::pose::Pose;
 use crate::terrain::{DEFAULT_CELL, Terrain};
+use crate::train::CarKind;
 
 /// How a network is grown: what to tweak to make it bigger, more branched, or its stations
 /// further apart.
@@ -167,6 +168,8 @@ fn waiting_at(station: &Module) -> Option<Element> {
         at: Vec2::new(middle.x, middle.z),
         height: middle.y,
         cars: FIRST_TRAIN,
+        kind: CarKind::Metro,
+        dead: false,
     }))
 }
 /// The open ground left around the tunnels, to the map's limits.

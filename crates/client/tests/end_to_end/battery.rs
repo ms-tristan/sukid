@@ -109,7 +109,7 @@ fn a_robot_charges_from_the_battery_its_train_goes_on() {
         (h.player::<Power>(Some(a), peer)).is_some_and(|power| power.0 <= 0.5)
     });
     let (player, _) = harness.server_player(peer).unwrap();
-    let feet = CarKind::Metro.layout().charger;
+    let feet = CarKind::Metro.layout().charger.unwrap();
     let world = harness.server.world_mut();
     world.entity_mut(player).insert((
         Position(place.to_world(feet)),

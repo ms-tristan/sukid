@@ -133,10 +133,12 @@ fn players_fit_through_its_doors_and_stand_in_it() {
         MountKind::Battery,
         MountKind::Cargo,
         MountKind::Horn,
+        MountKind::Headlamp,
     ] {
         assert!(layout.mounts.iter().any(|mount| mount.kind == kind));
     }
-    for mount in (layout.mounts.iter()).filter(|mount| mount.kind != MountKind::Horn) {
+    let on_the_front = |mount: &&Mount| matches!(mount.kind, MountKind::Horn | MountKind::Headlamp);
+    for mount in (layout.mounts.iter()).filter(|mount| !on_the_front(mount)) {
         let (a, b) = (
             mount.center - mount.size / 2.0,
             mount.center + mount.size / 2.0,
@@ -146,7 +148,7 @@ fn players_fit_through_its_doors_and_stand_in_it() {
         let lane = layout.gangway.unwrap().width / 2.0;
         assert!(a.z >= lane || b.z <= -lane, "{mount:?} stands in the lane");
         // Nor who charges.
-        let (feet, room) = (layout.charger.xz(), Vec2::splat(player::RADIUS));
+        let (feet, room) = (layout.charger.unwrap().xz(), Vec2::splat(player::RADIUS));
         let apart = (feet + room).cmple(a.xz()) | (feet - room).cmpge(b.xz());
         assert!(apart.any(), "{mount:?} is in the way of the charger");
     }
@@ -241,14 +243,16 @@ fn station() -> Map {
         at: Vec2::new(40.0, 0.3),
         height: 0.0,
         cars: 2,
+        kind: CarKind::Metro,
+        dead: false,
     }));
     map
 }
 
 /// The cars of the arena's first train, where it stands them.
 fn first_train(arena: &Arena) -> Vec<CarPlace> {
-    let (middle, cars) = arena.trains()[0];
-    rail::train_places(arena.rails(), middle, &vec![METRO; cars.into()])
+    let train = arena.trains()[0];
+    rail::train_places(arena.rails(), train.middle, &vec![METRO; train.cars.into()])
 }
 
 fn walk(
@@ -293,6 +297,8 @@ fn a_map_stands_its_train_on_the_rails_by_the_platform() {
         at: Vec2::new(40.0, 30.0),
         height: 0.0,
         cars: 1,
+        kind: CarKind::Metro,
+        dead: false,
     }));
     assert_eq!(Arena::new(&far).trains().len(), 1);
 }
@@ -1281,7 +1287,8 @@ fn the_handcar_is_as_its_layout_says_and_level_with_a_platform() {
         }
         for mount in &layout.mounts {
             let foot = mount.center + Vec3::Y * 0.01;
-            let outside = mount.kind == MountKind::Horn;
+            let on_the_front = matches!(mount.kind, MountKind::Horn | MountKind::Headlamp);
+            let outside = kind.is_closed() && on_the_front;
             assert_ne!(inside(kind, foot), outside, "{kind:?}: {mount:?}");
         }
     }

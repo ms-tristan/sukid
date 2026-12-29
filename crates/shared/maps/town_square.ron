@@ -148,6 +148,8 @@
         (kind: Pump, position: (-6.5, 0.75, 13.0), yaw: 0.0),
         (kind: Pallet, position: (-10.5, 0.35, 13.0), yaw: 0.0),
         (kind: Axle, position: (-14.5, 0.6, 13.0), yaw: 0.0),
+        (kind: Headlamp, position: (-16.5, 0.45, 13.0), yaw: 0.0),
+        (kind: Side, position: (-18.5, 0.7, 13.0), yaw: 0.0),
         (kind: Decoration(Armchair), position: (9.0, 0.6, 10.0), yaw: 3.1415927),
         (kind: Decoration(StandingLamp), position: (10.5, 0.9, 10.0), yaw: 0.0),
         (kind: Decoration(PottedPlant), position: (11.5, 0.6, 10.0), yaw: 0.0),

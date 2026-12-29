@@ -1,6 +1,6 @@
 //! What the rules need of a car, in its own frame (see [`super::CarPlace`]): `trains/car.ron` and
-//! `trains/handcar.ron` in this crate, written with their models by `train.py` and `handcar.py` in
-//! `tools/blender/fixtures/models/`.
+//! `trains/handcar.ron` in this crate, and `trains/flat.ron`, written with their models by `train.py`,
+//! `handcar.py` and `upgrades.py` in `tools/blender/fixtures/models/`.
 
 use std::sync::LazyLock;
 
@@ -16,6 +16,7 @@ use crate::city::tunnel::car;
 pub const FILES: &[&str] = &[
     include_str!("../../trains/car.ron"),
     include_str!("../../trains/handcar.ron"),
+    include_str!("../../trains/flat.ron"),
 ];
 
 /// A side of a car, seen from inside facing its front.
@@ -98,6 +99,10 @@ pub enum MountKind {
     Cargo,
     /// What warns who is on the track: on a bracket outside, on the car's front end.
     Horn,
+    /// What lights the track ahead, beside the horn.
+    Headlamp,
+    /// What stands on the edge of a deck, for its crew to have cover.
+    Side,
 }
 
 /// A place on the car where a part is mounted: the room it gives, standing on the floor (or its bracket)
@@ -132,8 +137,8 @@ pub struct CarLayout {
     /// Where its couplers' faces are, the rear one first: another car's meets them there.
     pub couplers: Vec<Vec3>,
     pub mounts: Vec<Mount>,
-    /// Where robots charge, standing: the middle of its plate, on the floor.
-    pub charger: Vec3,
+    /// Where robots charge, standing, if they can: the middle of its plate, on the floor.
+    pub charger: Option<Vec3>,
     /// The pivot of the beam of its pump, on a handcar, once that is on its mount.
     #[serde(default)]
     pub pump: Option<Vec3>,
@@ -190,10 +195,12 @@ pub enum CarKind {
     Metro,
     /// The handcar a team makes itself: a pallet on two axles, pumped along by hand, open to everything.
     Handcar,
+    /// A flat wagon, for what a crew hauls: a deck, open to everything, which nothing drives.
+    Flat,
 }
 
 impl CarKind {
-    pub const ALL: [Self; 2] = [Self::Metro, Self::Handcar];
+    pub const ALL: [Self; 3] = [Self::Metro, Self::Handcar, Self::Flat];
 
     /// Its layout (see the module's documentation).
     pub fn layout(self) -> &'static CarLayout {
@@ -210,6 +217,7 @@ impl CarKind {
         match self {
             Self::Metro => car::LENGTH,
             Self::Handcar => 3.2,
+            Self::Flat => 7.0,
         }
     }
 
@@ -218,6 +226,7 @@ impl CarKind {
         match self {
             Self::Metro => car::WIDTH,
             Self::Handcar => 2.4,
+            Self::Flat => 2.7,
         }
     }
 
@@ -226,6 +235,7 @@ impl CarKind {
         match self {
             Self::Metro => car::BOGIES,
             Self::Handcar => 1.6,
+            Self::Flat => 3.8,
         }
     }
 
@@ -234,6 +244,7 @@ impl CarKind {
         match self {
             Self::Metro => super::motion::CAR_MASS,
             Self::Handcar => 250.0,
+            Self::Flat => 600.0,
         }
     }
 

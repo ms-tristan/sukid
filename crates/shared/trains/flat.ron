@@ -1,0 +1,40 @@
+// Written by tools/blender/fixtures/models/train.py: don't edit, run it again.
+(
+    min: (-3.5, 0.0, -1.35),
+    max: (3.5, 2.15, 1.35),
+    inside: ((-3.1, 1.1, -1.3), (3.1, 3.3, 1.3)),
+    solids: [
+        (center: (0.0, 0.675, 0.0), size: (6.2, 0.85, 2.6)),
+        (center: (-1.252, 1.52, -1.3), size: (0.1, 0.84, 0.06)),
+        (center: (2.6, 1.52, -1.3), size: (0.1, 0.84, 0.06)),
+        (center: (-2.6, 1.52, 1.3), size: (0.1, 0.84, 0.06)),
+        (center: (2.6, 1.52, 1.3), size: (0.1, 0.84, 0.06)),
+        (center: (-3.3, 0.8, 0.0), size: (0.4, 0.3, 0.45)),
+        (center: (3.3, 0.8, 0.0), size: (0.4, 0.3, 0.45)),
+        (center: (-2.9, 1.56, -1.02), size: (0.1, 0.92, 0.1)),
+    ],
+    panes: [
+    ],
+    leaf_pane: (center: (0.0, 0.35, 0.0), size: (0.45, 0.75, 0.01)),
+    doors: [
+    ],
+    leaf: (0.65, 1.95, 0.03),
+    gangway: None,
+    lamps: [
+    ],
+    couplers: [
+        (-3.5, 0.8, 0.0),
+        (3.5, 0.8, 0.0),
+    ],
+    mounts: [
+        (kind: Headlamp, center: (2.88, 1.1, 0.0), size: (0.5, 0.75, 0.6)),
+        (kind: Headlamp, center: (-2.88, 1.1, 0.0), size: (0.5, 0.75, 0.6)),
+        (kind: Battery, center: (2.3, 1.1, -0.85), size: (1.0, 1.2, 0.74)),
+    ],
+    charger: None,
+    pump: None,
+    brakes: [
+    ],
+    buttons: [
+    ],
+)

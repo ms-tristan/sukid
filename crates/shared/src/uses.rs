@@ -14,6 +14,8 @@ pub enum Usage {
     /// An engine's lever, a notch towards the end of it aimed at, once it is on a car's mount (see
     /// [`crate::train::Lever`]).
     Lever,
+    /// A horn, set on a car: a press sounds it, where the car has no button for that.
+    Sound,
     /// A switch, which turns it off, then on again (see [`SwitchedOff`]).
     Switch,
 }
@@ -30,6 +32,7 @@ impl PropKind {
     pub const fn usage(self) -> Option<Usage> {
         match self {
             Self::Engine => Some(Usage::Lever),
+            Self::Horn => Some(Usage::Sound),
             Self::Decoration(DecorationKind::StandingLamp) => Some(Usage::Switch),
             _ => None,
         }

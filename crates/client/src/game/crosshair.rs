@@ -117,6 +117,7 @@ fn update(
         | Target::Lever
         | Target::Brake(_)
         | Target::Pump
+        | Target::Bolted(..)
         | Target::HornButton(_)
         | Target::Usable(..)
         | Target::Teammate(_)
@@ -312,6 +313,14 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
             let press = settings.bindings.label(Action::PickUp, device);
             return format!("Train brake, {stands}\n[{press}] {does}");
         }
+        Target::Bolted(kind, loosened) => {
+            let hold = settings.bindings.label(Action::PickUp, device);
+            let label = kind.definition().label;
+            return match loosened {
+                0 => format!("{label}, bolted on\n[{hold}] Hold to unbolt"),
+                _ => format!("{label}, {loosened}% unbolted\n[{hold}] Hold to unbolt"),
+            };
+        }
         Target::Pump if hands.are_empty => {
             let hold = settings.bindings.label(Action::Use, device);
             return format!("Pump\n[{hold}] Hold to pump");
@@ -327,6 +336,20 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
         Target::Charger(true) => return "Charger\nStand on it to charge".to_owned(),
         Target::Charger(false) => {
             return "Charger\nNo power: the train needs a battery".to_owned();
+        }
+        // Others left some at the ends of the side branches.
+        Target::EmptyMount {
+            kind: PropKind::Headlamp,
+            ..
+        } => {
+            return "Headlamp bracket, empty\nOthers must have left one down a side branch"
+                .to_owned();
+        }
+        Target::EmptyMount {
+            kind: PropKind::Pump,
+            ..
+        } => {
+            return "Bare deck\nA pump or an engine would drive it".to_owned();
         }
         Target::EmptyMount { kind, in_town } => {
             let place = match in_town && kind == PropKind::Engine {
@@ -352,6 +375,7 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
         let press = settings.bindings.label(Action::PickUp, device);
         lines.push(match usage {
             Use::MoveLever => format!("[{press}] Move its lever, by the end aimed at"),
+            Use::Sound => format!("[{press}] Sound it"),
             Use::Unpowered => "No power: the train needs a battery".to_owned(),
             Use::SwitchOn => format!("[{press}] Switch on"),
             Use::SwitchOff => format!("[{press}] Switch off"),

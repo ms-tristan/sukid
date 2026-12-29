@@ -8,17 +8,19 @@
 //!
 //! In the picture, shells are grey, the track black, stations blue (stairs to the surface) or
 //! purple (none), junctions green, dead ends red, and the first station circled; a journey's rockfalls are
-//! crossed out in red, and its map of the lines is an orange dot.
+//! crossed out in red, its map of the lines is an orange dot, and what others left on the rails dots: yellow
+//! the wagon, brown the handcar, blue the metro car.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Instant;
-use sukid_shared::city::PartShape;
 use sukid_shared::city::tunnel::network::{NetworkParams, generate_under};
 use sukid_shared::city::tunnel::{Course, HALF_WIDTH, LINING, Stretch};
+use sukid_shared::city::{Element, PartShape};
 use sukid_shared::decorations::DecorationKind;
 use sukid_shared::pack::MapPack;
 use sukid_shared::props::PropKind;
+use sukid_shared::train::CarKind;
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -144,6 +146,21 @@ fn main() {
                 module.at.x, module.at.y
             );
         }
+    }
+    for element in &with_towns.map.elements {
+        let Element::Train(train) = element else {
+            continue;
+        };
+        let color = match train.kind {
+            CarKind::Flat => "#e0b020",
+            CarKind::Handcar => "#8a5a30",
+            CarKind::Metro => "#2070e0",
+        };
+        let _ = writeln!(
+            svg,
+            "<circle cx='{:.1}' cy='{:.1}' r='7' fill='{color}' stroke='black'/>",
+            train.at.x, train.at.y
+        );
     }
     for prop in &with_towns.map.props {
         let (x, y) = (prop.pose.position.x, prop.pose.position.z);

@@ -718,7 +718,7 @@ with the server.
 ```sh
 cargo run -p sukid_server -- --map crates/shared/maps/tunnels.ron   # a train in the side station
 blender -b --factory-startup --python tools/blender/fixtures/build.py -- train_car train_door train_brake train_button train_handle
-blender -b --factory-startup --python tools/blender/fixtures/build.py -- train_pallet train_axle train_blocks train_pump train_beam train_rod
+blender -b --factory-startup --python tools/blender/fixtures/build.py -- train_pallet train_axle train_blocks train_pump train_beam train_rod train_flat train_headlamp train_side
 ```
 
 A train is one or more **cars** (`crates/shared/src/train/`), each an entity of its own and a
@@ -744,6 +744,22 @@ the use button on its handle, and pushes the car the way they face, at 2.2 m/s, 
 them. An engine set there instead does without them. A battery goes between its four irons, and robots charge on the
 plate across from it. Its parts are drawn by `client/game/handcar.rs`, from `tools/blender/fixtures/models/handcar.py`:
 each has texture coordinates of its own, a board cut from another place of its photograph than the next.
+
+**What others left on the rails** (`network/journey.rs`, `server/trains/wrecks.rs`). A journey has, besides, three
+trains that nobody runs any more, for a crew to make its own better, in the order it finds them:
+
+- **A flat wagon** (`CarKind::Flat`), at the end of the nearest side branch, its **headlamp** still shining back up the
+  tunnel. Run into, it couples, and carries what a crew hauls.
+- **Another crew's handcar**, at the end of the next one, with four **steel sides** and a **horn**: a rockfall may stand on
+  the way to it, never on the way to the others.
+- **A metro car**, dead, on a line at least 300 m from the first station: dark, some windows broken. Coupled to a train
+  that has power, it shares it, and lights up; its walls and its charger are the crew's from then on, who wake there
+  (`wrecks::move_in`).
+
+A piece still **bolted** (`train::Bolted`) can't be dragged: the pick-up button held on it for 4 s unbolts it, faster by
+two, heard by creatures 28 m away. Then it goes on its mount as an engine does: a car has one for a headlamp and a horn on
+its front, a handcar four for the sides, a wagon a headlamp's at each end (`train::seats`). A headlamp shines with its
+train's power and falters with it (`wrecks::light`), and a horn is worked itself where a car has no button for it.
 
 Nothing of a car is baked into the city, so it can stand anywhere: it meets bodies as obstacles of
 their movement (`blocking_cars`), as the doors do, on the server and in prediction alike; the
@@ -1411,7 +1427,7 @@ crates/
 │   │                 tunnels.ron, every tunnel module end to end; outpost.ron, a
 │   │                 snowfield over a station
 │   ├── tunnels/      the tunnel modules, maps of parts built into both binaries
-│   ├── trains/       car.ron and handcar.ron, the layouts of the trains' cars, written by tools/blender/fixtures
+│   ├── trains/       car.ron, handcar.ron and flat.ron, the layouts of the trains' cars, written by tools/blender/fixtures
 │   └── examples/     kedrovy.rs, which laid Kedrovy out; break_apart.rs, which breaks a map's
 │                     fixtures into parts; refit.rs, which brings a rebuilt fixture to a map where
 │                     it was broken apart; tunnel_modules.rs, which laid the tunnel modules out, and
@@ -1436,7 +1452,8 @@ crates/
 │   │                 opens their doors for who uses them, slides them, never shut on a body, sets
 │   │                 the junctions' switches; trains/controls.rs: their brakes and horns; trains/battery.rs:
 │   │                 what drains their batteries and the robots', and the end of the game;
-│   │                 trains/handcar.rs: the axles on the rails, and the handcar made with them
+│   │                 trains/handcar.rs: the axles on the rails, and the handcar made with them;
+│   │                 trains/wrecks.rs: what others left on the rails, unbolted, brought back to life
 │   ├── saves.rs      the whole game, saved to a file and laid over its map again, and its end
 │   ├── glass.rs      the broken panes, and which panes a shot or a blast breaks
 │   ├── paint.rs      the splats of spray cans, in the frame of what they land on, paint in the eyes

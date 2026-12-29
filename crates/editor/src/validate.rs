@@ -157,6 +157,8 @@ mod tests {
                 at: Vec2::new(10.0, 10.0),
                 height: 0.0,
                 cars: 1,
+                kind: sukid_shared::train::CarKind::Metro,
+                dead: false,
             }));
         let problems = check(&Document::new(map, None));
         assert!(

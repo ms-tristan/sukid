@@ -190,6 +190,10 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   over them, which are despawned for a car of the kind `Handcar`, and a pump, a prop on its mount as an engine is, whose
   handles push it the way who holds one faces (`shared/src/train/pump.rs`). It has no walls (`CarKind::is_closed`): nothing
   shelters on it. The introduction has no car before that, and its hung pallet is the only bridge to the hoist's lever.
+- **What a crew finds for its train is a prop on a mount** (`train::seats`: a car may have several of a kind, each held
+  turned as it says). What a journey leaves on its rails is placed by `network/journey.rs` (its test plays sixty of them)
+  and dressed by `server/trains/wrecks.rs`: a piece is `Bolted` there, which nobody drags. `Home` goes to a car with
+  walls once one of the crew's has power.
 - **The mission's engine is one of the map's** (`server/mission.rs`): a map places engines where one may
   lie, and the server keeps a single one as a game starts, never another; without any, the stations' technical rooms have them.
   What it is dragged over must let it: a lip of a few centimetres stops a flat bottom, so what players
@@ -348,7 +352,7 @@ and sound" in the README.
   `tools/generate_textures.py` (deterministic, standard library only; every material's surface
   from a photograph, graded to its drawn version's colour; drawn only what has none: water,
   clouds, fur, feathers, lit windows, effects' sprites) and loaded through `TextureLibrary`. The city's are projected by position: its models need no UVs.
-  What is seen from a step away brings its own (`tools/blender/fixtures/models/handcar.py`): each board or iron cut from
+  What is seen from a step away brings its own (`tools/blender/fixtures/shapes.py`): each board or iron cut from
   another place of its photograph, edges broken, looked at in the game before it is done.
 - **Models are low-poly:** 3,000 to 5,000 triangles for a character, a few thousand for a building, twelve
   for the train's car, where players live.
@@ -444,6 +448,8 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
 - `tools/generate_textures.py`: regenerates the PNG files in `crates/client/assets/textures`.
 - `tools/generate_button_font.py`: regenerates `SukidButtons.ttf`, the gamepad symbols. Text that
   names gamepad buttons is written through `ui::GlyphText`.
+- `tools/blender/fixtures/shapes.py`: bevelled boards, castings, rods and bolts with texture coordinates of their own, for
+  what is seen from a step away (`models/handcar.py`, `models/upgrades.py`).
 - `tools/blender/fixtures/`: builds the fixtures, the doors' leaves and their handles (see the rule above), the trains' cars
   and the handcar's parts.
 - `crates/shared/examples/tunnel_modules.rs`: laid the tunnel modules out once (the editor is their

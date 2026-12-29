@@ -41,7 +41,7 @@ use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::props::PropKind;
 use sukid_shared::ragdoll::Skeleton;
 use sukid_shared::sky::MapSky;
-use sukid_shared::train::{Car, CarDoors, CarKind, rail};
+use sukid_shared::train::{Car, CarDoors, rail};
 
 /// Draws the map resource and its sky. The app needs `DefaultPlugins`, the game's assets folder
 /// (see [`crate::assets::directory`]) and a [`Camera3d`].
@@ -124,12 +124,12 @@ fn preview_trains(
     for preview in &previews {
         commands.entity(preview).despawn();
     }
-    for (train, &(middle, cars)) in arena.trains().iter().enumerate() {
+    for (train, standing) in arena.trains().iter().enumerate() {
         let Ok(train) = u16::try_from(train) else {
             break;
         };
-        let cars = vec![CarKind::Metro; usize::from(cars)];
-        let places = rail::train_places(arena.rails(), middle, &cars);
+        let cars = vec![standing.kind; usize::from(standing.cars)];
+        let places = rail::train_places(arena.rails(), standing.middle, &cars);
         for (index, place) in (0..=u8::MAX).zip(places) {
             commands.spawn((
                 Name::new("Car"),

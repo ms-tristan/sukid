@@ -135,6 +135,10 @@ pub enum PropKind {
     Pallet,
     /// What a handcar is driven by, set on its deck (see [`crate::train::pump`]).
     Pump,
+    /// What lights the track ahead of a train, once set on its front: with that train's power.
+    Headlamp,
+    /// A sheet of steel out of a car's side, which stands on the edge of a deck.
+    Side,
     /// An item lying in the world.
     Item(ItemKind),
     /// Supplies lying in the world.
@@ -194,7 +198,7 @@ pub enum PlayerContact {
 
 impl PropKind {
     /// Every kind of prop, besides the items and the bodies.
-    pub const BASIC: [Self; 15] = [
+    pub const BASIC: [Self; 17] = [
         Self::Crate,
         Self::Barrel,
         Self::Ball,
@@ -210,6 +214,8 @@ impl PropKind {
         Self::Axle,
         Self::Pallet,
         Self::Pump,
+        Self::Headlamp,
+        Self::Side,
     ];
 
     /// Every kind of prop the level places: all of them but the bodies, which only dead players
@@ -379,6 +385,24 @@ impl PropKind {
                     size: Vec3::new(0.98, 1.1, 0.6),
                 },
                 mass: 46.0,
+                friction: 0.5,
+                restitution: 0.0,
+            },
+            Self::Headlamp => PropDefinition {
+                label: "Headlamp",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(0.42, 0.5, 0.42),
+                },
+                mass: 18.0,
+                friction: 0.6,
+                restitution: 0.1,
+            },
+            Self::Side => PropDefinition {
+                label: "Steel side",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(1.44, 1.0, 0.08),
+                },
+                mass: 36.0,
                 friction: 0.5,
                 restitution: 0.0,
             },

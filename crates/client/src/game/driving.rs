@@ -402,12 +402,10 @@ fn show_controls(
                         *since = 0.0;
                     }
                 }
-                play(
-                    SoundEffect::Empty,
-                    place.kind.layout().buttons[end],
-                    0.8,
-                    0.8,
-                );
+                // A handcar's horn is worked itself.
+                if let Some(&button) = place.kind.layout().buttons.get(end) {
+                    play(SoundEffect::Empty, button, 0.8, 0.8);
+                }
             }
             if was.tried[end] != controls.tried[end] {
                 for (_, mut handle) in
@@ -456,7 +454,9 @@ fn move_controls(
                 };
                 *post = Worked::Button(car, end, since + dt);
                 let depth = (since / 0.05).min(1.0) * (1.0 - (since - HELD) / 0.1).clamp(0.0, 1.0);
-                let rest = place.kind.layout().buttons[end];
+                let Some(&rest) = place.kind.layout().buttons.get(end) else {
+                    continue;
+                };
                 transform.translation = rest + Vec3::X * rest.x.signum() * PUSH * depth;
             }
             Worked::Lamp(car) => {

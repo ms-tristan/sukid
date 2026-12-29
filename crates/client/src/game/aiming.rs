@@ -28,7 +28,8 @@ use sukid_shared::player;
 use sukid_shared::props::{Grabbed, PropCaster, PropHit, PropKind};
 use sukid_shared::protocol::{FramePosition, PlayerId, Position, Stance};
 use sukid_shared::train::{
-    self, Car, CarControls, CarDoors, CarPlace, Control, Points, pump, used_control, used_switch,
+    self, Bolted, Car, CarControls, CarDoors, CarPlace, Control, Points, pump, used_control,
+    used_switch,
 };
 use sukid_shared::uses::{SwitchedOff, Usage};
 
@@ -42,6 +43,8 @@ pub(super) enum Target {
     Nothing,
     /// Within reach.
     Prop(PropHit),
+    /// A piece others left bolted there, within reach, and how far it is loosened, in hundredths.
+    Bolted(PropKind, u8),
     /// A creature to pet, within reach.
     Creature(NpcHit),
     /// The lever of a junction's switch, within reach: which way it is set, 0 straight on, 1 to a
@@ -72,6 +75,8 @@ pub(super) enum Target {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Use {
     MoveLever,
+    /// A horn, set on a car.
+    Sound,
     /// Nothing: its train's batteries are flat.
     Unpowered,
     SwitchOn,
@@ -161,6 +166,7 @@ pub(super) struct Aiming<'w, 's> {
     levers: Query<'w, 's, &'static Levers>,
     flat: Query<'w, 's, &'static CarPlace, With<SwitchedOff>>,
     states: Query<'w, 's, (&'static PropKind, &'static Position, Has<SwitchedOff>)>,
+    bolted: Query<'w, 's, &'static Bolted>,
     map: Res<'w, Map>,
 }
 
@@ -204,6 +210,10 @@ impl Aiming<'_, '_> {
             None => (self.switch(eye, aim, prop.map(|prop| prop.distance)))
                 .or_else(|| self.lever(eye, aim, prop.map(|prop| prop.distance)))
                 .or_else(|| self.control(eye, aim, prop.map(|prop| prop.distance)))
+                .or(prop.and_then(|prop| {
+                    let Bolted(loosened) = *self.bolted.get(prop.entity).ok()?;
+                    Some(Target::Bolted(prop.kind, (loosened * 100.0) as u8))
+                }))
                 .or(prop.map(|prop| match self.usage(prop) {
                     Some(usage) => Target::Usable(prop, usage),
                     None => Target::Prop(prop),
@@ -266,6 +276,11 @@ impl Aiming<'_, '_> {
                     true => Use::Unpowered,
                     false => Use::MoveLever,
                 }),
+            Usage::Sound => (self.cars.iter())
+                .any(|(place, ..)| {
+                    train::is_seated(place.kind, prop.kind, place.to_local(position.0))
+                })
+                .then_some(Use::Sound),
             Usage::Switch if is_off => Some(Use::SwitchOn),
             Usage::Switch => Some(Use::SwitchOff),
         }
@@ -287,14 +302,21 @@ impl Aiming<'_, '_> {
             .then_some(Target::Charger(has_power))
     }
 
-    /// The engine or battery mount of the car the player is in, or the horn's on the front of one it isn't,
+    /// A mount of the car the player is on or in, or one on the front of a car it isn't in, with nothing on it,
     /// if it looks at it, no prop in front of it.
     fn empty_mount(&self, eye: Vec3, aim: Aim) -> Option<Target> {
         let direction = aim.direction();
         let (place, kind) = self.cars.iter().find_map(|(place, ..)| {
-            let kinds: &[PropKind] = match place.holds(eye) {
-                true => &[PropKind::Engine, PropKind::Battery],
-                false => &[PropKind::Horn],
+            let kinds: &[PropKind] = match (place.kind.is_closed(), place.holds(eye)) {
+                (true, true) => &[PropKind::Engine, PropKind::Battery],
+                (true, false) => &[PropKind::Horn, PropKind::Headlamp],
+                (false, true) => &[
+                    PropKind::Battery,
+                    PropKind::Pump,
+                    PropKind::Headlamp,
+                    PropKind::Horn,
+                ],
+                (false, false) => &[],
             };
             let aimed = |&&kind: &&PropKind| {
                 train::cast_mount(kind, place, eye, direction, player::REACH).is_some()

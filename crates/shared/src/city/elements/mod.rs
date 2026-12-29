@@ -27,7 +27,7 @@ pub use street_furniture::{
     Awning, BENCH_RADIUS, Bench, FOUNTAIN_RADIUS, Fountain, LANTERN_RADIUS, Lantern, STALL_HALF,
     Stall, TREE_RADIUS, Tree,
 };
-pub use train::{MAX_PARKED_CARS, ParkedTrain};
+pub use train::{MAX_PARKED_CARS, ParkedTrain, StandingTrain};
 pub use training_yard::{
     GENTLE_RAMP_DEGREES, STEEP_RAMP_DEGREES, TRAINING_WALL_HEIGHTS, TrainingYard, gentle_ramp,
     steep_ramp, training_wall_foot,

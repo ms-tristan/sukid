@@ -167,6 +167,7 @@ impl Plugin for ProtocolPlugin {
             .add_linear_interpolation();
         // Where an engine's lever stands, what a driver worked and what a horn sounded, shown as it comes.
         app.component::<crate::train::Lever>().replicate();
+        app.component::<crate::train::Bolted>().replicate();
         app.component::<crate::train::CarControls>().replicate();
         app.component::<crate::train::Blasts>().replicate();
         // What is left in the trains' batteries and the players' own, a second apart: only shown.

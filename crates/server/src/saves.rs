@@ -49,7 +49,7 @@ use sukid_shared::pose::SCALES;
 use sukid_shared::props::{PropKind, PropScale};
 use sukid_shared::protocol::{FramePosition, Heading, Health, Orientation, PlayerId, Position};
 use sukid_shared::sky::Weather;
-use sukid_shared::train::{Car, CarControls, CarDoors, Lever};
+use sukid_shared::train::{Bolted, Car, CarControls, CarDoors, Lever};
 use sukid_shared::uses::SwitchedOff;
 use sukid_shared::vehicles::Wrecked;
 
@@ -203,6 +203,9 @@ struct Thing {
     /// Where it calls from, until it is moved (see [`crate::surprises`]).
     #[serde(default)]
     calls: Option<Vec3>,
+    /// How far it is loosened from where others bolted it, until it is off.
+    #[serde(default)]
+    bolted: Option<f32>,
 }
 
 /// A living creature.
@@ -363,7 +366,11 @@ struct Scene<'w, 's> {
             (&'static Position, &'static Orientation),
             (Option<&'static Loaded>, Option<&'static Charge>),
             (Option<&'static Lever>, Has<SwitchedOff>, Has<Wrecked>),
-            (Option<&'static Sought>, Option<&'static LeftAt>),
+            (
+                Option<&'static Sought>,
+                Option<&'static LeftAt>,
+                Option<&'static Bolted>,
+            ),
         ),
     >,
     #[allow(clippy::type_complexity)]
@@ -432,6 +439,7 @@ impl Scene<'_, '_> {
                         wrecked,
                         sought: lay.0.map(|sought| sought.0),
                         calls: lay.1.map(|left| left.0),
+                        bolted: lay.2.map(|bolted| bolted.0),
                     }
                 },
             )
@@ -576,6 +584,9 @@ fn lay(
         }
         if let Some(at) = thing.sought {
             prop.insert(Sought(at));
+        }
+        if let Some(loosened) = thing.bolted {
+            prop.insert(Bolted(within(loosened, 1.0)));
         }
         if let Some(at) = thing.calls {
             prop.insert((Calling, LeftAt(at)));

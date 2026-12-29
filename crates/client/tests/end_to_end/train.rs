@@ -51,6 +51,8 @@ fn station() -> Map {
         at: Vec2::new(40.0, 0.0),
         height: 0.0,
         cars: 2,
+        kind: CarKind::Metro,
+        dead: false,
     }));
     map.spawns = vec![Pose::at(Vec3::new(40.0, PLATFORM_HEIGHT, 5.0))];
     map
@@ -84,11 +86,11 @@ fn players_open_a_trains_doors_and_walk_in() {
     // Every client sees it where the server stands it: each car a frame of its own, its end doors
     // open onto the gangway between them.
     let train = cars(&mut harness, None);
-    let (middle, count) = harness.arena().trains()[0];
+    let standing = harness.arena().trains()[0];
     let stood: Vec<_> = rail::train_places(
         harness.arena().rails(),
-        middle,
-        &vec![CarKind::Metro; count.into()],
+        standing.middle,
+        &vec![CarKind::Metro; standing.cars.into()],
     )
     .into_iter()
     .zip([[true, false], [false, true]])
@@ -191,6 +193,8 @@ fn line() -> Map {
             at: Vec2::new(40.0, 0.0),
             height: 0.0,
             cars: 1,
+            kind: CarKind::Metro,
+            dead: false,
         }),
     ]);
     map.props.push(Placement {
@@ -846,6 +850,8 @@ pub(crate) fn car_at_the_back_of_the_station() -> (Harness, usize, PeerId, Car, 
         at: Vec2::new(11.0, 0.0),
         height: 0.0,
         cars: 1,
+        kind: CarKind::Metro,
+        dead: false,
     }));
     let mut harness = Harness::with_map(map);
     let (a, peer_a) = harness.join();

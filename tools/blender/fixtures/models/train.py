@@ -64,6 +64,7 @@ SILL = FLOOR + 0.85
 WINDOW_TOP = FLOOR + 1.85
 
 HORN = -1.1  # across, where the horn goes on the front end
+HEADLAMP = 1.1  # and the headlamp
 
 BODY = "metal_blue"  # outside, below the windows
 BAND = "paint_blue"  # outside, the windows' band and above
@@ -167,7 +168,7 @@ class Car:
         for kind, center, size in self.mounts:
             lines.append(f"        (kind: {kind}, center: {v(center)}, size: {v(size)}),")
         lines.append("    ],")
-        lines.append(f"    charger: {v(self.charger)},")
+        lines.append(f"    charger: {f'Some({v(self.charger)})' if self.charger else None},")
         lines.append(f"    pump: {f'Some({v(self.pump)})' if self.pump else None},")
         for name, controls in (("brakes", self.brakes), ("buttons", self.buttons)):
             lines.append(f"    {name}: [")
@@ -453,11 +454,14 @@ def end(c, e):
     c.couplers.append((e * COUPLER, 0.8, 0.0))
     driving_post(c, e)
     if e > 0:
-        # The bracket a horn is set on, over the marker lamp, as deep as the coupler leaves room for.
+        # The brackets a horn and a headlamp are set on, over the marker lamps, as deep as the coupler leaves
+        # room for.
         top = FLOOR + 0.5
-        c.block("metal_grey", (HALF_LENGTH + 0.18, top - 0.015, HORN), (0.36, 0.03, 0.46))
-        for z in (HORN - 0.19, HORN + 0.19):
-            c.tube("metal_grey", (HALF_LENGTH, top - 0.2, z), (HALF_LENGTH + 0.3, top - 0.03, z), 0.014)
+        for across in (HORN, HEADLAMP):
+            c.block("metal_grey", (HALF_LENGTH + 0.18, top - 0.015, across), (0.36, 0.03, 0.46))
+            for z in (across - 0.19, across + 0.19):
+                c.tube("metal_grey", (HALF_LENGTH, top - 0.2, z), (HALF_LENGTH + 0.3, top - 0.03, z), 0.014)
+        c.mount("Headlamp", (HALF_LENGTH + 0.2, top, HEADLAMP), (0.6, 0.75, 0.7))
         c.tube("brass", (HALF_LENGTH, top + 0.08, HORN), (HALF_LENGTH + 0.02, top + 0.08, HORN), 0.025, sides=8)
         c.mount("Horn", (HALF_LENGTH + 0.19, top, HORN), (0.7, 0.7, 0.8))
 

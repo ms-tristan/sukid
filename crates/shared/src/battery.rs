@@ -119,8 +119,9 @@ pub fn teammate<T>(
 
 /// Whether a player whose feet are at `feet`, in the frame of its `car`, is at the car's charger.
 pub fn is_at_charger(car: CarKind, feet: Vec3) -> bool {
-    let charger = car.layout().charger;
-    feet.xz().distance(charger.xz()) < CONTACT && (feet.y - charger.y).abs() < CONTACT
+    (car.layout().charger).is_some_and(|charger| {
+        feet.xz().distance(charger.xz()) < CONTACT && (feet.y - charger.y).abs() < CONTACT
+    })
 }
 
 /// Charges a robot for `dt` seconds from a train's battery, as much as it has and the robot takes.

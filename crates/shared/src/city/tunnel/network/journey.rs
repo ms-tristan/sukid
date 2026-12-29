@@ -1,24 +1,35 @@
-//! What a journey meets in its tunnels: rockfalls that block the track, and the map of the lines to find,
-//! which shows them.
+//! What a journey meets in its tunnels: rockfalls that block the track, the map of the lines to find, which
+//! shows them, and what others left on the rails, for a crew to take (see the server's `trains/wrecks.rs`): a
+//! flat wagon at the end of a side branch, its headlamp still shining, another crew's handcar at the end of
+//! another, and a metro car, dead, on the way.
 //!
 //! Only a network that begins with the introduction has any: its players all start there, so which side of a
 //! rockfall they are on is known. What clears it, a barrel, is always on theirs (see [`super::super::dressing`]):
 //! each rockfall has a station of its own before it, with nothing else in between. None is on the way to a
-//! town, whose guns set the barrels off, nor to the map.
+//! town, whose guns set the barrels off, nor to the map, nor to the wagon or the metro car left on the rails.
 
 use bevy::math::{Vec2, Vec3};
 use core::f32::consts::{FRAC_PI_4, PI};
 
 use super::{Course, ModuleKind, Network, place, shape};
-use crate::city::Module;
 use crate::city::rng::Rng;
 use crate::city::tunnel::dressing;
+use crate::city::{Element, Module, ParkedTrain};
 use crate::decorations::DecorationKind;
 use crate::map::{Map, Placement};
 use crate::props::PropKind;
+use crate::train::CarKind;
 
 /// How many rockfalls a journey has at most: fewer where its lines have no place for them.
 const ROCKFALLS: usize = 2;
+/// What stands at the end of a side branch, the nearest first.
+const LEFT: [CarKind; 2] = [CarKind::Flat, CarKind::Handcar];
+/// How far from the end of the rail there, in meters.
+const FROM_THE_END: f32 = 0.4;
+/// How far down the line a dead metro car stands at least, if the lines go that far, in meters of track.
+const DOWN_THE_LINE: f32 = 300.0;
+/// How many modules a side branch has at most, from its junction to its end.
+const BRANCH: usize = 3;
 
 impl Network {
     /// Adds the rockfalls and the map to find to `map`, whose towns are over the modules `towns`, if the
@@ -32,9 +43,77 @@ impl Network {
             free.push(station);
             map.props.push(spot);
         }
+        let left = self.left();
+        // Another crew's handcar may take a barrel to get to.
+        let near = left
+            .iter()
+            .filter(|(_, train)| train.kind != CarKind::Handcar);
+        free.extend(near.map(|&(module, _)| module));
+        (map.elements).extend(left.into_iter().map(|(_, train)| Element::Train(train)));
         for module in self.blocked(&free) {
             map.props.push(rockfall(&self.modules[module]));
         }
+    }
+
+    /// How far each module's entry is from the first station's, along the track, in meters.
+    fn distances(&self) -> Vec<f32> {
+        let mut distances: Vec<f32> = Vec::with_capacity(self.modules.len());
+        for before in self.before() {
+            distances.push(before.map_or(0.0, |before| {
+                distances[before] + shape(self.modules[before].kind).track
+            }));
+        }
+        distances
+    }
+
+    /// The trains others left on the rails, and the module each is in: at the ends of the nearest side branches,
+    /// and a dead metro car on a line.
+    fn left(&self) -> Vec<(usize, ParkedTrain)> {
+        let (before, distances) = (self.before(), self.distances());
+        let course = |module: usize| self.modules[module].kind.course();
+        let way = |module: usize| {
+            core::iter::successors(Some(module), |&module| before[module]).collect::<Vec<_>>()
+        };
+        let is_junction = |module: usize| self.modules[module].kind.course().exits().len() == 2;
+        let mut ends: Vec<usize> = (1..self.modules.len())
+            .filter(|&module| course(module) == Course::DeadEnd && before[module].is_some())
+            .filter(|&end| way(end).into_iter().take(BRANCH + 1).any(is_junction))
+            .collect();
+        ends.sort_by(|&a, &b| distances[a].total_cmp(&distances[b]));
+        let standing = |module: usize, along: f32, kind: CarKind| {
+            let module = &self.modules[module];
+            let octant = (module.yaw / FRAC_PI_4).round() as u8 % 8;
+            ParkedTrain {
+                at: place(Vec2::new(along, 0.0), module.at, octant),
+                height: module.height,
+                cars: 1,
+                kind,
+                dead: true,
+            }
+        };
+        let mut left: Vec<_> = (ends.into_iter().zip(LEFT))
+            .map(|(end, kind)| {
+                let rail = shape(self.modules[end].kind).track;
+                let along = rail - kind.length() / 2.0 - FROM_THE_END;
+                (end, standing(end, along, kind))
+            })
+            .collect();
+        // On the way to a station, past the first ones: a crew has had its handcar a while. As near as that is, or
+        // else as far as the lines go.
+        let short = |module: usize| (DOWN_THE_LINE - distances[module]).max(0.0);
+        let mut straights: Vec<usize> = (self.stations.iter())
+            .flat_map(|station| way(station.module))
+            .filter(|&module| course(module) == Course::Straight)
+            .collect();
+        straights.sort_by(|&a, &b| {
+            (short(a).total_cmp(&short(b))).then(distances[a].total_cmp(&distances[b]))
+        });
+        let on_the_way = straights.first().copied();
+        left.extend(on_the_way.map(|module| {
+            let middle = shape(self.modules[module].kind).track / 2.0;
+            (module, standing(module, middle, CarKind::Metro))
+        }));
+        left
     }
 
     /// The nearest station to the first one no town is over, and the map of the lines standing on its platform.
@@ -177,8 +256,44 @@ mod tests {
                 used += 1;
             }
         }
-        // Most journeys have some.
-        assert!(blocked[0] < 6 && blocked[ROCKFALLS] > 30, "{blocked:?}");
+        // Most journeys have some, many have two.
+        assert!(blocked[0] < 10 && blocked[ROCKFALLS] > 15, "{blocked:?}");
+    }
+
+    #[test]
+    fn what_others_left_on_the_rails_is_within_reach_in_every_journey() {
+        for seed in 0..60 {
+            let network = generate(seed, &NetworkParams::JOURNEY);
+            let map = network.map_with(&[]).map;
+            let left = network.left();
+            let kinds: Vec<_> = left.iter().map(|(_, train)| train.kind).collect();
+            let wanted = [CarKind::Flat, CarKind::Handcar, CarKind::Metro];
+            assert_eq!(kinds, wanted, "seed {seed}");
+            let reached = within_reach(&network, &rockfalls(&network, &map));
+            assert!(
+                (left.iter())
+                    .filter(|(_, train)| train.kind != CarKind::Handcar)
+                    .all(|(module, _)| reached.contains(module)),
+                "seed {seed}: {left:?}, {reached:?}"
+            );
+            // The metro car isn't the first thing met.
+            let far = network.distances()[left[2].0];
+            assert!(far > 200.0, "seed {seed}: {far} m");
+            // Whole on the rails, each where it was meant to be, and apart.
+            let arena = Arena::new(&map);
+            let trains = arena.trains();
+            assert_eq!(trains.len(), left.len(), "seed {seed}");
+            for (train, (_, parked)) in trains.iter().zip(&left) {
+                assert!(train.dead && train.kind == parked.kind);
+                let half = train.kind.length() / 2.0;
+                assert!(
+                    crate::train::rail::fits(arena.rails(), train.middle, half),
+                    "seed {seed}: {parked:?}"
+                );
+                let at = crate::train::rail::point(arena.rails(), train.middle);
+                assert!(at.distance(parked.point()) < 0.1, "seed {seed}: {at}");
+            }
+        }
     }
 
     #[test]

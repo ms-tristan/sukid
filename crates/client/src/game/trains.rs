@@ -95,7 +95,7 @@ pub(super) type Drawn = (Handle<Mesh>, Handle<RetroMaterial>, Option<Shining>);
 /// loaded, their parts.
 #[derive(Resource)]
 pub(super) struct TrainModels {
-    files: [Handle<Gltf>; 11],
+    files: [Handle<Gltf>; 14],
     parts: Option<TrainParts>,
 }
 
@@ -118,8 +118,8 @@ struct TrainParts {
     brake: Parts,
     button: Parts,
     handle: Parts,
-    /// Those of the handcar, in the order of [`Piece::ALL`].
-    pieces: [Parts; 6],
+    /// Those of the handcar and what is found for it, in the order of [`Piece::ALL`].
+    pieces: [Parts; 9],
     /// The panes of its windows, in the layout's order, and a leaf's.
     windows: Vec<Handle<Mesh>>,
     leaf_pane: Handle<Mesh>,
@@ -389,6 +389,7 @@ fn dress(
                 match place.kind {
                     CarKind::Metro => draw_parts(car, &parts.car),
                     CarKind::Handcar => handcar::fit_car(car, &models),
+                    CarKind::Flat => handcar::fit_flat(car, &models),
                 }
                 for (index, (mesh, pane)) in parts.windows.iter().zip(&layout.panes).enumerate() {
                     car.spawn(glass(entity, index, mesh, pane.center));
