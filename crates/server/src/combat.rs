@@ -95,6 +95,7 @@ pub(crate) fn plugin(app: &mut App) {
             hurt_by_props,
             drown,
             run_out,
+            spare,
             slay,
             kill,
             downed::tend,
@@ -564,6 +565,18 @@ fn heal(mut heals: MessageReader<Heal>, mut bodies: Query<(&Life, &mut Health)>)
             && life.is_alive()
         {
             health.heal(heal.amount);
+        }
+    }
+}
+
+/// Nothing that happened hurts who flies (see [`Traversal::Flying`]), nor flattens its battery: the console alone
+/// can, after this.
+fn spare(mut players: Query<(&Traversal, &Life, &mut Health, &mut Power, &mut Vitals)>) {
+    for (traversal, life, mut health, mut power, mut vitals) in &mut players {
+        if *traversal == Traversal::Flying && life.is_alive() {
+            health.set_if_neq(Health::full());
+            power.set_if_neq(Power(1.0));
+            vitals.last_hit = None;
         }
     }
 }

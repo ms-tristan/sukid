@@ -856,7 +856,7 @@ fn wake_up(
     let view = match traversal {
         Traversal::Waking(_) => waking_pitch(since).map(|pitch| (pitch, 0.0)),
         Traversal::Undocking(_) => Some(undocking_view(since)),
-        Traversal::Free | Traversal::Climb(_) => None,
+        Traversal::Free | Traversal::Climb(_) | Traversal::Flying => None,
     };
     if let (Some(mut camera), Some((pitch, yaw))) = (camera, view) {
         if since == 0.0 {

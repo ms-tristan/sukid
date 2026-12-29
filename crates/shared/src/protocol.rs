@@ -662,6 +662,8 @@ pub enum Traversal {
     /// Coming to in a charger, standing, and pushing its harness up to get out: the ticks spent so far, until
     /// [`UNDOCK_TICKS`](crate::player::UNDOCK_TICKS).
     Undocking(u8),
+    /// Flying through everything, hurt by nothing, for as long as the server's console lets it.
+    Flying,
 }
 
 /// A climb onto a ledge: from where, to where, and how far along it the player is.
@@ -682,14 +684,14 @@ impl Traversal {
     pub fn waking(&self) -> Option<u8> {
         match self {
             Self::Waking(ticks) | Self::Undocking(ticks) => Some(*ticks),
-            Self::Free | Self::Climb(_) => None,
+            Self::Free | Self::Climb(_) | Self::Flying => None,
         }
     }
 
     /// Paths computed from positions that agree within their tolerance agree as well.
     fn should_rollback(confirmed: &Self, predicted: &Self) -> bool {
         match (confirmed, predicted) {
-            (Self::Free, Self::Free) => false,
+            (Self::Free, Self::Free) | (Self::Flying, Self::Flying) => false,
             (Self::Waking(a), Self::Waking(b)) | (Self::Undocking(a), Self::Undocking(b)) => a != b,
             (Self::Climb(a), Self::Climb(b)) => {
                 a.ticks != b.ticks

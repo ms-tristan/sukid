@@ -552,21 +552,21 @@ fn animate(
         let speed = motion.observe(dt, moved);
 
         // Players also stand on props, which aren't part of the ground.
-        let on_ground =
-            vertical_velocity.0 == 0.0 || position.y <= arena.ground(position) + GROUND_MARGIN;
+        let on_ground = *traversal != Traversal::Flying
+            && (vertical_velocity.0 == 0.0 || position.y <= arena.ground(position) + GROUND_MARGIN);
         let Footing {
             grounded,
             jump_started,
         } = motion.footing(dt, on_ground, lifted);
         let climb = match traversal {
             Traversal::Climb(climb) => Some(*climb),
-            Traversal::Free | Traversal::Waking(_) | Traversal::Undocking(_) => None,
+            _ => None,
         };
         // On the floor, or in a charger: how it wakes, how long it has, and how long that takes, in ticks.
         let waking = match *traversal {
             Traversal::Waking(ticks) => Some((Clip::GetUp, ticks, GET_UP_TICKS)),
             Traversal::Undocking(ticks) => Some((Clip::Undock, ticks, UNDOCK_TICKS)),
-            Traversal::Free | Traversal::Climb(_) => None,
+            Traversal::Free | Traversal::Climb(_) | Traversal::Flying => None,
         };
         let clip = if climb.is_some() {
             Clip::Climb
