@@ -25,6 +25,7 @@ use super::draw_distance::DrawDistance;
 use super::driving::{self, Post};
 use super::effects::Effects;
 use super::glass::Glass;
+use super::handcar::{self, Piece};
 use super::handles::DoorHandle;
 use super::materials::material_look;
 use super::models::Shining;
@@ -46,7 +47,7 @@ use sukid_shared::config::TICK_DURATION;
 use sukid_shared::player::{DAZED_TICKS, GET_UP_TICKS};
 use sukid_shared::protocol::{FramePosition, Position, Traversal};
 use sukid_shared::train::motion::{FULL_SPEED, PUSH_SPEED};
-use sukid_shared::train::{self, Block, Car, CarDoors, CarPlace, Crash, SHUT, Side, layout};
+use sukid_shared::train::{self, Block, Car, CarDoors, CarKind, CarPlace, Crash, SHUT, Side};
 
 /// How long a player takes to get up, in seconds: then the mouse has the view again...
 const WAKING: f32 = GET_UP_TICKS as f32 * TICK_DURATION.as_secs_f32();
@@ -87,14 +88,28 @@ const HANDLE_LATCH: f32 = 0.12;
 const ROLLING: f32 = 1.2;
 
 /// The parts of a model: each mesh with its material, and what goes out with the car's power.
-type Parts = Vec<(Handle<Mesh>, Handle<RetroMaterial>, Option<Shining>)>;
+type Parts = Vec<Drawn>;
+pub(super) type Drawn = (Handle<Mesh>, Handle<RetroMaterial>, Option<Shining>);
 
-/// The models of the car, of a leaf of its doors, and of what moves in it: their files, then, once loaded,
-/// their parts.
+/// The models of each kind of car, of a leaf of its doors, and of what moves on it: their files, then, once
+/// loaded, their parts.
 #[derive(Resource)]
-struct TrainModels {
-    files: [Handle<Gltf>; 5],
+pub(super) struct TrainModels {
+    files: [Handle<Gltf>; 11],
     parts: Option<TrainParts>,
+}
+
+impl TrainModels {
+    /// Whether every model is loaded.
+    pub fn are_ready(&self) -> bool {
+        self.parts.is_some()
+    }
+
+    /// The parts of a piece of the handcar: none until they are loaded.
+    pub fn piece(&self, piece: Piece) -> &[Drawn] {
+        let parts = self.parts.as_ref();
+        parts.map_or(&[], |parts| &parts.pieces[piece as usize])
+    }
 }
 
 struct TrainParts {
@@ -103,6 +118,8 @@ struct TrainParts {
     brake: Parts,
     button: Parts,
     handle: Parts,
+    /// Those of the handcar, in the order of [`Piece::ALL`].
+    pieces: [Parts; 6],
     /// The panes of its windows, in the layout's order, and a leaf's.
     windows: Vec<Handle<Mesh>>,
     leaf_pane: Handle<Mesh>,
@@ -121,12 +138,14 @@ struct CarPane {
 /// was last frame and how fast it goes, and, while it brakes from an arrival's speed, how long
 /// until it squeals again.
 #[derive(Component)]
-struct Dressed {
+pub(super) struct Dressed {
     heard: CarDoors,
     was: CarPlace,
     speed: f32,
     /// How far it went since it was dressed, in meters: where its wheels are on the rails' joints.
     travelled: f32,
+    /// And towards its front, less what it went back.
+    pub(super) rolled: f32,
     fast: bool,
     braking: Option<f32>,
 }
@@ -182,8 +201,13 @@ pub(super) fn plugin(app: &mut App) {
 
 fn load_models(assets: Res<AssetServer>, mut commands: Commands) {
     commands.insert_resource(TrainModels {
-        files: ["car", "door", "brake", "button", "handle"]
-            .map(|name| assets.load(format!("models/fixtures/train_{name}.glb"))),
+        files: core::array::from_fn(|index| {
+            let name = match index.checked_sub(5) {
+                Some(piece) => Piece::ALL[piece].file(),
+                None => ["car", "door", "brake", "button", "handle"][index],
+            };
+            assets.load(format!("models/fixtures/train_{name}.glb"))
+        }),
         parts: None,
     });
 }
@@ -255,12 +279,18 @@ fn prepare_models(
                 })
                 .clone();
             let metres = texture.map_or(1.0, |texture| texture.metres());
-            let mesh = meshes.add(with_projected_uvs(mesh, metres));
+            // One drawn with its own coordinates keeps them.
+            let mesh = match mesh.contains_attribute(Mesh::ATTRIBUTE_UV_0) {
+                true => mesh,
+                false => with_projected_uvs(mesh, metres),
+            };
+            let mesh = meshes.add(mesh);
             parts.push((mesh, material, shining));
         }
         parts
     };
-    let [car, leaf, brake, button, handle] = models.files.each_ref().map(&mut parts_of);
+    let [car, leaf, brake, button, handle, pieces @ ..] =
+        models.files.each_ref().map(&mut parts_of);
     let glass = world.glass(Color::srgba(0.32, 0.4, 0.46, 0.28), Lighting::Moving);
     // Coloured as its broken pieces are: they are drawn the same way, which is ready when they fall.
     let mut pane = |pane: &Block| {
@@ -268,21 +298,23 @@ fn prepare_models(
         let white = vec![[1.0, 1.0, 1.0, 0.0]; mesh.count_vertices()];
         meshes.add(mesh.with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, white))
     };
+    let metro = CarKind::Metro.layout();
     models.parts = Some(TrainParts {
         car,
         leaf,
         brake,
         button,
         handle,
-        windows: layout().panes.iter().map(&mut pane).collect(),
-        leaf_pane: pane(&layout().leaf_pane),
+        pieces,
+        windows: metro.panes.iter().map(&mut pane).collect(),
+        leaf_pane: pane(&metro.leaf_pane),
         glass: materials.add(glass),
     });
 }
 
-/// Where a leaf is in its car, as open as `doors` says: its outer face out of the car.
-fn leaf_transform(leaf: Leaf, doors: CarDoors) -> Transform {
-    let doorway = &layout().doors[leaf.door];
+/// Where a leaf is in its car, of a `kind`, as open as `doors` says: its outer face out of the car.
+fn leaf_transform(kind: CarKind, leaf: Leaf, doors: CarDoors) -> Transform {
+    let doorway = &kind.layout().doors[leaf.door];
     let middle = doorway.leaves(doors.side(doorway.side))[leaf.which];
     let turn = match doorway.side {
         Side::Right => 0.0,
@@ -292,13 +324,14 @@ fn leaf_transform(leaf: Leaf, doors: CarDoors) -> Transform {
 }
 
 /// Where a leaf of an end door is in its car: in the opening of its end wall, its outer face out.
-fn end_leaf_transform(leaf: EndLeaf) -> Transform {
+fn end_leaf_transform(kind: CarKind, leaf: EndLeaf) -> Option<Transform> {
     let sign = if leaf.end == 0 { -1.0 } else { 1.0 };
-    Transform::from_translation(layout().end_leaves(leaf.end)[leaf.which])
-        .with_rotation(Quat::from_rotation_y(sign * core::f32::consts::FRAC_PI_2))
+    let at = kind.layout().end_leaves(leaf.end)?[leaf.which];
+    let turn = Quat::from_rotation_y(sign * core::f32::consts::FRAC_PI_2);
+    Some(Transform::from_translation(at).with_rotation(turn))
 }
 
-fn draw_parts(on: &mut ChildSpawnerCommands, parts: &Parts) {
+pub(super) fn draw_parts(on: &mut ChildSpawnerCommands, parts: &[Drawn]) {
     for (mesh, material, shining) in parts {
         let mut part = on.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone())));
         if let Some(shining) = shining {
@@ -334,6 +367,7 @@ fn dress(
         )
     };
     for (entity, place, doors) in &cars {
+        let layout = place.kind.layout();
         commands
             .entity(entity)
             .insert((
@@ -342,52 +376,64 @@ fn dress(
                     was: *place,
                     speed: 0.0,
                     travelled: 0.0,
+                    rolled: 0.0,
                     fast: false,
                     braking: None,
                 },
-                car_lamps(),
+                car_lamps(place.kind),
                 place.transform(),
                 Visibility::default(),
-                DrawDistance::of_size(car::LENGTH),
+                DrawDistance::of_size(place.kind.length()),
             ))
             .with_children(|car| {
-                draw_parts(car, &parts.car);
-                for (index, (mesh, pane)) in parts.windows.iter().zip(&layout().panes).enumerate() {
+                match place.kind {
+                    CarKind::Metro => draw_parts(car, &parts.car),
+                    CarKind::Handcar => handcar::fit_car(car, &models),
+                }
+                for (index, (mesh, pane)) in parts.windows.iter().zip(&layout.panes).enumerate() {
                     car.spawn(glass(entity, index, mesh, pane.center));
                 }
                 // The leaves' panes come after the windows', in the order they are spawned here.
                 let mut index = parts.windows.len();
                 let mut draw = |leaf: &mut ChildSpawnerCommands, door: CarHandle, edge: f32| {
                     draw_parts(leaf, &parts.leaf);
-                    let at = layout().leaf_pane.center;
+                    let at = layout.leaf_pane.center;
                     leaf.spawn(glass(entity, index, &parts.leaf_pane, at));
                     index += 1;
                     let handle = DoorHandle::new(HANDLE_TURN, HANDLE_LATCH, handle_lies(edge));
-                    let at = Vec3::new(edge, HANDLE - layout().leaf.y / 2.0, 0.0);
+                    let at = Vec3::new(edge, HANDLE - layout.leaf.y / 2.0, 0.0);
                     let at = Transform::from_translation(at).with_rotation(handle_lies(edge));
                     leaf.spawn((door, handle, at, Visibility::default()))
                         .with_children(|handle| draw_parts(handle, &parts.handle));
                 };
-                for door in 0..layout().doors.len() {
+                for door in 0..layout.doors.len() {
                     for which in 0..2 {
                         let at = Leaf { door, which };
-                        let side = layout().doors[door].side;
+                        let side = layout.doors[door].side;
                         let edge = if which == 0 { 1.0 } else { -1.0 } * side.sign();
-                        let edge = edge * (layout().leaf.x / 2.0 - HANDLE_EDGE);
-                        car.spawn((at, leaf_transform(at, *doors), Visibility::default()))
-                            .with_children(|leaf| draw(leaf, CarHandle::Side(entity, side), edge));
+                        let edge = edge * (layout.leaf.x / 2.0 - HANDLE_EDGE);
+                        car.spawn((
+                            at,
+                            leaf_transform(place.kind, at, *doors),
+                            Visibility::default(),
+                        ))
+                        .with_children(|leaf| draw(leaf, CarHandle::Side(entity, side), edge));
                     }
                 }
+                let gangway = layout.gangway.map_or(0.0, |gangway| gangway.width);
                 for end in 0..2 {
                     for which in 0..2 {
                         let at = EndLeaf { end, which };
+                        let Some(stands) = end_leaf_transform(place.kind, at) else {
+                            continue;
+                        };
                         let edge = if which == end { 1.0 } else { -1.0 };
-                        let edge = edge * (layout().gangway.width / 4.0 - HANDLE_EDGE);
-                        car.spawn((at, end_leaf_transform(at), Visibility::default()))
+                        let edge = edge * (gangway / 4.0 - HANDLE_EDGE);
+                        car.spawn((at, stands, Visibility::default()))
                             .with_children(|leaf| draw(leaf, CarHandle::End(entity, end), edge));
                     }
                 }
-                driving::fit_post(car, entity, |on, part| {
+                driving::fit_post(car, (entity, place.kind), |on, part| {
                     draw_parts(
                         on,
                         match part {
@@ -411,7 +457,7 @@ fn place_cars(
         transform.set_if_neq(place.transform());
         for &child in children {
             if let Ok((leaf, mut transform)) = leaves.get_mut(child) {
-                transform.set_if_neq(leaf_transform(*leaf, *doors));
+                transform.set_if_neq(leaf_transform(place.kind, *leaf, *doors));
             }
             if let Ok((leaf, mut visibility)) = end_leaves.get_mut(child) {
                 visibility.set_if_neq(if doors.ends[leaf.end] {
@@ -450,7 +496,7 @@ fn hear_doors(
         }
         dressed.heard = *doors;
         if doors.ends[1] && !heard.ends[1] {
-            let at = place.to_world(layout().couplers[1]);
+            let at = place.to_world(place.kind.layout().couplers[1]);
             effects.sparks(at, 40);
             commands.trigger(
                 PlaySound::new(SoundEffect::Coupling)
@@ -459,7 +505,7 @@ fn hear_doors(
             );
             jolt.feel(at, 0.7);
         }
-        for (_, pane) in train::panes(*doors)
+        for (_, pane) in train::panes(place.kind, *doors)
             .filter(|(index, _)| doors.broken & !heard.broken & (1 << index) != 0)
         {
             let at = place.to_world(pane.center);
@@ -565,8 +611,8 @@ fn crash(
 
 /// Whether a car's `bogie` (0 or 1, a bogie length apart) went over a joint of the rails as the car
 /// went from `before` to `after` meters.
-fn over_a_joint(before: f32, after: f32, bogie: usize) -> bool {
-    let behind = bogie as f32 * car::BOGIES;
+fn over_a_joint(kind: CarKind, before: f32, after: f32, bogie: usize) -> bool {
+    let behind = bogie as f32 * kind.bogies();
     ((after - behind) / RAIL_LENGTH).floor() != ((before - behind) / RAIL_LENGTH).floor()
 }
 
@@ -636,19 +682,18 @@ fn brake(
         *sparks_in = SPARKS_EVERY;
     }
     for (place, mut dressed) in &mut cars {
+        let half = place.kind.bogies() / 2.0;
         let moved = dressed.was.position.distance(place.position);
         dressed.was = *place;
         dressed.speed += (moved / dt - dressed.speed) * (1.0 - (-dt / SPEED_SMOOTHING).exp());
         let speed = dressed.speed;
         let before = dressed.travelled;
         dressed.travelled += moved;
+        dressed.rolled += moved * place.speed.signum();
         if let Some(listener) = listener.as_ref().filter(|_| speed > CLACKING_SPEED) {
             let ratio = (speed / FULL_SPEED).min(1.5);
-            for (bogie, x) in [-car::BOGIES / 2.0, car::BOGIES / 2.0]
-                .into_iter()
-                .enumerate()
-            {
-                if !over_a_joint(before, dressed.travelled, bogie) {
+            for (bogie, x) in [-half, half].into_iter().enumerate() {
+                if !over_a_joint(place.kind, before, dressed.travelled, bogie) {
                     continue;
                 }
                 let at = place.to_world(Vec3::new(x, 0.1, 0.0));
@@ -689,7 +734,7 @@ fn brake(
         if spark {
             // Behind the wheels of both bogies, on either rail.
             let back = place.rotation() * Vec3::X * -place.speed.signum();
-            for x in [-car::BOGIES / 2.0, car::BOGIES / 2.0] {
+            for x in [-half, half] {
                 for z in [-0.75, 0.75] {
                     effects.grind(place.to_world(Vec3::new(x, 0.1, z)), back, speed, 1);
                 }
@@ -701,9 +746,9 @@ fn brake(
 /// The light in a car: warm, whatever the zone outside is lit with.
 const HOME: Vec3 = Vec3::new(1.35, 0.92, 0.52);
 
-/// The lamps of a car, in its frame: none is failing, only its batteries make them falter.
-fn car_lamps() -> Carries {
-    let lamps = layout().lamps.iter().map(|lamp| Lamp {
+/// The lamps of a car of a `kind`, in its frame: none is failing, only its batteries make them falter.
+fn car_lamps(kind: CarKind) -> Carries {
+    let lamps = kind.layout().lamps.iter().map(|lamp| Lamp {
         // Its own light, day and night, the colour of home.
         underground: true,
         color: HOME,
@@ -834,13 +879,20 @@ mod tests {
     fn each_bogie_clacks_once_a_rail() {
         let clacks = |bogie| {
             (0..1000)
-                .filter(|&step| over_a_joint(step as f32 * 0.1, (step + 1) as f32 * 0.1, bogie))
+                .filter(|&step| {
+                    over_a_joint(
+                        CarKind::Metro,
+                        step as f32 * 0.1,
+                        (step + 1) as f32 * 0.1,
+                        bogie,
+                    )
+                })
                 .count()
         };
         // 100 m: eight joints, for each bogie.
         assert_eq!(clacks(0), 8);
         assert_eq!(clacks(1), 8);
-        assert!(!over_a_joint(1.0, 1.0, 0));
+        assert!(!over_a_joint(CarKind::Metro, 1.0, 1.0, 0));
     }
 
     #[test]

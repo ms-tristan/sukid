@@ -134,7 +134,8 @@ impl Crowd {
             } else {
                 Side::Right
             };
-            place.speed.abs() < STANDING
+            place.kind.is_closed()
+                && place.speed.abs() < STANDING
                 && place.is_near(feet)
                 && place.holds(prey + Vec3::Y * player::HEIGHT / 2.0)
                 && doors.side(side) <= train::SHUT

@@ -881,6 +881,10 @@ TEXTURES = [
     ("needles", photo("needles", needles, saturation=0.5), 128, 128),
     ("birch", photo("birch", birch, saturation=0.2), 128, 128),
     ("curtain", photo("curtain", curtain, saturation=0.3), 128, 128),
+    # Never drawn: the colour each is graded to, a little lighter than its photograph, for lamps to colour.
+    ("boards", photo("boards", lambda u, v: (0.46, 0.43, 0.39), saturation=0.8), 256, 256),
+    ("cast_iron", photo("cast_iron", lambda u, v: (0.4, 0.27, 0.19), saturation=0.8), 256, 256),
+    ("chipped_paint", photo("chipped_paint", lambda u, v: (0.3, 0.38, 0.27), saturation=0.9), 256, 256),
 ]
 
 

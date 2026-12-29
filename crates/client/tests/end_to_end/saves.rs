@@ -21,7 +21,7 @@ use sukid_shared::paint::{Paint, Splat};
 use sukid_shared::pose::Pose;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, FramePosition, Health, PlayerInput, Position};
-use sukid_shared::train::{self, Car, CarPlace, layout};
+use sukid_shared::train::{self, Car, CarKind, CarPlace};
 use sukid_shared::uses::SwitchedOff;
 
 use crate::harness::{Harness, folder, slot};
@@ -85,7 +85,7 @@ fn finds_the_game(h: &mut Harness, client: usize, gnome: Vec3) {
         let [[engine], [horn], [painted], [lamp]] = all.each_ref().map(Vec::as_slice) else {
             return false;
         };
-        let is_seated = |kind, at| train::is_seated(kind, place.to_local(at));
+        let is_seated = |kind, at| train::is_seated(CarKind::Metro, kind, place.to_local(at));
         let (on, off): (Vec<_>, Vec<_>) = (h.props(world, PropKind::Battery).into_iter())
             .partition(|(_, at)| is_seated(PropKind::Battery, *at));
         let ([battery], [_]) = (&on[..], &off[..]) else {
@@ -129,10 +129,16 @@ fn a_team_finds_its_game_as_it_left_it() {
 
     // The station's engine on its mount, its gnome on the floor, both painted, a bat in A's hand.
     let (train, place) = car(&mut harness, None).unwrap();
-    let floor = Vec3::new(4.0, layout().floor() + 0.25, 0.3);
+    let floor = Vec3::new(4.0, CarKind::Metro.layout().floor() + 0.25, 0.3);
     for (kind, at) in [
-        (PropKind::Engine, train::seat(PropKind::Engine).unwrap()),
-        (PropKind::Horn, train::seat(PropKind::Horn).unwrap()),
+        (
+            PropKind::Engine,
+            train::seat(CarKind::Metro, PropKind::Engine).unwrap(),
+        ),
+        (
+            PropKind::Horn,
+            train::seat(CarKind::Metro, PropKind::Horn).unwrap(),
+        ),
         (GNOME, floor),
         (LAMP, floor + Vec3::new(1.5, 0.55, 0.0)),
     ] {
@@ -146,7 +152,7 @@ fn a_team_finds_its_game_as_it_left_it() {
     }
     let batteries = harness.props(None, PropKind::Battery);
     let mut on_mounts = (batteries.iter())
-        .filter(|(_, at)| train::is_seated(PropKind::Battery, place.to_local(*at)));
+        .filter(|(_, at)| train::is_seated(CarKind::Metro, PropKind::Battery, place.to_local(*at)));
     let (battery, _) = *on_mounts.next().expect("the train's battery");
     let (lamp, _) = harness.props(None, LAMP)[0];
     let world = harness.server.world_mut();

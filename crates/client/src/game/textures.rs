@@ -96,10 +96,16 @@ pub(super) enum Texture {
     Curtain,
     /// Fast water and its foam, streaked along the flow (see `city`'s waters).
     Rapids,
+    /// Boards long out in the weather, their grain along v: a single one, for boards drawn apart.
+    Boards,
+    /// Iron cast or forged, rusted through and through.
+    CastIron,
+    /// Green paint on steel, chipped, rust running from it.
+    ChippedPaint,
 }
 
 impl Texture {
-    const ALL: [Self; 52] = [
+    const ALL: [Self; 55] = [
         Self::Stone,
         Self::Plaster,
         Self::Wood,
@@ -152,6 +158,9 @@ impl Texture {
         Self::Birch,
         Self::Curtain,
         Self::Rapids,
+        Self::Boards,
+        Self::CastIron,
+        Self::ChippedPaint,
     ];
 
     /// The file, relative to the `assets` folder.
@@ -209,6 +218,9 @@ impl Texture {
             Self::Birch => "textures/birch.png",
             Self::Curtain => "textures/curtain.png",
             Self::Rapids => "textures/rapids.png",
+            Self::Boards => "textures/boards.png",
+            Self::CastIron => "textures/cast_iron.png",
+            Self::ChippedPaint => "textures/chipped_paint.png",
         }
     }
 
@@ -229,6 +241,9 @@ impl Texture {
             Self::Asphalt | Self::Cobbles | Self::Slate | Self::Tile => (0.35, 1.1),
             Self::Stone | Self::Bricks | Self::Concrete => (0.2, 1.3),
             Self::Rust | Self::Coal => (0.3, 1.4),
+            Self::Boards => (0.2, 1.6),
+            Self::CastIron => (0.4, 1.0),
+            Self::ChippedPaint => (0.45, 0.7),
             Self::Wood | Self::Planks => (0.25, 0.9),
             Self::Snow => (0.4, 0.8),
             Self::Plaster | Self::Dirt | Self::Sand | Self::Bark | Self::Birch => (0.05, 1.2),
@@ -278,6 +293,7 @@ impl Texture {
             | Self::Coal
             | Self::Needles => 2.0,
             Self::Asphalt => 4.0,
+            Self::Boards | Self::CastIron | Self::ChippedPaint => 1.2,
             Self::Corrugated | Self::Parquet | Self::Birch | Self::Curtain => 1.5,
             Self::Wallpaper | Self::WallpaperAlt | Self::SmallTiles | Self::Fabric => 1.0,
         }

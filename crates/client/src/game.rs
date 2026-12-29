@@ -25,6 +25,7 @@ mod gestures;
 mod giving;
 mod glass;
 mod grips;
+mod handcar;
 mod handles;
 mod held_items;
 mod hitmarker;
@@ -171,7 +172,7 @@ pub(crate) fn plugin(app: &mut App) {
         (glass::plugin, mirrors::plugin, reflections::plugin),
         swings::plugin,
         vehicles::plugin,
-        trains::plugin,
+        (trains::plugin, handcar::plugin),
         driving::plugin,
         switches::plugin,
         surprises::plugin,

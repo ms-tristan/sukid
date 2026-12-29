@@ -38,15 +38,16 @@ pub const DISCOVERY_PORT: u16 = DEFAULT_PORT + 1;
 /// 34: props switched off; 35: the stations' halls, signals; 36: zombies pounding on trains, steel stairs; 37:
 /// mirrors, the introduction dressed again, trains' brakes and horns, doors' handles; 38: zombies climbing,
 /// trains' batteries and the players' own, which they give each other; 39: rockfalls, the map of the lines, side
-/// branches and their camps; 40: what a train's lamps have left; 42: the fog round the towns).
+/// branches and their camps; 40: what a train's lamps have left; 42: the fog round the towns; 43: cars of several
+/// kinds).
 /// The map travels with it, so changing [`crate::map::Map`] or what it lists (elements, props)
 /// changes the wire format too.
-const PROTOCOL_REVISION: u32 = 42;
+const PROTOCOL_REVISION: u32 = 43;
 
 /// Identifies this version of the network protocol.
 ///
 /// It is derived from the crate version, [`PROTOCOL_REVISION`], the tunnel modules' files and the
-/// layout of a train's car (see [`crate::train::CarLayout`]): clients and servers built from
+/// layouts of the trains' cars (see [`crate::train::CarLayout`]): clients and servers built from
 /// different releases or revisions refuse each other during the connect-token handshake instead of
 /// misinterpreting each other's packets, and so do builds with different modules or cars (a map
 /// names them, both sides build them from their own copies). Lightyear
@@ -57,7 +58,7 @@ const PROTOCOL_REVISION: u32 = 42;
     long_running_const_eval,
     reason = "half a megabyte of modules is hashed: long, not endless"
 )]
-pub static PROTOCOL_ID: u64 = fnv1a_64(
+pub static PROTOCOL_ID: u64 = fnv1a_files(
     fnv1a_files(
         fnv1a_64(
             fnv1a_64(
@@ -68,7 +69,7 @@ pub static PROTOCOL_ID: u64 = fnv1a_64(
         ),
         crate::city::tunnel::ModuleKind::FILES,
     ),
-    crate::train::LAYOUT_FILE.as_bytes(),
+    crate::train::LAYOUT_FILES,
 );
 
 const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;

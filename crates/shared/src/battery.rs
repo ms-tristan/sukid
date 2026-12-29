@@ -12,7 +12,7 @@
 use crate::life::{DeathCause, Down, Life};
 use crate::obstacles;
 use crate::protocol::Stance;
-use crate::train::layout;
+use crate::train::CarKind;
 use bevy::prelude::*;
 use lightyear::prelude::PeerId;
 use serde::{Deserialize, Serialize};
@@ -117,9 +117,9 @@ pub fn teammate<T>(
         .map(|(player, _)| player)
 }
 
-/// Whether a player whose feet are at `feet`, in its car's frame, is at the car's charger.
-pub fn is_at_charger(feet: Vec3) -> bool {
-    let charger = layout().charger;
+/// Whether a player whose feet are at `feet`, in the frame of its `car`, is at the car's charger.
+pub fn is_at_charger(car: CarKind, feet: Vec3) -> bool {
+    let charger = car.layout().charger;
     feet.xz().distance(charger.xz()) < CONTACT && (feet.y - charger.y).abs() < CONTACT
 }
 

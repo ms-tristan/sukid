@@ -3,15 +3,15 @@
 //! The map's rails are stretches (see [`Stretch`]), which the modules lay end to end: a place is a
 //! stretch and a distance along it, and moving along the track goes on into the stretch that
 //! starts where one ends: at a junction, the one its [`Switch`] is set to (see [`Track`]).
-//! A car stands on two points of the track, its bogies' pivots, [`car::BOGIES`] apart: its front
+//! A car stands on two points of the track, its bogies' pivots, [`CarKind::bogies`] apart: its front
 //! one leads through a bend.
 
 use bevy::math::Vec3;
 use core::ops::Deref;
 use serde::{Deserialize, Serialize};
 
-use super::{CarPlace, Switch};
-use crate::city::tunnel::{RAIL_TOP, Stretch, car};
+use super::{CarKind, CarPlace, Switch};
+use crate::city::tunnel::{RAIL_TOP, Stretch};
 
 /// Two stretches meet when one starts this close to where the other ends, in meters...
 const JOINT: f32 = 0.05;
@@ -101,11 +101,10 @@ impl Track {
         })
     }
 
-    /// The switches under a train of `cars` cars whose middle is at `middle`, and whether it stands
+    /// The switches under a train reaching `half` from its middle, at `middle`, and whether it stands
     /// on their branch. One rolling out of a branch is on it whatever its switch says: its wheels
     /// push it over.
-    pub fn switches_under(&self, middle: RailPlace, cars: u8) -> Vec<(usize, bool)> {
-        let half = f32::from(cars) * car::LENGTH / 2.0;
+    pub fn switches_under(&self, middle: RailPlace, half: f32) -> Vec<(usize, bool)> {
         let mut joints = Vec::new();
         for (left, links) in [
             (self[middle.stretch].length - middle.along, &self.after),
@@ -260,12 +259,17 @@ fn travel(rails: &Track, place: RailPlace, by: f32) -> (RailPlace, f32) {
     )
 }
 
-/// Where a train of `cars` cars whose middle is at `middle` has it after rolling `by` meters, if
+/// How far a train of `cars` reaches from its middle, in meters.
+pub fn half_length(cars: &[CarKind]) -> f32 {
+    cars.iter().map(|car| car.length()).sum::<f32>() / 2.0
+}
+
+/// Where a train reaching `half` from its middle, at `middle`, has it after rolling `by` meters, if
 /// the track goes on that far: its leading coupler never leaves it (a dead end's rail ends where a
 /// front stops).
-pub fn rolled(rails: &Track, middle: RailPlace, cars: u8, by: f32) -> Option<RailPlace> {
+pub fn rolled(rails: &Track, middle: RailPlace, half: f32, by: f32) -> Option<RailPlace> {
     let next = moved(rails, middle, by);
-    let leading = (f32::from(cars) * car::LENGTH / 2.0).copysign(by);
+    let leading = half.copysign(by);
     (travel(rails, next, leading).1 < 1e-4).then_some(next)
 }
 
@@ -275,20 +279,20 @@ pub fn reached(rails: &Track, place: RailPlace, by: f32) -> Option<RailPlace> {
     (short < 1e-4).then_some(place)
 }
 
-/// Whether a train of `cars` cars whose middle is at `middle` stands whole on the track: both its
+/// Whether a train reaching `half` from its middle, at `middle`, stands whole on the track: both its
 /// couplers on it.
-pub fn fits(rails: &Track, middle: RailPlace, cars: u8) -> bool {
-    let half = f32::from(cars) * car::LENGTH / 2.0;
+pub fn fits(rails: &Track, middle: RailPlace, half: f32) -> bool {
     [half, -half]
         .into_iter()
         .all(|by| travel(rails, middle, by).1 < 1e-4)
 }
 
-/// Where a car whose middle is at `middle` on the track stands: between its bogies' pivots, half
-/// [`car::BOGIES`] ahead and behind, on the rail tops, turned from the rear one to the front one.
-pub fn car_place(rails: &Track, middle: RailPlace) -> CarPlace {
-    let front = point(rails, moved(rails, middle, car::BOGIES / 2.0));
-    let rear = point(rails, moved(rails, middle, -car::BOGIES / 2.0));
+/// Where a car of a `kind` whose middle is at `middle` on the track stands: between its bogies' pivots, half
+/// [`CarKind::bogies`] ahead and behind, on the rail tops, turned from the rear one to the front one.
+pub fn car_place(rails: &Track, middle: RailPlace, kind: CarKind) -> CarPlace {
+    let half = kind.bogies() / 2.0;
+    let front = point(rails, moved(rails, middle, half));
+    let rear = point(rails, moved(rails, middle, -half));
     let along = front - rear;
     let yaw = if along.length_squared() > 1e-6 {
         f32::atan2(-along.z, along.x)
@@ -299,17 +303,19 @@ pub fn car_place(rails: &Track, middle: RailPlace) -> CarPlace {
         position: (front + rear) / 2.0 + Vec3::Y * RAIL_TOP,
         yaw,
         speed: 0.0,
+        kind,
     }
 }
 
-/// The places of a train of `cars` cars whose middle is at `middle`: its front car first, along
-/// the track, each [`car::LENGTH`] behind the one before.
-pub fn train_places(rails: &Track, middle: RailPlace, cars: u8) -> Vec<CarPlace> {
-    let first = (f32::from(cars) - 1.0) * car::LENGTH / 2.0;
-    (0..cars)
-        .map(|index| {
-            let along = first - f32::from(index) * car::LENGTH;
-            car_place(rails, moved(rails, middle, along))
+/// The places of a train of `cars`, front first, whose middle is at `middle`: along the track, coupler to
+/// coupler.
+pub fn train_places(rails: &Track, middle: RailPlace, cars: &[CarKind]) -> Vec<CarPlace> {
+    let mut front = half_length(cars);
+    (cars.iter())
+        .map(|&kind| {
+            let along = front - kind.length() / 2.0;
+            front -= kind.length();
+            car_place(rails, moved(rails, middle, along), kind)
         })
         .collect()
 }

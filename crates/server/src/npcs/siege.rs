@@ -11,7 +11,6 @@ use sukid_shared::city::rng::Rng;
 use sukid_shared::city::tunnel::car;
 use sukid_shared::npc::Activity;
 use sukid_shared::player;
-use sukid_shared::train::layout;
 
 /// How far from the car's side it stands to beat on it, in meters, from its middle.
 const STANDS: f32 = player::RADIUS + 0.06;
@@ -37,7 +36,8 @@ pub(super) fn way_in(me: &Me, crowd: &Crowd, prey: Vec3) -> Option<Vec3> {
     let (car, doors) = crowd.shelter(me.feet, prey)?;
     let feet = car.to_local(me.feet);
     let side = feet.z.signum();
-    let panes = layout().panes.iter().enumerate();
+    let layout = car.kind.layout();
+    let panes = layout.panes.iter().enumerate();
     let window = panes
         .filter(|(index, pane)| doors.broken & (1 << index) != 0 && pane.center.z * side > 0.0)
         .map(|(_, pane)| pane)
@@ -47,7 +47,7 @@ pub(super) fn way_in(me: &Me, crowd: &Crowd, prey: Vec3) -> Option<Vec3> {
         })?;
     let over_floor = feet.y - car::FLOOR;
     let sill = window.center.y - window.size.y / 2.0 - car::FLOOR;
-    let inside = over_floor < LEVEL && ops::abs(feet.z) < layout().inside.1.z;
+    let inside = over_floor < LEVEL && ops::abs(feet.z) < layout.inside.1.z;
     if inside || !(-LEVEL..sill + LEVEL).contains(&over_floor) {
         return None;
     }
@@ -92,13 +92,13 @@ impl Siege {
         let side = feet.z.signum();
         let wall = car::WIDTH / 2.0;
         let beside = side * (wall + STANDS);
-        if !(layout().inside.1.z..wall + NEAR).contains(&ops::abs(feet.z))
+        if !(shelter.kind.layout().inside.1.z..wall + NEAR).contains(&ops::abs(feet.z))
             || ops::abs(feet.y - car::FLOOR) > LEVEL
             || ops::abs(beside - prey.z) < reach
         {
             return None;
         }
-        let half = car::LENGTH / 2.0 - 1.0;
+        let half = shelter.kind.length() / 2.0 - 1.0;
         let goes = |along: f32| Vec3::new((prey.x + along).clamp(-half, half), feet.y, beside);
         let mut place = place.unwrap_or_else(|| {
             let mut along = rng.range(-SPREAD, SPREAD);
@@ -194,6 +194,7 @@ mod tests {
             position: Vec3::new(20.0, 0.2, -7.0),
             yaw: 0.6,
             speed: 0.0,
+            ..default()
         };
         let inside = Vec3::new(2.0, car::FLOOR, 0.0);
         let platform = Vec3::new(-1.0, car::FLOOR, 4.0);

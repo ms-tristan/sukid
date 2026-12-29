@@ -33,7 +33,7 @@ use sukid_shared::city::tunnel::{ModuleKind, Portal};
 use sukid_shared::city::{Element, LampKind, Module};
 use sukid_shared::map::{LoadMap, Map};
 use sukid_shared::train::rail::{self, RailPlace, Track};
-use sukid_shared::train::{Car, CarDoors};
+use sukid_shared::train::{Car, CarDoors, CarKind};
 use sukid_shared::uses::SwitchedOff;
 
 /// How fast the car runs, in meters per second: a lap takes a minute and a half.
@@ -155,7 +155,7 @@ fn start(world: &mut World) {
         seconds: 0.0,
         undrawn: 0.0,
     };
-    let place = rail::car_place(&title.track, title.middle);
+    let place = rail::car_place(&title.track, title.middle, CarKind::Metro);
     let eye = place.to_world(view(0.0).translation);
     let (depth, zone) = (
         Depth::at(arena, eye),
@@ -325,7 +325,7 @@ fn run(
     mut commands: Commands,
 ) {
     title.middle = rail::moved(&title.track, title.middle, SPEED * time.delta_secs());
-    **car = rail::car_place(&title.track, title.middle);
+    **car = rail::car_place(&title.track, title.middle, CarKind::Metro);
     let (frame, seconds) = (car.transform(), time.elapsed_secs());
     for (lamp, mut transform) in &mut lamps {
         let hangs =
@@ -402,13 +402,13 @@ mod tests {
             stretch: 0,
             along: 0.0,
         };
-        let start = rail::car_place(track, middle);
+        let start = rail::car_place(track, middle, CarKind::Metro);
         // Twice round, a little over 450 m each time.
         let mut nearest = f32::MAX;
         for step in 1..=1000 {
-            let before = rail::car_place(track, middle);
+            let before = rail::car_place(track, middle, CarKind::Metro);
             middle = rail::moved(track, middle, 1.0);
-            let place = rail::car_place(track, middle);
+            let place = rail::car_place(track, middle, CarKind::Metro);
             let moved = before.position.distance(place.position);
             assert!((0.95..1.01).contains(&moved), "{moved} m at step {step}");
             let eye = place.to_world(view(step as f32).translation);

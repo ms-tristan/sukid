@@ -22,7 +22,7 @@ use sukid_shared::props::{Grabbed, PropCaster, PropKind};
 use sukid_shared::protocol::{
     Actions, FramePosition, Health, Orientation, PlayerId, PlayerInput, Position, Stance, Traversal,
 };
-use sukid_shared::train::{self, Car, CarDoors, CarPlace, layout};
+use sukid_shared::train::{self, Car, CarDoors, CarPlace};
 
 /// Once started, reviving goes on this much further than the reach, in meters, wherever the player
 /// aims: a body is thin, and may be dragged along meanwhile.
@@ -188,12 +188,13 @@ fn stand_up<'a, B: Iterator<Item = Obstacle<'a>>>(
             && player::has_room(arena, feet, Stance::Standing, blocking(feet));
         return fits.then_some((feet, FramePosition::world(feet)));
     };
-    let (low, high) = layout().inside;
+    let layout = place.kind.layout();
+    let (low, high) = layout.inside;
     let margin = Vec3::new(RADIUS, 0.0, RADIUS);
     let feet = place
         .to_local(body)
         .clamp(low + margin, high - margin)
-        .with_y(layout().floor());
+        .with_y(layout.floor());
     let world = place.to_world(feet);
     let walls = train::obstacles(*place, *doors);
     let blocked = obstacles::overlaps(walls, world, Stance::Standing)

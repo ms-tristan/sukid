@@ -1,5 +1,5 @@
-//! The hoist of the introduction (see `sukid_shared::introduction`): four cables hold the car by its
-//! sills, and pay out, rumbling, as it is set down; once it stands, they let it go and wind up.
+//! The hoist of the introduction (see `sukid_shared::introduction`): four cables hold the pallet by its
+//! edges, and pay out, rumbling, as it is set down; once it lies, they let it go and wind up.
 
 use super::draw_distance::DrawDistance;
 use super::models::{self, ModelStyle, PartAssets};
@@ -9,24 +9,27 @@ use crate::audio::{HOIST, WorldLoop, distance_volume};
 use crate::settings::Settings;
 use bevy::prelude::*;
 use sukid_shared::arena::Arena;
-use sukid_shared::city::tunnel::{RAIL_TOP, car};
-use sukid_shared::introduction::{BEAMS, CAR};
-use sukid_shared::train::CarPlace;
+use sukid_shared::city::tunnel::RAIL_TOP;
+use sukid_shared::introduction::{BEAMS, CAR, Levers};
+use sukid_shared::props::PropKind;
+use sukid_shared::protocol::Position;
 
-/// Where the cables come down: along the car from its middle, and beside it.
+/// Where the cables come down: along the pallet from its middle, and beside it.
 const CABLES: [Vec2; 4] = [
-    Vec2::new(-7.5, -1.62),
-    Vec2::new(7.5, -1.62),
-    Vec2::new(-7.5, 1.62),
-    Vec2::new(7.5, 1.62),
+    Vec2::new(-1.2, -1.26),
+    Vec2::new(1.2, -1.26),
+    Vec2::new(-1.2, 1.26),
+    Vec2::new(1.2, 1.26),
 ];
-/// How high up the car they hold it: under its floor, in meters.
-const SILL: f32 = car::FLOOR - 0.1;
+/// How far under its middle they hold it, in meters.
+const SILL: f32 = -0.08;
+/// How far from where their hooks are a pallet is still in them, in meters: not one carried by under them.
+const HELD: f32 = 0.3;
 /// How far under the beams their hooks stay once wound up, and how fast they get there, in meters
 /// and meters per second.
 const WOUND: f32 = 0.8;
 const WINDING: f32 = 0.7;
-/// How long the hoist is still heard after the car last moved, in seconds.
+/// How long the hoist is still heard after the pallet last moved, in seconds.
 const RUN_ON: f32 = 0.2;
 
 /// The models of a hook, and of a cable a meter long, up from it.
@@ -120,12 +123,12 @@ fn rig(
     }
 }
 
-/// How high over its track the car hangs, `at` how far it is from standing there: not once it does.
+/// How high over the rails the pallet hangs, `at` how far its middle is from them there: not once it lies.
 fn hung(at: Vec3) -> Option<f32> {
     (at.xz().length() < 1.0 && at.y > 0.01).then_some(at.y)
 }
 
-/// Brings the hooks to the car while it hangs, or back up; heard while the car moves.
+/// Brings the hooks to the pallet while it hangs, or back up; heard while it moves.
 #[allow(clippy::type_complexity)]
 fn wind(
     time: Res<Time>,
@@ -133,7 +136,8 @@ fn wind(
     settings: Res<Settings>,
     global: Res<GlobalVolume>,
     listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
-    cars: Query<&CarPlace>,
+    pallets: Query<(&PropKind, &Position)>,
+    levers: Query<&Levers>,
     mut hoist: Query<(&mut Hoist, &mut WorldLoop)>,
     mut hooks: Query<&mut Transform, (With<Hook>, Without<Cable>)>,
     mut cables: Query<&mut Transform, With<Cable>>,
@@ -143,7 +147,11 @@ fn wind(
         return;
     };
     let stands = site.at(Vec3::new(CAR, RAIL_TOP, 0.0));
-    let hanging = cars.iter().find_map(|place| hung(place.position - stands));
+    let is_let_down = levers.iter().any(|levers| levers.is_pulled(1));
+    let hanging = (pallets.iter())
+        .filter(|(kind, _)| **kind == PropKind::Pallet)
+        .find_map(|(_, at)| hung(at.0 - stands))
+        .filter(|height| !is_let_down || (RAIL_TOP + height + SILL - hoist.hooks).abs() < HELD);
     let top = BEAMS - WOUND;
     let dt = time.delta_secs();
     let to = match hanging {
@@ -176,10 +184,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hooks_hold_the_car_only_while_it_hangs() {
+    fn the_hooks_hold_the_pallet_only_while_it_hangs() {
         assert_eq!(hung(Vec3::new(0.02, 2.0, 0.0)), Some(2.0));
         assert_eq!(hung(Vec3::ZERO), None);
-        // Pushed away along its track, whatever the slope.
+        // Taken away along the track.
         assert_eq!(hung(Vec3::new(-6.0, 0.3, 0.0)), None);
     }
 }

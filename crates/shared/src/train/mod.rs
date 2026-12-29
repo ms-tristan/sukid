@@ -12,7 +12,7 @@
 //! coupled there, and only then: a player walks from car to car of a moving train, never out of
 //! it.
 //!
-//! A car stands on the rails by its two bogies, [`car::BOGIES`] apart (see [`rail`]): its middle
+//! A car stands on the rails by its two bogies, [`CarKind::bogies`] apart (see [`rail`]): its middle
 //! between their pivots, turned from the rear one to the front one. The server moves trains along
 //! the track (see [`motion`]), and at a junction the way its switch is set to (see [`switch`]).
 //!
@@ -28,13 +28,14 @@
 mod controls;
 mod layout;
 pub mod motion;
+pub mod pump;
 pub mod rail;
 pub(crate) mod switch;
 
 pub use controls::{Blasts, CarControls, Control, used_control};
 pub use layout::{
-    Block, CarDoorway, CarLamp, CarLayout, FILE as LAYOUT_FILE, Gangway, Mount, MountKind, Side,
-    layout,
+    Block, CarDoorway, CarKind, CarLamp, CarLayout, FILES as LAYOUT_FILES, Gangway, Mount,
+    MountKind, Side,
 };
 pub use switch::{Points, STAND, Switch, used_switch};
 
@@ -79,6 +80,8 @@ pub struct CarPlace {
     pub yaw: f32,
     /// Its speed along its front, in meters per second: negative going backwards.
     pub speed: f32,
+    /// What is laid out in it.
+    pub kind: CarKind,
 }
 
 impl Ease for CarPlace {
@@ -90,6 +93,7 @@ impl Ease for CarPlace {
             position: start.position.lerp(end.position, t),
             yaw: start.yaw + turn * t,
             speed: start.speed.lerp(end.speed, t),
+            kind: end.kind,
         })
     }
 }
@@ -121,26 +125,25 @@ impl CarPlace {
 
     /// Whether a body at `feet` could touch the car: a quick test before exact ones.
     pub fn is_near(&self, feet: Vec3) -> bool {
-        let reach = car::LENGTH / 2.0 + player::HEIGHT;
+        let reach = self.kind.length() / 2.0 + player::HEIGHT;
         self.position.distance_squared(feet) < reach * reach
     }
 
     /// Whether `point` is inside the car's body: between its floor, its sides, its ends and its
     /// roof.
     pub fn holds(&self, point: Vec3) -> bool {
-        inside(self.to_local(point))
+        inside(self.kind, self.to_local(point))
     }
 }
 
-/// Whether `local`, a point of a car's frame, is inside its body, its gangways out to its
+/// Whether `local`, a point of the frame of a car of a `kind`, is inside its body, its gangways out to its
 /// couplers' faces included. A player whose middle is in there rides the car: walking through a
 /// gangway, it rides the next car as soon as it leaves this one.
-pub fn inside(local: Vec3) -> bool {
+pub fn inside(kind: CarKind, local: Vec3) -> bool {
     let within = |(low, high): (Vec3, Vec3)| local.cmpge(low).all() && local.cmple(high).all();
-    let layout = layout();
+    let layout = kind.layout();
     within(layout.inside)
-        || (0..2).any(|end| {
-            let passage = layout.passage(end);
+        || (0..2).filter_map(|end| layout.passage(end)).any(|passage| {
             let half = passage.size / 2.0 + Vec3::X * GANGWAY_OVERLAP;
             within((passage.center - half, passage.center + half))
         })
@@ -149,12 +152,12 @@ pub fn inside(local: Vec3) -> bool {
 /// How far over a car's roof a body's feet still ride it, in meters: past the top of a jump.
 const OVER_ROOF: f32 = 2.0;
 
-/// Whether a body with its feet at `feet`, a point of a car's frame, rides the car: in it (its
+/// Whether a body with its feet at `feet`, a point of the frame of a car of a `kind`, rides the car: in it (its
 /// middle, see [`inside`]), or over it from its floor up, past a jump over its roof: on its roof,
 /// in a doorway.
-pub fn carries(feet: Vec3) -> bool {
-    let half = Vec2::new(car::LENGTH, car::WIDTH) / 2.0;
-    inside(feet + Vec3::Y * 0.5)
+pub fn carries(kind: CarKind, feet: Vec3) -> bool {
+    let half = Vec2::new(kind.length(), kind.width()) / 2.0;
+    inside(kind, feet + Vec3::Y * 0.5)
         || (feet.xz().abs().cmple(half).all()
             && (car::FLOOR - 0.01..=car::HEIGHT + OVER_ROOF).contains(&feet.y))
 }
@@ -228,7 +231,8 @@ pub fn obstacles<'b>(
 
 /// The windows of a car that aren't broken. Not its doors', in their leaves: nobody fits through.
 fn windows<'b>(place: CarPlace, doors: CarDoors) -> impl Iterator<Item = Obstacle<'b>> + Clone {
-    placed(place, &layout().panes, layout::pane_colliders())
+    let built = place.kind.built();
+    placed(place, &built.layout.panes, &built.panes)
         .enumerate()
         .filter(move |(index, _)| doors.broken & (1 << index) == 0)
         .map(|(_, window)| window)
@@ -250,32 +254,35 @@ fn placed<'b>(
 
 /// [`obstacles`] without the windows.
 fn shell<'b>(place: CarPlace, doors: CarDoors) -> impl Iterator<Item = Obstacle<'b>> + Clone {
-    let layout = layout();
+    let built = place.kind.built();
+    let layout = &built.layout;
     let rotation = place.rotation();
-    let walls = placed(place, &layout.solids, layout::solid_colliders());
+    let walls = placed(place, &layout.solids, &built.solids);
     let leaves = layout.doors.iter().flat_map(move |doorway| {
         doorway
             .leaves(doors.side(doorway.side))
             .map(|middle| Obstacle {
-                collider: layout::leaf_collider(),
+                collider: &built.leaf,
                 position: place.to_world(middle),
                 orientation: rotation,
             })
     });
     let ends = (0..2)
         .filter(move |&end| !doors.ends[end])
-        .map(move |end| Obstacle {
-            collider: layout::end_door_collider(),
-            position: place.to_world(layout.passage(end).center),
-            orientation: rotation,
+        .filter_map(move |end| {
+            Some(Obstacle {
+                collider: built.end_door.as_ref()?,
+                position: place.to_world(layout.passage(end)?.center),
+                orientation: rotation,
+            })
         });
     walls.chain(leaves).chain(ends)
 }
 
-/// Every pane of a car, whole or broken, in its frame, by its bit in [`CarDoors::broken`]: its
+/// Every pane of a car of a `kind`, whole or broken, in its frame, by its bit in [`CarDoors::broken`]: its
 /// windows', then its doors' leaves', then its end doors', if they are shut.
-pub fn panes(doors: CarDoors) -> impl Iterator<Item = (usize, Block)> {
-    let layout = layout();
+pub fn panes(kind: CarKind, doors: CarDoors) -> impl Iterator<Item = (usize, Block)> {
+    let layout = kind.layout();
     let pane = layout.leaf_pane;
     let first_end = layout.panes.len() + 2 * layout.doors.len();
     let leaves = layout.doors.iter().flat_map(move |doorway| {
@@ -287,7 +294,7 @@ pub fn panes(doors: CarDoors) -> impl Iterator<Item = (usize, Block)> {
             })
     });
     let ends = [0, 1].into_iter().flat_map(move |end| {
-        layout.end_leaves(end).map(|middle| Block {
+        (layout.end_leaves(end).into_iter().flatten()).map(move |middle| Block {
             center: middle + pane.center,
             size: pane.size.zyx(),
         })
@@ -316,7 +323,7 @@ pub fn broken_along(
 ) -> u32 {
     let turn = place.rotation().inverse();
     let (origin, direction) = (place.to_local(origin), turn * direction);
-    broken(doors, |pane| {
+    broken(place.kind, doors, |pane| {
         crossed(pane.center, pane.size / 2.0, 0.0, origin, direction, range).is_some()
     })
 }
@@ -324,13 +331,13 @@ pub fn broken_along(
 /// The same for those a blast at `at` breaks, `radius` around it.
 pub fn broken_around(place: CarPlace, doors: CarDoors, at: Vec3, radius: f32) -> u32 {
     let at = place.to_local(at);
-    broken(doors, |pane| {
+    broken(place.kind, doors, |pane| {
         pane.center.distance(at) < radius + pane.size.max_element() / 2.0
     })
 }
 
-fn broken(doors: CarDoors, breaks: impl Fn(&Block) -> bool) -> u32 {
-    panes(doors)
+fn broken(kind: CarKind, doors: CarDoors, breaks: impl Fn(&Block) -> bool) -> u32 {
+    panes(kind, doors)
         .filter(|(_, pane)| breaks(pane))
         .fold(doors.broken, |broken, (index, _)| broken | 1 << index)
 }
@@ -379,7 +386,7 @@ pub fn nearest<'a, T>(
     range: f32,
 ) -> Option<(T, f32)> {
     cars.into_iter()
-        .filter(|(_, place, _)| place.position.distance(origin) < range + car::LENGTH)
+        .filter(|(_, place, _)| place.position.distance(origin) < range + place.kind.length())
         .filter_map(|(car, place, doors)| {
             Some((car, cast(*place, *doors, origin, direction, range)?))
         })
@@ -397,7 +404,7 @@ pub fn stops_shot<'a, T>(
 ) -> Option<(T, f32)> {
     let end = origin + direction * range;
     cars.into_iter()
-        .filter(|(_, place, _)| place.position.distance(origin) < range + car::LENGTH)
+        .filter(|(_, place, _)| place.position.distance(origin) < range + place.kind.length())
         .filter_map(|(car, place, doors)| {
             let hit = shell(*place, *doors)
                 .filter_map(|wall| {
@@ -418,7 +425,8 @@ pub fn stops_shot<'a, T>(
 /// How far a line from `origin` along `direction` (a unit vector) goes before what can't be seen through of
 /// the car at `place`, its glass and its leaves apart, within `range`.
 pub fn opaque_wall(place: CarPlace, origin: Vec3, direction: Vec3, range: f32) -> Option<f32> {
-    placed(place, &layout().solids, layout::solid_colliders())
+    let built = place.kind.built();
+    placed(place, &built.layout.solids, &built.solids)
         .filter_map(|wall| {
             let (at, turn) = (wall.position, wall.orientation);
             let hit = wall
@@ -453,10 +461,11 @@ pub fn used_side(
 ) -> Option<(Side, f32)> {
     let range = player::REACH;
     let wall = arena.raycast(eye, direction, range);
-    let layout = layout();
+    let built = place.kind.built();
+    let layout = &built.layout;
     let rotation = place.rotation();
     // Its walls stop the aim, but not where its leaves ride: a margin over the leaves' thickness.
-    let solids = placed(place, &layout.solids, layout::solid_colliders())
+    let solids = placed(place, &layout.solids, &built.solids)
         .chain(windows(place, doors))
         .filter_map(|wall| {
             let (at, turn) = (wall.position, wall.orientation);
@@ -475,7 +484,7 @@ pub fn used_side(
                 .map(move |middle| (doorway.side, middle))
         })
         .filter_map(|(side, middle)| {
-            let (distance, _) = layout::leaf_handle().cast_ray(
+            let (distance, _) = built.handle.cast_ray(
                 place.to_world(middle),
                 rotation,
                 eye,
@@ -515,35 +524,41 @@ impl Lever {
     }
 }
 
-/// The mounts of a car a prop of `kind` is set on: an engine, a horn, a battery.
-fn mounts(kind: PropKind) -> impl Iterator<Item = &'static Mount> {
-    let mounted = match kind {
+/// What a prop of `kind` is mounted as on a car, if it is: an engine, a horn, a battery, a pump.
+pub fn mounted(kind: PropKind) -> Option<MountKind> {
+    match kind {
         PropKind::Engine => Some(MountKind::Engine),
         PropKind::Horn => Some(MountKind::Horn),
         PropKind::Battery => Some(MountKind::Battery),
+        PropKind::Pump => Some(MountKind::Pump),
         _ => None,
-    };
-    (layout().mounts.iter()).filter(move |mount| Some(mount.kind) == mounted)
+    }
 }
 
-/// Where a prop of `kind` sits on its mount, in the car's frame: its middle.
-pub fn seat(kind: PropKind) -> Option<Vec3> {
+/// The mounts of a `car` a prop of `kind` is set on.
+fn mounts(car: CarKind, kind: PropKind) -> impl Iterator<Item = &'static Mount> {
+    let mounted = mounted(kind);
+    (car.layout().mounts.iter()).filter(move |mount| Some(mount.kind) == mounted)
+}
+
+/// Where a prop of `kind` sits on its mount, in the frame of a `car`: its middle.
+pub fn seat(car: CarKind, kind: PropKind) -> Option<Vec3> {
     let height = kind.definition().shape.size().y;
-    Some(mounts(kind).next()?.center + Vec3::Y * height / 2.0)
+    Some(mounts(car, kind).next()?.center + Vec3::Y * height / 2.0)
 }
 
 /// How far out of a mount's room a prop let go of is still taken, in meters: one held up from the
 /// track hangs against the bracket's edge rather than over it.
 const SLACK: f32 = 0.15;
 
-/// Whether a prop of `kind` whose middle is at `local`, a point of a car's frame, is on its mount:
+/// Whether a prop of `kind` whose middle is at `local`, a point of the frame of a `car`, is on its mount:
 /// within the room the mount gives, or nearly, where the car takes it; never through its walls.
-pub fn is_seated(kind: PropKind, local: Vec3) -> bool {
-    mounts(kind).any(|mount| {
+pub fn is_seated(car: CarKind, kind: PropKind, local: Vec3) -> bool {
+    mounts(car, kind).any(|mount| {
         let low = mount.center - mount.size * Vec3::new(0.5, 0.0, 0.5);
         local.cmpge(low - SLACK).all()
             && local.cmple(low + mount.size + SLACK).all()
-            && inside(local) == inside(mount.center)
+            && inside(car, local) == inside(car, mount.center)
     })
 }
 
@@ -556,7 +571,7 @@ pub fn cast_mount(
     direction: Vec3,
     range: f32,
 ) -> Option<f32> {
-    let mount = mounts(kind).next()?;
+    let mount = mounts(place.kind, kind).next()?;
     cast_room(place, (mount.center, mount.size), origin, direction, range)
 }
 
@@ -566,7 +581,13 @@ const CHARGER: Vec3 = Vec3::new(0.66, 1.9, 0.8);
 /// How far along the line from `origin` along `direction` (a unit vector) the charger of the car at
 /// `place` is, up to `range`.
 pub fn cast_charger(place: &CarPlace, origin: Vec3, direction: Vec3, range: f32) -> Option<f32> {
-    cast_room(place, (layout().charger, CHARGER), origin, direction, range)
+    cast_room(
+        place,
+        (place.kind.layout().charger, CHARGER),
+        origin,
+        direction,
+        range,
+    )
 }
 
 /// How far along a line a room of the car at `place` is, `size` big, standing on the middle of its floor.
@@ -583,10 +604,11 @@ fn cast_room(
         .map(|(distance, _)| distance)
 }
 
-/// The collider of a whole car, its leaves as open as `doors` says, in its own frame: what the
+/// The collider of a whole car of a `kind`, its leaves as open as `doors` says, in its own frame: what the
 /// physics knows it by (props and bodies bump into it).
-pub fn body(doors: CarDoors) -> Collider {
-    let parts = obstacles(CarPlace::default(), doors)
+pub fn body(kind: CarKind, doors: CarDoors) -> Collider {
+    let place = CarPlace { kind, ..default() };
+    let parts = obstacles(place, doors)
         .map(|obstacle| {
             (
                 obstacle.position,

@@ -27,9 +27,12 @@ Add a photograph only if it is public domain, and list it here.
 | `asphalt.png` | [Asphalt 01](https://polyhaven.com/a/asphalt_01) | Dario Barresi, Charlotte Baglioni |
 | `bark.png` | [Bark Brown 02](https://polyhaven.com/a/bark_brown_02) | Rob Tuytel |
 | `birch.png` | [Bark Platanus](https://polyhaven.com/a/bark_platanus) | Dimitrios Savva |
+| `boards.png` | [Rough Wood](https://polyhaven.com/a/rough_wood) | Rob Tuytel |
 | `bricks.png` | [Red Brick 03](https://polyhaven.com/a/red_brick_03) | Rob Tuytel |
 | `canvas.png` | [Denim Fabric](https://polyhaven.com/a/denim_fabric) | Rob Tuytel |
 | `carpet.png` | [Dirty Carpet](https://polyhaven.com/a/dirty_carpet) | Rohit Seervi |
+| `cast_iron.png` | [Rust Coarse 01](https://polyhaven.com/a/rust_coarse_01) | Dimitrios Savva, Rico Cilliers |
+| `chipped_paint.png` | [Green Metal Rust](https://polyhaven.com/a/green_metal_rust) | Rob Tuytel |
 | `coal.png` | [Large Pebbles](https://polyhaven.com/a/large_pebbles) | Charlotte Baglioni |
 | `cobbles.png` | [Cobblestone Floor 08](https://polyhaven.com/a/cobblestone_floor_08) | Rob Tuytel |
 | `concrete.png` | [Concrete Floor 02](https://polyhaven.com/a/concrete_floor_02) | Rob Tuytel |

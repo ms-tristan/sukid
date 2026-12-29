@@ -163,7 +163,8 @@ which clients see and hear while their camera is in it (`SkyClock`): the server'
   a town (the guns are there) nor to the map of the lines. Only a network that begins with the introduction has any,
   with its spurs and its map (`NetworkParams::JOURNEY`): elsewhere, where players start isn't known. Its test plays
   sixty journeys through: anything new in the way needs the same.
-- **Trains are cars, each a reference frame** (`shared/src/train/`): a car's colliders, doors,
+- **Trains are cars, each a reference frame** (`shared/src/train/`), of a kind (`CarKind`, in its `CarPlace`: ask
+  `place.kind` for a layout, a length, a weight, never the metro's `tunnel::car` alone): a car's colliders, doors,
   lamps, couplers and mounts are laid out in its own frame (`CarPlace`) in `trains/car.ron`, which
   `tools/blender/fixtures/models/train.py` writes with its model (rebuild both; a test keeps it in
   `tunnel::car`'s room, and the file is part of `PROTOCOL_ID`). Nothing of a car is baked into the
@@ -187,6 +188,10 @@ both sides, done by `trains/controls.rs` to the whole block and shown by `game/d
 (`CarControls`, `Blasts`) say what to show, never when. At a junction, the
 way on is its switch's (`train/switch.rs`), set by a lever by the track: the server moves trains
 on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are all straight on.
+- **Players make their first train** (`server/trains/handcar.rs`): two axles, props held on the rails there, a pallet let go
+  over them, which are despawned for a car of the kind `Handcar`, and a pump, a prop on its mount as an engine is, whose
+  handles push it the way who holds one faces (`shared/src/train/pump.rs`). It has no walls (`CarKind::is_closed`): nothing
+  shelters on it. The introduction has no car before that, and its hung pallet is the only bridge to the hoist's lever.
 - **The mission's engine is one of the map's** (`server/mission.rs`): a map places engines where one may
   lie, and the server keeps a single one as a game starts, never another; without any, the stations' technical rooms have them.
   What it is dragged over must let it: a lip of a few centimetres stops a flat bottom, so what players
@@ -224,7 +229,7 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   `crates/shared/tests/introduction.rs` walking it, by what players can do alone. What is only seen, and the lamps, are
   in `introduction/dressing.rs`: a lamp over each step of the way (look at it with `play` after a change); its solid
   boxes alone throw shadows. A map with an
-  `Introduction` module wakes its players there, trainless, until a first one rides its car out, which is their
+  `Introduction` module wakes its players there, trainless, until a first one rides out on the handcar they make, which is their
   train from then on: that is why `maps/tunnels.ron` has none.
 - **Surprises are quiet without zombies** (`server/surprises.rs`): tests run with `Population::none()`, so
   whatever happens by itself in the streets is gated on zombies, as the horde is. The blackout is `Horde::dark`.
@@ -345,6 +350,8 @@ and sound" in the README.
   `tools/generate_textures.py` (deterministic, standard library only; every material's surface
   from a photograph, graded to its drawn version's colour; drawn only what has none: water,
   clouds, fur, feathers, lit windows, effects' sprites) and loaded through `TextureLibrary`. The city's are projected by position: its models need no UVs.
+  What is seen from a step away brings its own (`tools/blender/fixtures/models/handcar.py`): each board or iron cut from
+  another place of its photograph, edges broken, looked at in the game before it is done.
 - **Models are low-poly:** 3,000 to 5,000 triangles for a character, a few thousand for a building, twelve
   for the train's car, where players live.
   Lighten heavy models with a script in `tools/blender/`, not by hand.
@@ -439,7 +446,8 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
 - `tools/generate_textures.py`: regenerates the PNG files in `crates/client/assets/textures`.
 - `tools/generate_button_font.py`: regenerates `SukidButtons.ttf`, the gamepad symbols. Text that
   names gamepad buttons is written through `ui::GlyphText`.
-- `tools/blender/fixtures/`: builds the fixtures, the doors' leaves and their handles (see the rule above).
+- `tools/blender/fixtures/`: builds the fixtures, the doors' leaves and their handles (see the rule above), the trains' cars
+  and the handcar's parts.
 - `crates/shared/examples/tunnel_modules.rs`: laid the tunnel modules out once (the editor is their
   source since, but the introduction's, which it still builds) and writes `maps/tunnels.ron`, which `crates/shared/tests/tunnels.rs` walks.
 - `crates/shared/examples/kedrovy.rs`: laid Kedrovy out once, before it was broken apart and its

@@ -10,6 +10,7 @@
 //! [`crate::trains`], which pulls it along the track).
 
 use crate::players::{JustPressed, PlayerActionSystems};
+use crate::trains::{Hung, has_pump};
 use avian3d::prelude::{
     Collider, ComputedAngularInertia, ComputedMass, Forces, ReadRigidBodyForces,
     WriteRigidBodyForces,
@@ -26,7 +27,7 @@ use sukid_shared::props::{Grabbed, PropCaster, PropKind};
 use sukid_shared::protocol::{
     Actions, FramePosition, Orientation, PlayerId, PlayerInput, Position, Stance,
 };
-use sukid_shared::train::{self, Car, CarDoors, CarPlace};
+use sukid_shared::train::{self, Car, CarDoors, CarPlace, pump};
 
 /// How far from the player's eyes props are held: not against its face, and within reach.
 const HOLD_DISTANCE_RANGE: (f32, f32) = (1.6, REACH);
@@ -68,7 +69,10 @@ fn start_grabs(
     caster: PropCaster,
     creatures: NpcCaster,
     props: Query<(&Position, &Orientation, &Collider, Has<Grabbed>), With<PropKind>>,
+    parts: Query<(&PropKind, &Position)>,
+    hung: Query<(), With<Hung>>,
     cars: Query<(Entity, &CarPlace, &CarDoors, Has<Grabbed>)>,
+    rides: Query<(&Car, &CarPlace)>,
     mut commands: Commands,
 ) {
     let mut grabbed_now = Vec::new();
@@ -82,6 +86,14 @@ fn start_grabs(
         // A car nearer than any prop, by the point aimed at; not the one it rides: it would pull
         // itself along.
         let direction = input.0.aim().direction();
+        // Its hands are for the pump it stands at.
+        let ride = rides.iter().find(|(car, _)| frame.car == Some(**car));
+        if ride.is_some_and(|(_, place)| {
+            pump::pushes(place, frame.feet, eye, direction).is_some()
+                && has_pump(place, parts.iter())
+        }) {
+            continue;
+        }
         let car = frame
             .car
             .is_none()
@@ -108,7 +120,8 @@ fn start_grabs(
             });
             continue;
         }
-        let Some(hit) = prop.filter(|hit| !hit.kind.is_fixed()) else {
+        let Some(hit) = prop.filter(|hit| !hit.kind.is_fixed() && !hung.contains(hit.entity))
+        else {
             continue;
         };
         // A click on a cat pets it (see `crate::npcs`).

@@ -4,10 +4,13 @@
 //! the animation, before the arm that holds an item is posed and the transforms are propagated.
 //! An emote turns the upper body and points both arms; a talking player's head bobs with the
 //! loudness of its voice, which is how the others see who speaks, without any icon. Giving its power to
-//! another, or being given some, is shown the same way (see [`super::giving`]). Before them,
+//! another, or being given some, is shown the same way (see [`super::giving`]), and pumping a handcar, its hands
+//! on the handle (see [`super::handcar`]). Before them,
 //! the heads of the others look up and down with their gaze.
 
 use super::giving::Flow;
+use super::grips::{self, ELBOW_POLE};
+use super::handcar::Grips;
 use super::held_items::{Arm, ArmPoseSystems};
 use super::players::{ArmBones, GestureBones};
 use super::voice::Talking;
@@ -80,6 +83,8 @@ enum Act {
     Give(Vec3),
     /// ...or into its chest.
     Take,
+    /// Its right hand there and its left there, in the space of the player, whatever its body does.
+    Hold([Vec3; 2]),
 }
 
 impl Act {
@@ -99,6 +104,8 @@ impl Act {
                     ..default()
                 }
             }
+            // Its arms reach once its shoulders are where they will be (see `pose_gestures`).
+            Self::Hold(_) => Pose::default(),
             // The chest out, the arms thrown back, the head up.
             Self::Take => {
                 let (right, left) = both(
@@ -115,9 +122,13 @@ impl Act {
         }
     }
 
-    /// Whether `self` goes on from `before`: hands held out follow whom they give to.
+    /// Whether `self` goes on from `before`: hands held out follow whom they give to, or what they hold.
     fn follows(self, before: Self) -> bool {
-        self == before || matches!((self, before), (Self::Give(_), Self::Give(_)))
+        self == before
+            || matches!(
+                (self, before),
+                (Self::Give(_), Self::Give(_)) | (Self::Hold(_), Self::Hold(_))
+            )
     }
 }
 
@@ -239,7 +250,7 @@ fn pose_gestures(
     time: Res<Time>,
     mut players: Query<(
         Entity,
-        (&Emote, Option<&Flow>),
+        (&Emote, Option<&Flow>, Option<&Grips>),
         Option<&Talking>,
         &ArmBones,
         &GestureBones,
@@ -249,7 +260,7 @@ fn pose_gestures(
     mut commands: Commands,
 ) {
     let dt = time.delta_secs();
-    for (player, (emote, flow), talking, right_arm, bones, gesture) in &mut players {
+    for (player, (emote, flow, grips), talking, right_arm, bones, gesture) in &mut players {
         let Some(mut gesture) = gesture else {
             commands.entity(player).insert(Gesture::default());
             continue;
@@ -261,7 +272,13 @@ fn pose_gestures(
                 .and_then(|at| (at - Vec3::Y * SHOULDERS).try_normalize())
                 .map(Act::Give),
             Some(Flow::In) => Some(Act::Take),
-            None => emote.0.map(Act::Emote),
+            None => match grips {
+                Some(grips) => (transforms.get(player).ok()).map(|space| {
+                    let into = space.to_matrix().inverse();
+                    Act::Hold(grips.0.map(|at| into.transform_point3(at)))
+                }),
+                None => emote.0.map(Act::Emote),
+            },
         };
         // Follow the server: a new one starts over, a finished one stays while the arms go back.
         match (act, gesture.shown) {
@@ -324,7 +341,20 @@ fn pose_gestures(
                 arm.turn(&neck, bones.head, |current| turn * current, 1.0);
             }
         }
-        for (bones, directions) in [(right_arm, pose.right), (&bones.left_arm, pose.left)] {
+        let held = match gesture.shown {
+            Some((Act::Hold(held), _)) => Some(held),
+            _ => None,
+        };
+        for (index, (bones, directions)) in [(right_arm, pose.right), (&bones.left_arm, pose.left)]
+            .into_iter()
+            .enumerate()
+        {
+            if let Some(held) = held {
+                let side = if index == 0 { 1.0 } else { -1.0 };
+                let pole = ELBOW_POLE * Vec3::new(side, 1.0, 1.0);
+                grips::reach(&mut arm, bones, held[index], pole, weight);
+                continue;
+            }
             let Some((upper, forearm)) = directions else {
                 continue;
             };

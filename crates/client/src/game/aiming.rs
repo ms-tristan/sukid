@@ -19,7 +19,7 @@ use sukid_shared::arena::Arena;
 use sukid_shared::battery::{self, Power};
 use sukid_shared::city::tunnel;
 use sukid_shared::doors::{self, Door, DoorSwing};
-use sukid_shared::introduction::{Levers, used_lever};
+use sukid_shared::introduction::{Levers, PALLET, used_lever};
 use sukid_shared::life::Life;
 use sukid_shared::map::Map;
 use sukid_shared::npc::{NpcCaster, NpcHit, petted};
@@ -28,7 +28,7 @@ use sukid_shared::player;
 use sukid_shared::props::{Grabbed, PropCaster, PropHit, PropKind};
 use sukid_shared::protocol::{FramePosition, PlayerId, Position, Stance};
 use sukid_shared::train::{
-    self, Car, CarControls, CarDoors, CarPlace, Control, Points, used_control, used_switch,
+    self, Car, CarControls, CarDoors, CarPlace, Control, Points, pump, used_control, used_switch,
 };
 use sukid_shared::uses::{SwitchedOff, Usage};
 
@@ -55,6 +55,8 @@ pub(super) enum Target {
     Brake(bool),
     /// The button of its horn, within reach, and whether the train has one.
     HornButton(bool),
+    /// A handle of a handcar's pump, within reach.
+    Pump,
     /// Where robots charge in a train's car, and whether it has any power left.
     Charger(bool),
     /// A teammate on its feet, within reach, who may be given power.
@@ -193,7 +195,10 @@ impl Aiming<'_, '_> {
         if let Some(teammate) = self.teammate(eye, aim) {
             return Target::Teammate(teammate);
         }
-        let prop = self.props.target(eye, aim);
+        if self.pumps(eye, aim) {
+            return Target::Pump;
+        }
+        let prop = (self.props.target(eye, aim)).filter(|prop| !self.is_hung(prop.entity));
         match petted(self.creatures.target(eye, aim), prop) {
             Some(creature) => Target::Creature(creature),
             None => (self.switch(eye, aim, prop.map(|prop| prop.distance)))
@@ -207,6 +212,30 @@ impl Aiming<'_, '_> {
                 .or_else(|| self.charger(eye, aim))
                 .unwrap_or_default(),
         }
+    }
+
+    /// Whether a prop is the pallet the introduction's hoist still holds: nobody drags it.
+    fn is_hung(&self, prop: Entity) -> bool {
+        let hangs = (self.arena.introduction())
+            .filter(|_| !(self.levers.iter()).any(|levers| levers.is_pulled(1)))
+            .map(|site| site.at(PALLET));
+        (self.states.get(prop).ok().zip(hangs)).is_some_and(|((kind, at, _), hangs)| {
+            *kind == PropKind::Pallet && at.0.distance(hangs) < 0.5
+        })
+    }
+
+    /// Whether the player is at a handle of the pump of the handcar it rides, its hands empty or not.
+    fn pumps(&self, eye: Vec3, aim: Aim) -> bool {
+        let ride = self.player.single().ok().and_then(|(_, _, _, frame, _)| {
+            let (_, place) = (self.rides.iter()).find(|(car, _)| frame.car == Some(**car))?;
+            pump::pushes(place, frame.feet, eye, aim.direction())?;
+            Some(place)
+        });
+        ride.is_some_and(|place| {
+            (self.states.iter()).any(|(kind, at, _)| {
+                *kind == PropKind::Pump && train::is_seated(place.kind, *kind, place.to_local(at.0))
+            })
+        })
     }
 
     /// The teammate the player looks at, nothing in front of it, if both run on batteries.
@@ -230,7 +259,9 @@ impl Aiming<'_, '_> {
         let (_, position, is_off) = self.states.get(prop.entity).ok()?;
         match usage {
             Usage::Lever => (self.cars.iter())
-                .find(|(place, ..)| train::is_seated(prop.kind, place.to_local(position.0)))
+                .find(|(place, ..)| {
+                    train::is_seated(place.kind, prop.kind, place.to_local(position.0))
+                })
                 .map(|(place, ..)| match self.is_flat(place) {
                     true => Use::Unpowered,
                     false => Use::MoveLever,
@@ -252,7 +283,8 @@ impl Aiming<'_, '_> {
         train::cast_charger(place, eye, aim.direction(), player::REACH)?;
         let (.., frame, _) = self.player.single().ok()?;
         let has_power = !self.is_flat(place);
-        (!has_power || !battery::is_at_charger(frame.feet)).then_some(Target::Charger(has_power))
+        (!has_power || !battery::is_at_charger(place.kind, frame.feet))
+            .then_some(Target::Charger(has_power))
     }
 
     /// The engine or battery mount of the car the player is in, or the horn's on the front of one it isn't,
@@ -304,7 +336,7 @@ impl Aiming<'_, '_> {
             .any(|(kind, at, _)| {
                 (self.cars.iter())
                     .filter(|(car, ..)| car.position.distance(place.position) < reach)
-                    .any(|(car, ..)| train::is_seated(*kind, car.to_local(at.0)))
+                    .any(|(car, ..)| train::is_seated(car.kind, *kind, car.to_local(at.0)))
             })
     }
 
@@ -509,8 +541,8 @@ mod tests {
             LoadMap(Map::empty(Vec2::splat(100.0))).apply(app.world_mut());
             let place = CarPlace {
                 position: Vec3::X * gone,
-                yaw: 0.0,
                 speed: 8.0,
+                ..default()
             };
             app.world_mut().spawn((Car { train: 1, index: 0 }, place));
             app.world_mut().spawn((

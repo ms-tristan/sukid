@@ -227,13 +227,13 @@ fn move_players(
                 let local = next.position.0;
                 let world = place.to_world(local);
                 let free = next.traversal == Traversal::Free;
-                if free && !train::carries(local) {
+                if free && !train::carries(place.kind, local) {
                     // Off this car: onto the next one (through a gangway, over a roof's end),
                     // never a tick in the world, which a moving train would leave behind; or into
                     // the world, carrying on at the car's speed.
                     let off = off(next, place);
                     let next_car = cars.iter().find(|(other, place, _)| {
-                        **other != car && train::carries(place.to_local(world))
+                        **other != car && train::carries(place.kind, place.to_local(world))
                     });
                     match next_car {
                         Some((&other, place, _)) => {
@@ -246,7 +246,7 @@ fn move_players(
                         None => (off, FramePosition::world(world), world),
                     }
                 } else if free
-                    && !train::inside(local + MIDDLE)
+                    && !train::inside(place.kind, local + MIDDLE)
                     && !arena.has_room(world, body_height(next.stance))
                 {
                     // On its roof or in a doorway, the world reaches it: what has no room for it
@@ -280,8 +280,8 @@ fn move_players(
                 let boards = |place: &CarPlace| {
                     let local = place.to_local(world);
                     let carried = world + place.velocity().extend(0.0).xzy() * dt;
-                    train::carries(local)
-                        && (train::inside(local + MIDDLE)
+                    train::carries(place.kind, local)
+                        && (train::inside(place.kind, local + MIDDLE)
                             || arena.has_room(carried, body_height(next.stance)))
                 };
                 let boarded = (next.traversal == Traversal::Free)
@@ -369,7 +369,11 @@ pub fn step_aboard<'a>(
         heading: Heading::new(state.heading.0 - place.yaw),
         ..state
     };
-    let obstacles = train::obstacles(CarPlace::default(), doors).chain(props);
+    let still = CarPlace {
+        kind: place.kind,
+        ..default()
+    };
+    let obstacles = train::obstacles(still, doors).chain(props);
     let next = step(input, state, train::interior(), obstacles, dt);
     PlayerState {
         heading: Heading::new(next.heading.0 + place.yaw),

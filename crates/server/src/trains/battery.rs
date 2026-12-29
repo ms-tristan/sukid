@@ -7,6 +7,7 @@
 use super::{Block, Drawn, Home};
 use crate::saves::GameOver;
 use bevy::prelude::*;
+use sukid_shared::arena::Arena;
 use sukid_shared::battery::{
     Charge, DRIVE, GAME_OVER, LIGHTS, Power, ROBOT, Stranded, Supply, is_at_charger, recharge,
 };
@@ -42,12 +43,13 @@ pub(super) fn drain(
     mut batteries: Query<(&PropKind, &Position, &mut Charge), Without<Grabbed>>,
     engines: Query<(Entity, &PropKind, &Position, &Lever)>,
     mut players: Query<(&Life, &FramePosition, &mut Power)>,
+    arena: Res<Arena>,
     mut commands: Commands,
 ) {
     // Nothing is lost while nobody is there to look for more; and only the players' train is lit for them.
     let is_played = players.iter().any(|(life, ..)| life.is_alive());
-    // Nor where there is no car at all, thus no charger.
-    if !cars.is_empty() {
+    // Nor where there is no car at all, nor will be, thus no charger.
+    if !cars.is_empty() || arena.introduction().is_some() {
         for (_, _, mut power) in (players.iter_mut()).filter(|(life, ..)| life.is_alive()) {
             power.0 = (power.0 - EVERY / ROBOT).max(0.0);
         }
@@ -57,7 +59,7 @@ pub(super) fn drain(
             .filter(|(_, car, ..)| block.index_of(**car).is_some())
             .collect();
         let on_mount = |kind: PropKind, at: &Position| {
-            (cars.iter()).any(|(_, _, place, ..)| is_seated(kind, place.to_local(at.0)))
+            (cars.iter()).any(|(_, _, place, ..)| is_seated(place.kind, kind, place.to_local(at.0)))
         };
         let running: Vec<_> = (engines.iter())
             .filter(|(_, kind, at, lever)| lever.0 != 0 && on_mount(**kind, at))
@@ -82,8 +84,10 @@ pub(super) fn drain(
             }
         }
         for (life, frame, mut power) in &mut players {
-            let rides = frame.car.is_some_and(|car| block.index_of(car).is_some());
-            if !life.is_alive() || !rides || power.0 >= 1.0 || !is_at_charger(frame.feet) {
+            let charges = (cars.iter()).any(|(_, car, place, ..)| {
+                frame.car == Some(**car) && is_at_charger(place.kind, frame.feet)
+            });
+            if !life.is_alive() || !charges || power.0 >= 1.0 {
                 continue;
             }
             if let Some(fullest) = plugged.iter_mut().max_by(|a, b| a.0.total_cmp(&b.0)) {

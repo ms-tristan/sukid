@@ -317,7 +317,7 @@ mod tests {
     use sukid_shared::pack::MapPack;
     use sukid_shared::player::PlayerState;
     use sukid_shared::protocol::Position;
-    use sukid_shared::train::{self, CarDoors, CarPlace, layout};
+    use sukid_shared::train::{self, CarDoors, CarKind, CarPlace};
 
     const AVENUE: Vec3 = Vec3::new(2.0, 0.0, 110.0);
 
@@ -451,6 +451,7 @@ mod tests {
                     position: track,
                     yaw: arena.rails()[stop.stretch].yaw_at(stop.along),
                     speed: 0.0,
+                    ..default()
                 };
                 let across = (track - prey).with_y(0.0).normalize() * 2.2;
                 let (at, _) = chase(&arena, track + across, prey, Some(car));
@@ -464,11 +465,12 @@ mod tests {
         let arena = Arena::new(&Map::empty(Vec2::splat(200.0)));
         // Its floor is at the level of the ground, a platform.
         let car = CarPlace {
-            position: Vec3::new(20.0, -layout().floor(), -7.0),
+            position: Vec3::new(20.0, -CarKind::Metro.layout().floor(), -7.0),
             yaw: 0.6,
             speed: 0.0,
+            ..default()
         };
-        let prey = car.to_world(Vec3::new(-2.0, layout().floor(), 0.0));
+        let prey = car.to_world(Vec3::new(-2.0, CarKind::Metro.layout().floor(), 0.0));
         // Whether one starting at `from`, in the car's frame, gets to strike the player in it.
         let gets_in = |broken: u32, from: Vec3| {
             let doors = CarDoors {
@@ -476,7 +478,7 @@ mod tests {
                 ..default()
             };
             let crowd = Crowd::of([player(2, prey)]).with_car(car, doors);
-            let from = car.to_world(from.with_y(layout().floor()));
+            let from = car.to_world(from.with_y(CarKind::Metro.layout().floor()));
             let mut me = Me {
                 arena: &arena,
                 ..me(from)
@@ -495,7 +497,7 @@ mod tests {
             })
         };
         // Its panes are those of its left side, then those of its right side.
-        let side = layout().panes.len() / 2;
+        let side = CarKind::Metro.layout().panes.len() / 2;
         for start in [-9.0, -2.0, 0.0, 6.0] {
             let platform = Vec3::new(start, 0.0, 4.0);
             assert!(!gets_in(0, platform), "from {start}");
