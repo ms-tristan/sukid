@@ -468,12 +468,13 @@ fn parts(kind: PropKind) -> Vec<Part> {
         | PropKind::Engine
         | PropKind::Horn
         | PropKind::Battery => Vec::new(),
-        // Drawn as the trains are (see `handcar`).
+        // Drawn as the trains are (see `handcar` and `charger`).
         PropKind::Axle
         | PropKind::Pallet
         | PropKind::Pump
         | PropKind::Headlamp
-        | PropKind::Side => Vec::new(),
+        | PropKind::Side
+        | PropKind::Charger => Vec::new(),
         // Upright, its nozzle facing `-Z`: where it sprays from is `held_items::NOZZLE`.
         PropKind::Item(ItemKind::Spray(paint)) => {
             let paint = Look::flat(super::paint::color(paint));
@@ -1099,6 +1100,7 @@ mod tests {
             PropKind::Pump,
             PropKind::Headlamp,
             PropKind::Side,
+            PropKind::Charger,
         ];
         for kind in PropKind::all().filter(|kind| !elsewhere.contains(kind)) {
             let drawn = parts(kind).is_empty();

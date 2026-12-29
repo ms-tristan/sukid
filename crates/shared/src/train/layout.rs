@@ -91,9 +91,10 @@ pub struct CarLamp {
 pub enum MountKind {
     /// What drives the car by itself: a bare shell is moved by hand.
     Engine,
-    /// What the engine draws on, the lamps and the charger (see [`crate::battery`]).
-    Battery,
-    /// What a crew drives a handcar with, by hand (see [`super::pump`]).
+    /// What the engine and the lamps draw on, and where the crew wakes (see [`crate::battery`]): it faces the
+    /// middle of the car.
+    Charger,
+    /// What a crew drives a car with, by hand, until it has an engine for it (see [`super::pump`]).
     Pump,
     /// Where a crew leaves what it brings back.
     Cargo,
@@ -137,9 +138,7 @@ pub struct CarLayout {
     /// Where its couplers' faces are, the rear one first: another car's meets them there.
     pub couplers: Vec<Vec3>,
     pub mounts: Vec<Mount>,
-    /// Where robots charge, standing, if they can: the middle of its plate, on the floor.
-    pub charger: Option<Vec3>,
-    /// The pivot of the beam of its pump, on a handcar, once that is on its mount.
+    /// The pivot of the beam of its pump, once that is on its mount.
     #[serde(default)]
     pub pump: Option<Vec3>,
     /// Where a driver works it at each of its ends, the rear one first: the pivots of its brake's levers,

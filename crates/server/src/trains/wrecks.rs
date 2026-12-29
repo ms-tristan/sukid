@@ -1,8 +1,7 @@
 //! What others left on the rails of a journey (see [`sukid_shared::city::tunnel::network`]), and what a crew
 //! makes of it: the pieces on them are bolted, and come off held long enough, with a noise; a car coupled to a
-//! train that has power comes back to life, and one with walls is where its crew lives from then on.
+//! train that has power comes back to life.
 
-use super::{Block, Home};
 use crate::npcs::Noise;
 use crate::props::PropSpawn;
 use bevy::prelude::*;
@@ -21,8 +20,9 @@ use sukid_shared::uses::SwitchedOff;
 const UNBOLTS: f32 = 4.0;
 const TURNS: f32 = 6.0;
 const HEARD: f32 = 28.0;
-/// What is left in the battery of the wagon whose headlamp still shines.
+/// What is left in the battery that lies on the wagon whose headlamp still shines, and where it lies, on its floor.
 const LEFT: f32 = 0.4;
+const LIES: Vec2 = Vec2::new(-1.3, 0.35);
 /// How far the track goes on ahead of a car whose headlamp looks down it, in meters.
 const AHEAD: f32 = 12.0;
 /// Which windows of a dead car are broken, and how far its doors on a side were forced.
@@ -68,9 +68,10 @@ pub(super) fn dress(commands: &mut Commands, rails: &Track, middle: RailPlace, p
             if let Some(seat) = lamp {
                 commands.spawn((on(PropKind::Headlamp, seat), Bolted::default()));
             }
-            if let Some(seat) = seats(PropKind::Battery).next() {
-                commands.spawn((on(PropKind::Battery, seat), Charge(LEFT)));
-            }
+            let up = PropKind::Battery.definition().shape.size().y / 2.0;
+            let lies = Vec3::new(LIES.x, place.kind.layout().floor() + up, LIES.y);
+            let battery = on(PropKind::Battery, Transform::from_translation(lies));
+            commands.spawn((battery, Charge(LEFT)));
         }
     }
 }
@@ -110,7 +111,7 @@ pub(super) fn unbolt(
 }
 
 /// A headlamp shines on a car that has power, and falters as its batteries drain, as its own lamps do; off
-/// it, it is out.
+/// it, it is out. One still bolted where others left it has a little of its own, for who comes to see it.
 #[allow(clippy::type_complexity)]
 pub(super) fn light(
     cars: Query<(&CarPlace, &Supply), (With<Car>, Without<SwitchedOff>)>,
@@ -120,16 +121,18 @@ pub(super) fn light(
         &Position,
         Has<SwitchedOff>,
         Option<&Supply>,
+        Has<Bolted>,
     )>,
     mut commands: Commands,
 ) {
-    for (lamp, kind, at, is_off, shown) in &lamps {
+    for (lamp, kind, at, is_off, shown, is_bolted) in &lamps {
         if *kind != PropKind::Headlamp {
             continue;
         }
         let supply = (cars.iter())
             .find(|(place, _)| train::is_seated(place.kind, *kind, place.to_local(at.0)))
-            .map(|(_, supply)| *supply);
+            .map(|(_, supply)| *supply)
+            .or(is_bolted.then_some(Supply(LEFT)));
         let mut lamp = commands.entity(lamp);
         match supply {
             Some(supply) => {
@@ -145,26 +148,5 @@ pub(super) fn light(
             }
             None => {}
         }
-    }
-}
-
-/// The crew of a train without walls lives in a car that has some, as soon as one of theirs has power: there
-/// they wake, and come back.
-pub(super) fn move_in(
-    mut home: ResMut<Home>,
-    blocks: Query<&Block>,
-    cars: Query<(&Car, &CarPlace, Has<SwitchedOff>, Has<Supply>)>,
-) {
-    let Some(block) = blocks.iter().find(|block| block.has(*home)) else {
-        return;
-    };
-    let is_open =
-        (cars.iter()).any(|(car, place, ..)| home.0 == Some(*car) && !place.kind.is_closed());
-    let better = (cars.iter()).find(|(car, place, is_flat, is_known)| {
-        place.kind.is_closed() && !is_flat && *is_known && block.index_of(**car).is_some()
-    });
-    if let Some((car, ..)) = better.filter(|_| is_open) {
-        info!("The crew moves into a car with walls");
-        home.0 = Some(*car);
     }
 }

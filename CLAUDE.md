@@ -174,33 +174,42 @@ which clients see and hear while their camera is in it (`SkyClock`): the server'
   `Element::Train`, snapped to the nearest rail. A train's motion is the server's
   (`train/motion.rs`): players pull it by hand, grabbing a car as they grab a prop (`grabs.rs`
   starts the grab, `trains.rs` pulls); stations' platform middles are `Arena::stops`. The players
-have one train for all of them (`trains::Home`: the car they wake in, side by side, and come back in after a death: `Berths`),
-which stands somewhere clear of the map's as the game starts, and couples to any train it runs into; coupled trains run as one
+have one train for all of them (`trains::Home`: the car their charger is on),
+which stands somewhere clear of the map's as the game starts, and couples to any train it runs into, until its coupler's lever lets
+go (`Control::Coupler`, `controls::uncouple`); coupled trains run as one
 `Block`, their cars keeping their names (passengers know them by them). A car's end doors (`CarDoors::ends`) are open only onto a car
-coupled there, so nobody walks out of a train's ends; a player crossing a gangway rides the next
+with walls coupled there, so nobody walks out of a train's ends; a player crossing a gangway rides the next
 car at once (`player::move_players`). An engine is a prop (`PropKind::Engine`): set on a car's mount, the server holds it there (`trains::seat_props`) and
 it drives the block as its `Lever` says (`motion::driven`); grabbed, it comes off. So does a horn
 (`PropKind::Horn`) on the bracket outside its front. What a driver works inside (the brake, the horn's button, an end
 door's handle) is a `Control` of the car's layout (`train/controls.rs`), aimed at by the same `used_control` on
 both sides, done by `trains/controls.rs` to the whole block and shown by `game/driving.rs`: its counters
-(`CarControls`, `Blasts`) say what to show, never when. At a junction, the
+(`CarControls`, `Blasts`) say what to show, never when (what moves at a coupler: `game/coupling.rs`). A control aimed at wins over a
+prop only beside the line (`PropHit::in_front`). At a junction, the
 way on is its switch's (`train/switch.rs`), set by a lever by the track: the server moves trains
 on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are all straight on.
 - **Players make their first train** (`server/trains/handcar.rs`): two axles, props held on the rails there, a pallet let go
   over them, which are despawned for a car of the kind `Handcar`, and a pump, a prop on its mount as an engine is, whose
   handles push it the way who holds one faces (`shared/src/train/pump.rs`). It has no walls (`CarKind::is_closed`): nothing
   shelters on it. The introduction has no car before that, and its hung pallet is the only bridge to the hoist's lever.
+  A pump goes on a metro car's engine mount too: no car has an engine by itself. The gears from there to an axle are the car's,
+  drawn only (`game/gears.rs`): a gear moved is moved in its chain, whose test meshes them.
 - **What a crew finds for its train is a prop on a mount** (`train::seats`: a car may have several of a kind, each held
   turned as it says). What a journey leaves on its rails is placed by `network/journey.rs` (its test plays sixty of them)
-  and dressed by `server/trains/wrecks.rs`: a piece is `Bolted` there, which nobody drags. `Home` goes to a car with
-  walls once one of the crew's has power.
+  and dressed by `server/trains/wrecks.rs`: a piece is `Bolted` there, which nobody drags. They're at the ends of side
+  branches, the metro car too: never on the way, a crew goes and gets them (the user's choice).
 - **The mission's engine is one of the map's** (`server/mission.rs`): a map places engines where one may
   lie, and the server keeps a single one as a game starts, never another; without any, the stations' technical rooms have them.
   What it is dragged over must let it: a lip of a few centimetres stops a flat bottom, so what players
   walk down (the stations' stairs) starts a little under what leads to it. The end-to-end test hauls it
   down Kedrovy's.
-- **Everything runs on batteries** (`shared/src/battery.rs`: how long; `server/trains/battery.rs`: once a second). A
-  train's is a prop on its mount, never an item; the server alone writes `Charge`, and `Power` (a player's own: it has one
+- **The crew's charger is where it lives** (`PropKind::Charger`, the only one of a journey): a prop carried from the introduction's depot on, from car
+  to car. Players wake and come back in it wherever it is (`Berths::free`), as long as it has power, and charge against it;
+  let go of on another car's mount, it takes `Home` there. The way out of it is `Traversal::Undocking` (its clip in
+  `wake_clips.py`, its eyes in `game/trains.rs`, its harness in `game/charger.rs`: three timings of one movement, changed together).
+- **Everything runs on batteries** (`shared/src/battery.rs`: how long; `server/trains/battery.rs`: once a second). They're
+  props, never items, clipped on the charger (`Charger::batteries`, two at most), which powers the train it is on: no car has a mount for one.
+  The server alone writes `Charge`, `Charger`, and `Power` (a player's own: it has one
   from its first step, which drains wherever the map has a car, thus a charger). A flat train is `SwitchedOff` on its cars: whatever a
   car does with power asks that. What its cars have left (`Supply`) is told by their lamps faltering, never by a figure on
   the HUD; the station's lamps falter for the horde. `Stranded` keeps its dead dead, and all of them stranded is the end of the game. Every
@@ -449,9 +458,9 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
 - `tools/generate_button_font.py`: regenerates `SukidButtons.ttf`, the gamepad symbols. Text that
   names gamepad buttons is written through `ui::GlyphText`.
 - `tools/blender/fixtures/shapes.py`: bevelled boards, castings, rods and bolts with texture coordinates of their own, for
-  what is seen from a step away (`models/handcar.py`, `models/upgrades.py`).
-- `tools/blender/fixtures/`: builds the fixtures, the doors' leaves and their handles (see the rule above), the trains' cars
-  and the handcar's parts.
+  what is seen from a step away (`models/handcar.py`, `models/upgrades.py`, `models/charger.py`, `models/coupling.py`, `models/gears.py`).
+- `tools/blender/fixtures/`: builds the fixtures, the doors' leaves and their handles (see the rule above), the trains' cars,
+  the handcar's parts and the charger.
 - `crates/shared/examples/tunnel_modules.rs`: laid the tunnel modules out once (the editor is their
   source since, but the introduction's, which it still builds) and writes `maps/tunnels.ron`, which `crates/shared/tests/tunnels.rs` walks.
 - `crates/shared/examples/kedrovy.rs`: laid Kedrovy out once, before it was broken apart and its
@@ -466,7 +475,7 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   low-poly script).
 - `tools/blender/traversal_clips.py`: adds the slide and climb clips to the character (run it after
   the crouch script).
-- `tools/blender/wake_clips.py`: adds the get-up clip to the character (run it after the traversal
+- `tools/blender/wake_clips.py`: adds the waking clips (up from the floor, out of a charger) to the character (run it after the traversal
   script, whose helpers it imports).
 - `tools/blender/listener.py`: builds the Listener (`listener.glb`) on the character's skeleton (run it
   after the character's scripts).

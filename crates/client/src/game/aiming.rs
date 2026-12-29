@@ -16,7 +16,7 @@ use bevy::prelude::*;
 use lightyear::prelude::PeerId;
 use sukid_shared::aim::Aim;
 use sukid_shared::arena::Arena;
-use sukid_shared::battery::{self, Power};
+use sukid_shared::battery::{self, Charger, Power};
 use sukid_shared::city::tunnel;
 use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::introduction::{Levers, PALLET, used_lever};
@@ -62,11 +62,9 @@ pub(super) enum Target {
     HornButton(bool),
     /// A handle of a handcar's pump, within reach.
     Pump,
-    /// Where robots charge in a train's car, and whether it has any power left.
-    Charger(bool),
     /// A teammate on its feet, within reach, who may be given power.
     Teammate(PeerId),
-    /// The mount of an engine, a battery or a horn with nothing on it, and whether the engine to find is up in a town
+    /// The mount of an engine, a charger or a horn with nothing on it, and whether the engine to find is up in a town
     /// (see the server's `mission.rs`), or down in the stations.
     EmptyMount { kind: PropKind, in_town: bool },
     /// The player already holds a prop.
@@ -79,8 +77,10 @@ pub(super) enum Use {
     MoveLever,
     /// A horn, set on a car.
     Sound,
-    /// Nothing: its train's batteries are flat.
+    /// Nothing: its train has no power.
     Unpowered,
+    /// A charger, with a battery on it.
+    TakeOut,
     SwitchOn,
     SwitchOff,
 }
@@ -169,6 +169,7 @@ pub(super) struct Aiming<'w, 's> {
     flat: Query<'w, 's, &'static CarPlace, With<SwitchedOff>>,
     states: Query<'w, 's, (&'static PropKind, &'static Position, Has<SwitchedOff>)>,
     bolted: Query<'w, 's, &'static Bolted>,
+    chargers: Query<'w, 's, &'static Charger>,
     map: Res<'w, Map>,
 }
 
@@ -211,7 +212,7 @@ impl Aiming<'_, '_> {
             Some(creature) => Target::Creature(creature),
             None => (self.switch(eye, aim, prop.map(|prop| prop.distance)))
                 .or_else(|| self.lever(eye, aim, prop.map(|prop| prop.distance)))
-                .or_else(|| self.control(eye, aim, prop.map(|prop| prop.distance)))
+                .or_else(|| self.control(eye, aim, prop.and_then(PropHit::in_front)))
                 .or(prop.and_then(|prop| {
                     let Bolted(loosened) = *self.bolted.get(prop.entity).ok()?;
                     Some(Target::Bolted(prop.kind, (loosened * 100.0) as u8))
@@ -221,7 +222,6 @@ impl Aiming<'_, '_> {
                     None => Target::Prop(prop),
                 }))
                 .or_else(|| self.empty_mount(eye, aim))
-                .or_else(|| self.charger(eye, aim))
                 .unwrap_or_default(),
         }
     }
@@ -283,25 +283,22 @@ impl Aiming<'_, '_> {
                     train::is_seated(place.kind, prop.kind, place.to_local(position.0))
                 })
                 .then_some(Use::Sound),
+            Usage::TakeOut => {
+                let charger = self.chargers.get(prop.entity).ok()?;
+                charger
+                    .batteries
+                    .iter()
+                    .any(Option::is_some)
+                    .then_some(Use::TakeOut)
+            }
             Usage::Switch if is_off => Some(Use::SwitchOn),
             Usage::Switch => Some(Use::SwitchOff),
         }
     }
 
-    /// Whether the batteries of the car at `place` are flat.
+    /// Whether the car at `place` has no power.
     fn is_flat(&self, place: &CarPlace) -> bool {
         self.flat.iter().any(|flat| flat == place)
-    }
-
-    /// The charger of the car the player is in, if it looks at it, nothing in front of it: once on it, its
-    /// own battery filling says the rest.
-    fn charger(&self, eye: Vec3, aim: Aim) -> Option<Target> {
-        let (place, ..) = self.cars.iter().find(|(place, ..)| place.holds(eye))?;
-        train::cast_charger(place, eye, aim.direction(), player::REACH)?;
-        let (.., frame, _) = self.player.single().ok()?;
-        let has_power = !self.is_flat(place);
-        (!has_power || !battery::is_at_charger(place.kind, frame.feet))
-            .then_some(Target::Charger(has_power))
     }
 
     /// A mount of the car the player is on or in, or one on the front of a car it isn't in, with nothing on it,
@@ -310,10 +307,10 @@ impl Aiming<'_, '_> {
         let direction = aim.direction();
         let (place, kind) = self.cars.iter().find_map(|(place, ..)| {
             let kinds: &[PropKind] = match (place.kind.is_closed(), place.holds(eye)) {
-                (true, true) => &[PropKind::Engine, PropKind::Battery],
+                (true, true) => &[PropKind::Engine, PropKind::Charger],
                 (true, false) => &[PropKind::Horn, PropKind::Headlamp],
                 (false, true) => &[
-                    PropKind::Battery,
+                    PropKind::Charger,
                     PropKind::Pump,
                     PropKind::Headlamp,
                     PropKind::Horn,

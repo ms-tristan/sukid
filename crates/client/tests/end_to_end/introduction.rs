@@ -8,11 +8,13 @@ use core::time::Duration;
 use lightyear::prelude::{LocalTimeline, PeerId, Tick};
 use sukid_client::connection::LeaveServer;
 use sukid_server::Population;
-use sukid_shared::battery::Power;
+use sukid_shared::battery::{Power, stands_at};
 use sukid_shared::city::tunnel::ModuleKind;
 use sukid_shared::city::{Element, Module};
 use sukid_shared::doors::{Door, DoorSwing};
-use sukid_shared::introduction::{CAMPS, CAR, CRADLES, CROSS, LEVERS, Levers, PALLET, PUMP, Site};
+use sukid_shared::introduction::{
+    CAMPS, CAR, CHARGER, CRADLES, CROSS, LEVERS, Levers, PALLET, PUMP, Site,
+};
 use sukid_shared::life::{Death, DeathCause, Life, RESPAWN_DELAY};
 use sukid_shared::map::Map;
 use sukid_shared::npc::NpcKind;
@@ -23,7 +25,7 @@ use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, FramePosition, PlayerInput, Position, Traversal};
 use sukid_shared::train::{self, Car, CarKind, CarPlace};
 
-use crate::battery::set_power;
+use crate::battery::{clip, pose, set_power};
 use crate::handcar::{aboard, lay, pumping};
 use crate::harness::{Harness, HoldingButtons, folder};
 use crate::train::long_line;
@@ -143,11 +145,12 @@ fn players_wake_in_the_introduction_come_back_at_its_camps_and_set_its_pallet_do
         (0.9..1.0).contains(&power(h))
     });
 
-    // It comes back where it was, then at the last camp it came to, its battery full: nothing charges there.
+    // It comes back in an old charger, then at the last camp it came to, its battery full: nothing charges there.
     set_power(&mut harness, ada, 0.1);
     harness.run_until("A to see its battery low", |h| power(h) <= 0.1);
     let back = dies_and_comes_back(&mut harness, a, ada);
-    assert!(back.distance(cradle) < 0.5, "{back}");
+    let in_one = |cradle: &Vec3| back.distance(site.at(*cradle)) < 0.5;
+    assert!(CRADLES.iter().any(in_one), "{back}");
     harness.run_until("A to see its battery full again", |h| power(h) > 0.9);
     harness.teleport(a, ada, site.at(CAMPS[1]));
     harness.run_for(Duration::from_millis(100));
@@ -162,8 +165,11 @@ fn players_wake_in_the_introduction_come_back_at_its_camps_and_set_its_pallet_do
 
     // The second sets the pallet down, not on B, who wakes there too and stands under it.
     let (b, bob) = harness.join_as("Bob");
-    let cradle = site.at(CRADLES[1]);
-    assert!(feet(&mut harness, Some(b), bob).feet.distance(cradle) < 0.1);
+    let woke = feet(&mut harness, Some(b), bob).feet;
+    assert!(
+        (CRADLES.iter()).any(|cradle| woke.distance(site.at(*cradle)) < 0.1),
+        "{woke}"
+    );
     harness.teleport(b, bob, site.at(Vec3::new(CAR, 0.0, 0.0)));
     inside = LEVERS[1].0 + Vec3::new(-0.6, 0.0, 1.0);
     pulls(&mut harness, a, ada, 1, inside);
@@ -218,19 +224,28 @@ fn players_leave_the_introduction_on_the_handcar_they_make_which_is_their_train(
     };
     assert_eq!(place.kind, CarKind::Handcar);
 
-    // Its battery between its irons, it charges who stands on its plate.
+    // The depot's charger is empty: the battery let go of against its back, whoever dies comes back in it.
+    let chargers = harness.props(None, PropKind::Charger);
+    let (charger, at) = chargers[0];
+    assert!(at.distance(site.at(CHARGER)) < 0.1, "{at}");
     let battery = harness.props(None, PropKind::Battery);
     let near = |(_, at): &&(Entity, Vec3)| site.contains(*at);
     let battery = battery.iter().find(near).expect("a battery").0;
+    clip(&mut harness, (a, ada), battery, charger);
+    let back = dies_and_comes_back(&mut harness, b, bob);
+    let stands = stands_at(pose(&harness, charger)).unwrap();
+    assert!(back.distance(stands) < 0.3, "{back}, not {stands}");
+    harness.run_until("B to see itself in its harness", |h| {
+        matches!(h.player(Some(b), bob), Some(Traversal::Undocking(_)))
+    });
+
+    // On the handcar, it charges who stands against it.
     let on = |kind| place.to_world(train::seat(CarKind::Handcar, kind).unwrap());
-    lay(&mut harness, battery, on(PropKind::Battery));
+    lay(&mut harness, charger, on(PropKind::Charger));
+    harness.run_for(Duration::from_millis(300));
     set_power(&mut harness, ada, 0.3);
-    aboard(
-        &mut harness,
-        ada,
-        car,
-        CarKind::Handcar.layout().charger.unwrap(),
-    );
+    let stands = stands_at(pose(&harness, charger)).unwrap();
+    aboard(&mut harness, ada, car, place.to_local(stands));
     harness.run_until("A to charge aboard", |h| {
         h.player::<Power>(Some(a), ada).unwrap().0 > 0.4
     });
@@ -295,12 +310,12 @@ fn players_leave_the_introduction_on_the_handcar_they_make_which_is_their_train(
 }
 
 #[test]
-fn a_new_player_gets_up_from_its_cradle_and_what_lies_there_stays_put() {
+fn a_new_player_leaves_its_charger_and_what_lies_there_stays_put() {
     let mut harness = Harness::with_map(line());
     let site = site(&harness);
     let (a, peer) = harness.join_waking();
     harness.run_until("A to get up", |h| {
-        matches!(h.player(Some(a), peer), Some(Traversal::Waking(_)))
+        matches!(h.player(Some(a), peer), Some(Traversal::Undocking(_)))
     });
     harness.run_until_within(Duration::from_secs(10), "A to be up", |h| {
         h.player(Some(a), peer) == Some(Traversal::Free)

@@ -61,6 +61,8 @@ pub(super) fn of_prop(kind: PropKind) -> Option<Carries> {
         }]));
     }
     let (at, intensity, range, lamp) = match kind {
+        // Under its hood, over the head of who stands in it.
+        PropKind::Charger => (Vec3::new(0.53, 0.7, 0.0), 90_000.0, 4.5, LampKind::Bulb),
         PropKind::Decoration(DecorationKind::StandingLamp) => {
             (Vec3::Y * 0.62, 220_000.0, 8.0, LampKind::Bulb)
         }

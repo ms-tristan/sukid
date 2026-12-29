@@ -121,7 +121,7 @@ struct Squeal;
 
 /// The models of what moves on engines, horns and batteries, and of a brake's lamp.
 #[derive(Resource)]
-struct Pieces {
+pub(super) struct Pieces {
     lever: Vec<PartAssets>,
     wheel: Vec<PartAssets>,
     bells: Vec<PartAssets>,
@@ -232,16 +232,19 @@ fn fit_props(
                 let bells = commands.spawn(bells).id();
                 models::attach(&mut commands, bells, &pieces.bells, &style);
             }
-            PropKind::Battery => {
-                let place = Transform::from_translation(DIAL);
-                let gauge = (ChildOf(prop), Gauge, place, Visibility::default());
-                let gauge = commands.spawn(gauge).id();
-                models::attach(&mut commands, gauge, &pieces.gauge, &style);
-            }
+            PropKind::Battery => fit_gauge(&mut commands, prop, &pieces),
             _ => continue,
         }
         commands.entity(prop).insert(Fitted);
     }
+}
+
+/// Gives a battery its gauge, drawn by itself or on a charger.
+pub(super) fn fit_gauge(commands: &mut Commands, battery: Entity, pieces: &Pieces) {
+    let place = Transform::from_translation(DIAL);
+    let gauge = (ChildOf(battery), Gauge, place, Visibility::default());
+    let gauge = commands.spawn(gauge).id();
+    models::attach(commands, gauge, &pieces.gauge, &ModelStyle::default());
 }
 
 /// Raises the light of every battery's gauge to what is left in it.

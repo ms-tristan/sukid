@@ -7,9 +7,9 @@
 //! it then pulls towards where it aims, with its strength. What goes along the track moves the
 //! train, a heavy one.
 //!
-//! The players have one train ([`Home`]), where they wake, charge and come back to: the introduction's
-//! car, once it has left it, or one that waits for them on a map without. It couples to the trains it
-//! meets, and they run as one [`Block`] from then on.
+//! The players have one train ([`Home`]): the introduction's car, once it has left it, or one that waits for
+//! them on a map without. It couples to the trains it meets, and they run as one [`Block`] from then on. They
+//! wake, charge and come back to their charger, wherever it is ([`Berths`]).
 //!
 //! An engine set on a car's mount drives its block as its lever says (see [`motion::driven`]):
 //! the server holds it there ([`seat_props`]), a prop riding the car, until a player drags it off.
@@ -17,7 +17,7 @@
 //! So it holds a horn on the bracket of a car's front. A driver's brake stops the whole block, and holds it
 //! against its engines and any hand (see [`controls`]).
 //!
-//! All of it runs on the batteries on its cars' mounts (see [`battery`]).
+//! All of it runs on the chargers on its cars' mounts (see [`battery`]).
 //!
 //! The junctions' switches are set by hand, a lever beside the track (see [`Switches`]), never under
 //! a train. The server's track ([`Line`]) goes the way they are set.
@@ -52,18 +52,17 @@ use lightyear::prelude::server::ClientOf;
 use lightyear::prelude::*;
 use serde::{Deserialize, Serialize};
 use sukid_shared::arena::Arena;
-use sukid_shared::battery::Charge;
+use sukid_shared::battery::{Charger, is_at_charger, stands_at};
 use sukid_shared::city::StandingTrain;
 use sukid_shared::city::tunnel::car;
 use sukid_shared::explosions::EventChannel;
 use sukid_shared::introduction::{HOIST, HUNG, Levers};
 use sukid_shared::life::Life;
 use sukid_shared::obstacles;
-use sukid_shared::player::PlayerMovementSystems;
-use sukid_shared::player::STRENGTH;
+use sukid_shared::player::{self, PlayerMovementSystems, STRENGTH};
 use sukid_shared::props::{Grabbed, PropKind};
 use sukid_shared::protocol::{
-    FramePosition, HorizontalVelocity, Orientation, PlayerId, Position, Stance,
+    FramePosition, Heading, HorizontalVelocity, Orientation, PlayerId, Position, Stance, Traversal,
 };
 use sukid_shared::train::motion::{self, Run};
 use sukid_shared::train::pump;
@@ -121,7 +120,7 @@ impl PlayersTrain<'_, '_> {
 #[derive(Message, Clone, Copy, Debug)]
 pub(crate) struct Landed;
 
-/// The car where players wake, charge and come back to, once there is one. Their train is the block it is in.
+/// The car the players live in, that of their charger, once there is one. Their train is the block it is in.
 #[derive(Resource, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Home(pub(crate) Option<Car>);
 
@@ -253,6 +252,7 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_message::<Crash>();
     app.add_message::<Landed>();
     app.add_message::<Worked>();
+    app.add_observer(battery::let_go);
     app.add_systems(
         PreUpdate,
         park_trains.run_if(resource_exists_and_changed::<Arena>),
@@ -291,11 +291,14 @@ pub(crate) fn plugin(app: &mut App) {
                 .in_set(PlayerActionSystems)
                 .after(pick_up_items),
             battery::fill,
+            battery::take_out
+                .in_set(PlayerActionSystems)
+                .after(pick_up_items),
+            battery::plug_in.after(PlayerActionSystems),
             wrecks::unbolt.in_set(PlayerActionSystems),
             (
                 battery::drain,
                 wrecks::light,
-                wrecks::move_in,
                 battery::strand,
                 battery::end_game,
             )
@@ -454,35 +457,79 @@ pub(crate) fn doors(kind: CarKind, doors: CarDoors) -> impl Bundle {
     (doors, DoorTargets(doors.sides), train::body(kind, doors))
 }
 
-/// A full battery on the mount of the car at `place`: what every train comes with.
-fn power_up(commands: &mut Commands, place: CarPlace) {
-    let Some(seat) = train::seat(place.kind, PropKind::Battery) else {
+/// A charger with a full battery on the mount of the car at `place`: what every train comes with.
+pub(crate) fn power_up(commands: &mut Commands, place: CarPlace) {
+    let Some(seat) = train::seats(place.kind, PropKind::Charger).next() else {
         return;
     };
     let spawn = PropSpawn {
-        orientation: place.rotation(),
+        orientation: place.rotation() * seat.rotation,
         velocity: place.rotation() * Vec3::X * place.speed,
-        ..PropSpawn::new(PropKind::Battery, place.to_world(seat))
+        ..PropSpawn::new(PropKind::Charger, place.to_world(seat.translation))
     };
-    commands.spawn((spawn.bundle(), Charge::default()));
+    commands.spawn((spawn.bundle(), Charger::full()));
 }
 
-/// What bringing robots back took of the players' train's batteries since they last drained, in full ones.
+/// What bringing robots back took of the chargers' batteries since they last drained, in full ones.
 #[derive(Resource, Default)]
 pub(crate) struct Drawn(pub(crate) f32);
 
-/// Where players wake and come back in their train.
+/// How a player wakes or comes back: where its feet are, in the world and in its frame, which way it faces, and
+/// what it is doing.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Berth {
+    pub(crate) at: Vec3,
+    pub(crate) frame: FramePosition,
+    pub(crate) heading: Heading,
+    pub(crate) traversal: Traversal,
+}
+
+impl Berth {
+    /// On its feet, in the world.
+    pub(crate) fn standing(at: Vec3) -> Self {
+        Self {
+            at,
+            frame: FramePosition::world(at),
+            heading: Heading::default(),
+            traversal: Traversal::Free,
+        }
+    }
+}
+
+/// Where players wake and come back: against their charger, wherever it is, or on the floor around it.
 #[derive(SystemParam)]
 pub(crate) struct Berths<'w, 's> {
     pub(crate) home: Res<'w, Home>,
-    cars: Query<'w, 's, (&'static Car, &'static CarPlace)>,
+    arena: Option<Res<'w, Arena>>,
+    cars: Query<'w, 's, (&'static Car, &'static CarPlace, &'static CarDoors)>,
+    #[allow(clippy::type_complexity)]
+    chargers:
+        Query<'w, 's, (&'static Position, &'static Orientation, &'static Charger), With<PropKind>>,
+    #[allow(clippy::type_complexity)]
+    props: Query<
+        'w,
+        's,
+        (
+            &'static PropKind,
+            &'static Position,
+            &'static Orientation,
+            &'static Collider,
+            Option<&'static Grabbed>,
+        ),
+    >,
 }
+
+/// How far apart players wake, in meters.
+const BERTH: f32 = 0.9;
+/// How far around their charger places to lie are looked for, in steps, and how long a step is, in meters.
+const AROUND: i32 = 6;
+const STEP: f32 = 0.5;
 
 impl Berths<'_, '_> {
     /// Where `car` is.
     pub(crate) fn place_of(&self, car: Car) -> Option<&CarPlace> {
-        let found = self.cars.iter().find(|(other, _)| **other == car);
-        found.map(|(_, place)| place)
+        let found = self.cars.iter().find(|(other, ..)| **other == car);
+        found.map(|(_, place, _)| place)
     }
 
     /// Where the players' train is, if they have one.
@@ -492,48 +539,90 @@ impl Berths<'_, '_> {
             .and_then(|car| Some(self.place_of(car)?.position))
     }
 
-    /// A place to lie on the floor of the players' car, clear of who is `aboard`, in the world and in its
-    /// frame. None if they have no train.
-    pub(crate) fn free(
-        &self,
-        aboard: impl Iterator<Item = FramePosition> + Clone,
-    ) -> Option<(Vec3, FramePosition)> {
-        let car = self.home.0?;
-        let place = self.place_of(car)?;
-        let taken = aboard.filter(|frame| frame.car == Some(car));
-        let feet = berth(place.kind, taken.map(|frame| frame.feet));
+    /// Where a player wakes, clear of the others `up`: against the
+    /// charger nearest the players' train, of those with power left, else from the floor beside it. Without any
+    /// power, by a charger all the same once the crew has a train, for who joins it. None otherwise.
+    pub(crate) fn free(&self, up: impl Iterator<Item = Vec3> + Clone) -> Option<Berth> {
+        let home = self.train();
+        let away = |at: Vec3| home.map_or(0.0, |home| home.distance(at));
+        let (at, turn, _) = (self.chargers.iter())
+            .filter(|(.., charger)| home.is_some() || charger.left() > 0.0)
+            .min_by(|(a, _, one), (b, _, other)| {
+                let is_flat = |charger: &Charger| charger.left() <= 0.0;
+                (is_flat(one).cmp(&is_flat(other))).then(away(a.0).total_cmp(&away(b.0)))
+            })?;
+        let charger = (at.0, turn.0);
+        let foot = at.0 - Vec3::Y * PropKind::Charger.definition().shape.size().y / 2.0;
+        let mut steps: Vec<_> = (-AROUND..=AROUND)
+            .flat_map(|x| (-AROUND..=AROUND).map(move |z| (x, z)))
+            .collect();
+        steps.sort_by_key(|(x, z)| x * x + z * z);
+        let around = steps
+            .into_iter()
+            .map(|(x, z)| foot + turn.0 * Vec3::new(x as f32, 0.0, z as f32) * STEP);
+        let places = (stands_at(charger).into_iter().chain(around))
+            .filter_map(|feet| self.stand_up(feet + Vec3::Y * 0.2))
+            .filter(|(feet, frame)| frame.car.is_some() || self.is_open(at.0, *feet));
+        let mut first = None;
+        let free = places
+            .inspect(|place| first = first.or(Some(*place)))
+            .find(|(feet, _)| up.clone().all(|other| other.distance(*feet) > BERTH));
+        let (feet, frame) = free.or(first)?;
+        // Out of it, or towards it.
+        let (faces, traversal) = match is_at_charger(charger, feet) {
+            true => (turn.0 * Vec3::X, Traversal::Undocking(0)),
+            false => (at.0 - feet, Traversal::Waking(0)),
+        };
+        Some(Berth {
+            at: feet,
+            frame,
+            heading: Heading::facing(faces.xz()),
+            traversal,
+        })
+    }
+
+    /// Whether no wall is between a charger at `at` and who stands at `feet`.
+    fn is_open(&self, at: Vec3, feet: Vec3) -> bool {
+        let to = feet + Vec3::Y * player::HEIGHT / 2.0 - at;
+        let wall = (self.arena.as_ref())
+            .and_then(|arena| arena.raycast(at, to.normalize_or_zero(), to.length()));
+        wall.is_none()
+    }
+
+    /// Where who lies at `body` stands up, in the world and in its frame: in the car it lies in, or on
+    /// the ground. None if it has no room there.
+    pub(crate) fn stand_up(&self, body: Vec3) -> Option<(Vec3, FramePosition)> {
+        let blocking = |feet| player::blocking_props(self.props.iter(), feet, None);
+        let car = self.cars.iter().find(|(_, place, _)| place.holds(body));
+        let Some((&car, place, doors)) = car else {
+            let arena = self.arena.as_ref()?;
+            let feet = body.with_y(arena.ground(body));
+            let fits = body.y - feet.y < LYING
+                && player::has_room(arena, feet, Stance::Standing, blocking(feet));
+            return fits.then_some((feet, FramePosition::world(feet)));
+        };
+        let layout = place.kind.layout();
+        let (low, high) = layout.inside;
+        let margin = Vec3::new(player::RADIUS, 0.0, player::RADIUS);
+        let feet = place
+            .to_local(body)
+            .clamp(low + margin, high - margin)
+            .with_y(layout.floor());
+        let world = place.to_world(feet);
+        let walls = train::obstacles(*place, *doors);
+        let blocked = obstacles::overlaps(walls, world, Stance::Standing)
+            || obstacles::overlaps(blocking(world), world, Stance::Standing);
         let frame = FramePosition {
             car: Some(car),
             feet,
         };
-        Some((place.to_world(feet), frame))
+        (!blocked).then_some((world, frame))
     }
 }
 
-/// How far apart players wake along a car, in meters.
-const BERTH: f32 = 1.8;
-/// Where they do on a handcar, clear of its pump and of its mounts: along it and across.
-const DECK_BERTHS: [Vec2; 5] = [
-    Vec2::new(-1.15, 0.6),
-    Vec2::new(-1.15, -0.6),
-    Vec2::new(0.0, -0.84),
-    Vec2::new(1.05, 0.0),
-    Vec2::new(-0.95, 0.0),
-];
-
-/// The first place nobody of `aboard` is at on the floor of a car of a `kind`: along its middle, between its
-/// doors, then further and further from them; on a handcar, around its pump.
-fn berth(kind: CarKind, aboard: impl Iterator<Item = Vec3> + Clone) -> Vec3 {
-    let places = match kind {
-        CarKind::Metro | CarKind::Flat => {
-            [0.0, 1.0, -1.0, 2.0, -2.0].map(|step| Vec2::new(step * BERTH, 0.0))
-        }
-        CarKind::Handcar => DECK_BERTHS,
-    }
-    .map(|at| Vec3::new(at.x, kind.layout().floor(), at.y));
-    let is_free = |at: &Vec3| (aboard.clone()).all(|feet| feet.distance(*at) > BERTH / 2.0);
-    places.into_iter().find(is_free).unwrap_or(places[0])
-}
+/// How high a body may lie over the ground and still stand up there, in meters. On anything higher
+/// (a car's roof, a crate), it stands up beside who revived it.
+const LYING: f32 = 0.6;
 
 /// How far a train of `cars` metro cars reaches from its middle, in meters.
 fn half_length(cars: u8) -> f32 {
@@ -772,8 +861,9 @@ fn run_trains(
         // What the levers of the engines on its cars' mounts ask for, and whether its brakes are on.
         let mut levers = Vec::new();
         let mut braked = false;
-        // Which way each end of its handcar's pump is pushed.
+        // Which way each end of a pump on it is pushed.
         let mut pushed = [None; 2];
+        let mut is_pumped = false;
         for ((entity, car), place, controls, grabbed, ..) in &cars {
             if block.index_of(*car).is_none() {
                 continue;
@@ -783,6 +873,7 @@ fn run_trains(
                 .iter()
                 .filter(|(_, frame, _)| frame.car == Some(*car));
             let has_pump = has_pump(place, props.iter().map(|(kind, at, ..)| (kind, at)));
+            is_pumped |= has_pump;
             for (id, frame, _) in aboard.filter(|_| has_pump) {
                 let way = held_by(id.0, &holders)
                     .and_then(|(eye, aim)| pump::pushes(place, frame.feet, eye, aim));
@@ -825,8 +916,7 @@ fn run_trains(
         let driven = block.run.speed.abs() > motion::PUSH_SPEED
             || (engines > 0 && (force == 0.0 || levers.iter().any(|&speed| speed != 0.0)));
         let hands = pushed.iter().flatten().count() as u8;
-        let rolls = kinds.iter().any(|kind| kind.layout().pump.is_some())
-            && block.run.speed.abs() > motion::PUSH_SPEED;
+        let rolls = is_pumped && block.run.speed.abs() > motion::PUSH_SPEED;
         let run = if block.hung > 0.0 {
             still
         } else if braked {
@@ -845,7 +935,14 @@ fn run_trains(
             };
             motion::driven(&line, &kinds, engines, block.run, speed, dt)
         } else {
-            motion::advanced(&line, arena.stops(), &kinds, block.run, force, dt)
+            let others = (standing.iter()).filter(|(car, _)| block.index_of(*car).is_none());
+            let stops = free_stops(
+                &line,
+                arena.stops(),
+                &kinds,
+                others.map(|(_, place)| *place),
+            );
+            motion::advanced(&line, &stops, &kinds, block.run, force, dt)
         };
         // Running into another train or a rockfall, it stops short.
         let ahead = rail::train_places(&line, run.middle, &kinds);
@@ -854,6 +951,8 @@ fn run_trains(
             .filter(|(car, _)| block.index_of(*car).is_none())
             .map(|(car, place)| (car.train, place));
         let met = bumps(&ahead, run.speed, others);
+        // The way it goes now: a pull may have turned it round within the tick.
+        let behind = run.speed > 0.0;
         let blocked = (leading(&ahead, run.speed)).is_some_and(|coupler| {
             (props.iter())
                 .filter(|(kind, ..)| **kind == PropKind::Rockfall)
@@ -872,7 +971,7 @@ fn run_trains(
                 speed: struck,
             }));
         }
-        meetings.extend(met.map(|met| (entity, met, block.run.speed > 0.0)));
+        meetings.extend(met.map(|met| (entity, met, behind)));
         block.run = run;
         // Out of a way its switch isn't set to, it pushes it over.
         for (switch, branch) in line.switches_under(run.middle, rail::half_length(&kinds)) {
@@ -985,10 +1084,10 @@ fn seat_props(
                     return None;
                 }
                 let away = |seat: &Transform| seat.translation.distance(local);
-                let (index, seat) = train::seats(place.kind, *kind)
-                    .enumerate()
-                    .min_by(|(_, a), (_, b)| away(a).total_cmp(&away(b)))?;
-                let mount = (car, *kind, index);
+                let seat =
+                    train::seats(place.kind, *kind).min_by(|a, b| away(a).total_cmp(&away(b)))?;
+                // An engine's is the pump's too.
+                let mount = (car, seat.translation.xz());
                 (!taken.contains(&mount)).then_some((mount, seat, (body, turn, linear, angular)))
             });
         let Some((mount, seat, (car_body, car_turn, car_linear, car_angular))) = on else {
@@ -1066,6 +1165,24 @@ pub(crate) fn has_pump<'a>(
         && props.any(|(kind, at)| {
             *kind == PropKind::Pump && train::is_seated(place.kind, *kind, place.to_local(at.0))
         })
+}
+
+/// Those of `stops` where a train of `cars` would stand clear of the `others`: the middle of a platform doesn't draw
+/// a train just let go of back to the one that stands in its way, to couple to it again.
+fn free_stops(
+    rails: &Track,
+    stops: &[RailPlace],
+    cars: &[CarKind],
+    others: impl Iterator<Item = CarPlace>,
+) -> Vec<RailPlace> {
+    let half = rail::half_length(cars);
+    let others: Vec<_> = others.collect();
+    let is_free = |stop: &&RailPlace| {
+        let at = rail::point(rails, **stop);
+        // Straight from its middle: never longer than along the track.
+        (others.iter()).all(|other| other.position.distance(at) >= half + other.kind.length() / 2.0)
+    };
+    stops.iter().filter(is_free).copied().collect()
 }
 
 /// Which train a train whose cars stand at `places` (front first), going at `speed` (towards its
@@ -1277,6 +1394,21 @@ mod tests {
     }
 
     #[test]
+    fn a_platform_does_not_draw_a_train_back_to_the_one_that_let_go_of_it() {
+        let rails = straight(400.0);
+        let at = |along| RailPlace { stretch: 0, along };
+        let stops = [at(100.0), at(300.0)];
+        // A handcar let go of by a metro car whose middle was near the platform's.
+        let handcar = rail::car_place(&rails, at(110.0), CarKind::Handcar);
+        let metro = [CarKind::Metro];
+        let free = |others: &[CarPlace]| free_stops(&rails, &stops, &metro, others.iter().copied());
+        assert_eq!(free(&[handcar]), [at(300.0)]);
+        assert_eq!(free(&[]), stops);
+        let clear = rail::car_place(&rails, at(112.0), CarKind::Handcar);
+        assert_eq!(free(&[clear]), stops);
+    }
+
+    #[test]
     fn a_train_running_into_another_stops_at_its_coupler() {
         let at = |x: f32, z: f32| CarPlace {
             position: Vec3::new(x, 0.0, z),
@@ -1387,45 +1519,54 @@ mod tests {
     }
 
     #[test]
-    fn players_wake_beside_each_other() {
-        let mut aboard: Vec<Vec3> = Vec::new();
-        for _ in 0..5 {
-            let feet = berth(CarKind::Metro, aboard.iter().copied());
-            assert!(aboard.iter().all(|other| other.distance(feet) >= BERTH));
-            aboard.push(feet);
-        }
-        assert_eq!(berth(CarKind::Metro, aboard.iter().copied()), aboard[0]);
-        assert_eq!(
-            berth(CarKind::Metro, aboard[1..].iter().copied()),
-            aboard[0]
-        );
-    }
-
-    #[test]
-    fn a_player_wakes_standing_in_its_car() {
-        use sukid_shared::player::{PlayerState, step_aboard};
-        use sukid_shared::protocol::PlayerInput;
-        let place = CarPlace::default();
-        let mut aboard: Vec<Vec3> = Vec::new();
-        for _ in 0..5 {
-            let feet = berth(CarKind::Metro, aboard.iter().copied());
-            let mut state = PlayerState {
-                position: Position(feet),
-                ..PlayerState::default()
+    fn players_wake_against_the_charger_then_around_it() {
+        use bevy::ecs::system::RunSystemOnce;
+        for kind in [CarKind::Metro, CarKind::Handcar] {
+            let mut world = World::new();
+            let place = CarPlace {
+                kind,
+                ..CarPlace::default()
             };
-            for _ in 0..64 {
-                state = step_aboard(
-                    PlayerInput::default(),
-                    state,
-                    &place,
-                    CarDoors::default(),
-                    core::iter::empty(),
-                    1.0 / 64.0,
-                );
+            let car = Car { train: 0, index: 0 };
+            world.insert_resource(Home(Some(car)));
+            world.spawn((car, place, CarDoors::default()));
+            world
+                .run_system_once(move |mut commands: Commands| {
+                    power_up(&mut commands, place);
+                    // Another, flat, by the train's middle, brings nobody back.
+                    commands.spawn((
+                        PropKind::Charger,
+                        Position(place.position),
+                        Orientation::default(),
+                        Charger::default(),
+                    ));
+                })
+                .unwrap();
+            let collider = PropKind::Charger.definition().shape.collider();
+            let chargers: Vec<_> = (world.query::<(Entity, &Charger)>().iter(&world))
+                .filter(|(_, charger)| charger.left() > 0.0)
+                .map(|(charger, _)| charger)
+                .collect();
+            for charger in chargers {
+                world.entity_mut(charger).insert(collider.clone());
             }
-            assert!(state.position.0.distance(feet) < 1e-3, "{state:?}");
-            assert!(train::inside(place.kind, state.position.0 + Vec3::Y * 0.5));
-            aboard.push(feet);
+            let mut up: Vec<Vec3> = Vec::new();
+            for index in 0..4 {
+                let others = up.clone();
+                let berth = world
+                    .run_system_once(move |berths: Berths| berths.free(others.iter().copied()))
+                    .unwrap()
+                    .unwrap();
+                let against = matches!(berth.traversal, Traversal::Undocking(0));
+                assert_eq!(against, index == 0, "{kind:?} {berth:?}");
+                assert_eq!(berth.frame.car, Some(car));
+                assert!(train::inside(kind, berth.frame.feet + Vec3::Y * 0.5));
+                assert!(
+                    up.iter().all(|other| other.distance(berth.at) > BERTH),
+                    "{up:?} {berth:?}"
+                );
+                up.push(berth.at);
+            }
         }
     }
 

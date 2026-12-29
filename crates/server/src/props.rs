@@ -261,7 +261,7 @@ mod tests {
         let mut app = simulation();
         // Side by side, each as wide as it is, on an avenue with room to roll along it: from where none meets
         // its lanterns.
-        let mut x = -21.5;
+        let mut x = -23.8;
         let props: Vec<_> = PropKind::all()
             .filter(|kind| !kind.is_fixed())
             .map(|kind| {

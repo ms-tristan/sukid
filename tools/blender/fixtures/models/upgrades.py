@@ -175,8 +175,6 @@ def flat():
     handwheel(c)
     for e in (1, -1):
         c.mount("Headlamp", (e * (LENGTH - 0.22), FLOOR, 0.0), (0.5, 0.75, 0.6))
-    c.mount("Battery", (LENGTH - 0.8, FLOOR, -0.85), (1.0, 1.2, 0.74))
-    irons(s, LENGTH - 0.8, -0.85)
     return c
 
 
@@ -239,16 +237,6 @@ def handwheel(c):
                             (x + 0.195 * math.cos(a), FLOOR + high, z + 0.195 * math.sin(a))], 0.011, sides=6)
     s.lathe("cast_iron", (x, FLOOR + high - 0.055, z), (0, 1, 0), [(0.0, 0.034), (0.05, 0.034), (0.062, 0.02)], sides=10)
     c.solid((x, FLOOR + high / 2, z), (0.1, high, 0.1))
-
-
-def irons(s, x, z):
-    """The four angle irons a battery stands between."""
-    for sx in (-1, 1):
-        for sz in (-1, 1):
-            cx, cz = x + sx * 0.44, z + sz * 0.31
-            s.box("cast_iron", (cx - sx * 0.055, FLOOR + 0.032, cz), (0.11, 0.064, 0.008), bevel=0.002)
-            s.box("cast_iron", (cx, FLOOR + 0.032, cz - sz * 0.055), (0.11, 0.064, 0.008), bevel=0.002, along=(0, 0, 1))
-            s.bolt((cx - sx * 0.06, FLOOR + 0.002, cz - sz * 0.06), (0, 1, 0), 0.011)
 
 
 FIXTURES = {

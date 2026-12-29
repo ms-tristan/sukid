@@ -22,7 +22,7 @@ const GEAR: f32 = 0.5;
 /// How far its beam rocks either way, in radians.
 const ROCKS: f32 = 0.24;
 /// Where the beam's pivot is over the foot of the pump, and where its rod hangs from the beam, from there.
-const PIVOT: f32 = 0.95;
+pub(super) const PIVOT: f32 = 0.95;
 const ROD: Vec3 = Vec3::new(0.3, -0.08, 0.0);
 /// Where its handles are, along the beam, and where on them each hand holds, across, in meters.
 const HANDLES: f32 = 0.8;
@@ -49,10 +49,21 @@ pub(super) enum Piece {
     Uncoupler,
     Hose,
     Chain,
+    /// The crew's charger, and what moves of it (see [`super::charger`]).
+    Charger,
+    Harness,
+    Plate,
+    Coils,
+    Lens,
+    /// What takes a pump or an engine to the wheels (see [`super::gears`]).
+    Gear,
+    Pinion,
+    Drive,
+    Hanger,
 }
 
 impl Piece {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 21] = [
         Self::Pallet,
         Self::Axle,
         Self::Blocks,
@@ -65,6 +76,15 @@ impl Piece {
         Self::Uncoupler,
         Self::Hose,
         Self::Chain,
+        Self::Charger,
+        Self::Harness,
+        Self::Plate,
+        Self::Coils,
+        Self::Lens,
+        Self::Gear,
+        Self::Pinion,
+        Self::Drive,
+        Self::Hanger,
     ];
 
     pub const fn file(self) -> &'static str {
@@ -81,6 +101,15 @@ impl Piece {
             Self::Uncoupler => "uncoupler",
             Self::Hose => "hose",
             Self::Chain => "chain",
+            Self::Charger => "charger",
+            Self::Harness => "harness",
+            Self::Plate => "plate",
+            Self::Coils => "coils",
+            Self::Lens => "lens",
+            Self::Gear => "gear",
+            Self::Pinion => "pinion",
+            Self::Drive => "drive",
+            Self::Hanger => "hanger",
         }
     }
 }
@@ -226,7 +255,7 @@ fn wrench(
 
 /// How far a handcar's wheels have turned, and how far its beam leans, in radians, once it rolled `rolled`
 /// meters towards its front.
-fn turned(rolled: f32) -> (f32, f32) {
+pub(super) fn turned(rolled: f32) -> (f32, f32) {
     // Rolling to its front, along x, the top of its wheels goes there too.
     let wheels = -rolled / WHEEL;
     (wheels, ROCKS * ops::sin(wheels * GEAR))

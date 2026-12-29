@@ -1,11 +1,12 @@
 //! What others left on the rails, and what a crew makes of it: a headlamp unbolted from a wagon, which shines
-//! on the handcar once that has power, a dead metro car brought back to life, and an engine for the pump.
+//! on the handcar once that has power, a dead metro car brought back to life, where a crew moves its charger and
+//! its pump, and an engine for that.
 
 use avian3d::prelude::Rotation as BodyRotation;
 use bevy::prelude::*;
 use core::time::Duration;
 use lightyear::prelude::PeerId;
-use sukid_shared::battery::Charge;
+use sukid_shared::battery::stands_at;
 use sukid_shared::city::{Element, ParkedTrain};
 use sukid_shared::map::Placement;
 use sukid_shared::props::PropKind;
@@ -16,7 +17,8 @@ use sukid_shared::train::{
 };
 use sukid_shared::uses::SwitchedOff;
 
-use crate::handcar::{laid, lay, make, parts, place_of, pumping};
+use crate::battery::pose;
+use crate::handcar::{aboard, laid, lay, make, parts, place_of, power, pumping};
 use crate::harness::{Harness, HoldingButtons};
 
 /// The line with the parts of a handcar at the place returned, a car of a `kind` left for dead `ahead`
@@ -104,7 +106,7 @@ fn a_headlamp_is_unbolted_from_a_wagon_and_shines_on_a_handcar_that_has_power() 
     harness.run_until("A to hold it", |h| h.holder(lamp) == Some(ada));
     harness.send(a, PlayerInput::default());
 
-    // On the handcar, out; with a battery beside it, it shines, and falters with what that has left.
+    // On the handcar, out; with the crew's charger behind it, it shines, and falters with what that has left.
     let car = make(&mut harness, at);
     let world = harness.server.world_mut();
     let askew = BodyRotation(Quat::from_rotation_y(1.2));
@@ -115,14 +117,7 @@ fn a_headlamp_is_unbolted_from_a_wagon_and_shines_on_a_handcar_that_has_power() 
     let ahead = place_of(&mut harness, None, car).rotation();
     let turn = harness.server.world().get::<Orientation>(lamp).unwrap().0;
     assert!(turn.angle_between(ahead) < 0.05, "{turn}, not {ahead}");
-    let batteries = laid(&mut harness, PropKind::Battery, at);
-    let ours = |(battery, _): &&(Entity, Vec3)| {
-        harness.server.world().get::<Charge>(*battery) == Some(&Charge(1.0))
-    };
-    let battery = batteries.iter().find(ours).expect("a full battery").0;
-    let seat = train::seat(CarKind::Handcar, PropKind::Battery).unwrap();
-    let there = place_of(&mut harness, None, car).to_world(seat);
-    lay(&mut harness, battery, there);
+    power(&mut harness, car);
     harness.run_until_within(Duration::from_secs(4), "it to shine", |h| is_on(h, lamp));
 
     // The horn beside it, worked itself: the handcar has no button for it.
@@ -158,7 +153,7 @@ fn what_is_bolted_on_another_crews_handcar_stays_each_on_its_mount() {
 }
 
 #[test]
-fn a_dead_car_met_comes_back_to_life_and_its_crew_lives_there() {
+fn a_dead_car_met_comes_back_to_life_coupled_to_a_handcar_that_has_power() {
     let (mut harness, at) = left(CarKind::Metro, 26.0);
     let (a, ada) = harness.join();
     let metro = |h: &mut Harness, client| car_of(h, client, CarKind::Metro);
@@ -166,9 +161,9 @@ fn a_dead_car_met_comes_back_to_life_and_its_crew_lives_there() {
         metro(h, Some(a)).is_some_and(|(_, off)| off)
     });
     let car = make(&mut harness, at);
-    set(&mut harness, PropKind::Battery, at, car);
+    power(&mut harness, car);
     pumping(&mut harness, (a, ada), car, 1.0);
-    // Run into, it couples, and has its power from the handcar's battery.
+    // Run into, it couples, and has its power from the handcar's charger.
     harness.run_until_within(Duration::from_secs(30), "it to light up", |h| {
         metro(h, Some(a)).is_some_and(|(_, off)| !off)
     });
@@ -178,10 +173,10 @@ fn a_dead_car_met_comes_back_to_life_and_its_crew_lives_there() {
         place_of(h, None, dead).position.distance(was) > 1.0
     });
     harness.send(a, PlayerInput::default());
-    // Who comes later wakes there.
+    // Who comes later wakes where the charger is.
     let (_, bob) = harness.join_as("Bob");
     let frame = harness.player::<FramePosition>(None, bob).unwrap();
-    assert_eq!(frame.car, Some(dead));
+    assert_eq!(frame.car, Some(car));
 
     // Its end door stays shut onto the bare deck, for nothing to walk in.
     let of = |h: &mut Harness, client: Option<usize>, wanted: Car| {
@@ -200,7 +195,7 @@ fn a_dead_car_met_comes_back_to_life_and_its_crew_lives_there() {
         .expect("coupled");
 
     // From beside the track, the lever at their coupler lets go of it: each stands apart, and it is dark again,
-    // the battery being on the other.
+    // the charger being on the other.
     harness.run_until_within(Duration::from_secs(20), "them to stand", |h| {
         place_of(h, None, dead).speed == 0.0
     });
@@ -229,13 +224,64 @@ fn a_dead_car_met_comes_back_to_life_and_its_crew_lives_there() {
 }
 
 #[test]
+fn a_crew_moves_its_charger_into_a_metro_car_and_lives_there_pumping_it_along() {
+    let (mut harness, at) = left(CarKind::Metro, 26.0);
+    let (a, ada) = harness.join();
+    let car = make(&mut harness, at);
+    let charger = power(&mut harness, car);
+    aboard(&mut harness, ada, car, Vec3::Y);
+    harness.run_for(Duration::from_millis(500));
+    let (metro, _) = car_of(&mut harness, None, CarKind::Metro).unwrap();
+
+    // Let go of on its mount there, from inside.
+    let place = place_of(&mut harness, None, metro);
+    let seat = train::seat(CarKind::Metro, PropKind::Charger).unwrap();
+    let floor = place.kind.layout().floor();
+    lay(&mut harness, charger, place.to_world(seat));
+    aboard(
+        &mut harness,
+        ada,
+        metro,
+        Vec3::new(seat.x - 1.6, floor, 0.2),
+    );
+    harness.run_for(Duration::from_millis(300));
+    let input = harness.aiming_at(a, ada, place.to_world(seat));
+    harness.send(a, input.holding(Actions::USE));
+    harness.run_until("A to hold the charger", |h| h.holder(charger) == Some(ada));
+    harness.send(a, PlayerInput::default());
+    harness.run_until("A to see the metro car lit", |h| {
+        car_of(h, Some(a), CarKind::Metro).is_some_and(|(_, off)| !off)
+    });
+    // It is where the crew wakes from then on, against its charger.
+    let (_, bob) = harness.join_as("Bob");
+    let frame = harness.player::<FramePosition>(None, bob).unwrap();
+    assert_eq!(frame.car, Some(metro));
+    let stands = stands_at(pose(&harness, charger)).unwrap();
+    assert!(
+        place.to_world(frame.feet).distance(stands) < 0.3,
+        "{frame:?}"
+    );
+
+    // It has no engine: the pump drives it, where one would go.
+    assert_eq!(place_of(&mut harness, None, metro).speed, 0.0);
+    set(&mut harness, PropKind::Pump, at, metro);
+    pumping(&mut harness, (a, ada), metro, -1.0);
+    let was = place_of(&mut harness, None, metro).position;
+    harness.run_until_within(Duration::from_secs(20), "it to be pumped along", |h| {
+        place_of(h, None, metro).position.distance(was) > 2.0
+    });
+    let speed = place_of(&mut harness, None, metro).speed.abs();
+    assert!(speed <= PUMPED[1], "{speed}");
+}
+
+#[test]
 fn an_engine_set_where_the_pump_was_drives_the_handcar() {
     let (mut harness, at) = left(CarKind::Flat, 60.0);
     let (_, ada) = harness.join();
     let car = make(&mut harness, at);
     let pump = laid(&mut harness, PropKind::Pump, at)[0].0;
     lay(&mut harness, pump, at + Vec3::new(-8.0, 0.6, 1.5));
-    set(&mut harness, PropKind::Battery, at, car);
+    power(&mut harness, car);
     let engine = set(&mut harness, PropKind::Engine, at, car);
     harness.run_for(Duration::from_millis(1500));
     harness

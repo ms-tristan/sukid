@@ -172,6 +172,7 @@ impl Plugin for ProtocolPlugin {
         app.component::<crate::train::Blasts>().replicate();
         // What is left in the trains' batteries and the players' own, a second apart: only shown.
         app.component::<crate::battery::Charge>().replicate();
+        app.component::<crate::battery::Charger>().replicate();
         app.component::<crate::battery::Supply>().replicate();
         app.component::<crate::battery::Power>().replicate();
         app.component::<crate::battery::Giving>().replicate();
@@ -658,6 +659,9 @@ pub enum Traversal {
     /// Getting up from the floor, as a player wakes: the ticks spent so far, until
     /// [`GET_UP_TICKS`](crate::player::GET_UP_TICKS).
     Waking(u8),
+    /// Coming to in a charger, standing, and pushing its harness up to get out: the ticks spent so far, until
+    /// [`UNDOCK_TICKS`](crate::player::UNDOCK_TICKS).
+    Undocking(u8),
 }
 
 /// A climb onto a ledge: from where, to where, and how far along it the player is.
@@ -674,11 +678,19 @@ pub struct Climb {
 }
 
 impl Traversal {
+    /// How long since a player started waking, on the floor or in a charger, in ticks, if it does.
+    pub fn waking(&self) -> Option<u8> {
+        match self {
+            Self::Waking(ticks) | Self::Undocking(ticks) => Some(*ticks),
+            Self::Free | Self::Climb(_) => None,
+        }
+    }
+
     /// Paths computed from positions that agree within their tolerance agree as well.
     fn should_rollback(confirmed: &Self, predicted: &Self) -> bool {
         match (confirmed, predicted) {
             (Self::Free, Self::Free) => false,
-            (Self::Waking(a), Self::Waking(b)) => a != b,
+            (Self::Waking(a), Self::Waking(b)) | (Self::Undocking(a), Self::Undocking(b)) => a != b,
             (Self::Climb(a), Self::Climb(b)) => {
                 a.ticks != b.ticks
                     || a.from.distance_squared(b.from) > Position::TOLERANCE * Position::TOLERANCE

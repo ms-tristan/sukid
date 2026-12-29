@@ -1,5 +1,6 @@
-//! The pump of a handcar, a part set on its deck as an engine is on its mount: whoever stands at an end of it, holding its handle, pushes the car the way it
-//! faces, towards the other end. A second one, across from the first, adds its strength to the way the car
+//! The pump a crew drives its train with until it has an engine, a part set on a handcar's deck or on a metro
+//! car's floor as an engine is on its mount: whoever stands at an end of it, holding its handle, pushes the car the
+//! way it faces, towards the other end. A second one, across from the first, adds its strength to the way the car
 //! goes: the pump is geared to the wheels.
 
 use avian3d::prelude::Collider;

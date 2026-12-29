@@ -403,83 +403,25 @@ fn spares(kit: &mut Kit, corner: Vec3) {
     }
 }
 
-/// A cradle whose top's middle is `at`, its head along `yaw`, lit or not.
-pub(super) fn cradle(kit: &mut Kit, at: Vec3, yaw: f32, lit: bool) {
+/// The charger a robot woke in, its feet at `at`, facing where `x` goes turned by `yaw`: what stops bodies. The
+/// client draws it, as it does the one to be taken along (its `game/charger.rs`). One still `fed` has its cable.
+pub(super) fn dock(kit: &mut Kit, at: Vec3, yaw: f32, fed: bool) {
+    let size = sukid_shared::props::PropKind::Charger
+        .definition()
+        .shape
+        .size();
+    let back = size.x / 2.0 + sukid_shared::player::RADIUS + 0.03;
     let turned = |v: Vec3| at + Quat::from_rotation_y(yaw) * v;
-    let block = |kit: &mut Kit, on: [f32; 3], size: [f32; 3], material| {
-        kit.block(
-            turned(Vec3::from(on)),
-            yaw,
-            Vec3::from(size),
-            material,
-            false,
-        );
-    };
-    // What one stands and lies on is two boxes; what is seen is finer.
-    for (middle, size) in [
-        (Vec3::Y * -0.275, Vec3::new(2.2, 0.55, 1.1)),
-        (Vec3::new(1.25, 0.2, 0.0), Vec3::new(0.35, 1.5, 0.9)),
-    ] {
-        kit.part(
-            turned(middle),
-            yaw,
-            PartShape::Collider { size, clip: false },
-        );
-    }
-    let (hull, dark) = (Material::MetalGrey, Material::MetalDark);
-    block(kit, [0.05, -0.49, 0.0], [1.9, 0.12, 0.84], dark);
-    block(kit, [0.0, -0.26, 0.0], [2.2, 0.34, 1.06], hull);
-    block(kit, [0.0, -0.05, 0.0], [2.14, 0.1, 0.9], dark);
-    for side in [-1.0_f32, 1.0] {
-        // Its rims, flared, and the ribs under them.
-        kit.tipped(
-            turned(Vec3::new(0.0, 0.0, 0.5 * side)),
-            yaw,
-            Vec2::new(0.42 * side, 0.0),
-            Vec3::new(2.2, 0.2, 0.07),
-            Material::PaintCream,
-        );
-        for k in 0..4 {
-            let x = -0.78 + 0.5 * k as f32;
-            block(kit, [x, -0.27, 0.535 * side], [0.3, 0.2, 0.02], dark);
-        }
-    }
-    // The pads one lies on, and one for the head.
-    for x in [-0.8, -0.34, 0.12] {
-        block(kit, [x, -0.02, 0.0], [0.43, 0.06, 0.74], Material::Leather);
-    }
-    block(kit, [0.62, 0.0, 0.0], [0.42, 0.07, 0.6], Material::Leather);
-    // The head: a column, a hood leaning over who lies there, the screen in it, its hoses.
-    block(kit, [1.27, 0.2, 0.0], [0.3, 1.5, 0.84], hull);
-    block(kit, [1.11, 0.2, 0.0], [0.06, 1.3, 0.62], dark);
-    kit.tipped(
-        turned(Vec3::new(1.08, 0.95, 0.0)),
+    let clip = false;
+    kit.part(
+        turned(Vec3::new(-back, size.y / 2.0, 0.0)),
         yaw,
-        Vec2::new(0.0, 0.3),
-        Vec3::new(0.5, 0.06, 0.84),
-        Material::PaintCream,
+        PartShape::Collider { size, clip },
     );
-    let glow = if lit {
-        Material::Screen
-    } else {
-        Material::Soot
-    };
-    block(kit, [1.07, 0.6, 0.0], [0.03, 0.26, 0.46], glow);
-    for k in 0..4 {
-        let z = -0.18 + 0.12 * k as f32;
-        block(kit, [1.075, 0.37, z], [0.03, 0.04, 0.05], glow);
-    }
-    for side in [-0.34, 0.34] {
-        let (from, to) = (
-            turned(Vec3::new(1.12, 0.28, side)),
-            turned(Vec3::new(0.86, 0.02, side)),
-        );
-        kit.bar(from, to, Vec2::splat(0.06), Material::Rubber);
-    }
-    if lit {
-        let cable = turned(Vec3::new(1.27, 0.9, 0.25));
+    if fed {
+        let cable = turned(Vec3::new(-back - 0.3, size.y, 0.14));
         let up = cable.with_y(HOME[1].y - 0.2);
-        kit.pipe(cable, up, 0.045, Material::Rubber);
+        kit.pipe(cable, up, 0.04, Material::Rubber);
     }
 }
 
@@ -884,6 +826,12 @@ pub(super) fn depot(kit: &mut Kit) {
         Vec3::new(87.4, 3.7, -5.1),
         max.y,
         &Light::bulb(420_000.0, 11.0),
+    );
+    // Over the charger, alone in its pool.
+    kit.pendant(
+        CHARGER.with_y(3.1) + Vec3::Z * 1.1,
+        max.y,
+        &Light::bulb(300_000.0, 7.0),
     );
     // Where one lands on the gallery, and over the desk at its end.
     let landing = Vec3::new(83.2, 6.1, 5.0);

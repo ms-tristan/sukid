@@ -584,6 +584,7 @@ fn a_train_met_couples_to_the_players_and_rolls_with_it() {
     harness.run_until("A to let go", |h| !car_grabbed_by(h, peer_a));
 
     // B walks along its car, through the gangway: it rides the other.
+    shut_in(&mut harness, peer_b, own);
     harness.set_input(b, Vec2::new(towards, 0.0));
     harness.run_until("B to walk into the car they met", |h| {
         [None, Some(b)]
@@ -1121,7 +1122,8 @@ fn a_shot_breaks_a_cars_windows_and_goes_through() {
     let place = place_of(&mut harness, None, car).unwrap();
     // From the platform, through a window of the near side and one of the far side.
     let pane = (CarKind::Metro.layout().panes.iter())
-        .filter(|pane| pane.center.z > 0.0)
+        // Not the last one, which the car's charger stands behind.
+        .filter(|pane| pane.center.z > 0.0 && pane.center.x < 6.0)
         .max_by(|a, b| a.center.x.total_cmp(&b.center.x))
         .unwrap();
     let outside = place.to_world(pane.center + Vec3::Z * 2.0);
@@ -1257,7 +1259,7 @@ fn shut_in_near_a_zombie() -> (Harness, usize, PeerId, Car, Entity) {
 }
 
 /// Puts a player in the middle of a car.
-fn shut_in(harness: &mut Harness, peer: PeerId, car: Car) {
+pub(crate) fn shut_in(harness: &mut Harness, peer: PeerId, car: Car) {
     let place = place_of(harness, None, car).unwrap();
     let aboard = FramePosition {
         car: Some(car),

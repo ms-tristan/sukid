@@ -27,9 +27,9 @@ use sukid_shared::inventory::{Carried, Inventory, SelectedSlot};
 use sukid_shared::life::Life;
 use sukid_shared::pickups::Supply;
 use sukid_shared::player;
-use sukid_shared::props::{Grabbed, PropCaster, PropKind};
+use sukid_shared::props::{Grabbed, PropCaster, PropHit, PropKind};
 use sukid_shared::protocol::{Actions, Health, PlayerId, PlayerInput, Position, Stance};
-use sukid_shared::train::{self, CarControls, CarDoors, CarPlace};
+use sukid_shared::train::{self, CarControls, CarDoors, CarPlace, Control};
 
 /// How fast items are thrown, in meters per second, besides the player's own speed.
 const THROW_SPEED: f32 = 7.0;
@@ -127,13 +127,21 @@ pub(crate) fn pick_up_items(
                 continue;
             }
         }
+        // A coupler, a brake or a button aimed at isn't lost to what is only beside it, a horn on its bracket.
+        let nearer_control = car_door
+            .map(|(.., distance)| distance)
+            .into_iter()
+            .chain(prop.and_then(PropHit::in_front))
+            .reduce(f32::min);
         let control = (cars.iter())
             .filter_map(|(car, place, car_doors, _)| {
                 let coupled = controls.get(car).map_or([false; 2], |on| on.coupled);
                 let worked = (*car_doors, coupled);
                 let (control, distance) =
-                    train::used_control(&arena, *place, worked, eye, direction, nearer)?;
-                Some((Worked { car, control }, distance))
+                    train::used_control(&arena, *place, worked, eye, direction, nearer_control)?;
+                // What lies before a shut end door is picked up as easily as anywhere.
+                let is_free = prop.is_none() || !matches!(control, Control::EndDoor(_));
+                is_free.then_some((Worked { car, control }, distance))
             })
             .min_by(|(_, a), (_, b)| a.total_cmp(b));
         if let Some((worked, _)) = control {

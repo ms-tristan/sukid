@@ -7,6 +7,7 @@ pub(crate) mod atmosphere;
 mod beam;
 mod camera;
 mod carried_lamps;
+mod charger;
 mod chat;
 pub(crate) mod city;
 mod coronas;
@@ -22,6 +23,7 @@ mod effects;
 mod emotes;
 mod first_person;
 mod flames;
+mod gears;
 mod gestures;
 mod giving;
 mod glass;
@@ -173,7 +175,13 @@ pub(crate) fn plugin(app: &mut App) {
         (glass::plugin, mirrors::plugin, reflections::plugin),
         swings::plugin,
         vehicles::plugin,
-        (trains::plugin, handcar::plugin, coupling::plugin),
+        (
+            trains::plugin,
+            handcar::plugin,
+            coupling::plugin,
+            gears::plugin,
+            charger::plugin,
+        ),
         driving::plugin,
         switches::plugin,
         surprises::plugin,

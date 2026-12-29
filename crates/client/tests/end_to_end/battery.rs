@@ -1,4 +1,4 @@
-//! Batteries: a train goes on the one on its mount, a robot on its own, charged at the train's charger. Flat,
+//! Batteries: a train goes on those clipped on its charger, a robot on its own, charged against it. Flat,
 //! a train is dark, drives nowhere and brings nobody back; a robot goes down, until a teammate gives it some of
 //! its own. With both, the game is over: a new one starts, from the beginning. Nobody has to stand still to charge,
 //! to give nor to be given.
@@ -8,16 +8,19 @@ use bevy::prelude::*;
 use core::time::Duration;
 use lightyear::prelude::PeerId;
 use sukid_server::NEW_GAME;
-use sukid_shared::battery::{Charge, GAME_OVER, Giving, Power, REBIRTH, REVIVED, Stranded, Supply};
+use sukid_shared::battery::{
+    Charge, Charger, GAME_OVER, Giving, Power, REBIRTH, REVIVED, Stranded, Supply, stands_at,
+};
 use sukid_shared::config::TICK_RATE_HZ;
 use sukid_shared::life::{DeathCause, Life, RESPAWN_DELAY};
 use sukid_shared::props::PropKind;
-use sukid_shared::protocol::{Actions, FramePosition, Health, PlayerInput, Position};
+use sukid_shared::protocol::{Actions, FramePosition, Health, Orientation, PlayerInput, Position};
 use sukid_shared::ragdoll::{BodyPart, Corpse, HumanPart};
 use sukid_shared::train::{self, Car, CarKind, CarPlace, Lever};
 use sukid_shared::uses::SwitchedOff;
 
-use crate::harness::{Harness, folder};
+use crate::handcar::{aboard as put_aboard, lay};
+use crate::harness::{Harness, HoldingButtons, folder};
 use crate::train::{long_line, place_of};
 
 /// A player in its own car, alone on a line, and where that stands.
@@ -39,22 +42,56 @@ fn own_car(h: &mut Harness, client: Option<usize>, peer: PeerId) -> Option<Car> 
     h.player::<FramePosition>(client, peer)?.car
 }
 
-/// The battery on the mount of the car at `place`, as a world sees it, and what is left in it.
-fn battery(h: &mut Harness, client: Option<usize>, place: CarPlace) -> Option<(Entity, f32)> {
+/// The charger on the mount of the car at `place`, as a world sees it, and what is left in it.
+pub(crate) fn charger(
+    h: &mut Harness,
+    client: Option<usize>,
+    place: CarPlace,
+) -> Option<(Entity, f32)> {
     let world = h.world_mut(client);
-    let mut batteries = world.query::<(Entity, &PropKind, &Position, &Charge)>();
-    let mut seated = batteries.iter(world).filter(|(_, kind, at, _)| {
-        **kind == PropKind::Battery
-            && train::is_seated(CarKind::Metro, **kind, place.to_local(at.0))
-    });
-    seated.next().map(|(entity, .., charge)| (entity, charge.0))
+    let mut chargers = world.query::<(Entity, &PropKind, &Position, &Charger)>();
+    let mut seated = (chargers.iter(world))
+        .filter(|(_, kind, at, _)| train::is_seated(place.kind, **kind, place.to_local(at.0)));
+    seated
+        .next()
+        .map(|(entity, .., charger)| (entity, charger.left()))
 }
 
-/// Leaves `left` in the battery on the mount of the car at `place`.
+/// Leaves `left` in the only battery on the charger of the car at `place`.
 fn drain(h: &mut Harness, place: CarPlace, left: f32) {
-    let (battery, _) = battery(h, None, place).unwrap();
+    let (charger, _) = charger(h, None, place).unwrap();
     let world = h.server.world_mut();
-    world.entity_mut(battery).insert(Charge(left));
+    world.get_mut::<Charger>(charger).unwrap().batteries = [Some(left), None];
+}
+
+/// Where a charger is, and how it is turned.
+pub(crate) fn pose(h: &Harness, charger: Entity) -> (Vec3, Quat) {
+    let world = h.server.world();
+    let at = world.get::<Position>(charger).unwrap().0;
+    (at, world.get::<Orientation>(charger).unwrap().0)
+}
+
+/// Has a player beside `charger` take hold of `battery`, laid there, and let go of it.
+pub(crate) fn clip(
+    h: &mut Harness,
+    (client, peer): (usize, PeerId),
+    battery: Entity,
+    charger: Entity,
+) {
+    let (at, turn) = pose(h, charger);
+    let beside = at + turn * Vec3::new(-0.1, -0.44, 0.75);
+    lay(h, battery, beside);
+    h.teleport(client, peer, at + turn * Vec3::new(0.5, -0.75, 1.9));
+    h.run_for(Duration::from_millis(150));
+    let input = h.aiming_at(client, peer, beside);
+    h.send(client, input.holding(Actions::USE));
+    h.run_until("the player to hold the battery", |h| {
+        h.holder(battery) == Some(peer)
+    });
+    h.send(client, PlayerInput::default());
+    h.run_until("the battery to be clipped on the charger", |h| {
+        h.server.world().get_entity(battery).is_err()
+    });
 }
 
 pub(crate) fn set_power(h: &mut Harness, peer: PeerId, power: f32) {
@@ -93,23 +130,24 @@ fn is_alive(h: &mut Harness, client: Option<usize>, peer: PeerId) -> bool {
 }
 
 #[test]
-fn a_robot_charges_from_the_battery_its_train_goes_on() {
+fn a_robot_charges_from_the_batteries_its_train_goes_on() {
     let (mut harness, a, peer, car, place) = aboard();
     harness.run_until("A to see its battery drain, and the train's", |h| {
-        let left = battery(h, Some(a), place).is_some_and(|(_, left)| left < 1.0 && left > 0.9);
+        let left = charger(h, Some(a), place).is_some_and(|(_, left)| left < 1.0 && left > 0.9);
         left && (h.player::<Power>(Some(a), peer))
             .is_some_and(|power| power.0 < 1.0 && power.0 > 0.9)
     });
     assert!(!is_dark(&mut harness, None, car));
 
-    // On the plate of the charger, it takes from the train what it lacks.
+    // On the plate of the charger, its harness on, it takes from the train what it lacks.
     set_power(&mut harness, peer, 0.5);
     drain(&mut harness, place, 0.5);
     harness.run_until("A to see its power gone", |h| {
         (h.player::<Power>(Some(a), peer)).is_some_and(|power| power.0 <= 0.5)
     });
     let (player, _) = harness.server_player(peer).unwrap();
-    let feet = CarKind::Metro.layout().charger.unwrap();
+    let (dock, _) = charger(&mut harness, None, place).unwrap();
+    let feet = place.to_local(stands_at(pose(&harness, dock)).unwrap());
     let world = harness.server.world_mut();
     world.entity_mut(player).insert((
         Position(place.to_world(feet)),
@@ -122,7 +160,16 @@ fn a_robot_charges_from_the_battery_its_train_goes_on() {
         h.player::<Power>(Some(a), peer)
             .is_some_and(|power| power.0 > 0.6)
     });
-    let (_, left) = battery(&mut harness, None, place).unwrap();
+    let charges = |h: &mut Harness, client| {
+        let world = h.world_mut(client);
+        let mut chargers = world.query::<&Charger>();
+        (chargers.iter(world)).any(|charger| charger.robot == Some(peer))
+    };
+    assert!(
+        charges(&mut harness, Some(a)),
+        "A isn't seen in its harness"
+    );
+    let (_, left) = charger(&mut harness, None, place).unwrap();
     assert!((0.45..0.496).contains(&left), "{left}");
 
     // It walks off when it wants, away from the train's battery beside it, and keeps what it has.
@@ -177,12 +224,52 @@ fn a_robot_charges_from_the_battery_its_train_goes_on() {
     harness.run_for(Duration::from_millis(300));
     assert_eq!(lever(&mut harness), Some(Lever(0)));
 
-    // Another battery, and there is light.
+    // Power again, and there is light.
     drain(&mut harness, now, 1.0);
     harness.run_until("A to see its train lit", |h| !is_dark(h, Some(a), car));
     let input = harness.aiming_at(a, peer, now.to_world(top));
     harness.press(a, input, Actions::PICK_UP);
     harness.run_until("its engine to start", |h| lever(h) == Some(Lever(1)));
+}
+
+#[test]
+fn a_battery_is_taken_out_of_a_charger_and_clipped_back_on() {
+    let (mut harness, a, peer, car, place) = aboard();
+    let loose = harness.props(None, PropKind::Battery);
+    let (dock, _) = charger(&mut harness, None, place).unwrap();
+    drain(&mut harness, place, 0.7);
+    // From the aisle beside it.
+    let (at, turn) = pose(&harness, dock);
+    let aisle = place.to_local(at + turn * Vec3::new(0.9, 0.0, 0.0));
+    let aisle = Vec3::new(aisle.x, CarKind::Metro.layout().floor(), -0.2);
+    put_aboard(&mut harness, peer, car, aisle);
+    harness.run_for(Duration::from_millis(300));
+    let input = harness.aiming_at(a, peer, at);
+    harness.press(a, input, Actions::PICK_UP);
+    harness.run_until("A to see its train dark, a battery on its floor", |h| {
+        is_dark(h, Some(a), car) && h.props(Some(a), PropKind::Battery).len() == loose.len() + 1
+    });
+    let world = harness.server.world_mut();
+    let mut batteries = world.query::<(Entity, &Charge)>();
+    let known = |battery: &Entity| loose.iter().any(|(other, _)| other == battery);
+    let (battery, charge) = (batteries.iter(world))
+        .find(|(battery, _)| !known(battery))
+        .expect("the one taken out");
+    assert!((0.65..=0.7).contains(&charge.0), "{charge:?}");
+    // It lies in the car, clear of its walls.
+    let lies = place.to_local(world.get::<Position>(battery).unwrap().0);
+    assert!(lies.z.abs() < 1.0 && lies.x.abs() < 9.0, "{lies}");
+
+    // Let go of against its back, it is clipped on it as it was, and the train is lit.
+    let input = harness.aiming_at(a, peer, place.to_world(lies));
+    harness.send(a, input.holding(Actions::USE));
+    harness.run_until("A to hold it", |h| h.holder(battery) == Some(peer));
+    harness.send(a, PlayerInput::default());
+    harness.run_until("A to see its train lit", |h| {
+        !is_dark(h, Some(a), car) && h.props(Some(a), PropKind::Battery).len() == loose.len()
+    });
+    let (_, left) = charger(&mut harness, Some(a), place).unwrap();
+    assert!((0.6..=0.7).contains(&left), "{left}");
 }
 
 #[test]
@@ -199,7 +286,7 @@ fn a_flat_robot_dies_and_a_flat_train_ends_the_game() {
         dead_of(h) == Some(DeathCause::Drained)
     });
     harness.run_for(delay);
-    let left = |h: &mut Harness| battery(h, None, place).unwrap().1;
+    let left = |h: &mut Harness| charger(h, None, place).unwrap().1;
     let before = left(&mut harness);
     come_back(&mut harness, a);
     harness.run_until("A to come back", |h| is_alive(h, Some(a), peer));
@@ -258,7 +345,7 @@ fn a_flat_robot_dies_and_a_flat_train_ends_the_game() {
     });
     // Wherever it waits this time.
     let place = place_of(&mut harness, None, car).unwrap();
-    assert!(battery(&mut harness, None, place).unwrap().1 > 0.9);
+    assert!(charger(&mut harness, None, place).unwrap().1 > 0.9);
     let engines = harness.props(None, PropKind::Engine);
     assert!(engines.len() == 1 && engines[0].1.distance(waited) < 0.1);
     std::fs::remove_dir_all(&folder).unwrap();

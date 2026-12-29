@@ -1,18 +1,21 @@
-//! What everything runs on: a train's batteries, and each player's own, robots that they are.
+//! What everything runs on: the crew's charger, and each player's own battery, robots that they are.
 //!
-//! A battery is a prop ([`crate::props::PropKind::Battery`]), which works on its mount in a train's car
-//! (see [`crate::train::seat`]). It lights the car, drives its engines, and charges the robots who stand
-//! at a car's charger ([`crate::train::CarLayout::charger`]). It drains all the time and nothing fills it:
-//! players look for another in the stations. A train whose batteries are flat stands in the dark
-//! ([`crate::uses::SwitchedOff`] on its cars), its engines dead, and brings nobody back ([`Stranded`]).
+//! A battery is a prop ([`crate::props::PropKind::Battery`]), which works once clipped on a charger
+//! ([`Charger`]), a prop too: a crew carries it along, on its train or by hand. Robots stand against it to charge,
+//! and it is where they wake and come back to, wherever it is. Set on its mount in a train's car (see
+//! [`crate::train::seat`]), it lights the train and drives its engines. Its batteries drain all the time and
+//! nothing fills them: players look for others in the stations. A train without power stands in the dark
+//! ([`crate::uses::SwitchedOff`] on its cars), its engines dead, and a flat charger brings nobody back
+//! ([`Stranded`]).
 //!
 //! A robot gives its own power to a teammate as well ([`Giving`]), to the last of it if it wants: who
 //! went down for want of any can't be revived before.
 
 use crate::life::{DeathCause, Down, Life};
 use crate::obstacles;
+use crate::player;
+use crate::props::PropKind;
 use crate::protocol::Stance;
-use crate::train::CarKind;
 use bevy::prelude::*;
 use lightyear::prelude::PeerId;
 use serde::{Deserialize, Serialize};
@@ -29,7 +32,7 @@ pub const COST: f32 = 0.06;
 /// What a robot its train brings back has at least, and what one that ran out must be given before it is
 /// revived: enough to walk to a charger.
 pub const REVIVED: f32 = 0.2;
-/// The share of a battery its train spends to bring a robot back from the dead: what it wakes with.
+/// The share of a battery its charger spends to bring a robot back from the dead: what it wakes with.
 pub const REBIRTH: f32 = REVIVED * COST;
 /// How long a robot would take to give another a whole battery, in seconds.
 pub const GIFT: f32 = 10.0;
@@ -40,10 +43,13 @@ pub const LOW: f32 = 0.2;
 /// How long nobody is left and no train can bring anybody back before the players start over, in
 /// seconds: the time to read why.
 pub const GAME_OVER: f32 = 12.0;
-/// How far from the middle of a car's charger a robot still charges, in meters.
-const CONTACT: f32 = 0.5;
+/// How far from where it stands against a charger a robot still charges, in meters.
+const CONTACT: f32 = 0.45;
+/// How near a free place of a charger a battery let go of is clipped in it, in meters: against its side or its back,
+/// or on the ground beside the deck it stands on.
+const CLIPS: f32 = 1.25;
 
-/// What is left in a train's battery, from 0 to 1.
+/// What is left in a battery that lies by itself, from 0 to 1.
 #[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Reflect)]
 pub struct Charge(pub f32);
 
@@ -58,8 +64,80 @@ impl Default for Charge {
 #[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Reflect)]
 pub struct Supply(pub f32);
 
+/// On a charger: what is left in each battery clipped on it, the lower one first, from 0 to 1, and the robot that
+/// stands against it and charges, if one does.
+///
+/// Drawn along `x`, its front, from its middle: robots stand before it, its batteries are behind.
+#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Reflect)]
+pub struct Charger {
+    pub batteries: [Option<f32>; 2],
+    pub robot: Option<PeerId>,
+}
+
+impl Charger {
+    /// Where the middle of each battery is, from its own.
+    pub const PLACES: [Vec3; 2] = [Vec3::new(-0.14, -0.36, 0.0), Vec3::new(-0.14, 0.4, 0.0)];
+
+    /// One with a full battery.
+    pub const fn full() -> Self {
+        Self {
+            batteries: [Some(1.0), None],
+            robot: None,
+        }
+    }
+
+    /// What it can still give, in full batteries.
+    pub fn left(&self) -> f32 {
+        self.batteries.iter().flatten().sum()
+    }
+
+    /// Takes up to `wanted` out of it, in full batteries, and says how much it had of that: out of the one with
+    /// the least left first, for the other to go on while that is replaced.
+    pub fn draw(&mut self, wanted: f32) -> f32 {
+        let mut drawn = 0.0;
+        while drawn < wanted {
+            let left = (self.batteries.iter_mut().flatten()).filter(|left| **left > 0.0);
+            let Some(least) = left.min_by(|a, b| a.total_cmp(b)) else {
+                break;
+            };
+            let taken = least.min(wanted - drawn);
+            *least -= taken;
+            drawn += taken;
+            if taken <= 0.0 {
+                break;
+            }
+        }
+        drawn
+    }
+
+    /// Takes out the battery with the least left: which it was, and what is left in it.
+    pub fn take_out(&mut self) -> Option<(usize, f32)> {
+        let on =
+            (self.batteries.iter().enumerate()).filter_map(|(place, left)| Some((place, (*left)?)));
+        let out = on.min_by(|(_, a), (_, b)| a.total_cmp(b))?;
+        self.batteries[out.0] = None;
+        Some(out)
+    }
+
+    /// The free place of the charger at `at`, turned by `turn`, that a battery let go of at `battery` is
+    /// clipped in, if it is near enough.
+    pub fn clips(&self, (at, turn): (Vec3, Quat), battery: Vec3) -> Option<usize> {
+        let away = |place: &usize| (at + turn * Self::PLACES[*place]).distance(battery);
+        (0..Self::PLACES.len())
+            .filter(|place| self.batteries[*place].is_none() && away(place) < CLIPS)
+            .min_by(|a, b| away(a).total_cmp(&away(b)))
+    }
+}
+
+/// Where the feet of a robot are against the charger at `at`, turned by `turn`: none if that lies.
+pub fn stands_at((at, turn): (Vec3, Quat)) -> Option<Vec3> {
+    let size = PropKind::Charger.definition().shape.size();
+    let foot = Vec3::new(size.x / 2.0 + player::RADIUS + 0.03, -size.y / 2.0, 0.0);
+    ((turn * Vec3::Y).y > 0.85).then_some(at + turn * foot)
+}
+
 /// What is left in a player's own battery, from 0 to 1. It drains from the first step, wherever there is a
-/// train to charge it at.
+/// train to find.
 #[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Reflect)]
 pub struct Power(pub f32);
 
@@ -69,7 +147,7 @@ impl Default for Power {
     }
 }
 
-/// On a dead player whose train is flat: it stays dead until somebody brings the train a battery. Once
+/// On a dead player whose charger is flat: it stays dead until somebody brings that a battery. Once
 /// every player is, the game is over.
 #[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Reflect)]
 pub struct Stranded;
@@ -117,20 +195,17 @@ pub fn teammate<T>(
         .map(|(player, _)| player)
 }
 
-/// Whether a player whose feet are at `feet`, in the frame of its `car`, is at the car's charger.
-pub fn is_at_charger(car: CarKind, feet: Vec3) -> bool {
-    (car.layout().charger).is_some_and(|charger| {
-        feet.xz().distance(charger.xz()) < CONTACT && (feet.y - charger.y).abs() < CONTACT
+/// Whether a player whose feet are at `feet` stands against the charger that is there.
+pub fn is_at_charger(charger: (Vec3, Quat), feet: Vec3) -> bool {
+    stands_at(charger).is_some_and(|there| {
+        feet.xz().distance(there.xz()) < CONTACT && (feet.y - there.y).abs() < CONTACT
     })
 }
 
-/// Charges a robot for `dt` seconds from a train's battery, as much as it has and the robot takes.
-pub fn recharge(charge: &mut Charge, power: &mut Power, dt: f32) {
-    let given = (dt / RECHARGE).min(1.0 - power.0).min(charge.0 / COST);
-    if given > 0.0 {
-        power.0 += given;
-        charge.0 = (charge.0 - given * COST).max(0.0);
-    }
+/// Charges a robot for `dt` seconds from a charger, as much as it has and the robot takes.
+pub fn recharge(charger: &mut Charger, power: &mut Power, dt: f32) {
+    let wanted = (dt / RECHARGE).min(1.0 - power.0).max(0.0);
+    power.0 = (power.0 + charger.draw(wanted * COST) / COST).min(1.0);
 }
 
 #[cfg(test)]
@@ -139,19 +214,57 @@ mod tests {
 
     #[test]
     fn a_robot_takes_what_it_lacks_and_what_there_is() {
-        let (mut charge, mut power) = (Charge(1.0), Power(0.0));
+        let (mut charger, mut power) = (Charger::full(), Power(0.0));
         for _ in 0..RECHARGE as u32 + 5 {
-            recharge(&mut charge, &mut power, 1.0);
+            recharge(&mut charger, &mut power, 1.0);
         }
         assert!((power.0 - 1.0).abs() < 1e-3, "{power:?}");
         // Full, it takes nothing more.
-        assert!((charge.0 - (1.0 - COST)).abs() < 1e-3, "{charge:?}");
+        assert!((charger.left() - (1.0 - COST)).abs() < 1e-3, "{charger:?}");
         // The last of a battery goes into it, and no more.
-        let (mut charge, mut power) = (Charge(COST / 100.0), Power(0.5));
-        recharge(&mut charge, &mut power, 1.0);
-        assert!((power.0 - 0.51).abs() < 1e-4 && charge.0 < 1e-6);
-        recharge(&mut charge, &mut power, 1.0);
-        assert!((power.0 - 0.51).abs() < 1e-4 && charge.0 >= 0.0);
+        charger.batteries = [Some(COST / 100.0), Some(0.0)];
+        power.0 = 0.5;
+        for _ in 0..2 {
+            recharge(&mut charger, &mut power, 1.0);
+            assert!((power.0 - 0.51).abs() < 1e-4 && charger.left() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn a_charger_empties_one_battery_before_the_other_and_gives_it_up_first() {
+        let mut charger = Charger {
+            batteries: [Some(0.5), Some(0.2)],
+            robot: None,
+        };
+        assert!((charger.draw(0.1) - 0.1).abs() < 1e-6);
+        assert_eq!(charger.batteries[0], Some(0.5));
+        assert!((charger.draw(0.3) - 0.3).abs() < 1e-6);
+        assert_eq!(charger.batteries[1], Some(0.0));
+        assert!((charger.left() - 0.3).abs() < 1e-6);
+        assert_eq!(charger.take_out(), Some((1, 0.0)));
+        assert!((charger.draw(9.0) - 0.3).abs() < 1e-6 && charger.left() == 0.0);
+        assert!(charger.take_out().is_some() && charger.take_out().is_none());
+        assert_eq!(charger.draw(1.0), 0.0);
+    }
+
+    #[test]
+    fn a_battery_is_clipped_where_there_is_room_and_robots_stand_before_the_charger() {
+        let there = (Vec3::new(3.0, 0.8, -2.0), Quat::from_rotation_y(1.0));
+        let on = |place: usize| there.0 + there.1 * (Charger::PLACES[place] + Vec3::Z * 0.6);
+        let mut charger = Charger::default();
+        assert_eq!(charger.clips(there, on(0)), Some(0));
+        assert_eq!(charger.clips(there, on(1)), Some(1));
+        charger.batteries[0] = Some(0.3);
+        assert_eq!(charger.clips(there, on(0)), Some(1));
+        charger.batteries[1] = Some(0.3);
+        assert_eq!(charger.clips(there, on(0)), None);
+        assert_eq!(Charger::default().clips(there, on(0) + Vec3::X * 3.0), None);
+
+        let feet = stands_at(there).unwrap();
+        assert!(feet.y.abs() < 1e-4 && is_at_charger(there, feet));
+        assert!(!is_at_charger(there, feet + there.1 * Vec3::X));
+        // On its side, it is no use to anybody.
+        assert_eq!(stands_at((there.0, Quat::from_rotation_x(1.5))), None);
     }
 
     #[test]

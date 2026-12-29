@@ -68,6 +68,8 @@ pub const STRENGTH: f32 = 1200.0;
 /// How long a player takes to get up from the floor it woke on, in ticks: a second and a
 /// half. The world comes out of the dark after that, as it walks already.
 pub const GET_UP_TICKS: u8 = 104;
+/// How long it takes one that wakes in a charger to come to, and push its harness up: a little over three seconds.
+pub const UNDOCK_TICKS: u8 = 200;
 /// How long it takes from there to be out of the black, in ticks: it can't see well enough to
 /// defend itself, so creatures leave it be until then.
 pub const DAZED_TICKS: u32 = 205;
@@ -459,7 +461,7 @@ pub fn step<'a>(
 ) -> PlayerState {
     match state.traversal {
         Traversal::Climb(climb) => return climbing(input, state, climb, dt),
-        Traversal::Waking(_) => return lying(input, state),
+        Traversal::Waking(_) | Traversal::Undocking(_) => return waking(input, state),
         Traversal::Free => {}
     }
     let actions = input.actions();
@@ -617,10 +619,12 @@ pub fn step<'a>(
 
 /// A tick on the floor: asleep, the player stays; getting up, it stands once it's over. Either way
 /// it doesn't move.
-fn lying(input: PlayerInput, state: PlayerState) -> PlayerState {
+fn waking(input: PlayerInput, state: PlayerState) -> PlayerState {
     let traversal = match state.traversal {
         Traversal::Waking(ticks) if ticks + 1 >= GET_UP_TICKS => Traversal::Free,
         Traversal::Waking(ticks) => Traversal::Waking(ticks + 1),
+        Traversal::Undocking(ticks) if ticks + 1 >= UNDOCK_TICKS => Traversal::Free,
+        Traversal::Undocking(ticks) => Traversal::Undocking(ticks + 1),
         traversal => traversal,
     };
     PlayerState {

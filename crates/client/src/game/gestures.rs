@@ -5,9 +5,10 @@
 //! An emote turns the upper body and points both arms; a talking player's head bobs with the
 //! loudness of its voice, which is how the others see who speaks, without any icon. Giving its power to
 //! another, or being given some, is shown the same way (see [`super::giving`]), and pumping a handcar, its hands
-//! on the handle (see [`super::handcar`]). Before them,
+//! on the handle (see [`super::handcar`]), or on a charger's harness (see [`super::charger`]). Before them,
 //! the heads of the others look up and down with their gaze.
 
+use super::charger::Harnessed;
 use super::giving::Flow;
 use super::grips::{self, ELBOW_POLE};
 use super::handcar::Grips;
@@ -83,8 +84,9 @@ enum Act {
     Give(Vec3),
     /// ...or into its chest.
     Take,
-    /// Its right hand there and its left there, in the space of the player, whatever its body does.
-    Hold([Vec3; 2]),
+    /// Its right hand there and its left there, in the space of the player, whatever its body does; shaken by
+    /// the power that goes through it, if it does.
+    Hold([Vec3; 2], bool),
 }
 
 impl Act {
@@ -105,7 +107,12 @@ impl Act {
                 }
             }
             // Its arms reach once its shoulders are where they will be (see `pose_gestures`).
-            Self::Hold(_) => Pose::default(),
+            Self::Hold(_, false) => Pose::default(),
+            Self::Hold(_, true) => Pose {
+                nod: 0.18 + 1.6 * shake * ops::sin(TAU * 0.9 * t),
+                tilt: 0.05 * ops::sin(TAU * 1.7 * t),
+                ..default()
+            },
             // The chest out, the arms thrown back, the head up.
             Self::Take => {
                 let (right, left) = both(
@@ -127,7 +134,7 @@ impl Act {
         self == before
             || matches!(
                 (self, before),
-                (Self::Give(_), Self::Give(_)) | (Self::Hold(_), Self::Hold(_))
+                (Self::Give(_), Self::Give(_)) | (Self::Hold(..), Self::Hold(..))
             )
     }
 }
@@ -250,7 +257,7 @@ fn pose_gestures(
     time: Res<Time>,
     mut players: Query<(
         Entity,
-        (&Emote, Option<&Flow>, Option<&Grips>),
+        (&Emote, Option<&Flow>, Option<&Grips>, Option<&Harnessed>),
         Option<&Talking>,
         &ArmBones,
         &GestureBones,
@@ -260,7 +267,8 @@ fn pose_gestures(
     mut commands: Commands,
 ) {
     let dt = time.delta_secs();
-    for (player, (emote, flow, grips), talking, right_arm, bones, gesture) in &mut players {
+    for (player, (emote, flow, grips, harness), talking, right_arm, bones, gesture) in &mut players
+    {
         let Some(mut gesture) = gesture else {
             commands.entity(player).insert(Gesture::default());
             continue;
@@ -272,12 +280,16 @@ fn pose_gestures(
                 .and_then(|at| (at - Vec3::Y * SHOULDERS).try_normalize())
                 .map(Act::Give),
             Some(Flow::In) => Some(Act::Take),
-            None => match grips {
-                Some(grips) => (transforms.get(player).ok()).map(|space| {
+            None => match (grips, harness) {
+                (Some(grips), _) => (transforms.get(player).ok()).map(|space| {
                     let into = space.to_matrix().inverse();
-                    Act::Hold(grips.0.map(|at| into.transform_point3(at)))
+                    Act::Hold(grips.0.map(|at| into.transform_point3(at)), false)
                 }),
-                None => emote.0.map(Act::Emote),
+                (None, Some(harness)) => (transforms.get(player).ok()).map(|space| {
+                    let into = space.rotation.inverse();
+                    Act::Hold(harness.hands.map(|at| into * at), harness.charges)
+                }),
+                (None, None) => emote.0.map(Act::Emote),
             },
         };
         // Follow the server: a new one starts over, a finished one stays while the arms go back.
@@ -342,7 +354,7 @@ fn pose_gestures(
             }
         }
         let held = match gesture.shown {
-            Some((Act::Hold(held), _)) => Some(held),
+            Some((Act::Hold(held, _), _)) => Some(held),
             _ => None,
         };
         for (index, (bones, directions)) in [(right_arm, pose.right), (&bones.left_arm, pose.left)]

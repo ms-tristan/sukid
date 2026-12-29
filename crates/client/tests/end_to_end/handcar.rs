@@ -5,6 +5,7 @@ use avian3d::prelude::{AngularVelocity, LinearVelocity, Position as BodyPosition
 use bevy::prelude::*;
 use core::time::Duration;
 use lightyear::prelude::PeerId;
+use sukid_shared::battery::Charger;
 use sukid_shared::city::tunnel::RAIL_TOP;
 use sukid_shared::map::{Map, Placement};
 use sukid_shared::player;
@@ -48,14 +49,15 @@ pub(crate) fn place_of(harness: &mut Harness, client: Option<usize>, car: Car) -
 /// Has the player at an end of the pump of `car` hold its handle, to push it towards its front (1) or its
 /// rear (-1).
 pub(crate) fn pumping(harness: &mut Harness, (client, peer): (usize, PeerId), car: Car, way: f32) {
-    let layout = CarKind::Handcar.layout();
-    let feet = Vec3::new(-1.2 * way, layout.floor(), 0.0);
+    let layout = place_of(harness, None, car).kind.layout();
+    let pivot = layout.pump.unwrap();
+    let feet = Vec3::new(pivot.x - 1.2 * way, layout.floor(), 0.85 * pivot.z);
     aboard(harness, peer, car, feet);
     harness.run_until("the player to see itself aboard", |h| {
         h.player::<FramePosition>(Some(client), peer)
             .is_some_and(|frame| frame.car == Some(car) && frame.feet.distance(feet) < 0.1)
     });
-    let handle = layout.pump.unwrap() - Vec3::X * 0.8 * way;
+    let handle = pivot - Vec3::X * 0.8 * way;
     let handle = place_of(harness, None, car).to_world(handle);
     let input = harness.aiming_at(client, peer, handle);
     harness.send(client, input.holding(Actions::USE));
@@ -103,6 +105,17 @@ pub(crate) fn make(harness: &mut Harness, at: Vec3) -> Car {
     );
     harness.run_for(Duration::from_millis(300));
     car
+}
+
+/// Sets the introduction's charger, a full battery on it, on its mount of `car`.
+pub(crate) fn power(harness: &mut Harness, car: Car) -> Entity {
+    let (charger, _) = harness.props(None, PropKind::Charger)[0];
+    let world = harness.server.world_mut();
+    world.entity_mut(charger).insert(Charger::full());
+    let place = place_of(harness, None, car);
+    let seat = train::seat(place.kind, PropKind::Charger).unwrap();
+    lay(harness, charger, place.to_world(seat));
+    charger
 }
 
 /// The only handcar there is, once there is one.

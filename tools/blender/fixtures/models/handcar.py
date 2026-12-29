@@ -4,8 +4,8 @@ set on two of them, and a pump to stand on that.
 - `train_axle.glb`: two cast wheels on their axle, around its middle, across the track; and
   `train_blocks.glb`, the timber blocks its bearings carry, which stay upright as it rolls: what the
   pallet rests on.
-- `train_pallet.glb`: a freight pallet, around its middle, with the irons a battery stands between and the
-  plate robots charge on. On two axles, it is the deck of a handcar, whose rules are written through
+- `train_pallet.glb`: a freight pallet, around its middle, with the runners a charger stands
+  between. On two axles, it is the deck of a handcar, whose rules are written through
   train.py's `Car` to `trains/handcar.ron`.
 - `train_pump.glb`: the pump on its skids, from the floor under its middle; its beam, around its pivot
   (`train_beam.glb`), and its rod, around its pin (`train_rod.glb`), move.
@@ -19,7 +19,7 @@ import math
 from mathutils import Vector
 
 from shapes import Part
-from .train import FLOOR, UNDER, Car
+from .train import FLOOR, PUMP, UNDER, Car
 
 LENGTH = 1.5  # half the pallet's length...
 WIDTH = 1.2  # ...half its width: a stride from a platform's edge...
@@ -30,8 +30,7 @@ AXLES = 0.8  # its axles, either side of its middle...
 AXLE = 0.42  # ...their height, thus their wheels' radius...
 RAIL = 0.76  # ...where the rails are, either side of the track's middle...
 BLOCKS = 0.46  # ...and their blocks
-PUMP = 0.95  # its beam's pivot over the floor...
-ARM = 0.8  # ...and half the beam's length
+ARM = 0.8  # half the length of the pump's beam, on its pivot
 ROD = (0.3, -0.08)  # where the rod hangs from the beam, from its pivot
 
 class Deck(Car):
@@ -168,9 +167,8 @@ def pallet():
         for dz in (-0.075, 0.075):
             s.bolt((sx * (LENGTH + 0.01), 0.0, dz), (sx, 0, 0), 0.013)
         c.couplers.append((sx * COUPLER, 0.8, 0.0))
-    s.stencil("МЕТРОСТРОЙ", (0.05, top + 0.0012, 0.62 - 1.0), 0.17)
-    battery_irons(c, top)
-    charging_plate(c, top)
+    s.stencil("МЕТРОСТРОЙ", (0.05, top + 0.0012, -0.74), 0.17)
+    charger_shoes(c, top)
     sockets(c, top)
     c.mount("Pump", (0.0, FLOOR, 0.0), (1.2, 1.4, 0.9))
     c.mount("Engine", (0.0, FLOOR, 0.0), (1.3, 1.2, 0.8))
@@ -200,41 +198,19 @@ def sockets(c, top):
             c.mount("Side", (sx * 0.74, FLOOR, z), (1.5, 1.2, 0.3))
 
 
-def battery_irons(c, top):
-    """Four angle irons, for a battery to stand between."""
+def charger_shoes(c, top):
+    """Two iron runners the skids of a charger drop between, a stop at their rear, beside the pump: whoever
+    stands before it faces the front."""
     s = c.s
-    z, wide, deep = 0.84, 0.88, 0.62
-    for sx in (-1, 1):
-        for sz in (-1, 1):
-            corner = (sx * wide / 2, z + sz * deep / 2)
-            s.box("cast_iron", (corner[0] - sx * 0.055, top + 0.032, corner[1]), (0.11, 0.064, 0.008), bevel=0.002)
-            s.box("cast_iron", (corner[0], top + 0.032, corner[1] - sz * 0.055), (0.11, 0.064, 0.008), bevel=0.002, along=(0, 0, 1))
-            s.box("cast_iron", (corner[0] - sx * 0.055, top + 0.004, corner[1] - sz * 0.055), (0.11, 0.008, 0.11), bevel=0.002)
-            s.bolt((corner[0] - sx * 0.06, top + 0.008, corner[1] - sz * 0.06), (0, 1, 0), 0.011)
-    c.mount("Battery", (0.0, FLOOR, z), (wide, 1.2, deep + 0.1))
-
-
-def charging_plate(c, top):
-    """What a robot stands on to charge: an iron plate in a yellow edge, brass studs under its feet, and the
-    cable from between the battery's irons."""
-    s = c.s
-    z = -0.84
-    s.box("cast_iron", (0.0, top + 0.006, z), (0.62, 0.012, 0.5), bevel=0.003)
-    for sx in (-1, 1):
-        s.box("metal_yellow", (sx * 0.31, top + 0.011, z), (0.54, 0.022, 0.035), bevel=0.004, along=(0, 0, 1))
+    x, z, long, wide = -0.72, 0.79, 1.1, 0.64
     for sz in (-1, 1):
-        s.box("metal_yellow", (0.0, top + 0.011, z + sz * 0.25), (0.6, 0.022, 0.035), bevel=0.004)
-    for foot in (-0.13, 0.13):
-        for i in range(2):
-            for j in range(4):
-                s.rivet((foot + 0.065 * (i - 0.5), top + 0.011, z - 0.1 + 0.066 * j), (0, 1, 0), 0.018, "brass")
-    y = top + 0.012
-    s.rod("rubber", [(0.3, y, z + 0.22), (0.42, y, z + 0.32), (0.5, y, -0.3), (0.53, y, 0.1), (0.5, y, 0.42),
-                     (0.4, y, 0.52), (0.34, y + 0.01, 0.6)], 0.011, sides=6)
-    for x, at in ((0.505, -0.28), (0.523, 0.2)):
-        s.box("cast_iron", (x, y + 0.004, at), (0.07, 0.02, 0.025), bevel=0.004)
-    s.lathe("brass", (0.34, y + 0.01, 0.6), (-0.4, 0.25, 0.9), [(0.0, 0.014), (0.03, 0.017), (0.05, 0.01)], sides=8)
-    c.charger = (0.0, FLOOR, z)
+        edge = z + sz * (wide / 2 + 0.006)
+        s.box("cast_iron", (x, top + 0.02, edge), (long, 0.04, 0.008), bevel=0.002)
+        s.box("cast_iron", (x, top + 0.004, edge + sz * 0.018), (long, 0.008, 0.045), bevel=0.002)
+        for dx in (-0.45, 0.0, 0.45):
+            s.bolt((x + dx, top + 0.008, edge + sz * 0.024), (0, 1, 0), 0.009, washer=False)
+        s.box("cast_iron", (x - long / 2 - 0.006, top + 0.03, z + sz * 0.26), (0.1, 0.06, 0.012), bevel=0.003, along=(0, 0, 1))
+    c.mount("Charger", (x, FLOOR, z), (1.3, 1.7, 0.9))
 
 
 def train_pump():

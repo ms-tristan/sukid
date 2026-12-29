@@ -11,6 +11,7 @@ use sukid_shared::city::rng::Rng;
 use sukid_shared::city::tunnel::car;
 use sukid_shared::npc::Activity;
 use sukid_shared::player;
+use sukid_shared::train::Block;
 
 /// How far from the car's side it stands to beat on it, in meters, from its middle.
 const STANDS: f32 = player::RADIUS + 0.06;
@@ -30,20 +31,27 @@ const BOUT: (f32, f32) = (3.0, 6.0);
 /// How far aside of its way through a window it may be to go in, in meters.
 const ASIDE: f32 = 0.1;
 
-/// Where it goes to get in the car `prey` is shut in: before the nearest broken window on its side, then
-/// through it. `None` if there's none, or once it's in.
+/// Where it goes to get in the car `prey` is shut in: before the nearest broken window on its side, one with
+/// nothing mounted behind it if it can, then through it. `None` if there's none, or once it's in.
 pub(super) fn way_in(me: &Me, crowd: &Crowd, prey: Vec3) -> Option<Vec3> {
     let (car, doors) = crowd.shelter(me.feet, prey)?;
     let feet = car.to_local(me.feet);
     let side = feet.z.signum();
     let layout = car.kind.layout();
     let panes = layout.panes.iter().enumerate();
+    // A charger or an engine fills the window it stands behind.
+    let is_filled = |pane: &Block| {
+        (layout.mounts.iter()).any(|mount| {
+            let apart = ops::abs(mount.center.x - pane.center.x);
+            mount.center.z * side > 0.0 && apart < (mount.size.x + pane.size.x) / 2.0
+        })
+    };
     let window = panes
         .filter(|(index, pane)| doors.broken & (1 << index) != 0 && pane.center.z * side > 0.0)
         .map(|(_, pane)| pane)
         .min_by(|a, b| {
             let away = |x: f32| ops::abs(x - feet.x);
-            away(a.center.x).total_cmp(&away(b.center.x))
+            (is_filled(a).cmp(&is_filled(b))).then(away(a.center.x).total_cmp(&away(b.center.x)))
         })?;
     let over_floor = feet.y - car::FLOOR;
     let sill = window.center.y - window.size.y / 2.0 - car::FLOOR;
@@ -149,6 +157,18 @@ mod tests {
     const SPEED: f32 = 3.0;
     const REACH: f32 = 1.1;
 
+    fn standing(arena: &Arena, feet: Vec3) -> Me<'_> {
+        Me {
+            arena,
+            entity: Entity::from_raw_u32(1).unwrap(),
+            feet,
+            home: Vec3::ZERO,
+            blocked: false,
+            petted: false,
+            dt: DT,
+        }
+    }
+
     /// What a zombie starting at `from`, in the car's frame, does for ten seconds: how long it beat, and
     /// where, in the same frame.
     fn besieged(place: CarPlace, doors: CarDoors, from: Vec3, prey: Vec3) -> (f32, Vec<Vec3>) {
@@ -160,15 +180,7 @@ mod tests {
             what: What::Player,
         };
         let crowd = Crowd::of([prey]).with_car(place, doors);
-        let mut me = Me {
-            arena: &arena,
-            entity: Entity::from_raw_u32(1).unwrap(),
-            feet: place.to_world(from),
-            home: Vec3::ZERO,
-            blocked: false,
-            petted: false,
-            dt: DT,
-        };
+        let mut me = standing(&arena, place.to_world(from));
         let (mut siege, mut rng) = (Siege::default(), Rng::new(4));
         let (mut beaten, mut places) = (0.0, Vec::new());
         for _ in 0..640 {
@@ -220,5 +232,37 @@ mod tests {
         assert!(!none(place, CarDoors::sides([1.0, 0.0]), platform, inside));
         // Shut in with it, a zombie doesn't go and beat on the wall.
         assert!(none(place, shut, inside - Vec3::X * 6.0, inside));
+    }
+
+    #[test]
+    fn a_zombie_goes_in_by_a_window_the_charger_does_not_stand_behind() {
+        let arena = Arena::new(&Map::empty(Vec2::splat(200.0)));
+        let place = CarPlace::default();
+        let prey = Creature {
+            entity: Entity::from_raw_u32(2).unwrap(),
+            feet: place.to_world(Vec3::Y * car::FLOOR),
+            velocity: Vec3::ZERO,
+            what: What::Player,
+        };
+        // On the platform, before the window at the charger's end.
+        let me = standing(&arena, place.to_world(Vec3::new(8.3, car::FLOOR, 2.5)));
+        let goes_to = |broken| {
+            let doors = CarDoors {
+                broken,
+                ..default()
+            };
+            let crowd = Crowd::of([prey]).with_car(place, doors);
+            way_in(&me, &crowd, prey.feet).map(|to| place.to_local(to).x)
+        };
+        let panes = &place.kind.layout().panes;
+        let at = |x: f32| {
+            let is_there = |pane: &Block| pane.center.z > 0.0 && ops::abs(pane.center.x - x) < 0.1;
+            1 << panes.iter().position(is_there).unwrap()
+        };
+        assert_eq!(goes_to(0), None);
+        let clear = goes_to(at(8.085) | at(4.08)).unwrap();
+        assert!(ops::abs(clear - 4.08) < 1.0, "{clear}");
+        // With no other, it tries that one: nothing may stand there.
+        assert!(goes_to(at(8.085)).unwrap() > 7.0);
     }
 }

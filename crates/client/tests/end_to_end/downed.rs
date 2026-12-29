@@ -18,7 +18,7 @@ use sukid_shared::train::{CarKind, CarPlace};
 use sukid_shared::voice::{MAX_PACKET_BYTES, VoiceChannel, VoicePacket};
 
 use crate::harness::{Harness, slot};
-use crate::train::long_line;
+use crate::train::{long_line, shut_in};
 
 const BAT: PropKind = PropKind::Item(ItemKind::Bat);
 
@@ -243,7 +243,10 @@ fn everyone_down_is_dead_and_who_falls_in_a_car_gets_up_in_it() {
     let car = harness.player::<FramePosition>(None, peer_a).unwrap().car;
     assert!(car.is_some());
 
-    // A falls in its car; B, brought in there, revives it: it stands on the car's floor.
+    // A falls in its car, clear of the charger; B, brought in there, revives it: it stands on the car's floor.
+    shut_in(&mut harness, peer_a, car.unwrap());
+    // Moved there at once, it would fall with the speed of it.
+    harness.run_for(Duration::from_millis(300));
     fell(&mut harness, peer_a);
     harness.run_until("A to go down", |h| down(h, None, peer_a).is_some());
     harness.run_for(Duration::from_secs(2));

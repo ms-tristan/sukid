@@ -1,6 +1,6 @@
 //! A robot giving its own power to another (see [`sukid_shared::battery`]): it holds its hands out to it, an
 //! arc crackles from them to its chest, lights both, and hums higher as the other fills. The arms are
-//! posed with the gestures (see [`super::gestures`]). A robot at a car's charger hums the same.
+//! posed with the gestures (see [`super::gestures`]). A robot in a charger hums the same.
 
 use super::effects::{Effects, Glare};
 use super::players::{GestureBones, PlayerVisuals};
@@ -10,11 +10,9 @@ use crate::audio::{POWER_HUM, WorldLoop, distance_volume};
 use crate::settings::Settings;
 use bevy::audio::GlobalVolume;
 use bevy::prelude::*;
-use sukid_shared::battery::{Giving, Power, is_at_charger, takes};
+use sukid_shared::battery::{Charger, Giving, Power};
 use sukid_shared::life::Life;
-use sukid_shared::protocol::{FramePosition, PlayerId};
-use sukid_shared::train::{Car, CarPlace};
-use sukid_shared::uses::SwitchedOff;
+use sukid_shared::protocol::PlayerId;
 
 /// How high over its feet a robot takes what it is given, in meters.
 const CHEST: f32 = 1.15;
@@ -55,8 +53,7 @@ type Shown = (With<PlayerVisuals>, With<PlayerId>);
 fn follow_gifts(
     assets: Res<AssetServer>,
     players: Query<(Entity, &PlayerId, &Transform, &Life, &Giving, Option<&Flow>), Shown>,
-    charged: Query<(&Life, &FramePosition, &Power), Shown>,
-    cars: Query<(&Car, &CarPlace, Has<SwitchedOff>)>,
+    chargers: Query<&Charger>,
     hums: Query<(Entity, &ChildOf), With<Hum>>,
     mut commands: Commands,
 ) {
@@ -75,12 +72,7 @@ fn follow_gifts(
                 None => commands.entity(player).remove::<Flow>(),
             };
         }
-        let charges = charged.get(player).is_ok_and(|(life, frame, power)| {
-            let is_plugged = |(car, place, is_flat): (&Car, &CarPlace, bool)| {
-                !is_flat && frame.car == Some(*car) && is_at_charger(place.kind, frame.feet)
-            };
-            life.is_alive() && takes(life, *power) && cars.iter().any(is_plugged)
-        });
+        let charges = chargers.iter().any(|on| on.robot == Some(id.0));
         let hum = hums.iter().find(|(_, of)| of.parent() == player);
         match (gives.is_some() || charges, hum) {
             (true, None) => {

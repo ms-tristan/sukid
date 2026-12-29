@@ -524,12 +524,12 @@ impl Lever {
     }
 }
 
-/// What a prop of `kind` is mounted as on a car, if it is: an engine, a horn, a battery, a side.
+/// What a prop of `kind` is mounted as on a car, if it is: an engine, a horn, a charger, a side.
 pub fn mounted(kind: PropKind) -> Option<MountKind> {
     match kind {
         PropKind::Engine => Some(MountKind::Engine),
         PropKind::Horn => Some(MountKind::Horn),
-        PropKind::Battery => Some(MountKind::Battery),
+        PropKind::Charger => Some(MountKind::Charger),
         PropKind::Pump => Some(MountKind::Pump),
         PropKind::Headlamp => Some(MountKind::Headlamp),
         PropKind::Side => Some(MountKind::Side),
@@ -555,13 +555,14 @@ pub fn seat(car: CarKind, kind: PropKind) -> Option<Vec3> {
 }
 
 /// Where props of `kind` sit on their mounts, in the frame of a `car`: a side faces out, a headlamp
-/// away from the car, everything else as the car does.
+/// away from the car, a charger its middle, everything else as the car does.
 pub fn seats(car: CarKind, kind: PropKind) -> impl Iterator<Item = Transform> {
     let up = Vec3::Y * kind.definition().shape.size().y / 2.0;
     mounts(car, kind).map(move |mount| {
         let is_turned = match mount.kind {
             MountKind::Side => mount.center.z < 0.0,
             MountKind::Headlamp => mount.center.x < 0.0,
+            MountKind::Charger => mount.center.x > 0.0,
             _ => false,
         };
         let yaw = if is_turned {
@@ -599,21 +600,6 @@ pub fn cast_mount(
 ) -> Option<f32> {
     let mount = mounts(place.kind, kind).next()?;
     cast_room(place, (mount.center, mount.size), origin, direction, range)
-}
-
-/// The room a robot takes at a car's charger, standing on its plate.
-const CHARGER: Vec3 = Vec3::new(0.66, 1.9, 0.8);
-
-/// How far along the line from `origin` along `direction` (a unit vector) the charger of the car at
-/// `place` is, up to `range`.
-pub fn cast_charger(place: &CarPlace, origin: Vec3, direction: Vec3, range: f32) -> Option<f32> {
-    cast_room(
-        place,
-        (place.kind.layout().charger?, CHARGER),
-        origin,
-        direction,
-        range,
-    )
 }
 
 /// How far along a line a room of the car at `place` is, `size` big, standing on the middle of its floor.

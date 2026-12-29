@@ -7,7 +7,7 @@ use crate::introduction::Introduction;
 use crate::items::scatter_items;
 use crate::npcs::NpcSystems;
 use crate::saves::{Record, Roster};
-use crate::trains::Berths;
+use crate::trains::{Berth, Berths};
 use bevy::prelude::*;
 use bevy::time::common_conditions::on_timer;
 use core::time::Duration;
@@ -26,8 +26,8 @@ use sukid_shared::life::{Death, Life};
 use sukid_shared::names::PlayerName;
 use sukid_shared::player::PlayerMovementSystems;
 use sukid_shared::protocol::{
-    Actions, FramePosition, Heading, Health, HorizontalVelocity, JumpTiming, Latency, Momentum,
-    PlayerId, PlayerInput, Position, Stance, Traversal, VerticalVelocity,
+    Actions, Health, HorizontalVelocity, JumpTiming, Latency, Momentum, PlayerId, PlayerInput,
+    Position, Stance, VerticalVelocity,
 };
 
 /// The system set where players act on the world, once they moved.
@@ -143,12 +143,12 @@ fn measure_latencies(
 const NO_BODY: u32 = u32::MAX - 1;
 
 /// Spawns the player of a client once netcode has authenticated it: as it left, if it played before, or else
-/// waking in the players' train, or in the introduction while they have none.
+/// waking at their charger, or in the introduction while they have no train.
 fn spawn_player(
     trigger: On<Add<Connected>>,
     clients: Query<(&RemoteId, Option<&TokenUserData>), With<ClientOf>>,
     names: Query<&PlayerName>,
-    aboard: Query<&FramePosition, With<PlayerId>>,
+    others: Query<&Position, With<PlayerId>>,
     arena: Res<Arena>,
     berths: Berths,
     timeline: Res<LocalTimeline>,
@@ -166,20 +166,19 @@ fn spawn_player(
     let name = unique_name(chosen, &names);
     let record = roster.0.remove(&name);
     let place = record.as_ref().and_then(|record| record.place(&berths));
-    let (position, frame, traversal) = place
-        .map(|(at, frame)| (at, frame, Traversal::Free))
-        .or_else(|| {
-            let (at, frame) = berths.free(aboard.iter().copied())?;
-            Some((at, frame, Traversal::Waking(0)))
+    let Berth {
+        at: position,
+        frame,
+        heading,
+        traversal,
+    } = place
+        .map(|(at, frame)| Berth {
+            frame,
+            ..Berth::standing(at)
         })
-        .or_else(|| {
-            let at = introduction.cradle(&arena)?;
-            Some((at, FramePosition::world(at), Traversal::Waking(0)))
-        })
-        .unwrap_or_else(|| {
-            let at = spawn_point(&arena, peer.to_bits());
-            (at, FramePosition::world(at), Traversal::Free)
-        });
+        .or_else(|| berths.free(others.iter().map(|at| at.0)))
+        .or_else(|| introduction.cradle(&arena))
+        .unwrap_or_else(|| Berth::standing(spawn_point(&arena, peer.to_bits())));
     let mut inventory = record.as_ref().map(Record::inventory).unwrap_or_default();
     let death = record.as_ref().and_then(|record| record.death);
     let life = death.map_or(Life::Alive, |cause| {
@@ -201,7 +200,7 @@ fn spawn_player(
             (
                 Position(position),
                 frame,
-                Heading::default(),
+                heading,
                 VerticalVelocity::default(),
                 HorizontalVelocity::default(),
                 Momentum::default(),

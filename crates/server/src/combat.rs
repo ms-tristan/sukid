@@ -29,7 +29,7 @@ use crate::items::{hit_impulse, scatter_items};
 use crate::paint::{Painted, Sprayed};
 use crate::players::{Motion, PlayerActionSystems, spawn_point};
 use crate::ragdolls::Fallen;
-use crate::trains::{Berths, Drawn, rams};
+use crate::trains::{Berth, Berths, Drawn, rams};
 use avian3d::prelude::{
     Collider, ComputedMass, Forces, LinearVelocity, Sleeping, WriteRigidBodyForces,
 };
@@ -158,9 +158,9 @@ impl Vitals {
 /// Counts how long players who wake are left alone: until the world is out of the black for them.
 pub(crate) fn daze(mut players: Query<(&Traversal, &mut Vitals)>) {
     for (traversal, mut vitals) in &mut players {
-        vitals.dazed = match traversal {
-            Traversal::Waking(ticks) => DAZED_TICKS - u32::from(*ticks),
-            _ => vitals.dazed.saturating_sub(1),
+        vitals.dazed = match traversal.waking() {
+            Some(ticks) => DAZED_TICKS.saturating_sub(u32::from(ticks)),
+            None => vitals.dazed.saturating_sub(1),
         };
     }
 }
@@ -856,27 +856,30 @@ fn kill(
     }
 }
 
-/// The dead come back, as new, in the players' train, or while they have none, at a camp of the
-/// introduction or a spawn point,
-/// once they've waited and pressed Jump: they take their time to see what killed them. On the
+/// The dead come back, as new, against the players' charger, or while none has power, at a camp of the
+/// introduction or a spawn point, once they've waited and pressed Jump: they take their time to see what killed them. On the
 /// button's release, or the press would also jump where they come back (holding it jumps, see
-/// `JumpTiming`). Nobody comes back in a train whose batteries are flat, which it takes a little of.
+/// `JumpTiming`). It takes a little of the charger's battery; once the crew has a train, nobody comes back
+/// without.
 fn respawn(
     timeline: Res<LocalTimeline>,
     arena: Res<Arena>,
-    introduction: Res<Introduction>,
+    mut introduction: ResMut<Introduction>,
     berths: Berths,
     mut drawn: ResMut<Drawn>,
-    mut players: Query<(
-        (&PlayerId, Has<Stranded>),
-        &ActionState<PlayerInput>,
-        Standing,
-        &mut Power,
-    )>,
+    mut players: Query<
+        (
+            (&PlayerId, Has<Stranded>),
+            &ActionState<PlayerInput>,
+            Standing,
+            &mut Power,
+        ),
+        Without<PropKind>,
+    >,
 ) {
-    let mut aboard: Vec<FramePosition> = (players.iter())
+    let mut up: Vec<Vec3> = (players.iter())
         .filter(|(_, _, player, _)| player.life.is_alive())
-        .map(|(_, _, player, _)| *player.frame)
+        .map(|(_, _, player, _)| player.position.0)
         .collect();
     for ((id, is_stranded), input, mut player, mut power) in &mut players {
         let jump = &mut player.jump;
@@ -892,28 +895,23 @@ fn respawn(
         if timeline.tick() - death.respawn_tick() < 0 || !released || is_stranded {
             continue;
         }
-        let (spawn, next) = berths.free(aboard.iter().copied()).unwrap_or_else(|| {
+        let berth = berths.free(up.iter().copied());
+        // Enough to charge there, or as new where nothing charges.
+        let least = match berth {
+            Some(_) => REVIVED,
+            None => 1.0,
+        };
+        if berth.is_some() {
+            drawn.0 += REBIRTH;
+        }
+        let berth = berth.or_else(|| introduction.camp(&arena));
+        let berth = berth.unwrap_or_else(|| {
             // Not always the same spawn point.
             let seed = id.0.to_bits().wrapping_add(u64::from(death.corpse));
-            let camp = introduction.camp(&arena);
-            let spawn = camp.unwrap_or_else(|| spawn_point(&arena, seed));
-            (spawn, FramePosition::world(spawn))
+            Berth::standing(spawn_point(&arena, seed))
         });
-        // Back in their train, it gets up from its floor.
-        let traversal = if next.car.is_some() {
-            Traversal::Waking(0)
-        } else {
-            Traversal::Free
-        };
-        aboard.push(next);
-        player.stand(Health::full(), spawn, next, traversal);
-        // Enough to go and charge, or as new where nothing charges.
-        let least = if next.car.is_some() {
-            drawn.0 += REBIRTH;
-            REVIVED
-        } else {
-            1.0
-        };
+        up.push(berth.at);
+        player.stand(Health::full(), berth);
         power.0 = power.0.max(least);
     }
 }
@@ -926,6 +924,7 @@ struct Standing {
     health: &'static mut Health,
     position: &'static mut Position,
     frame: &'static mut FramePosition,
+    heading: &'static mut Heading,
     vertical_velocity: &'static mut VerticalVelocity,
     horizontal_velocity: &'static mut HorizontalVelocity,
     momentum: &'static mut Momentum,
@@ -938,26 +937,21 @@ struct Standing {
 }
 
 impl StandingItem<'_, '_> {
-    /// Alive with `health`, at `position` in the world, which is `frame`, standing still: neither a
-    /// fall, a slide nor a climb goes on from where it fell.
-    fn stand(
-        &mut self,
-        health: Health,
-        position: Vec3,
-        frame: FramePosition,
-        traversal: Traversal,
-    ) {
+    /// Alive with `health`, as `berth` says, standing still: neither a fall, a slide nor a climb goes on from
+    /// where it fell.
+    fn stand(&mut self, health: Health, berth: Berth) {
         *self.life = Life::Alive;
         *self.health = health;
-        self.position.0 = position;
-        *self.frame = frame;
+        self.position.0 = berth.at;
+        *self.frame = berth.frame;
+        *self.heading = berth.heading;
         self.vertical_velocity.0 = 0.0;
         self.horizontal_velocity.0 = Vec2::ZERO;
         *self.momentum = Momentum::default();
         *self.stance = Stance::Standing;
-        *self.traversal = traversal;
+        *self.traversal = berth.traversal;
         *self.jump = JumpTiming::default();
-        self.motion.reset(position);
+        self.motion.reset(berth.at);
         *self.vitals = Vitals::default();
         self.history.0.clear();
     }

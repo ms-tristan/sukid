@@ -105,12 +105,12 @@
     mounts: [
         (kind: Headlamp, center: (9.8, 1.6, 1.1), size: (0.6, 0.75, 0.7)),
         (kind: Horn, center: (9.79, 1.6, -1.1), size: (0.7, 0.7, 0.8)),
-        (kind: Engine, center: (-8.4, 1.1, 1.03), size: (1.4, 1.2, 0.74)),
-        (kind: Battery, center: (8.4, 1.1, 1.03), size: (1.0, 1.2, 0.74)),
+        (kind: Engine, center: (-7.95, 1.1, 1.03), size: (1.4, 1.2, 0.74)),
+        (kind: Pump, center: (-7.95, 1.1, 1.03), size: (1.4, 1.4, 0.74)),
+        (kind: Charger, center: (8.32, 1.1, 1.05), size: (1.14, 1.7, 0.7)),
         (kind: Cargo, center: (8.4, 1.1, -1.03), size: (1.0, 1.2, 0.74)),
     ],
-    charger: Some((7.45, 1.1, 0.965)),
-    pump: None,
+    pump: Some((-7.95, 2.05, 1.03)),
     brakes: [
         (-9.43, 2.22, 1.2),
         (9.43, 2.22, 1.2),

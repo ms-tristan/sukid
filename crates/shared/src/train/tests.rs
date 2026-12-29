@@ -3,6 +3,7 @@
 
 use super::rail::{self, RailPlace, Track};
 use super::*;
+use crate::battery;
 use crate::city::tunnel::{
     self, GAUGE, ModuleKind, PLATFORM_EDGE, PLATFORM_HEIGHT, RAIL_TOP, Stretch,
 };
@@ -130,7 +131,8 @@ fn players_fit_through_its_doors_and_stand_in_it() {
     // Any kind of part has its place.
     for kind in [
         MountKind::Engine,
-        MountKind::Battery,
+        MountKind::Charger,
+        MountKind::Pump,
         MountKind::Cargo,
         MountKind::Horn,
         MountKind::Headlamp,
@@ -148,7 +150,10 @@ fn players_fit_through_its_doors_and_stand_in_it() {
         let lane = layout.gangway.unwrap().width / 2.0;
         assert!(a.z >= lane || b.z <= -lane, "{mount:?} stands in the lane");
         // Nor who charges.
-        let (feet, room) = (layout.charger.unwrap().xz(), Vec2::splat(player::RADIUS));
+        let there = seats(METRO, PropKind::Charger).next().unwrap();
+        let feet = battery::stands_at((there.translation, there.rotation)).unwrap();
+        assert!((feet.y - layout.floor()).abs() < 1e-3);
+        let (feet, room) = (feet.xz(), Vec2::splat(player::RADIUS));
         let apart = (feet + room).cmple(a.xz()) | (feet - room).cmpge(b.xz());
         assert!(apart.any(), "{mount:?} is in the way of the charger");
     }
@@ -1302,9 +1307,16 @@ fn the_handcar_is_as_its_layout_says_and_level_with_a_platform() {
     // What a pallet weighs and where its parts sit is told from the same places.
     let deck = PropKind::Pallet.definition().shape.size();
     assert_eq!(deck.x, handcar.length() - 0.2);
-    for part in [PropKind::Pump, PropKind::Battery, PropKind::Engine] {
-        assert!(seat(handcar, part).is_some_and(|at| is_seated(handcar, part, at)));
+    for car in [handcar, METRO] {
+        for part in [PropKind::Pump, PropKind::Charger, PropKind::Engine] {
+            assert!(seat(car, part).is_some_and(|at| is_seated(car, part, at)));
+        }
     }
+    // Whoever charges on it stands on it, clear of the pump.
+    let there = seats(handcar, PropKind::Charger).next().unwrap();
+    let feet = battery::stands_at((there.translation, there.rotation)).unwrap();
+    let pump = PropKind::Pump.definition().shape.size() / 2.0;
+    assert!(carries(handcar, feet) && feet.z - player::RADIUS > pump.z);
 }
 
 #[test]
@@ -1356,9 +1368,13 @@ fn two_pump_a_handcar_faster_than_one_and_it_stops_by_itself() {
     assert_eq!(one.speed, motion::PUMPED[0]);
     assert_eq!(pumped(alone, 2, one, -1.0, 10).speed, motion::PUMPED[1]);
     assert_eq!(pumped(alone, 1, start, -1.0, 10).speed, -motion::PUMPED[0]);
-    // A metro car behind it, it hardly gets going.
-    let towing = pumped(&[CarKind::Handcar, METRO], 1, start, 1.0, 10).speed;
-    assert!(towing > 0.3 && towing < 1.0, "{towing}");
+    // A metro car takes its time.
+    let heavy = [1, 2].map(|hands| pumped(&[METRO], hands, start, 1.0, 5).speed);
+    assert!(heavy[0] > 0.8 && heavy[0] < 1.5, "{heavy:?}");
+    assert!(
+        heavy[1] > heavy[0] && heavy[1] < motion::PUMPED[1],
+        "{heavy:?}"
+    );
     // Left alone, faster than a hand then slower, it stops within some ten seconds.
     let coasts = pumped(alone, 0, one, 0.0, 3);
     let still = (0..64 * 6).fold(coasts, |run, _| {

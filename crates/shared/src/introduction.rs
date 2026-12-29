@@ -1,7 +1,7 @@
 //! The introduction: where new players wake, under a depot at the end of a network's first line
 //! (the module `tunnels/introduction.ron`, laid out by `examples/tunnel_modules/introduction.rs`).
 //! They climb out of a shelter, find axles on a track and a pallet hung over it, set one down on the
-//! others, push that to a pump, and drive it through what bars the line to the first station. Nothing says
+//! others, load a charger like those they woke in, push that to a pump, and drive it through what bars the line to the first station. Nothing says
 //! so: what matters is lit.
 //!
 //! What lies there or moves is here, in the module's coordinates (its track runs from the station
@@ -29,13 +29,16 @@ pub const GALLERY: f32 = 3.6;
 /// The top of the platform where the pump waits, level with a car's floor.
 pub const PLATFORM: f32 = crate::city::tunnel::PLATFORM_HEIGHT;
 
-/// The cradles players wake on: the middle of their tops, their feet towards `-x`.
+/// Where players wake, their feet, each before its charger, which faces `-x`, its back to the wall.
 pub const CRADLES: [Vec3; 4] = [
-    Vec3::new(131.2, SHELTER + 0.55, -1.2),
-    Vec3::new(131.2, SHELTER + 0.55, 1.2),
-    Vec3::new(131.2, SHELTER + 0.55, -3.6),
-    Vec3::new(131.2, SHELTER + 0.55, 3.6),
+    Vec3::new(131.4, SHELTER, -1.2),
+    Vec3::new(131.4, SHELTER, 1.2),
+    Vec3::new(131.4, SHELTER, -3.6),
+    Vec3::new(131.4, SHELTER, 3.6),
 ];
+/// The one the first robot woke in, long ago: its feet, before a charger which faces `-z`.
+pub const FIRST_CRADLE: Vec3 = Vec3::new(125.6, SHELTER, 3.4);
+
 /// Where the dead come back, on their way: at the last of these a player came to, or on its cradle.
 pub const CAMPS: [Vec3; 4] = [
     Vec3::new(109.0, SHELTER, 0.0),
@@ -72,6 +75,8 @@ pub const AXLES: [f32; 2] = [77.4, 89.6];
 /// The underside of the beams it hangs from.
 pub const BEAMS: f32 = 6.5;
 
+/// The charger to be taken along, in the depot, by the track: its middle.
+pub const CHARGER: Vec3 = Vec3::new(80.2, 0.8, -4.9);
 /// Where the pump lies, on the platform, and where the robot that dragged it there fell.
 pub const PUMP: Vec3 = Vec3::new(36.0, PLATFORM + 0.56, -3.1);
 pub const FIRST_ROBOT: Vec3 = Vec3::new(37.3, PLATFORM + 0.05, -3.5);
@@ -100,10 +105,10 @@ pub const CROSS: [(Vec3, Vec3); 5] = {
 };
 
 /// What lies there when the server starts: a kind, where its middle is, its yaw.
-const PROPS: [(PropKind, Vec3, f32); 51] = {
+const PROPS: [(PropKind, Vec3, f32); 52] = {
     use PropKind::{
-        Axle, Barrel, Battery, Crate, Decoration, HeavyCrate, Item, Pallet, Pickup, Plank, Pump,
-        SteelBlock,
+        Axle, Barrel, Battery, Charger, Crate, Decoration, HeavyCrate, Item, Pallet, Pickup, Plank,
+        Pump, SteelBlock,
     };
     const fn at(x: f32, y: f32, z: f32) -> Vec3 {
         Vec3::new(x, y, z)
@@ -131,7 +136,7 @@ const PROPS: [(PropKind, Vec3, f32); 51] = {
             0.0,
         ),
         (Decoration(Decor::Gnome), at(123.9, S + 1.1, -4.55), PI),
-        (Decoration(Decor::TeddyBear), at(127.0, S + 0.85, 4.35), PI),
+        (Decoration(Decor::TeddyBear), at(126.4, S + 0.31, 3.9), PI),
         // The well: what to climb on.
         (HeavyCrate, at(109.0, S + 0.56, 3.6), 0.3),
         (Crate, at(103.0, S + 0.41, 4.2), 0.2),
@@ -159,6 +164,8 @@ const PROPS: [(PropKind, Vec3, f32); 51] = {
         (Axle, at(AXLES[0], 0.62, 0.0), 0.0),
         (Axle, at(AXLES[1], 0.62, 0.0), 0.0),
         (Pallet, PALLET, 0.0),
+        // As those they woke in, empty: it faces the track.
+        (Charger, CHARGER, -FRAC_PI_2),
         // What the first robot carried to the platform, for the handcar.
         (Pump, PUMP, 0.25),
         (Battery, at(34.2, P + 0.36, -3.0), 0.5),

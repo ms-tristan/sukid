@@ -349,6 +349,7 @@ mod tests {
             entity: Entity::PLACEHOLDER,
             kind: PropKind::Crate,
             distance,
+            is_met: true,
         };
         assert_eq!(petted(Some(cat), None), Some(cat));
         assert_eq!(petted(Some(cat), Some(crate_at(2.0))), Some(cat));
