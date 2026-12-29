@@ -9,7 +9,7 @@ use super::*;
 use bevy::asset::RenderAssetUsages;
 use bevy::math::Vec3Swizzles;
 use bevy::mesh::PrimitiveTopology;
-use sukid_shared::train::{self, Car};
+use sukid_shared::train::{Car, CarPlace};
 
 /// How many pieces lie around at most: past it, the oldest are gone.
 const MOST: usize = 1500;
@@ -256,7 +256,7 @@ pub(super) fn fall(
     time: Res<Time>,
     arena: Res<Arena>,
     mut shards: Query<(Entity, &mut Shard, &mut Transform, Option<&ChildOf>)>,
-    cars: Query<&Transform, (With<Car>, Without<Shard>)>,
+    cars: Query<(&Transform, &CarPlace), (With<Car>, Without<Shard>)>,
     mut commands: Commands,
 ) {
     let dt = time.delta_secs();
@@ -275,12 +275,14 @@ pub(super) fn fall(
         let at = transform.translation;
         let car = parent.and_then(|parent| cars.get(parent.0).ok());
         // What fell in a car lies on its floor, and what fell out of it on the ground, which it leaves behind.
-        let inside = train::layout().inside.1;
-        let floor = train::layout().floor();
-        let aboard =
-            car.is_some() && at.x.abs() < inside.x && at.z.abs() < inside.z && at.y > floor - 0.2;
-        let ground = if aboard {
-            floor
+        let layout = car.map(|(_, place)| place.kind.layout());
+        let car = car.map(|(transform, _)| transform);
+        let aboard = layout.filter(|layout| {
+            let inside = layout.inside.1;
+            at.x.abs() < inside.x && at.z.abs() < inside.z && at.y > layout.floor() - 0.2
+        });
+        let ground = if let Some(layout) = aboard {
+            layout.floor()
         } else {
             let above = car.map_or(0.0, |car| car.translation.y);
             let at = car.map_or(at, |car| car.transform_point(at));
@@ -290,7 +292,7 @@ pub(super) fn fall(
             continue;
         }
         transform.translation.y = ground + LIFT;
-        if let Some(car) = car.filter(|_| !aboard) {
+        if let Some(car) = car.filter(|_| aboard.is_none()) {
             // Not `remove_parent_in_place`, whose place is the last frame's: it would hang in the air.
             *transform = car.mul_transform(*transform);
             commands.entity(entity).remove::<ChildOf>();

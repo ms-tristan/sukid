@@ -10,7 +10,7 @@ use sukid_shared::city::tunnel::ModuleKind;
 use sukid_shared::city::{Element, Module};
 use sukid_shared::glass::BrokenPanes;
 use sukid_shared::introduction::{
-    CAMPS, CAR, CRADLES, ENGINE, GALLERY, HUNG, LAIR, LEVERS, Levers, MACHINES, PLATFORM, SHELTER,
+    CAMPS, CAR, CRADLES, GALLERY, HUNG, LAIR, LEVERS, Levers, MACHINES, PLATFORM, PUMP, SHELTER,
     used_lever,
 };
 use sukid_shared::map::Map;
@@ -18,7 +18,7 @@ use sukid_shared::obstacles::Obstacle;
 use sukid_shared::player::{self, PlayerState, step};
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, PlayerInput, Position};
-use sukid_shared::train::{self, CarDoors, CarPlace};
+use sukid_shared::train::{CarDoors, CarPlace};
 
 const DT: f32 = 1.0 / 64.0;
 const RUN: Actions = Actions::RUN;
@@ -43,18 +43,15 @@ fn arena() -> Arena {
     Arena::new(&map)
 }
 
-fn car(height: f32) -> CarPlace {
-    CarPlace {
-        position: Vec3::new(CAR, 0.2 + height, 0.0),
-        ..Default::default()
-    }
+/// The pallet over its track, `height` over the rails.
+fn pallet(height: f32) -> (Collider, Vec3) {
+    crate_at(PropKind::Pallet, Vec3::new(CAR, 0.2 + height, 0.0))
 }
 
 struct Walker {
     arena: Arena,
     state: PlayerState,
     props: Vec<(Collider, Vec3)>,
-    car: Option<CarPlace>,
 }
 
 impl Walker {
@@ -66,7 +63,6 @@ impl Walker {
                 ..Default::default()
             },
             props: Vec::new(),
-            car: None,
         }
     }
 
@@ -75,15 +71,13 @@ impl Walker {
     }
 
     fn tick(&mut self, direction: Vec2, actions: Actions) {
-        let doors = CarDoors::sides([1.0; 2]);
         let props = self.props.iter().map(|(collider, at)| Obstacle {
             collider,
             position: *at,
             orientation: Quat::IDENTITY,
         });
-        let car = (self.car.into_iter()).flat_map(|place| train::obstacles(place, doors));
         let input = PlayerInput::new(direction, actions);
-        self.state = step(input, self.state, &self.arena, props.chain(car), DT);
+        self.state = step(input, self.state, &self.arena, props, DT);
     }
 
     /// Walks straight to `to` (on the ground plane), doing `actions`; panics if it can't.
@@ -208,9 +202,9 @@ fn a_player_crawls_to_the_lever_which_no_one_reaches_from_outside() {
 }
 
 #[test]
-fn a_player_crosses_the_hung_car_to_the_hoist() {
+fn a_player_crosses_the_hung_pallet_to_the_hoist() {
     let mut walker = Walker::at(CAMPS[2]);
-    walker.car = Some(car(HUNG));
+    walker.props = vec![pallet(HUNG)];
     // Nothing else leads up there.
     let below = std::panic::catch_unwind(|| {
         Walker::at(Vec3::new(82.0, 0.0, 0.5)).leap(Vec2::new(83.0, 4.0), 4.0, GALLERY);
@@ -219,13 +213,13 @@ fn a_player_crosses_the_hung_car_to_the_hoist() {
     walker.leap(Vec2::new(87.4, -5.2), 2.6, 1.2);
     walker.leap(Vec2::new(84.6, -3.8), 2.6, 2.55);
     walker.go(Vec2::new(84.0, -3.8), Actions::NONE);
-    walker.leap(Vec2::new(84.0, 0.0), 3.2, HUNG + 1.3);
+    walker.leap(Vec2::new(84.0, 0.0), 3.2, HUNG + 0.31);
     walker.leap(Vec2::new(84.0, 3.6), 2.7, GALLERY);
     walker.go(Vec2::new(85.6, 5.2), Actions::NONE);
     walker.go(Vec2::new(88.0, 5.0), Actions::NONE);
     assert_eq!(walker.pulls(1), Some(1));
-    // Back out and down, on the car once it stands.
-    walker.car = Some(car(0.0));
+    // Back out and down, the pallet on its axles.
+    walker.props = vec![pallet(0.99)];
     walker.go(Vec2::new(85.6, 5.2), Actions::NONE);
     walker.go(Vec2::new(84.0, 3.6), Actions::NONE);
     walker.go(Vec2::new(81.2, 3.3), Actions::NONE);
@@ -234,12 +228,12 @@ fn a_player_crosses_the_hung_car_to_the_hoist() {
 }
 
 #[test]
-fn a_player_follows_the_tunnel_to_the_engine() {
+fn a_player_follows_the_tunnel_to_the_pump() {
     let mut walker = Walker::at(Vec3::new(66.0, 0.0, -2.4));
     // Up the ramp at the platform's end, and back down.
     walker.go(Vec2::new(45.0, -2.6), RUN);
     assert!((walker.feet().y - PLATFORM).abs() < 0.05);
-    walker.go(ENGINE.xz() + Vec2::new(1.4, 0.0), Actions::NONE);
+    walker.go(PUMP.xz() + Vec2::new(1.4, 0.0), Actions::NONE);
     walker.go(Vec2::new(56.0, -2.6), RUN);
     assert!(walker.feet().y < 0.05, "{}", walker.feet());
 }

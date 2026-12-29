@@ -29,7 +29,7 @@ use sukid_shared::props::Grabbed;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, FramePosition, Health, Orientation, PlayerInput, Position};
 use sukid_shared::train::{
-    self, Car, CarDoors, CarPlace, Lever, Points, Side, layout, motion, rail,
+    self, Car, CarDoors, CarKind, CarPlace, Lever, Points, Side, motion, rail,
 };
 
 use crate::harness::{Harness, slot};
@@ -85,11 +85,15 @@ fn players_open_a_trains_doors_and_walk_in() {
     // open onto the gangway between them.
     let train = cars(&mut harness, None);
     let (middle, count) = harness.arena().trains()[0];
-    let stood: Vec<_> = rail::train_places(harness.arena().rails(), middle, count)
-        .into_iter()
-        .zip([[true, false], [false, true]])
-        .map(|(place, ends)| (place, CarDoors { ends, ..default() }))
-        .collect();
+    let stood: Vec<_> = rail::train_places(
+        harness.arena().rails(),
+        middle,
+        &vec![CarKind::Metro; count.into()],
+    )
+    .into_iter()
+    .zip([[true, false], [false, true]])
+    .map(|(place, ends)| (place, CarDoors { ends, ..default() }))
+    .collect();
     assert_eq!(train, stood);
     for client in [a, b] {
         for ((seen, _), (place, _)) in cars(&mut harness, Some(client)).iter().zip(&train) {
@@ -99,7 +103,8 @@ fn players_open_a_trains_doors_and_walk_in() {
     let (place, _) = train[0];
 
     // On the platform before a doorway of the front car, A walks into its shut doors.
-    let door = *layout()
+    let door = *CarKind::Metro
+        .layout()
         .doors
         .iter()
         .find(|door| door.side == Side::Right)
@@ -231,7 +236,7 @@ fn a_player_pulls_a_train_while_another_walks_in_it_uncorrected() {
     // B stands in the car: it rides it, in its frame. The server moving it there is a correction
     // B's client sees, which says it counts them.
     let before = rollbacks(&mut harness, b);
-    let seat = place.to_world(Vec3::new(-6.0, layout().floor(), 0.0));
+    let seat = place.to_world(Vec3::new(-6.0, CarKind::Metro.layout().floor(), 0.0));
     let (entity, _) = harness.server_player(peer_b).unwrap();
     harness
         .server
@@ -245,9 +250,13 @@ fn a_player_pulls_a_train_while_another_walks_in_it_uncorrected() {
 
     // On the track behind it, A grabs it by its rear, as it would a heavy prop, and walks on
     // pulling it: it rolls on, slowly, and everyone sees it go.
-    let behind = place.to_world(Vec3::new(layout().min.x - RADIUS - 0.6, 0.0, 0.0));
+    let behind = place.to_world(Vec3::new(
+        CarKind::Metro.layout().min.x - RADIUS - 0.6,
+        0.0,
+        0.0,
+    ));
     harness.teleport(a, peer_a, behind);
-    let rear = place.to_world(Vec3::new(layout().min.x + 0.3, 1.8, 0.0));
+    let rear = place.to_world(Vec3::new(CarKind::Metro.layout().min.x + 0.3, 1.8, 0.0));
     let aim = harness.aiming_at(a, peer_a, rear).aim();
     let holding = |direction| PlayerInput::new(direction, Actions::USE).with_aim(aim);
     harness.send(a, PlayerInput::default().with_aim(aim));
@@ -263,7 +272,8 @@ fn a_player_pulls_a_train_while_another_walks_in_it_uncorrected() {
     });
 
     // Its doors open while it moves, for whoever uses them, and shut again.
-    let door = *layout()
+    let door = *CarKind::Metro
+        .layout()
         .doors
         .iter()
         .find(|door| door.side == Side::Right)
@@ -343,7 +353,7 @@ fn a_player_pulls_a_train_while_another_walks_in_it_uncorrected() {
 
     // Stopped, B walks to a doorway, opens its doors and steps out onto the platform, without a
     // jump.
-    let to_door = stopped.to_world(Vec3::new(door.at.x, layout().floor(), 0.0));
+    let to_door = stopped.to_world(Vec3::new(door.at.x, CarKind::Metro.layout().floor(), 0.0));
     let (_, mut at, _) = harness.client_player(b, peer_b).unwrap();
     let along = (to_door.x - at.x).signum();
     harness.set_input(b, Vec2::new(along, 0.0));
@@ -503,7 +513,7 @@ fn a_train_met_couples_to_the_players_and_rolls_with_it() {
     // The engine on their car's mount, it runs to the map's.
     let towards = place.to_local(stood.position).x.signum();
     let (engine, ..) = engine(&mut harness, None).unwrap();
-    let seat = place.to_world(train::seat(PropKind::Engine).unwrap());
+    let seat = place.to_world(train::seat(CarKind::Metro, PropKind::Engine).unwrap());
     harness.server.world_mut().entity_mut(engine).insert((
         BodyPosition(seat),
         LinearVelocity::ZERO,
@@ -545,7 +555,7 @@ fn a_train_met_couples_to_the_players_and_rolls_with_it() {
     // A, on the track at the free end of the players' car, grabs it and walks away down the track it came
     // along, pulling: the block rolls as one, its cars coupler to coupler.
     let coupled = place_of(&mut harness, None, own).unwrap();
-    let (away, free_end) = (-towards, -towards * layout().max.x);
+    let (away, free_end) = (-towards, -towards * CarKind::Metro.layout().max.x);
     let behind = coupled.to_world(Vec3::new(free_end + away * (RADIUS + 0.6), 0.0, 0.0));
     harness.teleport(a, peer_a, behind);
     let end = coupled.to_world(Vec3::new(free_end - away * 0.3, 1.8, 0.0));
@@ -654,7 +664,7 @@ fn an_engine_set_on_its_mount_drives_the_train_as_its_lever_says() {
     // Brought into A's car, it lies in the aisle beside the mount. A walks to it, grabs it by the
     // middle of the side facing the mount (by its top, it would tip over) and drags it onto the
     // mount: it sits there, and A sees it.
-    let seat = train::seat(PropKind::Engine).unwrap();
+    let seat = train::seat(CarKind::Metro, PropKind::Engine).unwrap();
     let aisle = seat.with_z(-0.6);
     let side = Vec3::Z * (PropKind::Engine.definition().shape.size().z / 2.0 - 0.01);
     harness.server.world_mut().entity_mut(entity).insert((
@@ -757,7 +767,8 @@ fn an_engine_dragged_by_its_end_turns_through_a_doorway() {
 
     // A opens the doorway nearest the engine from the platform and walks into the car.
     let beside = place.to_local(waiting).x;
-    let door = *layout()
+    let door = *CarKind::Metro
+        .layout()
         .doors
         .iter()
         .filter(|door| door.side == Side::Right)
@@ -798,7 +809,7 @@ fn an_engine_dragged_by_its_end_turns_through_a_doorway() {
     harness.run_until("A to hold the engine", |h| h.holder(entity) == Some(peer_a));
     let inside = place.to_world(Vec3::new(
         door.at.x + 0.2,
-        layout().floor() + 0.45,
+        CarKind::Metro.layout().floor() + 0.45,
         door.at.z - 1.6,
     ));
     for step in 0..60 {
@@ -845,7 +856,7 @@ pub(crate) fn car_at_the_back_of_the_station() -> (Harness, usize, PeerId, Car, 
     let place = place_of(&mut harness, None, car).unwrap();
     let (entity, ..) = engine(&mut harness, None).unwrap();
     harness.server.world_mut().entity_mut(entity).insert((
-        BodyPosition(place.to_world(train::seat(PropKind::Engine).unwrap())),
+        BodyPosition(place.to_world(train::seat(CarKind::Metro, PropKind::Engine).unwrap())),
         LinearVelocity::ZERO,
         AngularVelocity::ZERO,
     ));
@@ -880,7 +891,8 @@ fn a_train_runs_with_its_doors_open_and_carries_who_rides_it_until_a_tunnel_smas
     let place = place_of(&mut harness, None, car).unwrap();
 
     // A opens its doors from the platform and walks in.
-    let door = *layout()
+    let door = *CarKind::Metro
+        .layout()
         .doors
         .iter()
         .filter(|door| door.side == Side::Right)
@@ -1037,7 +1049,7 @@ fn a_train_goes_the_way_a_player_sets_the_switch_and_pushes_it_over_coming_back(
     let place = place_of(&mut harness, None, car).unwrap();
     let (entity, ..) = engine(&mut harness, None).unwrap();
     harness.server.world_mut().entity_mut(entity).insert((
-        BodyPosition(place.to_world(train::seat(PropKind::Engine).unwrap())),
+        BodyPosition(place.to_world(train::seat(CarKind::Metro, PropKind::Engine).unwrap())),
         LinearVelocity::ZERO,
         AngularVelocity::ZERO,
     ));
@@ -1102,7 +1114,7 @@ fn a_shot_breaks_a_cars_windows_and_goes_through() {
     let (mut harness, a, peer_a, car, _) = car_at_the_back_of_the_station();
     let place = place_of(&mut harness, None, car).unwrap();
     // From the platform, through a window of the near side and one of the far side.
-    let pane = (layout().panes.iter())
+    let pane = (CarKind::Metro.layout().panes.iter())
         .filter(|pane| pane.center.z > 0.0)
         .max_by(|a, b| a.center.x.total_cmp(&b.center.x))
         .unwrap();
@@ -1132,7 +1144,7 @@ fn back_up(harness: &mut Harness, car: Car) {
     let (entity, ..) = engine(harness, None).unwrap();
     let front = place.to_world(Vec3::X).x - place.position.x;
     let back = Lever(if front > 0.0 { -2 } else { 2 });
-    let seat = place.to_world(train::seat(PropKind::Engine).unwrap());
+    let seat = place.to_world(train::seat(CarKind::Metro, PropKind::Engine).unwrap());
     let world = harness.server.world_mut();
     world.entity_mut(entity).insert(BodyPosition(seat));
     harness.run_until("the engine to be on its mount", |h| {
@@ -1243,7 +1255,7 @@ fn shut_in(harness: &mut Harness, peer: PeerId, car: Car) {
     let place = place_of(harness, None, car).unwrap();
     let aboard = FramePosition {
         car: Some(car),
-        feet: Vec3::new(0.0, layout().floor(), 0.0),
+        feet: Vec3::new(0.0, CarKind::Metro.layout().floor(), 0.0),
     };
     let (player, _) = harness.server_player(peer).unwrap();
     let mut player = harness.server.world_mut().entity_mut(player);
@@ -1263,7 +1275,7 @@ fn set_doors(harness: &mut Harness, car: Car, change: impl FnOnce(&mut CarDoors)
 fn a_zombie_climbs_off_the_track_and_in_by_a_broken_window() {
     let (mut harness, a, peer_a, car, zombie) = shut_in_near_a_zombie();
     set_doors(&mut harness, car, |doors| {
-        doors.broken = (1 << layout().panes.len()) - 1;
+        doors.broken = (1 << CarKind::Metro.layout().panes.len()) - 1;
     });
     // A on the platform, past the end of the car, and the zombie down on the track.
     harness.teleport(a, peer_a, Vec3::new(54.0, PLATFORM_HEIGHT + 0.2, 4.5));

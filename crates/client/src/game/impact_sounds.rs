@@ -129,7 +129,9 @@ pub(super) fn sound_of(kind: PropKind) -> (SoundEffect, f32) {
         PropKind::Pickup(PickupKind::Ammo) => (SoundEffect::ImpactMetal, 0.9),
         PropKind::Pickup(PickupKind::FirstAid) => (SoundEffect::ImpactSoft, 1.2),
         PropKind::SteelBlock => (SoundEffect::ImpactMetal, 0.75),
-        PropKind::Engine | PropKind::Battery => (SoundEffect::ImpactMetal, 0.85),
+        PropKind::Engine | PropKind::Battery | PropKind::Pump => (SoundEffect::ImpactMetal, 0.85),
+        PropKind::Axle => (SoundEffect::ImpactMetal, 0.7),
+        PropKind::Pallet => (SoundEffect::ImpactWood, 0.7),
         PropKind::Samovar | PropKind::Horn => (SoundEffect::ImpactMetal, 1.25),
         PropKind::Strongbox => (SoundEffect::ImpactMetal, 0.65),
         // It never moves.

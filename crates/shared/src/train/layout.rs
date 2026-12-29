@@ -1,5 +1,6 @@
-//! What the rules need of a car, in its own frame (see [`super::CarPlace`]): `trains/car.ron` in
-//! this crate, written with its model by `tools/blender/fixtures/models/train.py`.
+//! What the rules need of a car, in its own frame (see [`super::CarPlace`]): `trains/car.ron` and
+//! `trains/handcar.ron` in this crate, written with their models by `train.py` and `handcar.py` in
+//! `tools/blender/fixtures/models/`.
 
 use std::sync::LazyLock;
 
@@ -8,10 +9,14 @@ use bevy::math::Vec3;
 use serde::{Deserialize, Serialize};
 
 use crate::city::LampKind;
+use crate::city::tunnel::car;
 
-/// The car's layout, as the script wrote it: part of [`crate::config::PROTOCOL_ID`], as both sides
-/// build every car from their own copy.
-pub const FILE: &str = include_str!("../../trains/car.ron");
+/// The layout of every kind of car, in their order, as the scripts wrote them: part of
+/// [`crate::config::PROTOCOL_ID`], as both sides build every car from their own copy.
+pub const FILES: &[&str] = &[
+    include_str!("../../trains/car.ron"),
+    include_str!("../../trains/handcar.ron"),
+];
 
 /// A side of a car, seen from inside facing its front.
 #[derive(
@@ -87,6 +92,8 @@ pub enum MountKind {
     Engine,
     /// What the engine draws on, the lamps and the charger (see [`crate::battery`]).
     Battery,
+    /// What a crew drives a handcar with, by hand (see [`super::pump`]).
+    Pump,
     /// Where a crew leaves what it brings back.
     Cargo,
     /// What warns who is on the track: on a bracket outside, on the car's front end.
@@ -119,13 +126,17 @@ pub struct CarLayout {
     pub doors: Vec<CarDoorway>,
     /// The size of a leaf of its doors: its width along the car, its height, its thickness.
     pub leaf: Vec3,
-    pub gangway: Gangway,
+    /// None on an open car, which has no ends to walk out of.
+    pub gangway: Option<Gangway>,
     pub lamps: Vec<CarLamp>,
     /// Where its couplers' faces are, the rear one first: another car's meets them there.
     pub couplers: Vec<Vec3>,
     pub mounts: Vec<Mount>,
     /// Where robots charge, standing: the middle of its plate, on the floor.
     pub charger: Vec3,
+    /// The pivot of the beam of its pump, on a handcar, once that is on its mount.
+    #[serde(default)]
+    pub pump: Option<Vec3>,
     /// Where a driver works it at each of its ends, the rear one first: the pivots of its brake's levers,
     /// and the buttons of its horn.
     pub brakes: Vec<Vec3>,
@@ -140,82 +151,126 @@ impl CarLayout {
 
     /// The way through the gangway at its rear end (0) or its front end (1), from the room inside
     /// out to the coupler's face, where the next car's starts: what a player walks through, and
-    /// what its end door fills while nothing is coupled there.
-    pub fn passage(&self, end: usize) -> Block {
+    /// what its end door fills while nothing is coupled there. None without a gangway.
+    pub fn passage(&self, end: usize) -> Option<Block> {
+        let gangway = self.gangway?;
         let (inner, outer) = (self.inside.1.x, self.couplers[end].x.abs());
         let sign = if end == 0 { -1.0 } else { 1.0 };
-        Block {
+        Some(Block {
             center: Vec3::new(
                 sign * (inner + outer) / 2.0,
-                self.floor() + self.gangway.height / 2.0,
+                self.floor() + gangway.height / 2.0,
                 0.0,
             ),
-            size: Vec3::new(outer - inner, self.gangway.height, self.gangway.width),
+            size: Vec3::new(outer - inner, gangway.height, gangway.width),
+        })
+    }
+
+    /// The middles of the two leaves shutting the gangway at an end (see [`Self::passage`]), if it has one.
+    pub fn end_leaves(&self, end: usize) -> Option<[Vec3; 2]> {
+        let gangway = self.gangway?;
+        let sign = if end == 0 { -1.0 } else { 1.0 };
+        Some([-0.25, 0.25].map(|share| {
+            Vec3::new(
+                sign * (self.inside.1.x + self.leaf.z),
+                self.floor() + gangway.height / 2.0,
+                share * gangway.width,
+            )
+        }))
+    }
+}
+
+/// What a car is: its layout, and what the track and the motion need of it.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, bevy::reflect::Reflect,
+)]
+pub enum CarKind {
+    /// A car of the metro, which the tunnels are built for (see [`car`]).
+    #[default]
+    Metro,
+    /// The handcar a team makes itself: a pallet on two axles, pumped along by hand, open to everything.
+    Handcar,
+}
+
+impl CarKind {
+    pub const ALL: [Self; 2] = [Self::Metro, Self::Handcar];
+
+    /// Its layout (see the module's documentation).
+    pub fn layout(self) -> &'static CarLayout {
+        &self.built().layout
+    }
+
+    /// Whether it has walls to be shut in: a handcar is open to everything.
+    pub fn is_closed(self) -> bool {
+        self.layout().gangway.is_some()
+    }
+
+    /// Its length along the track, from coupler to coupler, in meters.
+    pub const fn length(self) -> f32 {
+        match self {
+            Self::Metro => car::LENGTH,
+            Self::Handcar => 3.2,
         }
     }
 
-    /// The middles of the two leaves shutting the gangway at an end (see [`Self::passage`]).
-    pub fn end_leaves(&self, end: usize) -> [Vec3; 2] {
-        let sign = if end == 0 { -1.0 } else { 1.0 };
-        [-0.25, 0.25].map(|share| {
-            Vec3::new(
-                sign * (self.inside.1.x + self.leaf.z),
-                self.floor() + self.gangway.height / 2.0,
-                share * self.gangway.width,
-            )
-        })
+    /// How wide it is, what rides outside its walls included, in meters.
+    pub const fn width(self) -> f32 {
+        match self {
+            Self::Metro => car::WIDTH,
+            Self::Handcar => 2.4,
+        }
+    }
+
+    /// The distance between its bogies' pivots, or its axles, around its middle, in meters.
+    pub const fn bogies(self) -> f32 {
+        match self {
+            Self::Metro => car::BOGIES,
+            Self::Handcar => 1.6,
+        }
+    }
+
+    /// How heavy it is, in kilograms.
+    pub const fn mass(self) -> f32 {
+        match self {
+            Self::Metro => super::motion::CAR_MASS,
+            Self::Handcar => 250.0,
+        }
+    }
+
+    pub(super) fn built(self) -> &'static Built {
+        static BUILT: LazyLock<Vec<Built>> =
+            LazyLock::new(|| FILES.iter().map(|file| Built::of(file)).collect());
+        &BUILT[self as usize]
     }
 }
 
-/// The car's layout (see the module's documentation).
-pub fn layout() -> &'static CarLayout {
-    static LAYOUT: LazyLock<CarLayout> = LazyLock::new(|| {
+/// A layout, and the colliders of what it lays out, each made once.
+pub(super) struct Built {
+    pub layout: CarLayout,
+    /// Those of its solids and of its panes, in their order.
+    pub solids: Vec<Collider>,
+    pub panes: Vec<Collider>,
+    /// That of a leaf of its doors, and as big as a player aiming at it to use it needs it.
+    pub leaf: Collider,
+    pub handle: Collider,
+    /// That of a shut end door, if it has any: as big as its gangway's passage.
+    pub end_door: Option<Collider>,
+}
+
+impl Built {
+    fn of(file: &str) -> Self {
         // Checked by the tests: the file is the one the script wrote.
-        ron::from_str(FILE).unwrap_or_else(|error| panic!("trains/car.ron: {error}"))
-    });
-    &LAYOUT
-}
-
-/// The colliders of its solids, in their order.
-pub(super) fn solid_colliders() -> &'static [Collider] {
-    static COLLIDERS: LazyLock<Vec<Collider>> = LazyLock::new(|| colliders(&layout().solids));
-    &COLLIDERS
-}
-
-/// The colliders of its panes, in their order.
-pub(super) fn pane_colliders() -> &'static [Collider] {
-    static COLLIDERS: LazyLock<Vec<Collider>> = LazyLock::new(|| colliders(&layout().panes));
-    &COLLIDERS
-}
-
-fn colliders(blocks: &[Block]) -> Vec<Collider> {
-    let cuboid = |block: &Block| Collider::cuboid(block.size.x, block.size.y, block.size.z);
-    blocks.iter().map(cuboid).collect()
-}
-
-/// The collider of a leaf of its doors.
-pub(super) fn leaf_collider() -> &'static Collider {
-    static LEAF: LazyLock<Collider> = LazyLock::new(|| {
-        let leaf = layout().leaf;
-        Collider::cuboid(leaf.x, leaf.y, leaf.z)
-    });
-    &LEAF
-}
-
-/// The collider of a shut end door: as big as its gangway's passage.
-pub(super) fn end_door_collider() -> &'static Collider {
-    static END_DOOR: LazyLock<Collider> = LazyLock::new(|| {
-        let size = layout().passage(0).size;
-        Collider::cuboid(size.x, size.y, size.z)
-    });
-    &END_DOOR
-}
-
-/// A leaf as big as a player aiming at it to use it needs it.
-pub(super) fn leaf_handle() -> &'static Collider {
-    static HANDLE: LazyLock<Collider> = LazyLock::new(|| {
-        let leaf = layout().leaf + Vec3::splat(2.0 * super::USE_MARGIN);
-        Collider::cuboid(leaf.x, leaf.y, leaf.z)
-    });
-    &HANDLE
+        let layout: CarLayout =
+            ron::from_str(file).unwrap_or_else(|error| panic!("a car's layout: {error}"));
+        let cuboid = |size: Vec3| Collider::cuboid(size.x, size.y, size.z);
+        let all = |blocks: &[Block]| blocks.iter().map(|block| cuboid(block.size)).collect();
+        Self {
+            solids: all(&layout.solids),
+            panes: all(&layout.panes),
+            leaf: cuboid(layout.leaf),
+            handle: cuboid(layout.leaf + Vec3::splat(2.0 * super::USE_MARGIN)),
+            end_door: layout.passage(0).map(|passage| cuboid(passage.size)),
+            layout,
+        }
+    }
 }

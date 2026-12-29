@@ -120,7 +120,7 @@ cats and zombies live in the city.
 - **Noise.** Shots, broken glass, blasts, trains, what falls and who talks draw the dead: hands and bats
   are quiet. In Kedrovy, something hears better than them. See [Noise and surprises](#noise-and-surprises).
 - **The introduction.** On a network, who never played wakes without a train, under an old depot, and leaves it
-  driving one. Nothing is explained. See [The introduction](#the-introduction).
+  on one they made: a pallet on two axles, with a pump. Nothing is explained. See [The introduction](#the-introduction).
 - **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
   close; cats stroll, sit and nap, run from running players, and can be petted; zombies wander, then shamble
   after the player who comes too near and hit it. They're hurt like players, and leave a ragdoll too.
@@ -416,9 +416,9 @@ Everything runs on batteries (`shared/battery.rs`, `server/trains/battery.rs`), 
 - **Game over.** Once nobody is alive and the train is flat, players have 12 seconds to read it, and it all starts over:
   a new game, from the introduction, on new tunnels (see [Saves](#saves)).
 
-Trains drain only while somebody is alive in the game, and robots from their first step: the car of
-[the introduction](#the-introduction) has a charger that works, and who dies before having a train comes back with a
-full one. A map without any train, thus any charger, runs nobody down.
+Trains drain only while somebody is alive in the game, and robots from their first step: the handcar made in
+[the introduction](#the-introduction) charges them once its battery is on it, and who dies before having a train comes
+back with a full one. A map without any train, thus any charger, runs nobody down.
 
 ## The horde
 
@@ -469,18 +469,20 @@ light and what lies around show it, a red cross where not to go.
 
 - **Up.** Players climb out of a shelter, through a window to break, under a fallen pipe, up a well from ledge to ledge.
   A lever behind bars opens the stairs to the depot.
-- **The car** hangs over its rails from a hoist, whose lever is in the cabin, across the gallery and the car's
-  roof. It comes down with a crash (never on a player), which wakes what the red cross was about
-  (one zombie and one more for each player, none with `--npcs zombie=0`).
-- **The engine** waits further on, where the first robot fell. Players haul the car to it by hand, drag it onto its
-  mount, and drive out through a barricade. Off the platform, it comes back up by the ramp at its end: one
-  player can haul an engine up a gentle ramp, not up steps.
+- **The pallet** hangs over the rails from a hoist, a bridge from the containers to the gallery, where the hoist's
+  lever is. Two **axles** stand on the track either side: rolled under it, they take the pallet as the lever sets it
+  down, and that is the deck of [a handcar](#trains); else it lands on the ground (never on a player), and players lift
+  it onto them. The crash wakes what the red cross was about (one zombie and one more for each player, none with
+  `--npcs zombie=0`).
+- **The pump** waits further on, where the first robot fell, and a battery. Players push the deck to the platform by
+  hand, set both on it, and pump their way out through a barricade. Off the platform, the pump comes back up by the
+  ramp at its end.
 - **Its story** is in what is left there: a drawing, tallies, a grave, four cradles.
 - **Its light** says where to go: each lamp has its reason and its pool, over a ledge, a lever, the picture on
   the depot's wall, with the dark in between, and red over the one door to leave shut. A stopped fan, lit from its
   duct, throws its blades across the machine room.
 
-Who dies there comes back at the last of its four camps anyone reached. The car is the players' train
+Who dies there comes back at the last of its four camps anyone reached. The handcar is the players' train
 once one of them rides it out. The places are in `shared/introduction.rs`, the
 rules in `server/introduction.rs`.
 
@@ -716,6 +718,7 @@ with the server.
 ```sh
 cargo run -p sukid_server -- --map crates/shared/maps/tunnels.ron   # a train in the side station
 blender -b --factory-startup --python tools/blender/fixtures/build.py -- train_car train_door train_brake train_button train_handle
+blender -b --factory-startup --python tools/blender/fixtures/build.py -- train_pallet train_axle train_blocks train_pump train_beam train_rod
 ```
 
 A train is one or more **cars** (`crates/shared/src/train/`), each an entity of its own and a
@@ -730,6 +733,17 @@ driver's brake lever and horn button. Its bogies and couplers are modelled in Sc
 (`meshes/train_*.sculta`). The car fits the room the tunnels leave a train (`tunnel::car`): 20 m
 over its couplers, 3.1 m wide, its roof 4 m and its floor 1.1 m over the rails, level with a
 platform; a test checks it.
+
+**The handcar.** A car is of a **kind** (`CarKind`), which its `CarPlace` says: its layout, its length, its weight.
+The metro's is the one above; the other is the first train, which players make themselves (`server/trains/handcar.rs`)
+of props. An **axle** (`PropKind::Axle`, 70 kg) on the rails rolls along them, pushed by who walks into it or held, and
+comes off only pulled aside. A **pallet** (42 kg, one player lifts it) let go over two of them, 1 to 2.6 m apart, takes
+their place with them: a car 3.2 m long, open to everything, which players can already push by hand. A **pump**
+(46 kg) set on its deck, as an engine on its mount, drives it (`train/pump.rs`): whoever stands at an end of it holds
+the use button on its handle, and pushes the car the way they face, at 2.2 m/s, or 3.5 with a second one across from
+them. An engine set there instead does without them. A battery goes between its four irons, and robots charge on the
+plate across from it. Its parts are drawn by `client/game/handcar.rs`, from `tools/blender/fixtures/models/handcar.py`:
+each has texture coordinates of its own, a board cut from another place of its photograph than the next.
 
 Nothing of a car is baked into the city, so it can stand anywhere: it meets bodies as obstacles of
 their movement (`blocking_cars`), as the doors do, on the server and in prediction alike; the
@@ -761,7 +775,7 @@ the editor shows them where they'll stand and says so when one is too far from a
 one at its first platform, a short walk from where players appear, unless it begins with the introduction.
 
 **Waking.** Players who join a map with track wake in the same train, side by side on the floor of its first
-car (`trains::Berths`): one bare car (but in [the introduction](#the-introduction)), which the server stands where it fits whole
+car (`trains::Berths`): one bare metro car (but in [the introduction](#the-introduction)), which the server stands where it fits whole
 on the track, clear of the other trains and of the spawn points: at a station's platform if one
 is free (under a town first: `trains::wake_place`), else the farthest from them of a few random
 places (`trains::free_place`). A player gets up, 1.6 s in which it doesn't move
@@ -785,7 +799,7 @@ interpolate them. Until a train has an engine, players move it by hand, as they 
 on foot, empty-handed, a player holds the use button on a car to grab it by the point it aims at,
 and pulls that point towards where it aims (`trains::hand_force`): walking along keeps the train
 at its pace, standing still brakes it to rest where it is held. Only what goes along the track
-counts, within a player's strength, against 3 t a car and its rolling resistance: alone, a player
+counts, within a player's strength, against 3 t a metro car (250 kg the handcar) and its rolling resistance: alone, a player
 gets a car going slowly and a train of four hardly at all, and a train never goes faster than
 1.5 m/s by hand. One player holds a car at a time; a passenger can't pull its own train. Left
 alone it rolls on and slows down, unless it rolls within 3 m of a station's platform middle
@@ -830,7 +844,7 @@ with the pick-up press (`train::used_control`, for both sides). The **brake** lo
 block (`CarControls::brake`), whatever its engines do: it stops at 2.6 m/s², twice as hard as an engine lets
 it, and holds until a lever is pulled again, so nobody pulls it by hand meanwhile. A red lamp says it is on.
 Its wheels squeal and throw sparks behind them, away from where the train goes, which light the tunnel. The
-**horn** (`PropKind::Horn`, 8 kg) is a prop: one lies in every technical room, one by the introduction's engine.
+**horn** (`PropKind::Horn`, 8 kg) is a prop: one lies in every technical room.
 Held up to the bracket outside, over the right marker lamp of a car's front, it stays on it, as an engine on its mount.
 Any button of the block sounds all its horns (`Blasts`), once every 2 s: heard far down the tunnels, by creatures
 too (110 m). Without one, the button only clicks, and says where the horn goes. The handles of an end door which
@@ -1360,9 +1374,10 @@ crates/
 │   │                 paint in the eyes
 │   ├── uses.rs       what props do when used: levers, switches
 │   ├── vehicles.rs   kinds of vehicles (size, mass, what they take), wrecks
-│   ├── train/        the trains' cars: their frames, their layout (`trains/car.ron`), their doors,
+│   ├── train/        the trains' cars: their frames, their kinds and layouts (`trains/*.ron`), their doors,
 │   │                 how they collide and stop shots; `rail.rs` where a car stands on the track,
-│   │                 `motion.rs` how a train moves along it, pulled by hand, `switch.rs` the
+│   │                 `motion.rs` how a train moves along it, pulled by hand, `pump.rs` who pumps a
+│   │                 handcar, and which way, `switch.rs` the
 │   │                 junctions' switches, set by hand, `controls.rs` what a driver works: the brake,
 │   │                 the horn's button, the end doors' handles
 │   ├── terrain.rs    the relief: a grid of heights (centimeters) and what each cell is painted with
@@ -1396,7 +1411,7 @@ crates/
 │   │                 tunnels.ron, every tunnel module end to end; outpost.ron, a
 │   │                 snowfield over a station
 │   ├── tunnels/      the tunnel modules, maps of parts built into both binaries
-│   ├── trains/       car.ron, the layout of a train's car, written by tools/blender/fixtures
+│   ├── trains/       car.ron and handcar.ron, the layouts of the trains' cars, written by tools/blender/fixtures
 │   └── examples/     kedrovy.rs, which laid Kedrovy out; break_apart.rs, which breaks a map's
 │                     fixtures into parts; refit.rs, which brings a rebuilt fixture to a map where
 │                     it was broken apart; tunnel_modules.rs, which laid the tunnel modules out, and
@@ -1420,7 +1435,8 @@ crates/
 │   ├── trains.rs     puts the map's trains' cars on the rails, moves them as players pull them,
 │   │                 opens their doors for who uses them, slides them, never shut on a body, sets
 │   │                 the junctions' switches; trains/controls.rs: their brakes and horns; trains/battery.rs:
-│   │                 what drains their batteries and the robots', and the end of the game
+│   │                 what drains their batteries and the robots', and the end of the game;
+│   │                 trains/handcar.rs: the axles on the rails, and the handcar made with them
 │   ├── saves.rs      the whole game, saved to a file and laid over its map again, and its end
 │   ├── glass.rs      the broken panes, and which panes a shot or a blast breaks
 │   ├── paint.rs      the splats of spray cans, in the frame of what they land on, paint in the eyes
@@ -1432,7 +1448,7 @@ crates/
 │   ├── level.rs      spawns the props the map lists, and what lies in its stations (`dressing::finds`)
 │   ├── mission.rs    the engine to find in the town, and the pack it draws midway
 │   ├── surprises.rs  car alarms, a radio calling, blackouts, what a strongbox keeps
-│   ├── introduction.rs  the introduction: its camps, its levers, what the falling car wakes
+│   ├── introduction.rs  the introduction: its camps, its levers, what the falling pallet wakes
 │   ├── samovar.rs    the samovars' warmth
 │   ├── uses.rs       what a player uses: an engine's lever, a lamp's switch
 │   ├── chat.rs       relays chat lines, announces arrivals and departures

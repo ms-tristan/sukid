@@ -116,6 +116,7 @@ fn update(
         | Target::Switch(_)
         | Target::Lever
         | Target::Brake(_)
+        | Target::Pump
         | Target::HornButton(_)
         | Target::Usable(..)
         | Target::Teammate(_)
@@ -124,6 +125,7 @@ fn update(
     let is_usable = match *target {
         Target::Usable(_, usage) => usage != Use::Unpowered,
         Target::Switch(_) | Target::Lever | Target::Brake(_) | Target::HornButton(true) => true,
+        Target::Pump => hands.are_empty,
         _ => false,
     };
     let size = px(if is_usable { RING } else { SIZE });
@@ -310,6 +312,11 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
             let press = settings.bindings.label(Action::PickUp, device);
             return format!("Train brake, {stands}\n[{press}] {does}");
         }
+        Target::Pump if hands.are_empty => {
+            let hold = settings.bindings.label(Action::Use, device);
+            return format!("Pump\n[{hold}] Hold to pump");
+        }
+        Target::Pump => return "Pump\nIt takes both hands, empty".to_owned(),
         Target::HornButton(true) => {
             let press = settings.bindings.label(Action::PickUp, device);
             return format!("Train horn\n[{press}] Sound it");

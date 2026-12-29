@@ -20,6 +20,8 @@ leaves while nothing is coupled there.
 
 What players work in it moves, so each is a model of its own around its pivot: the brake's lever
 (`train_brake.glb`), the horn's button (`train_button.glb`), a leaf's handle (`train_handle.glb`).
+
+The first train, a handcar, is in handcar.py: it writes its rules through [`Car`] too.
 """
 
 import math
@@ -68,14 +70,18 @@ BAND = "paint_blue"  # outside, the windows' band and above
 INSIDE = "paint_cream"
 PANEL = "paint_green"  # inside, below the windows
 
-CAR_LAYOUT = LAYOUTS.parent / "trains" / "car.ron"
+TRAINS = LAYOUTS.parent / "trains"
 
 
 class Car:
     """A fixture drawn in true meters, which keeps what the rules need of the car as it draws."""
 
-    def __init__(self, name):
+    def __init__(self, name, layout="car.ron", room=None, gangway=True):
         self.f = Fixture(name)
+        self.layout = TRAINS / layout
+        # Half the length and the width of the room in it, and its ceiling.
+        self.room = room or (HALF_LENGTH - WALL, HALF_WIDTH - WALL, CEILING)
+        self.gangway = gangway
         self.solids = []
         self.doors = []
         self.lamps = []
@@ -85,6 +91,7 @@ class Car:
         self.buttons = []
         self.panes = []
         self.charger = None
+        self.pump = None
 
     def box(self, mat, center, size, hide=(), mats=None):
         self.f.box(mat, true(center), true(size), hide=hide, mats=mats)
@@ -105,8 +112,8 @@ class Car:
         """A doorway in a side (+1: right, -1: left), its middle at `x`."""
         self.doors.append(((x, FLOOR, side * LEAF_PLANE), side))
 
-    def lamp(self, at, intensity, range_):
-        self.lamps.append((at, intensity, range_))
+    def lamp(self, at, intensity, range_, kind="Tube"):
+        self.lamps.append((at, kind, intensity, range_))
 
     def mount(self, kind, center, size):
         """A place where a part is mounted later (`sukid_shared::train::MountKind`): the room it
@@ -117,14 +124,18 @@ class Car:
         self.f.save(layout=False)
         self.write_layout()
 
+    def bounds(self):
+        """The box around what it draws, in true meters."""
+        return [tuple(c * SCALE for c in corner) for corner in self.f.bounds()]
+
     def write_layout(self):
-        low, high = self.f.bounds()
+        low, high = self.bounds()
         v = lambda p: "({}, {}, {})".format(*(repr(r4(c)) for c in p))
         lines = ["// Written by tools/blender/fixtures/models/train.py: don't edit, run it again.", "("]
-        lines.append(f"    min: {v(c * SCALE for c in low)},")
-        lines.append(f"    max: {v(c * SCALE for c in high)},")
-        room = (HALF_LENGTH - WALL, HALF_WIDTH - WALL)
-        lines.append(f"    inside: ({v((-room[0], FLOOR, -room[1]))}, {v((room[0], CEILING, room[1]))}),")
+        lines.append(f"    min: {v(low)},")
+        lines.append(f"    max: {v(high)},")
+        length, width, ceiling = self.room
+        lines.append(f"    inside: ({v((-length, FLOOR, -width))}, {v((length, ceiling, width))}),")
         lines.append("    solids: [")
         for center, size in self.solids:
             lines.append(f"        (center: {v(center)}, size: {v(size)}),")
@@ -141,10 +152,11 @@ class Car:
                          f"side: {name}),")
         lines.append("    ],")
         lines.append(f"    leaf: {v((DOOR_WIDTH / 2, DOOR_HEIGHT, LEAF_THICKNESS))},")
-        lines.append(f"    gangway: (width: {r4(GANGWAY_WIDTH)!r}, height: {r4(GANGWAY_HEIGHT)!r}),")
+        opening = f"Some((width: {r4(GANGWAY_WIDTH)!r}, height: {r4(GANGWAY_HEIGHT)!r}))"
+        lines.append(f"    gangway: {opening if self.gangway else None},")
         lines.append("    lamps: [")
-        for at, intensity, range_ in self.lamps:
-            lines.append(f"        (at: {v(at)}, kind: Tube, intensity: {float(intensity)!r}, "
+        for at, kind, intensity, range_ in self.lamps:
+            lines.append(f"        (at: {v(at)}, kind: {kind}, intensity: {float(intensity)!r}, "
                          f"range: {r4(range_)!r}),")
         lines.append("    ],")
         lines.append("    couplers: [")
@@ -156,14 +168,15 @@ class Car:
             lines.append(f"        (kind: {kind}, center: {v(center)}, size: {v(size)}),")
         lines.append("    ],")
         lines.append(f"    charger: {v(self.charger)},")
+        lines.append(f"    pump: {f'Some({v(self.pump)})' if self.pump else None},")
         for name, controls in (("brakes", self.brakes), ("buttons", self.buttons)):
             lines.append(f"    {name}: [")
             for at in controls:
                 lines.append(f"        {v(at)},")
             lines.append("    ],")
         lines.append(")")
-        CAR_LAYOUT.parent.mkdir(parents=True, exist_ok=True)
-        CAR_LAYOUT.write_text("\n".join(lines) + "\n")
+        TRAINS.mkdir(parents=True, exist_ok=True)
+        self.layout.write_text("\n".join(lines) + "\n")
 
 
 def side_faces(side, outer, inner):

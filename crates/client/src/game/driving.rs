@@ -19,10 +19,10 @@ use bevy::prelude::*;
 use core::f32::consts::PI;
 use sukid_shared::arena::Arena;
 use sukid_shared::battery::Charge;
-use sukid_shared::city::tunnel::{GAUGE, car};
+use sukid_shared::city::tunnel::GAUGE;
 use sukid_shared::props::PropKind;
 use sukid_shared::train::motion::FULL_SPEED;
-use sukid_shared::train::{Blasts, CarControls, CarPlace, Lever, layout};
+use sukid_shared::train::{Blasts, CarControls, CarKind, CarPlace, Lever};
 use sukid_shared::uses::SwitchedOff;
 
 /// How far an engine's lever leans a notch, in radians: upright at stop, towards its front ahead.
@@ -163,20 +163,25 @@ pub(super) fn plugin(app: &mut App) {
     );
 }
 
-/// A driver's post at each end of `car`, whose models `draw` draws.
+/// A driver's post at each end of `car`, of a `kind`, whose models `draw` draws.
 pub(super) fn fit_post(
     on: &mut ChildSpawnerCommands,
-    car: Entity,
+    (car, kind): (Entity, CarKind),
     draw: impl Fn(&mut ChildSpawnerCommands, Post),
 ) {
-    let ends = layout().brakes.iter().zip(&layout().buttons).enumerate();
-    for (end, (&brake, &button)) in ends {
-        let turn = Quat::from_rotation_y(if end == 0 { PI } else { 0.0 });
-        let place = |at: Vec3| Transform::from_translation(at).with_rotation(turn);
-        // Not turned with it: across, a post is the same at both ends.
-        let lamp = brake + LAMP * Vec3::new(brake.x.signum(), 1.0, 1.0);
+    let layout = kind.layout();
+    let place = |at: Vec3| {
+        let turn = if at.x < 0.0 { PI } else { 0.0 };
+        Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn))
+    };
+    for &brake in &layout.brakes {
         on.spawn((Worked::Brake(car), place(brake), Visibility::default()))
             .with_children(|on| draw(on, Post::Brake));
+    }
+    // A handcar has a brake, and no post.
+    for (end, (&brake, &button)) in layout.brakes.iter().zip(&layout.buttons).enumerate() {
+        // Not turned with it: across, a post is the same at both ends.
+        let lamp = brake + LAMP * Vec3::new(brake.x.signum(), 1.0, 1.0);
         on.spawn((
             Worked::Button(car, end, HELD),
             place(button),
@@ -377,7 +382,7 @@ fn show_controls(
             }
         };
         if was.brake != controls.brake {
-            for &brake in &layout().brakes {
+            for &brake in &place.kind.layout().brakes {
                 play(SoundEffect::Lever, brake, 0.6, 1.35);
             }
             // On, all its air at once; off, a breath.
@@ -397,7 +402,12 @@ fn show_controls(
                         *since = 0.0;
                     }
                 }
-                play(SoundEffect::Empty, layout().buttons[end], 0.8, 0.8);
+                play(
+                    SoundEffect::Empty,
+                    place.kind.layout().buttons[end],
+                    0.8,
+                    0.8,
+                );
             }
             if was.tried[end] != controls.tried[end] {
                 for (_, mut handle) in
@@ -405,12 +415,9 @@ fn show_controls(
                 {
                     handle.jerk();
                 }
-                play(
-                    SoundEffect::DoorRattle,
-                    layout().passage(end).center,
-                    1.0,
-                    0.9,
-                );
+                if let Some(passage) = place.kind.layout().passage(end) {
+                    play(SoundEffect::DoorRattle, passage.center, 1.0, 0.9);
+                }
             }
         }
     }
@@ -419,7 +426,7 @@ fn show_controls(
 /// Moves the levers and the buttons of the driver's posts, and lights their lamps.
 fn move_controls(
     time: Res<Time>,
-    cars: Query<&CarControls>,
+    cars: Query<(&CarPlace, &CarControls)>,
     flat: Query<(), With<SwitchedOff>>,
     mut posts: Query<(&mut Worked, &mut Transform, &Children)>,
     mut lamps: Query<(&Shining, &mut MeshMaterial3d<RetroMaterial>)>,
@@ -428,7 +435,7 @@ fn move_controls(
     for (mut post, mut transform, children) in &mut posts {
         match *post {
             Worked::Brake(car) => {
-                let Ok(controls) = cars.get(car) else {
+                let Ok((_, controls)) = cars.get(car) else {
                     continue;
                 };
                 // Released, it stands along the post, turned as its end is.
@@ -444,14 +451,17 @@ fn move_controls(
                 if since >= HELD + 0.2 {
                     continue;
                 }
+                let Ok((place, _)) = cars.get(car) else {
+                    continue;
+                };
                 *post = Worked::Button(car, end, since + dt);
                 let depth = (since / 0.05).min(1.0) * (1.0 - (since - HELD) / 0.1).clamp(0.0, 1.0);
-                let rest = layout().buttons[end];
+                let rest = place.kind.layout().buttons[end];
                 transform.translation = rest + Vec3::X * rest.x.signum() * PUSH * depth;
             }
             Worked::Lamp(car) => {
                 let is_on =
-                    cars.get(car).is_ok_and(|controls| controls.brake) && !flat.contains(car);
+                    cars.get(car).is_ok_and(|(_, controls)| controls.brake) && !flat.contains(car);
                 for &child in children {
                     if let Ok((shining, mut material)) = lamps.get_mut(child) {
                         let look = if is_on { &shining.on } else { &shining.off };
@@ -511,7 +521,8 @@ fn grind(
         }
         let back = Vec3::X * -place.speed.signum();
         let way = place.rotation() * back;
-        for pivot in [-car::BOGIES / 2.0, car::BOGIES / 2.0] {
+        let half = place.kind.bogies() / 2.0;
+        for pivot in [-half, half] {
             for axle in [-AXLE, AXLE] {
                 for rail in [-GAUGE / 2.0, GAUGE / 2.0] {
                     // Where the wheel leaves the rail, just behind it.

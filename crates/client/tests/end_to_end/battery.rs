@@ -14,7 +14,7 @@ use sukid_shared::life::{DeathCause, Life, RESPAWN_DELAY};
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, FramePosition, Health, PlayerInput, Position};
 use sukid_shared::ragdoll::{BodyPart, Corpse, HumanPart};
-use sukid_shared::train::{self, Car, CarPlace, Lever, layout};
+use sukid_shared::train::{self, Car, CarKind, CarPlace, Lever};
 use sukid_shared::uses::SwitchedOff;
 
 use crate::harness::{Harness, folder};
@@ -44,7 +44,8 @@ fn battery(h: &mut Harness, client: Option<usize>, place: CarPlace) -> Option<(E
     let world = h.world_mut(client);
     let mut batteries = world.query::<(Entity, &PropKind, &Position, &Charge)>();
     let mut seated = batteries.iter(world).filter(|(_, kind, at, _)| {
-        **kind == PropKind::Battery && train::is_seated(**kind, place.to_local(at.0))
+        **kind == PropKind::Battery
+            && train::is_seated(CarKind::Metro, **kind, place.to_local(at.0))
     });
     seated.next().map(|(entity, .., charge)| (entity, charge.0))
 }
@@ -108,7 +109,7 @@ fn a_robot_charges_from_the_battery_its_train_goes_on() {
         (h.player::<Power>(Some(a), peer)).is_some_and(|power| power.0 <= 0.5)
     });
     let (player, _) = harness.server_player(peer).unwrap();
-    let feet = layout().charger;
+    let feet = CarKind::Metro.layout().charger;
     let world = harness.server.world_mut();
     world.entity_mut(player).insert((
         Position(place.to_world(feet)),
@@ -138,7 +139,7 @@ fn a_robot_charges_from_the_battery_its_train_goes_on() {
     assert!(power < kept && power > kept - 0.01, "{power}, not {kept}");
 
     // The station's engine, set on its mount, drives while there is power for it.
-    let seat = place.to_world(train::seat(PropKind::Engine).unwrap());
+    let seat = place.to_world(train::seat(CarKind::Metro, PropKind::Engine).unwrap());
     let engine = bring(&mut harness, PropKind::Engine, seat);
     harness.run_for(Duration::from_millis(300));
     let lever = |h: &mut Harness| h.server.world().get::<Lever>(engine).copied();
@@ -160,7 +161,7 @@ fn a_robot_charges_from_the_battery_its_train_goes_on() {
         place_of(h, None, car).is_some_and(|place| place.speed == 0.0)
     });
     let now = place_of(&mut harness, None, car).unwrap();
-    let beside = Vec3::new(-8.4, layout().floor(), 0.2);
+    let beside = Vec3::new(-8.4, CarKind::Metro.layout().floor(), 0.2);
     let world = harness.server.world_mut();
     world.entity_mut(player).insert((
         Position(now.to_world(beside)),
@@ -170,7 +171,7 @@ fn a_robot_charges_from_the_battery_its_train_goes_on() {
         },
     ));
     harness.run_for(Duration::from_millis(400));
-    let top = train::seat(PropKind::Engine).unwrap() + Vec3::new(0.3, 0.4, 0.0);
+    let top = train::seat(CarKind::Metro, PropKind::Engine).unwrap() + Vec3::new(0.3, 0.4, 0.0);
     let input = harness.aiming_at(a, peer, now.to_world(top));
     harness.press(a, input, Actions::PICK_UP);
     harness.run_for(Duration::from_millis(300));
@@ -233,7 +234,8 @@ fn a_flat_robot_dies_and_a_flat_train_ends_the_game() {
     harness.run_until("A to come back again", |h| is_alive(h, Some(a), peer));
 
     // Again, and nobody comes: the server stops, for a new game.
-    let floor = place.to_world(layout().floor() * Vec3::Y + Vec3::new(3.0, 0.45, 0.3));
+    let floor =
+        place.to_world(CarKind::Metro.layout().floor() * Vec3::Y + Vec3::new(3.0, 0.45, 0.3));
     let (_, waited) = harness.props(None, PropKind::Engine)[0];
     bring(&mut harness, PropKind::Engine, floor);
     drain(&mut harness, place, 0.0);

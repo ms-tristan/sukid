@@ -12,13 +12,14 @@
 //! [`driven`]): faster than any hand, so it never eases onto a platform; its driver stops it there, with its
 //! lever, or shorter with the brakes (see [`braked`]).
 
+use super::CarKind;
 use super::rail::{self, RailPlace, Track};
 use crate::city::tunnel::heading;
 use serde::{Deserialize, Serialize};
 
 /// How fast players move a train by hand at most, in meters per second.
 pub const PUSH_SPEED: f32 = 1.5;
-/// How heavy a car is, in kilograms: a bare shell on its bogies.
+/// How heavy a metro car is, in kilograms: a bare shell on its bogies.
 pub const CAR_MASS: f32 = 3000.0;
 /// How fast a train slows down by itself, in meters per second squared: what a pull must beat to
 /// get it going.
@@ -38,6 +39,14 @@ pub const FULL_SPEED: f32 = 8.0;
 /// ...and how hard it pulls, in newtons: a car alone gets going at 0.6 m/s², four at a quarter of
 /// that. A train slows down with its brakes, at [`BRAKING`], however long.
 const ENGINE_FORCE: f32 = 0.6 * CAR_MASS;
+/// How fast one pumping alone drives a handcar, and two, in meters per second: faster than on foot behind
+/// it, slower than any engine at full...
+pub const PUMPED: [f32; 2] = [2.2, 3.5];
+/// ...and how hard each pumps, in newtons: a metro car in tow, it hardly gets going.
+const PUMP_FORCE: f32 = 240.0;
+/// How fast a handcar left alone slows down, in meters per second squared: its gears turn with it, and it has no
+/// brake.
+const COASTING: f32 = 0.35;
 /// How hard a train brakes with its brakes on, in meters per second squared: from full ahead, it stands
 /// some twelve meters further, its wheels locked.
 pub const HARD_BRAKING: f32 = 2.6;
@@ -50,7 +59,7 @@ pub struct Run {
     pub speed: f32,
 }
 
-/// A train of `cars` cars `dt` seconds later, pulled along the track by `force` newtons (towards its
+/// A train of `cars` `dt` seconds later, pulled along the track by `force` newtons (towards its
 /// front if positive): what its players' pulls put along it.
 ///
 /// Pulled harder than it resists, it speeds up, up to [`PUSH_SPEED`]; the more cars, the slower.
@@ -59,7 +68,7 @@ pub struct Run {
 pub fn advanced(
     rails: &Track,
     stops: &[RailPlace],
-    cars: u8,
+    cars: &[CarKind],
     run: Run,
     force: f32,
     dt: f32,
@@ -87,20 +96,20 @@ pub fn advanced(
             (left * STOP_EASE).clamp(-PUSH_SPEED, PUSH_SPEED)
         }
         None => {
-            let pulled = run.speed + force / (f32::from(cars) * CAR_MASS) * dt;
-            approach(pulled, 0.0, RESISTANCE * dt).clamp(-PUSH_SPEED, PUSH_SPEED)
+            let pulled = run.speed + force / mass(cars) * dt;
+            approach(pulled, 0.0, resistance(cars) * dt).clamp(-PUSH_SPEED, PUSH_SPEED)
         }
     };
     rolled(rails, cars, run.middle, speed, dt)
 }
 
-/// A train of `cars` cars `dt` seconds later, driven by `engines` engines whose levers ask for
+/// A train of `cars` `dt` seconds later, driven by `engines` engines whose levers ask for
 /// `speed` between them (the average of theirs): pulled towards it, the harder the more engines and
 /// the fewer cars, or braked down to it. It never runs off the track.
-pub fn driven(rails: &Track, cars: u8, engines: u8, run: Run, speed: f32, dt: f32) -> Run {
+pub fn driven(rails: &Track, cars: &[CarKind], engines: u8, run: Run, speed: f32, dt: f32) -> Run {
     let faster = run.speed * speed >= 0.0 && speed.abs() > run.speed.abs();
     let rate = if faster {
-        ENGINE_FORCE * f32::from(engines) / (f32::from(cars) * CAR_MASS)
+        ENGINE_FORCE * f32::from(engines) / mass(cars)
     } else {
         BRAKING
     };
@@ -113,19 +122,48 @@ pub fn driven(rails: &Track, cars: u8, engines: u8, run: Run, speed: f32, dt: f3
     )
 }
 
-/// A train of `cars` cars `dt` seconds later, its brakes on: they stop it, and hold it against any engine
+/// A train of `cars` `dt` seconds later, `hands` players pumping its handcar along: the way it goes, or from a
+/// standstill, `way` (towards its front if positive).
+pub fn pumped(rails: &Track, cars: &[CarKind], hands: u8, run: Run, way: f32, dt: f32) -> Run {
+    let speed = match PUMPED[..usize::from(hands).min(PUMPED.len())].last() {
+        Some(speed) => speed.copysign(if run.speed == 0.0 { way } else { run.speed }),
+        None => 0.0,
+    };
+    let rate = if speed.abs() > run.speed.abs() {
+        PUMP_FORCE * f32::from(hands) / mass(cars)
+    } else {
+        COASTING
+    };
+    let speed = approach(run.speed, speed, rate * dt);
+    rolled(rails, cars, run.middle, speed, dt)
+}
+
+/// A train of `cars` `dt` seconds later, its brakes on: they stop it, and hold it against any engine
 /// and any hand.
-pub fn braked(rails: &Track, cars: u8, run: Run, dt: f32) -> Run {
+pub fn braked(rails: &Track, cars: &[CarKind], run: Run, dt: f32) -> Run {
     let speed = approach(run.speed, 0.0, HARD_BRAKING * dt);
     rolled(rails, cars, run.middle, speed, dt)
 }
 
-/// A train of `cars` cars from `middle` at `speed` for `dt` seconds: stopped where the track ends.
-fn rolled(rails: &Track, cars: u8, middle: RailPlace, speed: f32, dt: f32) -> Run {
-    match rail::rolled(rails, middle, cars, speed * dt) {
+/// A train of `cars` from `middle` at `speed` for `dt` seconds: stopped where the track ends.
+fn rolled(rails: &Track, cars: &[CarKind], middle: RailPlace, speed: f32, dt: f32) -> Run {
+    match rail::rolled(rails, middle, rail::half_length(cars), speed * dt) {
         Some(middle) => Run { middle, speed },
         None => Run { middle, speed: 0.0 },
     }
+}
+
+/// How fast a train of `cars` slows down by itself, in meters per second squared.
+fn resistance(cars: &[CarKind]) -> f32 {
+    match cars.contains(&CarKind::Handcar) {
+        true => COASTING,
+        false => RESISTANCE,
+    }
+}
+
+/// How heavy a train of `cars` is, in kilograms.
+pub fn mass(cars: &[CarKind]) -> f32 {
+    cars.iter().map(|car| car.mass()).sum()
 }
 
 /// `value` moved towards `target` by at most `step`.

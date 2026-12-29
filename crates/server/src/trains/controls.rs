@@ -82,7 +82,7 @@ pub(super) fn work_controls(
                 for (kind, at, mut blasts, mut sounding) in &mut horns {
                     let is_ready = now >= sounding.0
                         && cars.iter().any(|(other, place, _)| {
-                            is_coupled(other) && is_seated(*kind, place.to_local(at.0))
+                            is_coupled(other) && is_seated(place.kind, *kind, place.to_local(at.0))
                         });
                     if !is_ready {
                         continue;

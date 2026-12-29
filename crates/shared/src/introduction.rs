@@ -1,7 +1,8 @@
 //! The introduction: where new players wake, under a depot at the end of a network's first line
 //! (the module `tunnels/introduction.ron`, laid out by `examples/tunnel_modules/introduction.rs`).
-//! They climb out of a shelter, find a car hung over its track, set it down, push it to an engine,
-//! and drive it through what bars the line to the first station. Nothing says so: what matters is lit.
+//! They climb out of a shelter, find axles on a track and a pallet hung over it, set one down on the
+//! others, push that to a pump, and drive it through what bars the line to the first station. Nothing says
+//! so: what matters is lit.
 //!
 //! What lies there or moves is here, in the module's coordinates (its track runs from the station
 //! at the origin along `+x`): the server spawns it, the example builds around it.
@@ -25,7 +26,7 @@ use crate::train::{CarDoors, CarPlace, switch};
 pub const SHELTER: f32 = -13.0;
 pub const MACHINES: f32 = -5.8;
 pub const GALLERY: f32 = 3.6;
-/// The top of the platform where the engine waits, level with a car's floor.
+/// The top of the platform where the pump waits, level with a car's floor.
 pub const PLATFORM: f32 = crate::city::tunnel::PLATFORM_HEIGHT;
 
 /// The cradles players wake on: the middle of their tops, their feet towards `-x`.
@@ -58,16 +59,21 @@ pub const DOORS: [Vec3; 2] = [
     Vec3::new(98.25, 0.0, 3.4),
 ];
 
-/// How far along the track the middle of the car hangs, how high over it, in meters, and how fast
+/// How far along the track the middle of the pallet hangs, how high over the rails, in meters: a bridge
+/// from the containers to the hoist's gallery; and how fast
 /// the hoist sets it down, in meters per second.
-pub const CAR: f32 = 78.0;
-pub const HUNG: f32 = 2.0;
+pub const CAR: f32 = 84.0;
+pub const HUNG: f32 = 3.0;
 pub const HOIST: f32 = 0.35;
+/// Where that is, in the air.
+pub const PALLET: Vec3 = Vec3::new(CAR, crate::city::tunnel::RAIL_TOP + HUNG, 0.0);
+/// How far along the track the axles stand, either side of it: to be rolled under it.
+pub const AXLES: [f32; 2] = [77.4, 89.6];
 /// The underside of the beams it hangs from.
 pub const BEAMS: f32 = 6.5;
 
-/// Where the engine lies, on the platform, and where the robot that dragged it there fell.
-pub const ENGINE: Vec3 = Vec3::new(36.0, PLATFORM + 0.45, -3.1);
+/// Where the pump lies, on the platform, and where the robot that dragged it there fell.
+pub const PUMP: Vec3 = Vec3::new(36.0, PLATFORM + 0.56, -3.1);
 pub const FIRST_ROBOT: Vec3 = Vec3::new(37.3, PLATFORM + 0.05, -3.5);
 /// Where the zombies wait, behind the second door: two, and one more each player.
 pub const LAIR: [Vec3; 5] = [
@@ -94,9 +100,10 @@ pub const CROSS: [(Vec3, Vec3); 5] = {
 };
 
 /// What lies there when the server starts: a kind, where its middle is, its yaw.
-const PROPS: [(PropKind, Vec3, f32); 48] = {
+const PROPS: [(PropKind, Vec3, f32); 51] = {
     use PropKind::{
-        Barrel, Crate, Decoration, Engine, HeavyCrate, Horn, Item, Pickup, Plank, SteelBlock,
+        Axle, Barrel, Battery, Crate, Decoration, HeavyCrate, Item, Pallet, Pickup, Plank, Pump,
+        SteelBlock,
     };
     const fn at(x: f32, y: f32, z: f32) -> Vec3 {
         Vec3::new(x, y, z)
@@ -148,9 +155,13 @@ const PROPS: [(PropKind, Vec3, f32); 48] = {
         (Pickup(PickupKind::Ammo), at(91.6, GALLERY + 0.12, 7.0), 0.4),
         (Item(ItemKind::Bat), at(90.6, GALLERY + 0.95, 7.2), 1.4),
         (Decoration(Decor::Radio), at(92.0, GALLERY + 1.05, 7.2), PI),
-        // What the first robot carried to the platform, for the car.
-        (Engine, ENGINE, 0.25),
-        (Horn, at(34.3, P + 0.17, -2.6), 0.5),
+        // On its track and over it.
+        (Axle, at(AXLES[0], 0.62, 0.0), 0.0),
+        (Axle, at(AXLES[1], 0.62, 0.0), 0.0),
+        (Pallet, PALLET, 0.0),
+        // What the first robot carried to the platform, for the handcar.
+        (Pump, PUMP, 0.25),
+        (Battery, at(34.2, P + 0.36, -3.0), 0.5),
         (Item(ItemKind::Pistol), at(38.6, P + 0.05, -4.4), 0.8),
         (Pickup(PickupKind::Ammo), at(39.2, P + 0.12, -5.2), 0.2),
         (Pickup(PickupKind::FirstAid), at(34.0, P + 0.1, -6.6), 0.0),

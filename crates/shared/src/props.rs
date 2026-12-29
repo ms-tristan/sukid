@@ -129,6 +129,12 @@ pub enum PropKind {
     /// What came down from a tunnel's ceiling and fills it, wall to wall: nothing goes by, trains no more
     /// than players, until a blast beside it clears it.
     Rockfall,
+    /// Two wheels on their axle, lying: on the rails, it rolls along them (see the server's `trains/handcar.rs`).
+    Axle,
+    /// A freight pallet: set on two axles on the rails, the deck of a handcar.
+    Pallet,
+    /// What a handcar is driven by, set on its deck (see [`crate::train::pump`]).
+    Pump,
     /// An item lying in the world.
     Item(ItemKind),
     /// Supplies lying in the world.
@@ -188,7 +194,7 @@ pub enum PlayerContact {
 
 impl PropKind {
     /// Every kind of prop, besides the items and the bodies.
-    pub const BASIC: [Self; 12] = [
+    pub const BASIC: [Self; 15] = [
         Self::Crate,
         Self::Barrel,
         Self::Ball,
@@ -201,6 +207,9 @@ impl PropKind {
         Self::Samovar,
         Self::Strongbox,
         Self::Rockfall,
+        Self::Axle,
+        Self::Pallet,
+        Self::Pump,
     ];
 
     /// Every kind of prop the level places: all of them but the bodies, which only dead players
@@ -344,6 +353,35 @@ impl PropKind {
                 friction: 0.2,
                 restitution: 0.0,
             },
+            Self::Axle => PropDefinition {
+                label: "Axle and its wheels",
+                shape: PropShape::Cylinder {
+                    radius: 0.42,
+                    height: 1.76,
+                },
+                mass: 70.0,
+                friction: 0.6,
+                restitution: 0.0,
+            },
+            // As big as it is, one player alone lifts it, and the pump too.
+            Self::Pallet => PropDefinition {
+                label: "Pallet",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(3.0, 0.22, 2.4),
+                },
+                mass: 42.0,
+                friction: 0.5,
+                restitution: 0.0,
+            },
+            Self::Pump => PropDefinition {
+                label: "Handcar pump",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(0.98, 1.1, 0.6),
+                },
+                mass: 46.0,
+                friction: 0.5,
+                restitution: 0.0,
+            },
             // As the battery is.
             Self::Samovar => PropDefinition {
                 label: "Samovar",
@@ -385,6 +423,9 @@ impl PropKind {
     pub fn player_contact(self) -> PlayerContact {
         if self.item().is_some() || self.pickup().is_some() {
             PlayerContact::Ignored
+        } else if self == Self::Axle {
+            // As heavy as it is, it rolls away from who walks into it.
+            PlayerContact::Pushed
         } else if self.definition().mass >= BLOCKING_MASS {
             PlayerContact::Blocked
         } else {

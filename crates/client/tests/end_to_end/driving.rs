@@ -8,7 +8,7 @@ use core::time::Duration;
 use lightyear::prelude::PeerId;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, FramePosition, Position};
-use sukid_shared::train::{self, Blasts, Car, CarControls, Lever, layout};
+use sukid_shared::train::{self, Blasts, Car, CarControls, CarKind, Lever};
 
 use crate::harness::{Harness, HoldingButtons as _};
 use crate::train::{car_at_the_back_of_the_station, place_of};
@@ -36,7 +36,7 @@ fn work(harness: &mut Harness, client: usize, peer: PeerId, car: Car, at: Vec3) 
 
 /// Puts a player at the driver's post at a car's front, inside.
 fn to_the_post(harness: &mut Harness, client: usize, peer: PeerId, car: Car) {
-    let feet = Vec3::new(8.4, layout().floor(), 0.3);
+    let feet = Vec3::new(8.4, CarKind::Metro.layout().floor(), 0.3);
     let place = place_of(harness, None, car).unwrap();
     let (player, _) = harness.server_player(peer).unwrap();
     harness.server.world_mut().entity_mut(player).insert((
@@ -62,7 +62,7 @@ fn a_driver_sounds_the_horn_and_brakes_the_train_which_everyone_sees() {
     to_the_post(&mut harness, a, peer_a, car);
 
     // Without a horn on the train, its button only goes in.
-    let button = layout().buttons[1];
+    let button = CarKind::Metro.layout().buttons[1];
     work(&mut harness, a, peer_a, car, button);
     harness.run_until("everyone to see the button pressed", |h| {
         everyone
@@ -73,7 +73,7 @@ fn a_driver_sounds_the_horn_and_brakes_the_train_which_everyone_sees() {
 
     // The station's horn lies on the track before the car: A lifts it by hand up to the bracket outside,
     // lets go of it, and it stays there.
-    let bracket = place.to_world(train::seat(PropKind::Horn).unwrap());
+    let bracket = place.to_world(train::seat(CarKind::Metro, PropKind::Horn).unwrap());
     let ahead = place.rotation() * Vec3::X;
     let (horn, _) = harness.props(None, PropKind::Horn)[0];
     harness.server.world_mut().entity_mut(horn).insert((
@@ -92,7 +92,11 @@ fn a_driver_sounds_the_horn_and_brakes_the_train_which_everyone_sees() {
     let lift = harness.aiming_at(a, peer_a, bracket + Vec3::Y * 0.2);
     harness.send(a, lift.holding(Actions::USE));
     harness.run_until("A to lift the horn to its bracket", |h| {
-        train::is_seated(PropKind::Horn, place.to_local(h.server_prop(horn)))
+        train::is_seated(
+            CarKind::Metro,
+            PropKind::Horn,
+            place.to_local(h.server_prop(horn)),
+        )
     });
     harness.send(a, lift);
     harness.run_until("everyone to see the horn on its bracket", |h| {
@@ -118,7 +122,7 @@ fn a_driver_sounds_the_horn_and_brakes_the_train_which_everyone_sees() {
     harness.run_until("the horn to sound again", |h| blasts(h, Some(b)) == Some(2));
 
     // Nothing is coupled in front: the end door's handle turns, and it stays shut.
-    let door = layout().end_leaves(1)[0];
+    let door = CarKind::Metro.layout().end_leaves(1).unwrap()[0];
     work(&mut harness, a, peer_a, car, door);
     harness.run_until("everyone to see the end door tried", |h| {
         everyone
@@ -133,7 +137,7 @@ fn a_driver_sounds_the_horn_and_brakes_the_train_which_everyone_sees() {
     harness.run_until_within(Duration::from_secs(10), "the train to run", |h| {
         place_of(h, None, car).is_some_and(|place| place.speed.abs() > 3.0)
     });
-    let brake = layout().brakes[1];
+    let brake = CarKind::Metro.layout().brakes[1];
     work(&mut harness, a, peer_a, car, brake);
     harness.run_until("everyone to see the brake on", |h| {
         everyone
@@ -148,7 +152,7 @@ fn a_driver_sounds_the_horn_and_brakes_the_train_which_everyone_sees() {
     assert_eq!(place_of(&mut harness, None, car), Some(stopped));
     let at = harness.server_prop(horn);
     assert!(
-        train::is_seated(PropKind::Horn, stopped.to_local(at)),
+        train::is_seated(CarKind::Metro, PropKind::Horn, stopped.to_local(at)),
         "{at}"
     );
 

@@ -167,6 +167,8 @@ impl Placement {
         let lying = match self.kind {
             PropKind::Item(ItemKind::Bat | ItemKind::Hammer) => Quat::from_rotation_x(-FRAC_PI_2),
             PropKind::Item(ItemKind::Pistol | ItemKind::Rifle) => Quat::from_rotation_z(FRAC_PI_2),
+            // Across what it rolls along: its own `x`.
+            PropKind::Axle => Quat::from_rotation_x(FRAC_PI_2),
             _ => Quat::IDENTITY,
         };
         self.pose.rotation() * lying

@@ -468,6 +468,8 @@ fn parts(kind: PropKind) -> Vec<Part> {
         | PropKind::Engine
         | PropKind::Horn
         | PropKind::Battery => Vec::new(),
+        // Drawn as the trains are (see `handcar`).
+        PropKind::Axle | PropKind::Pallet | PropKind::Pump => Vec::new(),
         // Upright, its nozzle facing `-Z`: where it sprays from is `held_items::NOZZLE`.
         PropKind::Item(ItemKind::Spray(paint)) => {
             let paint = Look::flat(super::paint::color(paint));
@@ -1086,7 +1088,9 @@ mod tests {
 
     #[test]
     fn every_prop_has_a_model() {
-        for kind in PropKind::all() {
+        // The handcar's are drawn as the trains are (see `handcar`).
+        let elsewhere = [PropKind::Axle, PropKind::Pallet, PropKind::Pump];
+        for kind in PropKind::all().filter(|kind| !elsewhere.contains(kind)) {
             let drawn = parts(kind).is_empty();
             assert_eq!(drawn, modelled(kind).is_some(), "{kind:?}");
         }

@@ -37,9 +37,9 @@ fn move_levers(
 ) {
     for used in uses.read().filter(|used| used.usage == Usage::Lever) {
         if let Ok((position, orientation, lever)) = engines.get(used.prop)
-            && cars
-                .iter()
-                .any(|place| train::is_seated(PropKind::Engine, place.to_local(position.0)))
+            && cars.iter().any(|place| {
+                train::is_seated(place.kind, PropKind::Engine, place.to_local(position.0))
+            })
         {
             let ahead = (orientation.0.inverse() * (used.at - position.0)).x > 0.0;
             let lever = lever.copied().unwrap_or_default().moved(ahead);

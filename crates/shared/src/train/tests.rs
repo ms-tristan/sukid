@@ -14,6 +14,13 @@ use bevy::math::Vec2;
 use core::f32::consts::FRAC_PI_2;
 
 const DT: f32 = 1.0 / 64.0;
+/// The car these are about, unless they say which.
+const METRO: CarKind = CarKind::Metro;
+const HALF: f32 = METRO.length() / 2.0;
+
+fn layout() -> &'static CarLayout {
+    METRO.layout()
+}
 
 #[test]
 fn the_car_fits_the_room_the_tunnels_leave_it() {
@@ -57,7 +64,7 @@ fn the_car_fits_the_room_the_tunnels_leave_it() {
 fn its_windows_stop_players_until_they_break_and_never_shots() {
     let place = CarPlace::default();
     let arena = crate::arena::Arena::new(&Map::empty(Vec2::splat(50.0)));
-    for (index, pane) in panes(CarDoors::default()).take(layout().panes.len()) {
+    for (index, pane) in panes(METRO, CarDoors::default()).take(layout().panes.len()) {
         let side = pane.center.z.signum();
         let outside = Vec3::new(pane.center.x, pane.center.y, side * 5.0);
         let inwards = Vec3::NEG_Z * side;
@@ -81,7 +88,7 @@ fn its_windows_stop_players_until_they_break_and_never_shots() {
             for _ in 0..64 {
                 state = step(input, state, &arena, obstacles(place, doors), DT);
             }
-            inside(state.position.0 + Vec3::Y * 0.1)
+            inside(METRO, state.position.0 + Vec3::Y * 0.1)
         };
         assert!(!inside_with(0), "through whole glass {index}");
         assert!(inside_with(1 << index), "not through broken glass {index}");
@@ -94,8 +101,8 @@ fn its_windows_stop_players_until_they_break_and_never_shots() {
             ..default()
         },
     );
-    assert_eq!(panes(open).count(), panes(shut).count() - 2);
-    assert_eq!(panes(open).last(), panes(shut).last());
+    assert_eq!(panes(METRO, open).count(), panes(METRO, shut).count() - 2);
+    assert_eq!(panes(METRO, open).last(), panes(METRO, shut).last());
     // Nor do its floor and its roof let one through, along them.
     let cars = [((), &place, &CarDoors::default())];
     let low = Vec3::new(0.0, car::FLOOR - 0.1, 5.0);
@@ -136,7 +143,7 @@ fn players_fit_through_its_doors_and_stand_in_it() {
         );
         assert!(a.xz().cmpge(low.xz()).all() && b.xz().cmple(high.xz()).all());
         // Clear of the lane between the gangways: what is mounted never stops who walks through.
-        let lane = layout.gangway.width / 2.0;
+        let lane = layout.gangway.unwrap().width / 2.0;
         assert!(a.z >= lane || b.z <= -lane, "{mount:?} stands in the lane");
         // Nor who charges.
         let (feet, room) = (layout.charger.xz(), Vec2::splat(player::RADIUS));
@@ -182,11 +189,13 @@ fn a_car_turns_the_shortest_way_between_two_places() {
         position: Vec3::ZERO,
         yaw: core::f32::consts::PI - 0.1,
         speed: 0.0,
+        ..default()
     };
     let b = CarPlace {
         position: Vec3::X,
         yaw: -core::f32::consts::PI + 0.1,
         speed: 0.0,
+        ..default()
     };
     let middle = CarPlace::interpolating_curve_unbounded(a, b).sample_unchecked(0.5);
     assert!(
@@ -202,6 +211,7 @@ fn a_cars_frame_carries_its_layout() {
         position: Vec3::new(10.0, 2.0, -4.0),
         yaw: FRAC_PI_2,
         speed: 0.0,
+        ..default()
     };
     // Turned a quarter, its front (+x) points to -z, its right side (+z) to +x.
     let front = place.to_world(Vec3::X);
@@ -238,7 +248,7 @@ fn station() -> Map {
 /// The cars of the arena's first train, where it stands them.
 fn first_train(arena: &Arena) -> Vec<CarPlace> {
     let (middle, cars) = arena.trains()[0];
-    rail::train_places(arena.rails(), middle, cars)
+    rail::train_places(arena.rails(), middle, &vec![METRO; cars.into()])
 }
 
 fn walk(
@@ -407,7 +417,7 @@ fn shots_stop_at_its_walls_and_go_through_open_doors() {
 #[test]
 fn the_physics_knows_a_car_by_all_its_parts() {
     let doors = CarDoors::default();
-    let body = body(doors);
+    let body = body(METRO, doors);
     let parts = body
         .shape()
         .as_compound()
@@ -464,7 +474,7 @@ fn a_car_in_a_bend_stands_on_both_its_bogies() {
         stretch: 1,
         along: 40.0,
     };
-    let place = rail::car_place(&rails, middle);
+    let place = rail::car_place(&rails, middle, METRO);
     for along in [car::BOGIES / 2.0, -car::BOGIES / 2.0] {
         let bogie = rail::point(&rails, rail::moved(&rails, middle, along));
         let local = place.to_local(bogie + Vec3::Y * RAIL_TOP);
@@ -476,7 +486,7 @@ fn a_car_in_a_bend_stands_on_both_its_bogies() {
     let track = rail::point(&rails, middle);
     assert!(place.position.with_y(0.0).distance(track) < GAUGE / 2.0);
     // A train of two through the bend: the cars still meet at their couplers.
-    let train = rail::train_places(&rails, middle, 2);
+    let train = rail::train_places(&rails, middle, &[METRO; 2]);
     let layout = layout();
     let gap = train[0].to_world(layout.couplers[0]) - train[1].to_world(layout.couplers[1]);
     assert!(gap.length() < 0.3, "{gap}");
@@ -503,8 +513,9 @@ fn roll(
     force: f32,
     ticks: usize,
 ) -> motion::Run {
+    let cars = vec![METRO; cars.into()];
     (0..ticks).fold(run, |run, _| {
-        motion::advanced(rails, stops, cars, run, force, DT)
+        motion::advanced(rails, stops, &cars, run, force, DT)
     })
 }
 
@@ -553,9 +564,10 @@ fn an_engine_drives_its_train_as_its_lever_says_and_brakes_it() {
         },
         speed: 0.0,
     };
-    let drive = |cars, engines, run, lever: i8, ticks| {
+    let drive = |cars: usize, engines, run, lever: i8, ticks| {
+        let cars = vec![METRO; cars];
         (0..ticks).fold(run, |run, _| {
-            motion::driven(&rails, cars, engines, run, Lever(lever).speed(), DT)
+            motion::driven(&rails, &cars, engines, run, Lever(lever).speed(), DT)
         })
     };
     // At full, faster than any hand; a longer train takes longer to get there, two engines less.
@@ -571,7 +583,7 @@ fn an_engine_drives_its_train_as_its_lever_says_and_brakes_it() {
     assert_eq!(braked.speed, 0.0);
     assert!(braked.middle.along - full.middle.along < 30.0);
     // Its engine gone, it brakes, never stops dead.
-    let lost = motion::driven(&rails, 1, 0, full, 0.0, DT);
+    let lost = motion::driven(&rails, &[METRO], 0, full, 0.0, DT);
     assert!((full.speed - lost.speed - motion::BRAKING * DT).abs() < 1e-4);
     // In reverse, it backs slowly.
     assert_eq!(drive(1, 1, start, -1, 64 * 30).speed, -motion::SLOW_SPEED);
@@ -582,27 +594,31 @@ fn an_engine_drives_its_train_as_its_lever_says_and_brakes_it() {
 
 #[test]
 fn an_engine_set_on_its_mount_sits_there_clear_of_the_lane() {
-    let seat = seat(PropKind::Engine).unwrap();
-    assert!(is_seated(PropKind::Engine, seat));
+    let seat = seat(METRO, PropKind::Engine).unwrap();
+    assert!(is_seated(METRO, PropKind::Engine, seat));
     // Its box stands on the floor, out of the lane between the gangways.
     let half = PropKind::Engine.definition().shape.size() / 2.0;
     assert!((seat.y - half.y - layout().floor()).abs() < 1e-4);
-    assert!(seat.z - half.z >= layout().gangway.width / 2.0);
+    assert!(seat.z - half.z >= layout().gangway.unwrap().width / 2.0);
     // Off the mount, in the aisle, it is just lying there.
-    assert!(!is_seated(PropKind::Engine, seat.with_z(0.0)));
+    assert!(!is_seated(METRO, PropKind::Engine, seat.with_z(0.0)));
     // Nothing else goes there.
-    assert!(!is_seated(PropKind::Crate, seat) && !is_seated(PropKind::Horn, seat));
+    assert!(!is_seated(METRO, PropKind::Crate, seat) && !is_seated(METRO, PropKind::Horn, seat));
 }
 
 #[test]
 fn a_horn_sits_on_its_bracket_between_its_car_and_the_next() {
-    let seat = seat(PropKind::Horn).unwrap();
-    assert!(is_seated(PropKind::Horn, seat) && !inside(seat));
+    let seat = seat(METRO, PropKind::Horn).unwrap();
+    assert!(is_seated(METRO, PropKind::Horn, seat) && !inside(METRO, seat));
     let half = PropKind::Horn.definition().shape.size() / 2.0;
     // Held against the edge of the bracket, it is taken; inside, against the wall behind it, it isn't.
-    assert!(is_seated(PropKind::Horn, seat + Vec3::new(0.4, -0.25, 0.0)));
+    assert!(is_seated(
+        METRO,
+        PropKind::Horn,
+        seat + Vec3::new(0.4, -0.25, 0.0)
+    ));
     let behind = seat.with_x(layout().inside.1.x - half.x);
-    assert!(!is_seated(PropKind::Horn, behind), "{behind}");
+    assert!(!is_seated(METRO, PropKind::Horn, behind), "{behind}");
     // Out of the car's front, short of its coupler's face, where the next car starts.
     assert!(seat.x - half.x >= layout().inside.1.x + 0.08);
     assert!(seat.x + half.x < layout().couplers[1].x);
@@ -624,6 +640,7 @@ fn a_driver_works_what_it_aims_at_from_inside_the_car() {
         position: Vec3::new(5.0, 1.0, -3.0),
         yaw: 0.7,
         speed: 0.0,
+        ..default()
     };
     let used = |from: Vec3, at: Vec3, doors, nearer| {
         let (eye, at) = (place.to_world(from), place.to_world(at));
@@ -639,7 +656,7 @@ fn a_driver_works_what_it_aims_at_from_inside_the_car() {
         let grip = brake + Vec3::Y * 0.4;
         assert_eq!(used(eye, grip, shut, None), Some(Control::Brake(end)));
         assert_eq!(used(eye, button, shut, None), Some(Control::Button(end)));
-        let door = layout().end_leaves(end)[0];
+        let door = layout().end_leaves(end).unwrap()[0];
         assert_eq!(used(eye, door, shut, None), Some(Control::EndDoor(end)));
         // Open onto the next car, there is nothing to try.
         let open = CarDoors {
@@ -671,12 +688,12 @@ fn brakes_stop_a_train_shorter_than_its_engine_does_and_hold_it() {
         }
         run.middle.along - full.middle.along
     };
-    let braked = after(&|run| motion::braked(&rails, 4, run, DT));
-    let eased = after(&|run| motion::driven(&rails, 4, 1, run, 0.0, DT));
+    let braked = after(&|run| motion::braked(&rails, &[METRO; 4], run, DT));
+    let eased = after(&|run| motion::driven(&rails, &[METRO; 4], 1, run, 0.0, DT));
     assert!((10.0..14.0).contains(&braked), "{braked}");
     assert!(braked < eased / 2.0 + 1.0, "{braked}, {eased}");
     let still = motion::Run { speed: 0.0, ..full };
-    assert_eq!(motion::braked(&rails, 1, still, DT), still);
+    assert_eq!(motion::braked(&rails, &[METRO], still, DT), still);
 }
 
 #[test]
@@ -692,9 +709,10 @@ fn a_train_stops_short_of_the_end_of_the_track() {
     // Pulled back to where the track starts, its rear coupler stops there, its cars whole.
     let back = roll(&rails, &[], 2, start, -2.0 * player::STRENGTH, 64 * 60);
     assert_eq!(back.speed, 0.0);
-    let rear = rail::train_places(&rails, back.middle, 2)[1].to_world(layout().couplers[0]);
+    let rear =
+        rail::train_places(&rails, back.middle, &[METRO; 2])[1].to_world(layout().couplers[0]);
     assert!(rear.x > -0.1 && rear.x < 0.1, "{rear}");
-    for place in rail::train_places(&rails, back.middle, 2) {
+    for place in rail::train_places(&rails, back.middle, &[METRO; 2]) {
         let bogies = [car::BOGIES / 2.0, -car::BOGIES / 2.0].map(|x| place.to_world(Vec3::X * x));
         assert!((bogies[0].distance(bogies[1]) - car::BOGIES).abs() < 1e-3);
     }
@@ -774,11 +792,12 @@ fn a_passenger_walks_alike_wherever_its_car_is() {
         position: Vec3::new(120.0, 0.2, -40.0) + Vec3::X * tick as f32 * 0.03,
         yaw: 0.7 + tick as f32 * 1e-3,
         speed: 0.0,
+        ..default()
     });
     assert_eq!(still, moving);
     // It walked along the car, on its floor, between its walls.
     let end = still.last().unwrap();
-    assert!(end.x > 3.0 && inside(*end + Vec3::Y), "{end}");
+    assert!(end.x > 3.0 && inside(METRO, *end + Vec3::Y), "{end}");
     assert!((end.y - layout().floor()).abs() < 1e-3);
 }
 
@@ -799,6 +818,7 @@ fn a_car_stood_mid_tunnel_lets_its_players_out_and_back_in() {
             stretch: 0,
             along: 20.0,
         },
+        METRO,
     );
     let door = layout()
         .doors
@@ -870,7 +890,7 @@ fn players_walk_through_a_gangway_into_the_next_car_even_on_the_tightest_bend() 
             stretch: 0,
             along: 30.0,
         },
-        2,
+        &[METRO; 2],
     );
     let (front, rear) = (cars[0], cars[1]);
     let coupled = |ends| CarDoors { ends, ..default() };
@@ -886,7 +906,7 @@ fn players_walk_through_a_gangway_into_the_next_car_even_on_the_tightest_bend() 
     for _ in 0..256 {
         let input = PlayerInput::new(Vec2::X, Actions::NONE);
         state = crate::player::step_aboard(input, state, &place, doors, core::iter::empty(), DT);
-        if inside(state.position.0 + middle) {
+        if inside(METRO, state.position.0 + middle) {
             continue;
         }
         let world = place.to_world(state.position.0);
@@ -920,7 +940,7 @@ fn players_walk_through_a_gangway_into_the_next_car_even_on_the_tightest_bend() 
             DT,
         );
     }
-    assert!(inside(state.position.0 + middle), "{state:?}");
+    assert!(inside(METRO, state.position.0 + middle), "{state:?}");
     assert!(state.position.x < layout().inside.1.x, "{state:?}");
 }
 
@@ -997,7 +1017,7 @@ fn a_car_carries_who_is_in_it_or_on_it_not_who_is_beside_or_under_it() {
         // At the top of a jump off its roof.
         Vec3::new(3.0, roof + JUMP_SPEED * JUMP_SPEED / (2.0 * GRAVITY), 0.0),
     ] {
-        assert!(carries(feet), "{feet}");
+        assert!(carries(METRO, feet), "{feet}");
     }
     for feet in [
         // On the platform, beside its doorway.
@@ -1006,7 +1026,7 @@ fn a_car_carries_who_is_in_it_or_on_it_not_who_is_beside_or_under_it() {
         Vec3::new(car::LENGTH / 2.0 + 0.5, roof, 0.0),
         Vec3::new(0.0, roof + 3.0, 0.0),
     ] {
-        assert!(!carries(feet), "{feet}");
+        assert!(!carries(METRO, feet), "{feet}");
     }
 }
 
@@ -1036,6 +1056,7 @@ fn a_tunnels_mouth_smashes_to_death_who_rides_a_roof_at_full_speed_wherever_it_s
                         stretch: 0,
                         along: middle,
                     },
+                    METRO,
                 );
                 let feet = place.to_world(Vec3::new(along, car::HEIGHT + 0.5, across));
                 (place, feet)
@@ -1099,7 +1120,7 @@ fn trains_go_on_where_two_modules_meet_entry_to_entry() {
     let back = rail::moved(&rails, start, -50.0);
     assert_eq!(back.stretch, 1);
     assert!(rail::point(&rails, back).distance(west.point(30.0)) < 1e-3);
-    assert!(rail::rolled(&rails, start, 1, -30.0).is_some());
+    assert!(rail::rolled(&rails, start, HALF, -30.0).is_some());
 
     // The first station of a grown network: from its platform, a train goes both ways.
     let network = crate::city::tunnel::network::generate(3, &Default::default());
@@ -1107,7 +1128,7 @@ fn trains_go_on_where_two_modules_meet_entry_to_entry() {
     let arena = crate::arena::Arena::new(&map);
     let first = arena.stops()[0];
     for way in [1.0, -1.0] {
-        let far = rail::rolled(arena.rails(), first, 1, way * 150.0);
+        let far = rail::rolled(arena.rails(), first, HALF, way * 150.0);
         assert!(far.is_some(), "no way on {way}");
     }
 }
@@ -1144,7 +1165,7 @@ fn a_train_goes_the_way_the_switch_is_set_and_pushes_it_over_coming_back() {
         stretch: 0,
         along: 20.0,
     };
-    let run = |track: &Track, from, by| rail::rolled(track, from, 1, by).unwrap();
+    let run = |track: &Track, from, by| rail::rolled(track, from, HALF, by).unwrap();
     // Straight on, then onto the branch, nine meters to the right.
     let straight = run(&track, start, 90.0);
     assert!(rail::point(&track, straight).z.abs() < 1e-3);
@@ -1153,22 +1174,22 @@ fn a_train_goes_the_way_the_switch_is_set_and_pushes_it_over_coming_back() {
     let branch = run(&track, start, 90.0);
     assert!((rail::point(&track, branch).z - tunnel::BRANCH_OFFSET).abs() < 1e-3);
     // Only a train over it is on it: not one stopped before it, nor past it.
-    assert_eq!(track.switches_under(start, 1), []);
-    assert_eq!(track.switches_under(branch, 1), []);
+    assert_eq!(track.switches_under(start, HALF), []);
+    assert_eq!(track.switches_under(branch, HALF), []);
     let over = run(&track, start, 20.0);
-    assert_eq!(track.switches_under(over, 1), [(0, true)]);
+    assert_eq!(track.switches_under(over, HALF), [(0, true)]);
 
     // Set straight on behind a train on the branch: coming back, it is on its branch as soon as
     // its end reaches it, whatever the switch says, and it goes back the way it came.
     track.set(0, false);
     let mut middle = branch;
-    let mut last = rail::car_place(&track, middle).position;
+    let mut last = rail::car_place(&track, middle, METRO).position;
     while middle.stretch != 0 {
         middle = run(&track, middle, -0.1);
-        for (switch, branch) in track.switches_under(middle, 1) {
+        for (switch, branch) in track.switches_under(middle, HALF) {
             track.set(switch, branch);
         }
-        let place = rail::car_place(&track, middle).position;
+        let place = rail::car_place(&track, middle, METRO).position;
         assert!(place.distance(last) < 0.15, "it jumped: {last} {place}");
         last = place;
     }
@@ -1208,6 +1229,7 @@ fn a_switchs_lever_is_beside_the_track_within_reach_whichever_way_it_is_met() {
                 position: switch.at - tunnel::heading(switch.yaw) * 5.0 + Vec3::Y * RAIL_TOP,
                 yaw: switch.yaw,
                 speed: 0.0,
+                ..default()
             };
             let eye = stand.transform_point(Vec3::new(0.0, 2.6, 1.8));
             let aim = (stand.transform_point(Vec3::Y * 0.9) - eye).normalize();
@@ -1242,4 +1264,98 @@ fn a_slow_car_pushes_who_stands_on_its_track() {
     let ahead = state.position.x - (place.position.x + nose);
     assert!((0.0..0.6).contains(&ahead), "{ahead}");
     assert_eq!(state.position.y, 0.0);
+}
+
+#[test]
+fn the_handcar_is_as_its_layout_says_and_level_with_a_platform() {
+    for kind in CarKind::ALL {
+        let layout = kind.layout();
+        let [rear, front] = layout.couplers[..] else {
+            panic!("{kind:?}: {:?}", layout.couplers);
+        };
+        assert!((front.x - rear.x - kind.length()).abs() < 1e-4, "{kind:?}");
+        assert_eq!(layout.floor(), METRO.layout().floor(), "{kind:?}");
+        let half = Vec2::new(kind.length(), kind.width()) / 2.0 + 0.05;
+        for corner in [layout.min, layout.max] {
+            assert!(corner.xz().abs().cmple(half).all(), "{kind:?}: {corner}");
+        }
+        for mount in &layout.mounts {
+            let foot = mount.center + Vec3::Y * 0.01;
+            let outside = mount.kind == MountKind::Horn;
+            assert_ne!(inside(kind, foot), outside, "{kind:?}: {mount:?}");
+        }
+    }
+    let handcar = CarKind::Handcar;
+    assert!(METRO.is_closed() && !handcar.is_closed());
+    // Whoever stands on it rides it, to its edge, and nobody beside it.
+    let deck = |x: f32, z: f32| carries(handcar, Vec3::new(x, handcar.layout().floor(), z));
+    assert!(deck(1.4, 1.1) && deck(-1.4, -1.1));
+    assert!(!deck(0.0, 1.7) && !deck(2.0, 0.0));
+    // What a pallet weighs and where its parts sit is told from the same places.
+    let deck = PropKind::Pallet.definition().shape.size();
+    assert_eq!(deck.x, handcar.length() - 0.2);
+    for part in [PropKind::Pump, PropKind::Battery, PropKind::Engine] {
+        assert!(seat(handcar, part).is_some_and(|at| is_seated(handcar, part, at)));
+    }
+}
+
+#[test]
+fn whoever_faces_the_pump_from_an_end_of_it_pushes_the_other_way() {
+    let place = CarPlace {
+        position: Vec3::new(4.0, 0.2, -9.0),
+        yaw: 0.8,
+        kind: CarKind::Handcar,
+        ..default()
+    };
+    let floor = place.kind.layout().floor();
+    let pushed = |place: &CarPlace, feet: Vec3, at: Vec3| {
+        let eye = place.to_world(player::eye_position(feet, Stance::Standing));
+        let aim = (place.to_world(at) - eye).normalize();
+        pump::pushes(place, feet, eye, aim)
+    };
+    let (rear, front) = (Vec3::new(-1.2, floor, 0.0), Vec3::new(1.2, floor, 0.1));
+    let handle = |side: f32| Vec3::new(0.8 * side, floor + 0.95, 0.0);
+    assert_eq!(pushed(&place, rear, handle(-1.0)), Some(1.0));
+    assert_eq!(pushed(&place, front, handle(1.0)), Some(-1.0));
+    // Not looking away, nor from beside it, nor the metro's car, which has none.
+    assert_eq!(pushed(&place, rear, rear + Vec3::new(-3.0, 1.0, 0.0)), None);
+    let beside = Vec3::new(0.0, floor, -0.9);
+    assert_eq!(pushed(&place, beside, handle(1.0)), None);
+    let metro = CarPlace {
+        kind: METRO,
+        ..place
+    };
+    assert_eq!(pushed(&metro, rear, handle(-1.0)), None);
+}
+
+#[test]
+fn two_pump_a_handcar_faster_than_one_and_it_stops_by_itself() {
+    let rails = straight_then_bend(Vec3::ZERO, 2000.0);
+    let start = motion::Run {
+        middle: RailPlace {
+            stretch: 0,
+            along: 1000.0,
+        },
+        speed: 0.0,
+    };
+    let pumped = |cars: &[CarKind], hands, run, way, seconds: usize| {
+        (0..64 * seconds).fold(run, |run, _| {
+            motion::pumped(&rails, cars, hands, run, way, DT)
+        })
+    };
+    let alone = &[CarKind::Handcar];
+    let one = pumped(alone, 1, start, 1.0, 10);
+    assert_eq!(one.speed, motion::PUMPED[0]);
+    assert_eq!(pumped(alone, 2, one, -1.0, 10).speed, motion::PUMPED[1]);
+    assert_eq!(pumped(alone, 1, start, -1.0, 10).speed, -motion::PUMPED[0]);
+    // A metro car behind it, it hardly gets going.
+    let towing = pumped(&[CarKind::Handcar, METRO], 1, start, 1.0, 10).speed;
+    assert!(towing > 0.3 && towing < 1.0, "{towing}");
+    // Left alone, faster than a hand then slower, it stops within some ten seconds.
+    let coasts = pumped(alone, 0, one, 0.0, 3);
+    let still = (0..64 * 6).fold(coasts, |run, _| {
+        motion::advanced(&rails, &[], alone, run, 0.0, DT)
+    });
+    assert!(coasts.speed < 1.5 && coasts.speed > 0.5, "{coasts:?}");
+    assert_eq!(still.speed, 0.0);
 }

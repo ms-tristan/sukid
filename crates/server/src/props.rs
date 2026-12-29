@@ -259,8 +259,9 @@ mod tests {
     fn shoved_props_come_to_rest() {
         let arena = crate::town_square();
         let mut app = simulation();
-        // Side by side, each as wide as it is, on an avenue with room to roll along it.
-        let mut x = -10.5;
+        // Side by side, each as wide as it is, on an avenue with room to roll along it: from where none meets
+        // its lanterns.
+        let mut x = -21.5;
         let props: Vec<_> = PropKind::all()
             .filter(|kind| !kind.is_fixed())
             .map(|kind| {

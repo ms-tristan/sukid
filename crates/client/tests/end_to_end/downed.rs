@@ -14,7 +14,7 @@ use sukid_shared::life::{BLEED_OUT, Down, GIVE_UP_TIME, Life, REVIVED_HEALTH};
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, FramePosition, Health, PlayerInput, Position, Traversal};
 use sukid_shared::ragdoll::{BodyPart, Corpse, HumanPart};
-use sukid_shared::train::{CarPlace, layout};
+use sukid_shared::train::{CarKind, CarPlace};
 use sukid_shared::voice::{MAX_PACKET_BYTES, VoiceChannel, VoicePacket};
 
 use crate::harness::{Harness, slot};
@@ -260,7 +260,7 @@ fn everyone_down_is_dead_and_who_falls_in_a_car_gets_up_in_it() {
     };
     let lay = part(&mut harness, None, body, HumanPart::Pelvis).unwrap();
     assert!(place.holds(lay), "{lay} out of its car");
-    let floor = layout().floor();
+    let floor = CarKind::Metro.layout().floor();
     let local = place.to_local(lay).with_y(floor);
     let aside = local + Vec3::X * if local.x > 0.0 { -1.4 } else { 1.4 };
     let frame = FramePosition { car, feet: aside };

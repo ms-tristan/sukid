@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use sukid_shared::battery::{Giving, Power, is_at_charger, takes};
 use sukid_shared::life::Life;
 use sukid_shared::protocol::{FramePosition, PlayerId};
-use sukid_shared::train::Car;
+use sukid_shared::train::{Car, CarPlace};
 use sukid_shared::uses::SwitchedOff;
 
 /// How high over its feet a robot takes what it is given, in meters.
@@ -56,7 +56,7 @@ fn follow_gifts(
     assets: Res<AssetServer>,
     players: Query<(Entity, &PlayerId, &Transform, &Life, &Giving, Option<&Flow>), Shown>,
     charged: Query<(&Life, &FramePosition, &Power), Shown>,
-    flat: Query<&Car, With<SwitchedOff>>,
+    cars: Query<(&Car, &CarPlace, Has<SwitchedOff>)>,
     hums: Query<(Entity, &ChildOf), With<Hum>>,
     mut commands: Commands,
 ) {
@@ -76,11 +76,10 @@ fn follow_gifts(
             };
         }
         let charges = charged.get(player).is_ok_and(|(life, frame, power)| {
-            let has_power = |car: Car| !flat.iter().any(|other| *other == car);
-            life.is_alive()
-                && takes(life, *power)
-                && is_at_charger(frame.feet)
-                && frame.car.is_some_and(has_power)
+            let is_plugged = |(car, place, is_flat): (&Car, &CarPlace, bool)| {
+                !is_flat && frame.car == Some(*car) && is_at_charger(place.kind, frame.feet)
+            };
+            life.is_alive() && takes(life, *power) && cars.iter().any(is_plugged)
         });
         let hum = hums.iter().find(|(_, of)| of.parent() == player);
         match (gives.is_some() || charges, hum) {

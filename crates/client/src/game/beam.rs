@@ -35,7 +35,7 @@ pub(super) fn data(beam: Option<&Beam>) -> [Vec4; 4 + PANES] {
     else {
         return data;
     };
-    let right = train::panes(CarDoors::default())
+    let right = train::panes(place.kind, CarDoors::default())
         .map(|(_, pane)| pane)
         .filter(|pane| pane.center.z > 0.0 && pane.size.z < pane.size.x);
     let mut wall = f32::MAX;
@@ -48,7 +48,7 @@ pub(super) fn data(beam: Option<&Beam>) -> [Vec4; 4 + PANES] {
     data[0] = place.to_world(*at).extend(*spread);
     data[1] = color.extend(*mist);
     data[2] = place.position.extend(wall);
-    data[3] = Vec4::new(cos, sin, car::LENGTH / 2.0, car::HEIGHT);
+    data[3] = Vec4::new(cos, sin, place.kind.length() / 2.0, car::HEIGHT);
     data
 }
 
@@ -67,7 +67,7 @@ mod tests {
         };
         let data = data(Some(&beam));
         assert!(data[4..].iter().all(|pane| pane.z > 0.0 && pane.w > 0.0));
-        let windows = train::panes(CarDoors::default())
+        let windows = train::panes(beam.car.kind, CarDoors::default())
             .filter(|(_, pane)| pane.center.z > 0.0 && pane.size.z < pane.size.x);
         assert_eq!(windows.count(), PANES);
         assert!(data[2].w > 1.0 && data[2].w < car::WIDTH / 2.0);

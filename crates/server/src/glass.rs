@@ -10,7 +10,7 @@ use lightyear::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::explosions::BLAST_RADIUS;
 use sukid_shared::glass::{BEHIND_SURFACE, BrokenPanes};
-use sukid_shared::train::{self, CarDoors};
+use sukid_shared::train::{self, CarDoors, CarPlace};
 
 /// How far around a blast glass breaks, in meters.
 pub(crate) const SHATTERING: f32 = BLAST_RADIUS * 0.8;
@@ -80,12 +80,12 @@ fn open_windows(
 /// Breaks the cars' panes.
 fn break_cars(
     mut breaks: MessageReader<CarBreaks>,
-    mut cars: Query<(&mut CarDoors, &mut Collider)>,
+    mut cars: Query<(&CarPlace, &mut CarDoors, &mut Collider)>,
 ) {
     for CarBreaks { car, panes } in breaks.read() {
-        if let Ok((mut doors, mut collider)) = cars.get_mut(*car) {
+        if let Ok((place, mut doors, mut collider)) = cars.get_mut(*car) {
             doors.broken |= panes;
-            *collider = train::body(*doors);
+            *collider = train::body(place.kind, *doors);
         }
     }
 }

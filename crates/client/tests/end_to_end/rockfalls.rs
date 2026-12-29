@@ -10,7 +10,7 @@ use sukid_shared::life::Life;
 use sukid_shared::map::{Map, Placement};
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, FramePosition, PlayerInput, Position};
-use sukid_shared::train::{self, Lever, layout};
+use sukid_shared::train::{self, CarKind, Lever};
 
 use crate::harness::{Harness, folder, slot};
 use crate::train::{long_line, place_of};
@@ -52,7 +52,7 @@ fn a_barrel_clears_the_rockfall_that_stops_a_train_for_good() {
     let car = own(&mut harness);
     let place = place_of(&mut harness, None, car).unwrap();
     let (engine, _) = harness.props(None, PropKind::Engine)[0];
-    let seat = place.to_world(train::seat(PropKind::Engine).unwrap());
+    let seat = place.to_world(train::seat(CarKind::Metro, PropKind::Engine).unwrap());
     put(&mut harness, engine, seat);
     let (rocks, _) = harness.props(None, PropKind::Rockfall)[0];
     let at = ROCKS.with_x(place.position.x - 25.0);
@@ -64,7 +64,7 @@ fn a_barrel_clears_the_rockfall_that_stops_a_train_for_good() {
     };
     harness.run_for(Duration::from_millis(300));
     drive(&mut harness, 2.0 * back);
-    let gap = half.x + layout().max.x;
+    let gap = half.x + CarKind::Metro.layout().max.x;
     let stopped = |h: &mut Harness, world: Option<usize>| {
         let place = place_of(h, world, car).unwrap();
         place.speed == 0.0 && (place.position.x - at.x - gap).abs() < 0.2

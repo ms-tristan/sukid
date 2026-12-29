@@ -8,8 +8,7 @@ use avian3d::prelude::Collider;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::layout::solid_colliders;
-use super::{Block, CarDoors, CarPlace, layout, placed, windows};
+use super::{Block, CarDoors, CarPlace, placed, windows};
 use crate::arena::Arena;
 use crate::player;
 
@@ -67,7 +66,8 @@ pub fn used_control(
     if !place.is_near(eye) {
         return None;
     }
-    let layout = layout();
+    let built = place.kind.built();
+    let layout = &built.layout;
     let turn = place.rotation();
     let cast = |block: Block| {
         let collider = Collider::cuboid(block.size.x, block.size.y, block.size.z);
@@ -92,11 +92,11 @@ pub fn used_control(
         .chain(
             (0..2)
                 .filter(|&end| !doors.ends[end])
-                .map(|end| (Control::EndDoor(end), layout.passage(end))),
+                .filter_map(|end| Some((Control::EndDoor(end), layout.passage(end)?))),
         )
         .filter_map(|(control, block)| Some((control, cast(block)?)))
         .min_by(|(_, a), (_, b)| a.total_cmp(b))?;
-    let is_hidden = placed(place, &layout.solids, solid_colliders())
+    let is_hidden = placed(place, &layout.solids, &built.solids)
         .chain(windows(place, doors))
         .any(|wall| {
             wall.collider

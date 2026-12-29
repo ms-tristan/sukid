@@ -19,7 +19,7 @@ const HAND_SPREAD: f32 = 0.22;
 const WRIST_ABOVE: f32 = 0.05;
 /// Where the elbows point, in the space of the player (which faces `-Z`, its right is `+X`), for
 /// the right arm (the left one is mirrored): outwards, down and back.
-const ELBOW_POLE: Vec3 = Vec3::new(1.0, -0.6, 0.6);
+pub(super) const ELBOW_POLE: Vec3 = Vec3::new(1.0, -0.6, 0.6);
 /// When the hands hold the ledge, as shares of the climb: they reach it as the body springs
 /// ([`HOLD_START`] to [`HOLD_FULL`]), and leave it as the body gets up on the top ([`LET_GO`] to
 /// [`HOLD_END`]), in step with the clip.

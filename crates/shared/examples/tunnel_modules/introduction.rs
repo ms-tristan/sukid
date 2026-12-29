@@ -10,7 +10,7 @@ use super::*;
 use bevy::math::{Quat, Vec3Swizzles};
 use sukid_shared::doors::DoorStyle;
 use sukid_shared::introduction::{
-    BEAMS, CRADLES, DOORS, GALLERY as G, LEVERS, MACHINES as M, PLATFORM as P, SHELTER as S,
+    BEAMS, CAR, CRADLES, DOORS, GALLERY as G, LEVERS, MACHINES as M, PLATFORM as P, SHELTER as S,
 };
 use sukid_shared::train::STAND;
 
@@ -755,7 +755,7 @@ fn hoist(kit: &mut Kit) {
             Material::MetalYellow,
         );
     }
-    for x in [70.5, 85.5] {
+    for x in [CAR - 1.2, CAR + 1.2] {
         kit.shown(
             Vec3::new(x - 0.4, BEAMS - 0.18, -1.35),
             Vec3::new(x + 0.4, BEAMS, 1.35),
@@ -792,7 +792,7 @@ fn hoist(kit: &mut Kit) {
     ]);
 }
 
-/// The gallery over the track's far side, reached through the car alone since its stairs fell, and the
+/// The gallery over the track's far side, reached over the hung pallet alone since its stairs fell, and the
 /// hoist's cabin on it.
 fn gallery(kit: &mut Kit) {
     let (min, max) = (Vec3::new(80.0, G - 0.3, 2.65), Vec3::new(98.0, G, 8.0));

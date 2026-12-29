@@ -641,7 +641,8 @@ fn lay(
             commands.entity(entity).despawn();
         }
         for block in &game.trains {
-            for (car, entity, _) in trains::spawn_block(&mut commands, &line, block.standing()) {
+            for (car, entity, place) in trains::spawn_block(&mut commands, &line, block.standing())
+            {
                 let Some(coach) = game.cars.iter().find(|coach| coach.car == car) else {
                     continue;
                 };
@@ -656,7 +657,7 @@ fn lay(
                 };
                 commands
                     .entity(entity)
-                    .insert((trains::doors(doors), controls));
+                    .insert((trains::doors(place.kind, doors), controls));
                 paint(&mut commands, entity, &coach.paint, MAX_ON_ONE);
             }
         }
