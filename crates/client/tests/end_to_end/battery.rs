@@ -11,12 +11,14 @@ use sukid_server::NEW_GAME;
 use sukid_shared::battery::{
     Charge, Charger, GAME_OVER, Giving, Power, REBIRTH, REVIVED, Stranded, Supply, stands_at,
 };
+use sukid_shared::city::{Element, ParkedTrain};
 use sukid_shared::config::TICK_RATE_HZ;
 use sukid_shared::life::{DeathCause, Life, RESPAWN_DELAY};
+use sukid_shared::player;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, FramePosition, Health, Orientation, PlayerInput, Position};
 use sukid_shared::ragdoll::{BodyPart, Corpse, HumanPart};
-use sukid_shared::train::{self, Car, CarKind, CarPlace, Lever};
+use sukid_shared::train::{self, Car, CarKind, CarPlace, Lever, motion};
 use sukid_shared::uses::SwitchedOff;
 
 use crate::handcar::{aboard as put_aboard, lay};
@@ -230,6 +232,46 @@ fn a_robot_charges_from_the_batteries_its_train_goes_on() {
     let input = harness.aiming_at(a, peer, now.to_world(top));
     harness.press(a, input, Actions::PICK_UP);
     harness.run_until("its engine to start", |h| lever(h) == Some(Lever(1)));
+}
+
+#[test]
+fn a_charger_hurts_nobody_beside_it_however_fast_its_train_goes() {
+    // The map's train, at the start of the line: the players' own may stand anywhere on it.
+    let mut map = long_line();
+    map.elements.push(Element::Train(ParkedTrain {
+        at: Vec2::new(40.0, 0.0),
+        height: 0.0,
+        cars: 1,
+        kind: CarKind::Metro,
+        dead: false,
+    }));
+    let (mut harness, a, peer, _, _) = aboard_in(Harness::with_map(map));
+    let car = Car { train: 0, index: 0 };
+    let place = place_of(&mut harness, None, car).unwrap();
+    let (charger, _) = charger(&mut harness, None, place).unwrap();
+    let seat = train::seat(place.kind, PropKind::Engine).unwrap();
+    let engine = bring(&mut harness, PropKind::Engine, place.to_world(seat));
+    harness.run_for(Duration::from_millis(300));
+    let world = harness.server.world_mut();
+    world.entity_mut(engine).insert(Lever(2));
+    // Against it, on the side the train goes to.
+    let at = place.to_local(pose(&harness, charger).0);
+    let floor = place.kind.layout().floor();
+    let shape = PropKind::Charger.definition().shape.size();
+    let beside = at.x + shape.x.max(shape.z) / 2.0 + player::RADIUS + 0.01;
+    put_aboard(&mut harness, peer, car, Vec3::new(beside, floor, at.z));
+    harness.send(a, PlayerInput::new(Vec2::NEG_X * 0.2, Actions::NONE));
+    harness.run_until_within(Duration::from_secs(20), "the train to be fast", |h| {
+        place_of(h, None, car).unwrap().speed > motion::FULL_SPEED - 0.1
+    });
+    harness.run_for(Duration::from_secs(1));
+    let feet = harness.player::<FramePosition>(None, peer).unwrap();
+    assert!(
+        feet.car == Some(car) && (feet.feet.x - beside).abs() < 0.3,
+        "{feet:?}"
+    );
+    let health = harness.player::<Health>(None, peer).unwrap();
+    assert_eq!(health, Health::full());
 }
 
 #[test]
