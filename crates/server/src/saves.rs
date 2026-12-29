@@ -33,7 +33,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use sukid_shared::arena::Arena;
-use sukid_shared::battery::{Charge, Power};
+use sukid_shared::battery::{Charge, Charger, Power};
 use sukid_shared::decorations::Calling;
 use sukid_shared::doors::Door;
 use sukid_shared::glass::BrokenPanes;
@@ -49,7 +49,7 @@ use sukid_shared::pose::SCALES;
 use sukid_shared::props::{PropKind, PropScale};
 use sukid_shared::protocol::{FramePosition, Heading, Health, Orientation, PlayerId, Position};
 use sukid_shared::sky::Weather;
-use sukid_shared::train::{Car, CarControls, CarDoors, Lever};
+use sukid_shared::train::{Bolted, Car, CarControls, CarDoors, Lever};
 use sukid_shared::uses::SwitchedOff;
 use sukid_shared::vehicles::Wrecked;
 
@@ -186,9 +186,11 @@ struct Thing {
     /// The rounds or the paint left in an item.
     #[serde(default)]
     loaded: Option<u16>,
-    /// What is left in a battery.
+    /// What is left in a battery, and in those on a charger.
     #[serde(default)]
     charge: Option<f32>,
+    #[serde(default)]
+    batteries: Option<[Option<f32>; 2]>,
     #[serde(default)]
     lever: Option<Lever>,
     #[serde(default)]
@@ -203,6 +205,9 @@ struct Thing {
     /// Where it calls from, until it is moved (see [`crate::surprises`]).
     #[serde(default)]
     calls: Option<Vec3>,
+    /// How far it is loosened from where others bolted it, until it is off.
+    #[serde(default)]
+    bolted: Option<f32>,
 }
 
 /// A living creature.
@@ -361,9 +366,17 @@ struct Scene<'w, 's> {
         (
             (Entity, &'static PropKind, &'static PropScale),
             (&'static Position, &'static Orientation),
-            (Option<&'static Loaded>, Option<&'static Charge>),
+            (
+                Option<&'static Loaded>,
+                Option<&'static Charge>,
+                Option<&'static Charger>,
+            ),
             (Option<&'static Lever>, Has<SwitchedOff>, Has<Wrecked>),
-            (Option<&'static Sought>, Option<&'static LeftAt>),
+            (
+                Option<&'static Sought>,
+                Option<&'static LeftAt>,
+                Option<&'static Bolted>,
+            ),
         ),
     >,
     #[allow(clippy::type_complexity)]
@@ -414,7 +427,7 @@ impl Scene<'_, '_> {
                 |(
                     (entity, kind, scale),
                     (at, turn),
-                    (loaded, charge),
+                    (loaded, charge, charger),
                     (lever, off, wrecked),
                     lay,
                 )| {
@@ -426,12 +439,14 @@ impl Scene<'_, '_> {
                         paint: self.paint_on(entity),
                         loaded: loaded.map(|loaded| loaded.0),
                         charge: charge.map(|charge| charge.0),
+                        batteries: charger.map(|charger| charger.batteries),
                         lever: lever.copied(),
                         switched_off: off,
                         wear: wear.of(entity),
                         wrecked,
                         sought: lay.0.map(|sought| sought.0),
                         calls: lay.1.map(|left| left.0),
+                        bolted: lay.2.map(|bolted| bolted.0),
                     }
                 },
             )
@@ -539,7 +554,12 @@ fn lay(
         return;
     };
     info!("The game goes on where it was left");
-    let props = (fresh.0.iter()).filter(|(_, kind)| can_be_saved(**kind));
+    // An older save has no charger, without which nobody comes back: the map's stays, or its train gets one.
+    let has_charger = (game.props.iter()).any(|thing| thing.kind == PropKind::Charger);
+    let stays = |kind: PropKind| {
+        kind == PropKind::Charger && !has_charger && game.home.0.is_none() || !can_be_saved(kind)
+    };
+    let props = (fresh.0.iter()).filter(|(_, kind)| !stays(**kind));
     for entity in props.map(|(prop, _)| prop).chain(&fresh.1) {
         commands.entity(entity).try_despawn();
     }
@@ -565,6 +585,12 @@ fn lay(
         if let Some(charge) = thing.charge {
             prop.insert(Charge(within(charge, 1.0)));
         }
+        if let Some(batteries) = thing.batteries {
+            prop.insert(Charger {
+                batteries: batteries.map(|left| left.map(|left| within(left, 1.0))),
+                robot: None,
+            });
+        }
         if let Some(lever) = thing.lever {
             prop.insert(lever);
         }
@@ -576,6 +602,9 @@ fn lay(
         }
         if let Some(at) = thing.sought {
             prop.insert(Sought(at));
+        }
+        if let Some(loosened) = thing.bolted {
+            prop.insert(Bolted(within(loosened, 1.0)));
         }
         if let Some(at) = thing.calls {
             prop.insert((Calling, LeftAt(at)));
@@ -658,6 +687,9 @@ fn lay(
                 commands
                     .entity(entity)
                     .insert((trains::doors(place.kind, doors), controls));
+                if !has_charger && game.home.0 == Some(car) {
+                    trains::power_up(&mut commands, place);
+                }
                 paint(&mut commands, entity, &coach.paint, MAX_ON_ONE);
             }
         }

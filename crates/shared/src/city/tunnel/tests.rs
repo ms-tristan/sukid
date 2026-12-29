@@ -470,8 +470,11 @@ fn the_floor_holds_a_body_up_everywhere_along_the_track() {
     }
 }
 
+/// The pace the legs of [`walk`] are timed at, in meters per second.
+const TIMED_AT: f32 = 6.0;
+
 /// Walks a player from `feet` towards each of `legs` in turn (a direction on the ground plane and
-/// how long), in `arena`.
+/// how long, at [`TIMED_AT`]), in `arena`.
 fn walk(arena: &Arena, feet: Vec3, legs: &[(Vec2, f32)]) -> Vec3 {
     use crate::player::{PlayerState, step};
     use crate::protocol::{Actions, PlayerInput, Position};
@@ -482,7 +485,7 @@ fn walk(arena: &Arena, feet: Vec3, legs: &[(Vec2, f32)]) -> Vec3 {
     };
     for &(direction, seconds) in legs {
         let input = PlayerInput::new(direction.normalize(), Actions::NONE);
-        for _ in 0..(seconds / dt) as usize {
+        for _ in 0..(seconds * TIMED_AT / crate::player::WALK_SPEED / dt) as usize {
             state = step(input, state, arena, core::iter::empty(), dt);
         }
     }
@@ -504,7 +507,7 @@ fn the_stairs_of_a_station_lead_from_the_track_onto_the_platform_and_back() {
             (up.y - PLATFORM_HEIGHT).abs() < 0.05 && up.x > 10.0,
             "{kind:?}: stopped at {up} on the way up"
         );
-        // Along the platform, away from the back wall and what lies by it (walking 6 m/s).
+        // Along the platform, away from the back wall and what lies by it.
         let along = walk(&arena, up, &[(Vec2::new(0.5, -1.0), 0.65), (Vec2::X, 6.0)]);
         assert!(
             (along.y - PLATFORM_HEIGHT).abs() < 0.05 && along.x > 45.0,

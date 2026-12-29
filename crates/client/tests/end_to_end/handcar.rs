@@ -5,6 +5,7 @@ use avian3d::prelude::{AngularVelocity, LinearVelocity, Position as BodyPosition
 use bevy::prelude::*;
 use core::time::Duration;
 use lightyear::prelude::PeerId;
+use sukid_shared::battery::Charger;
 use sukid_shared::city::tunnel::RAIL_TOP;
 use sukid_shared::map::{Map, Placement};
 use sukid_shared::player;
@@ -38,7 +39,7 @@ pub(crate) fn aboard(harness: &mut Harness, peer: PeerId, car: Car, feet: Vec3) 
     (world.entity_mut(entity)).insert((Position(place.to_world(feet)), frame));
 }
 
-fn place_of(harness: &mut Harness, client: Option<usize>, car: Car) -> CarPlace {
+pub(crate) fn place_of(harness: &mut Harness, client: Option<usize>, car: Car) -> CarPlace {
     let world = harness.world_mut(client);
     let mut cars = world.query::<(&Car, &CarPlace)>();
     let found = cars.iter(world).find(|(other, _)| **other == car);
@@ -48,14 +49,15 @@ fn place_of(harness: &mut Harness, client: Option<usize>, car: Car) -> CarPlace 
 /// Has the player at an end of the pump of `car` hold its handle, to push it towards its front (1) or its
 /// rear (-1).
 pub(crate) fn pumping(harness: &mut Harness, (client, peer): (usize, PeerId), car: Car, way: f32) {
-    let layout = CarKind::Handcar.layout();
-    let feet = Vec3::new(-1.2 * way, layout.floor(), 0.0);
+    let layout = place_of(harness, None, car).kind.layout();
+    let pivot = layout.pump.unwrap();
+    let feet = Vec3::new(pivot.x - 1.2 * way, layout.floor(), 0.85 * pivot.z);
     aboard(harness, peer, car, feet);
     harness.run_until("the player to see itself aboard", |h| {
         h.player::<FramePosition>(Some(client), peer)
             .is_some_and(|frame| frame.car == Some(car) && frame.feet.distance(feet) < 0.1)
     });
-    let handle = layout.pump.unwrap() - Vec3::X * 0.8 * way;
+    let handle = pivot - Vec3::X * 0.8 * way;
     let handle = place_of(harness, None, car).to_world(handle);
     let input = harness.aiming_at(client, peer, handle);
     harness.send(client, input.holding(Actions::USE));
@@ -63,7 +65,7 @@ pub(crate) fn pumping(harness: &mut Harness, (client, peer): (usize, PeerId), ca
 
 /// The line the introduction leads to, thus without a train, with what makes a handcar further on, along `x`
 /// from there: more of what the introduction has.
-fn parts() -> (Map, Vec3) {
+pub(crate) fn parts() -> (Map, Vec3) {
     let mut map = line();
     let at = Vec3::new(120.0, 0.0, 0.0);
     let prop = |kind, x: f32, y: f32| Placement::new(kind, at + Vec3::new(x, y, 0.0), 0.0);
@@ -77,14 +79,14 @@ fn parts() -> (Map, Vec3) {
 }
 
 /// The props of a `kind` laid along the line from `at`, not the introduction's.
-fn laid(harness: &mut Harness, kind: PropKind, at: Vec3) -> Vec<(Entity, Vec3)> {
+pub(crate) fn laid(harness: &mut Harness, kind: PropKind, at: Vec3) -> Vec<(Entity, Vec3)> {
     let mut props = harness.props(None, kind);
     props.retain(|(_, prop)| prop.distance(at) < 60.0);
     props
 }
 
 /// The handcar made of the parts, its pump on it.
-fn make(harness: &mut Harness, at: Vec3) -> Car {
+pub(crate) fn make(harness: &mut Harness, at: Vec3) -> Car {
     let axles = laid(harness, PropKind::Axle, at);
     for ((axle, _), aside) in axles.into_iter().zip([-0.8, 0.9]) {
         lay(harness, axle, at + Vec3::new(aside, ON_RAILS, 0.0));
@@ -103,6 +105,17 @@ fn make(harness: &mut Harness, at: Vec3) -> Car {
     );
     harness.run_for(Duration::from_millis(300));
     car
+}
+
+/// Sets the introduction's charger, a full battery on it, on its mount of `car`.
+pub(crate) fn power(harness: &mut Harness, car: Car) -> Entity {
+    let (charger, _) = harness.props(None, PropKind::Charger)[0];
+    let world = harness.server.world_mut();
+    world.entity_mut(charger).insert(Charger::full());
+    let place = place_of(harness, None, car);
+    let seat = train::seat(place.kind, PropKind::Charger).unwrap();
+    lay(harness, charger, place.to_world(seat));
+    charger
 }
 
 /// The only handcar there is, once there is one.

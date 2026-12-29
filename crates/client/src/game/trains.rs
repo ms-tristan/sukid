@@ -20,10 +20,13 @@
 use super::PresentationSystems;
 use super::camera::{CameraShake, PlayerCamera};
 use super::carried_lamps::Carries;
+use super::charger;
+use super::coupling::{self, Joints};
 use super::doors::with_projected_uvs;
 use super::draw_distance::DrawDistance;
 use super::driving::{self, Post};
 use super::effects::Effects;
+use super::gears;
 use super::glass::Glass;
 use super::handcar::{self, Piece};
 use super::handles::DoorHandle;
@@ -44,12 +47,12 @@ use std::collections::HashMap;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::car;
 use sukid_shared::config::TICK_DURATION;
-use sukid_shared::player::{DAZED_TICKS, GET_UP_TICKS};
-use sukid_shared::protocol::{FramePosition, Position, Traversal};
+use sukid_shared::player::{DAZED_TICKS, GET_UP_TICKS, UNDOCK_TICKS};
+use sukid_shared::protocol::{FramePosition, Heading, Traversal};
 use sukid_shared::train::motion::{FULL_SPEED, PUSH_SPEED};
 use sukid_shared::train::{self, Block, Car, CarDoors, CarKind, CarPlace, Crash, SHUT, Side};
 
-/// How long a player takes to get up, in seconds: then the mouse has the view again...
+/// How long a player takes to get up from the floor, in seconds: then the mouse has the view again...
 const WAKING: f32 = GET_UP_TICKS as f32 * TICK_DURATION.as_secs_f32();
 /// ...after lying there this long.
 const LYING: f32 = 0.35;
@@ -62,6 +65,29 @@ const OUT_OF_THE_BLACK: f32 = DAZED_TICKS as f32 * TICK_DURATION.as_secs_f32();
 const WAKING_PITCH: f32 = 1.4;
 /// ...until it gets up, looking ahead then.
 const AWAKE_PITCH: f32 = -0.1;
+/// What a robot that wakes in its charger sees: when, in seconds, how far up it looks and how far to its left, in
+/// radians, eased from one to the next. Its head hangs until its power comes back, which jolts it; it comes up in two
+/// goes, looks on either side, then at the harness on its chest, and follows it up as it throws it over its head. The
+/// clip `undock` and the harness go by the same (see [`super::charger`]).
+const UNDOCKING: [(f32, f32, f32); 16] = [
+    (charger::TWITCHES, -1.2, 0.0),
+    (0.62, -0.85, 0.1),
+    (0.75, -1.2, -0.03),
+    (charger::LIFTS[0], -1.15, 0.0),
+    (1.08, -0.5, 0.0),
+    (charger::LIFTS[1], -0.7, 0.0),
+    (1.36, 0.0, 0.0),
+    (1.5, 0.0, 0.42),
+    (1.56, 0.0, 0.42),
+    (1.76, -0.1, -0.38),
+    (charger::HOLD_ON, -1.05, -0.08),
+    (charger::STRAINS, -1.2, 0.0),
+    (charger::THROWS, -1.05, 0.0),
+    (2.72, 0.35, 0.0),
+    (2.86, 0.3, 0.0),
+    (UNDOCKED, AWAKE_PITCH, 0.0),
+];
+const UNDOCKED: f32 = UNDOCK_TICKS as f32 * TICK_DURATION.as_secs_f32();
 /// A train braking or coupling is heard this far, in meters, louder than the rest...
 const TRAIN_HEARING: f32 = 120.0;
 /// ...and two cars coupling shake whoever stands this near them, in meters.
@@ -95,7 +121,7 @@ pub(super) type Drawn = (Handle<Mesh>, Handle<RetroMaterial>, Option<Shining>);
 /// loaded, their parts.
 #[derive(Resource)]
 pub(super) struct TrainModels {
-    files: [Handle<Gltf>; 11],
+    files: [Handle<Gltf>; 26],
     parts: Option<TrainParts>,
 }
 
@@ -118,8 +144,8 @@ struct TrainParts {
     brake: Parts,
     button: Parts,
     handle: Parts,
-    /// Those of the handcar, in the order of [`Piece::ALL`].
-    pieces: [Parts; 6],
+    /// Those of the handcar and what is found for it, in the order of [`Piece::ALL`].
+    pieces: [Parts; 21],
     /// The panes of its windows, in the layout's order, and a leaf's.
     windows: Vec<Handle<Mesh>>,
     leaf_pane: Handle<Mesh>,
@@ -350,7 +376,7 @@ fn handle_lies(edge: f32) -> Quat {
 }
 
 /// Puts its model and its leaves on every car that has none, once the models are ready.
-fn dress(
+pub(super) fn dress(
     models: Res<TrainModels>,
     cars: Query<(Entity, &CarPlace, &CarDoors), Without<Dressed>>,
     mut commands: Commands,
@@ -389,6 +415,7 @@ fn dress(
                 match place.kind {
                     CarKind::Metro => draw_parts(car, &parts.car),
                     CarKind::Handcar => handcar::fit_car(car, &models),
+                    CarKind::Flat => handcar::fit_flat(car, &models),
                 }
                 for (index, (mesh, pane)) in parts.windows.iter().zip(&layout.panes).enumerate() {
                     car.spawn(glass(entity, index, mesh, pane.center));
@@ -433,6 +460,8 @@ fn dress(
                             .with_children(|leaf| draw(leaf, CarHandle::End(entity, end), edge));
                     }
                 }
+                coupling::fit(car, place.kind, &models);
+                gears::fit(car, place.kind, &models);
                 driving::fit_post(car, (entity, place.kind), |on, part| {
                     draw_parts(
                         on,
@@ -449,12 +478,23 @@ fn dress(
 /// Moves the cars where the server says (interpolated), slides their leaves, and shows the end
 /// doors shut.
 fn place_cars(
-    mut cars: Query<(&CarPlace, &CarDoors, &mut Transform, &Children), With<Dressed>>,
+    mut cars: Query<
+        (
+            &CarPlace,
+            &CarDoors,
+            Option<&Joints>,
+            &mut Transform,
+            &Children,
+        ),
+        With<Dressed>,
+    >,
     mut leaves: Query<(&Leaf, &mut Transform), Without<Dressed>>,
     mut end_leaves: Query<(&EndLeaf, &mut Visibility)>,
 ) {
-    for (place, doors, mut transform, children) in &mut cars {
-        transform.set_if_neq(place.transform());
+    for (place, doors, joints, mut transform, children) in &mut cars {
+        // Jolted by what it couples to, as it is seen alone.
+        let jolt = Vec3::X * joints.map_or(0.0, Joints::jolt);
+        transform.set_if_neq(place.transform().with_translation(place.to_world(jolt)));
         for &child in children {
             if let Ok((leaf, mut transform)) = leaves.get_mut(child) {
                 transform.set_if_neq(leaf_transform(place.kind, *leaf, *doors));
@@ -476,13 +516,11 @@ pub(super) fn train_volume(listener: Vec3, at: Vec3) -> f32 {
 }
 
 /// A side's doors that start opening hiss open, those that start closing shut, heard from their
-/// middle doorway, their handles turned. A car whose front end door opens has just coupled to the car ahead: they clank,
-/// throw sparks and shake whoever stands near.
+/// middle doorway, their handles turned.
 fn hear_doors(
     listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
     mut cars: Query<(Entity, &CarPlace, &CarDoors, &mut Dressed)>,
     mut handles: Query<(&CarHandle, &mut DoorHandle)>,
-    mut jolt: Jolt,
     mut effects: Effects,
     mut commands: Commands,
 ) {
@@ -495,16 +533,6 @@ fn hear_doors(
             continue;
         }
         dressed.heard = *doors;
-        if doors.ends[1] && !heard.ends[1] {
-            let at = place.to_world(place.kind.layout().couplers[1]);
-            effects.sparks(at, 40);
-            commands.trigger(
-                PlaySound::new(SoundEffect::Coupling)
-                    .at(at)
-                    .with_volume(train_volume(listener.translation(), at)),
-            );
-            jolt.feel(at, 0.7);
-        }
         for (_, pane) in train::panes(place.kind, *doors)
             .filter(|(index, _)| doors.broken & !heard.broken & (1 << index) != 0)
         {
@@ -792,19 +820,21 @@ fn turn_with_car(
     *last = ride;
 }
 
-/// As a player gets up where it wakes (see [`Traversal::Waking`]), the world comes slowly out of the black, then out of the grey (the death's fade, which the death screen
-/// lets go of afterwards), as the old car creaks. Its eyes open on the roof, and its view comes
-/// down as it stands.
+/// As a player wakes, on the floor or in its charger (see [`Traversal::waking`]), the world comes slowly out of the
+/// black, then out of the grey (the death's fade, which the death screen lets go of afterwards), as the old iron
+/// creaks. On the floor, its eyes open on the roof, and its view comes down as it stands; in a charger, on its own
+/// feet (see [`UNDOCKING`]). Which way it faces is the server's.
 fn wake_up(
     time: Res<Time>,
-    arena: Option<Res<Arena>>,
-    player: Query<(&Traversal, &Position), LocalPlayer>,
+    player: Query<(&Traversal, &Heading), LocalPlayer>,
     camera: Option<Single<&mut PlayerCamera>>,
     mut effects: ResMut<ScreenEffects>,
     mut seen: Local<(Option<f32>, Traversal)>,
+    // How far aside it looked, last frame.
+    mut aside: Local<f32>,
     mut commands: Commands,
 ) {
-    let Ok((&traversal, feet)) = player.single() else {
+    let Ok((&traversal, heading)) = player.single() else {
         *seen = default();
         if effects.dark != 0.0 {
             effects.dark = 0.0;
@@ -823,21 +853,28 @@ fn wake_up(
     }
     // Joined awake: nothing to wake from.
     let since = since.unwrap_or(OUT_OF_THE_GREY);
-    if let (Some(mut camera), Some(pitch)) = (camera, waking_pitch(since)) {
-        camera.pitch = pitch;
-        // On a cradle of the introduction, towards the room.
-        let introduction = arena.and_then(|arena| arena.introduction());
-        if since == 0.0
-            && let Some(site) = introduction.filter(|site| site.contains(feet.0))
-        {
-            camera.yaw = site.yaw(core::f32::consts::FRAC_PI_2);
+    let view = match traversal {
+        Traversal::Waking(_) => waking_pitch(since).map(|pitch| (pitch, 0.0)),
+        Traversal::Undocking(_) => Some(undocking_view(since)),
+        Traversal::Free | Traversal::Climb(_) => None,
+    };
+    if let (Some(mut camera), Some((pitch, yaw))) = (camera, view) {
+        if since == 0.0 {
+            camera.yaw = heading.0;
+            *aside = 0.0;
         }
+        camera.pitch = pitch;
+        camera.yaw += yaw - *aside;
+        *aside = yaw;
     }
     let grey = (1.0 - since / OUT_OF_THE_GREY).max(0.0).powi(2);
     if grey > effects.death {
         effects.death = grey;
     }
-    let dark = (1.0 - since / OUT_OF_THE_BLACK).max(0.0).powi(2);
+    let dark = match traversal {
+        Traversal::Undocking(_) => booting(since),
+        _ => (1.0 - since / OUT_OF_THE_BLACK).max(0.0).powi(2),
+    };
     if effects.dark != dark {
         effects.dark = dark;
     }
@@ -852,13 +889,43 @@ fn waking_pitch(since: f32) -> Option<f32> {
     })
 }
 
-/// How long since a player started getting up, in seconds (`None`: it never slept), after `dt`
-/// more seconds in which it went from `was` to `now`; and whether it just started: getting up starts
+/// How dark it is for a robot in its charger, `since` seconds after it started waking: it sees nothing without its power,
+/// whose jolt has its eyes flicker, then it comes out of the black.
+fn booting(since: f32) -> f32 {
+    match since - charger::TWITCHES {
+        ..0.0 => 1.0,
+        ..0.08 => 0.25,
+        ..0.15 => 0.95,
+        ..0.21 => 0.45,
+        since => {
+            0.8 * (1.0 - since / (OUT_OF_THE_BLACK - charger::TWITCHES))
+                .max(0.0)
+                .powi(2)
+        }
+    }
+}
+
+/// Where a robot leaving its charger looks, `since` seconds after it started: how far up, and how far to its left.
+fn undocking_view(since: f32) -> (f32, f32) {
+    let next = UNDOCKING.partition_point(|(at, ..)| *at <= since);
+    let (Some(before), Some(after)) = (next.checked_sub(1), UNDOCKING.get(next)) else {
+        let (_, pitch, yaw) = UNDOCKING[next.min(UNDOCKING.len() - 1)];
+        return (pitch, yaw);
+    };
+    let (from, pitch, yaw) = UNDOCKING[before];
+    let t = (since - from) / (after.0 - from);
+    let t = t * t * (3.0 - 2.0 * t);
+    (pitch.lerp(after.1, t), yaw.lerp(after.2, t))
+}
+
+/// How long since a player started waking, in seconds (`None`: it never slept), after `dt`
+/// more seconds in which it went from `was` to `now`; and whether it just started: waking starts
 /// the fade, whatever came before.
 fn waking(since: Option<f32>, was: Traversal, now: Traversal, dt: f32) -> (Option<f32>, bool) {
-    match now {
-        Traversal::Waking(_) if !matches!(was, Traversal::Waking(_)) => (Some(0.0), true),
-        _ => (since.map(|since| since + dt), false),
+    let starts = now.waking().is_some() && was.waking().is_none();
+    match starts {
+        true => (Some(0.0), true),
+        false => (since.map(|since| since + dt), false),
     }
 }
 
@@ -873,6 +940,21 @@ mod tests {
         let rising = waking_pitch((LYING + WAKING) / 2.0).unwrap();
         assert!(AWAKE_PITCH < rising && rising < WAKING_PITCH);
         assert_eq!(waking_pitch(WAKING), None);
+    }
+
+    #[test]
+    fn a_robot_wakes_in_its_charger_with_its_head_hanging_then_looks_ahead() {
+        assert!(UNDOCKING.is_sorted_by_key(|(at, ..)| *at));
+        assert_eq!(undocking_view(0.0), (-1.2, 0.0));
+        let left = undocking_view(1.53).1;
+        let right = undocking_view(1.76).1;
+        assert!(right < 0.0 && 0.0 < left);
+        // It looks at the harness as it takes hold of it, and up after it.
+        assert!(undocking_view(charger::THROWS).0 < -1.0 && 0.2 < undocking_view(2.8).0);
+        assert_eq!(undocking_view(UNDOCKED), (AWAKE_PITCH, 0.0));
+        assert_eq!(undocking_view(9.0), (AWAKE_PITCH, 0.0));
+        // It sees nothing until its power comes back, and all of it in the end.
+        assert_eq!((booting(0.0), booting(OUT_OF_THE_BLACK)), (1.0, 0.0));
     }
 
     #[test]

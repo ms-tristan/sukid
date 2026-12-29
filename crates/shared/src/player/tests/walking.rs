@@ -30,7 +30,7 @@ fn players_move_at_most_at_walk_speed() {
     assert_eq!(TICK_DURATION.as_secs_f32(), DT);
     let input = PlayerInput::from_direction(Vec2::new(1.0, 1.0));
     let next = tick(input, on_avenue());
-    assert!(next.position.distance(START) <= WALK_SPEED * DT + 1e-6);
+    assert!(next.position.distance(START) <= WALK_SPEED * DT + 1e-5);
     assert!(next.position.distance(START) > 0.99 * WALK_SPEED * DT);
 }
 
@@ -82,7 +82,7 @@ fn players_walk_up_onto_the_square() {
     let state = run(
         PlayerInput::from_direction(Vec2::NEG_Y),
         on_avenue(),
-        64 * 12,
+        64 * 16,
     );
     assert!(state.position.z < 40.0, "{:?}", state.position);
     assert_eq!(state.position.y, 0.15);

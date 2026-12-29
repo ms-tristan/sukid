@@ -26,7 +26,7 @@ use std::collections::VecDeque;
 use sukid_shared::arena::Arena;
 use sukid_shared::config::TICK_DURATION;
 use sukid_shared::life::Life;
-use sukid_shared::player::{self, GET_UP_TICKS};
+use sukid_shared::player::{self, GET_UP_TICKS, UNDOCK_TICKS};
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{
     FramePosition, Heading, PlayerId, Position, Stance, Traversal, VerticalVelocity,
@@ -59,7 +59,7 @@ const LEFT_ARM_BONES: [&str; 4] = [
 /// The bones gestures turn the upper body and the head with.
 const SPINE_BONES: [&str; 3] = ["mixamorig:Spine", "mixamorig:Neck", "mixamorig:Head"];
 /// The glTF animation names of the character's clips, in the order of [`Clip`].
-const CLIPS: [&str; 9] = [
+const CLIPS: [&str; 10] = [
     "idle",
     "walk",
     "run",
@@ -69,6 +69,7 @@ const CLIPS: [&str; 9] = [
     "slide",
     "climb",
     "get_up",
+    "undock",
 ];
 /// A player moving away from where it faces (aiming while walking backwards) plays its walk
 /// backwards: this is how far from facing its movement must be, as the cosine of the angle.
@@ -254,6 +255,7 @@ pub(super) enum Clip {
     Slide,
     Climb,
     GetUp,
+    Undock,
 }
 
 impl Clip {
@@ -558,17 +560,18 @@ fn animate(
         } = motion.footing(dt, on_ground, lifted);
         let climb = match traversal {
             Traversal::Climb(climb) => Some(*climb),
-            Traversal::Free | Traversal::Waking(_) => None,
+            Traversal::Free | Traversal::Waking(_) | Traversal::Undocking(_) => None,
         };
-        // On the floor: how far up it got.
-        let waking = match traversal {
-            Traversal::Waking(ticks) => Some(f32::from(*ticks) / f32::from(GET_UP_TICKS)),
+        // On the floor, or in a charger: how it wakes, how long it has, and how long that takes, in ticks.
+        let waking = match *traversal {
+            Traversal::Waking(ticks) => Some((Clip::GetUp, ticks, GET_UP_TICKS)),
+            Traversal::Undocking(ticks) => Some((Clip::Undock, ticks, UNDOCK_TICKS)),
             Traversal::Free | Traversal::Climb(_) => None,
         };
         let clip = if climb.is_some() {
             Clip::Climb
-        } else if waking.is_some() {
-            Clip::GetUp
+        } else if let Some((clip, ..)) = waking {
+            clip
         } else {
             choose_clip(motion.clip, speed, grounded, *stance)
         };
@@ -598,13 +601,14 @@ fn animate(
                     .set_speed(length / seconds)
                     .seek_to(climb.progress() * length);
             }
-        } else if let Some(progress) = waking {
-            // As long as getting up lasts, from where it is (others see it a little late).
+        } else if let Some((clip, ticks, all)) = waking {
+            // As long as waking lasts, from where it is (others see it a little late).
+            let progress = f32::from(ticks) / f32::from(all);
             let length = character
-                .clip(Clip::GetUp)
+                .clip(clip)
                 .and_then(|clip| clips.get(clip))
                 .map_or(1.0, |clip| clip.duration());
-            let speed = length / (f32::from(GET_UP_TICKS) * TICK_DURATION.as_secs_f32());
+            let speed = length / (f32::from(all) * TICK_DURATION.as_secs_f32());
             if !animation_player.is_playing_animation(node) {
                 transitions
                     .play(&mut animation_player, node, Duration::ZERO)

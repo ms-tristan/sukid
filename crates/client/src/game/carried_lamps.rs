@@ -1,4 +1,4 @@
-//! The lamps that move with what carries them: a train's cars', a standing lamp's, the embers of a
+//! The lamps that move with what carries them: a train's cars', its headlamp, a standing lamp's, the embers of a
 //! samovar. They light what is around them and glow, as the city's do.
 
 use super::PresentationSystems;
@@ -15,6 +15,8 @@ use sukid_shared::props::PropKind;
 use sukid_shared::samovar::{WARMTH, is_upright};
 use sukid_shared::uses::SwitchedOff;
 
+/// The light of a headlamp: an old bulb's, behind thick glass.
+const HEADLAMP: Vec3 = Vec3::new(1.3, 1.02, 0.66);
 /// From how much left in its batteries on a train's lamps falter.
 const FALTERING: f32 = 0.5;
 
@@ -43,7 +45,24 @@ pub(super) fn plugin(app: &mut App) {
 
 /// The lamp of a prop, if it has one. A samovar's embers light what it warms.
 pub(super) fn of_prop(kind: PropKind) -> Option<Carries> {
+    // Down the track ahead of the train it is on.
+    if kind == PropKind::Headlamp {
+        return Some(Carries(vec![Lamp {
+            underground: true,
+            carried: true,
+            color: HEADLAMP,
+            aim: Vec3::X,
+            ..Lamp::new(
+                &Transform::from_xyz(0.24, 0.05, 0.0),
+                520_000.0,
+                34.0,
+                LampKind::Sodium,
+            )
+        }]));
+    }
     let (at, intensity, range, lamp) = match kind {
+        // Under its hood, over the head of who stands in it.
+        PropKind::Charger => (Vec3::new(0.53, 0.7, 0.0), 90_000.0, 4.5, LampKind::Bulb),
         PropKind::Decoration(DecorationKind::StandingLamp) => {
             (Vec3::Y * 0.62, 220_000.0, 8.0, LampKind::Bulb)
         }

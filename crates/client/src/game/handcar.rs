@@ -1,19 +1,20 @@
-//! The parts of the first train (see the server's `trains/handcar.rs`), drawn as they are found and once
-//! they are put together, and what moves of them: the axles turn as they roll, under blocks that stay
+//! The parts of the first train (see the server's `trains/handcar.rs`), and what its crew finds for it (its
+//! `trains/wrecks.rs`), drawn as they are found and once they are put together, and what moves of them: the axles turn as they roll, under blocks that stay
 //! upright, and the pump rocks with the handcar's wheels, geared to them, whoever drives it (see
-//! `tools/blender/fixtures/models/handcar.py`), with the hands of who stands at it.
+//! `handcar.py` and `upgrades.py` in `tools/blender/fixtures/models/`), with the hands of who stands at it.
 
 use super::PresentationSystems;
 use super::players::PlayerVisuals;
 use super::trains::{Dressed, TrainModels, draw_parts};
 use crate::AppState;
+use crate::audio::{PlaySound, SoundEffect, distance_volume};
 use bevy::prelude::*;
 use core::f32::consts::FRAC_PI_2;
 use sukid_shared::inventory::{Inventory, SelectedSlot};
 use sukid_shared::life::Life;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::FramePosition;
-use sukid_shared::train::{self, Car, CarKind, CarPlace};
+use sukid_shared::train::{self, Bolted, Car, CarKind, CarPlace};
 
 /// The radius of its wheels, in meters, and how many times its crank turns while they turn once.
 const WHEEL: f32 = 0.42;
@@ -21,7 +22,7 @@ const GEAR: f32 = 0.5;
 /// How far its beam rocks either way, in radians.
 const ROCKS: f32 = 0.24;
 /// Where the beam's pivot is over the foot of the pump, and where its rod hangs from the beam, from there.
-const PIVOT: f32 = 0.95;
+pub(super) const PIVOT: f32 = 0.95;
 const ROD: Vec3 = Vec3::new(0.3, -0.08, 0.0);
 /// Where its handles are, along the beam, and where on them each hand holds, across, in meters.
 const HANDLES: f32 = 0.8;
@@ -29,6 +30,8 @@ const HOLDS: f32 = 0.24;
 /// How far from its pivot one stands who holds a handle, along the car, and how far aside, in meters.
 const STANDS: core::ops::Range<f32> = 0.6..1.6;
 const ASIDE: f32 = 0.5;
+/// How often a wrench is heard on what is being unbolted, in seconds.
+const BITES: f32 = 0.55;
 
 /// A model of a part, drawn around the middle its script gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,16 +42,49 @@ pub(super) enum Piece {
     Pump,
     Beam,
     Rod,
+    Headlamp,
+    Side,
+    Flat,
+    /// What moves at a coupler (see [`super::coupling`]).
+    Uncoupler,
+    Hose,
+    Chain,
+    /// The crew's charger, and what moves of it (see [`super::charger`]).
+    Charger,
+    Harness,
+    Plate,
+    Coils,
+    Lens,
+    /// What takes a pump or an engine to the wheels (see [`super::gears`]).
+    Gear,
+    Pinion,
+    Drive,
+    Hanger,
 }
 
 impl Piece {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 21] = [
         Self::Pallet,
         Self::Axle,
         Self::Blocks,
         Self::Pump,
         Self::Beam,
         Self::Rod,
+        Self::Headlamp,
+        Self::Side,
+        Self::Flat,
+        Self::Uncoupler,
+        Self::Hose,
+        Self::Chain,
+        Self::Charger,
+        Self::Harness,
+        Self::Plate,
+        Self::Coils,
+        Self::Lens,
+        Self::Gear,
+        Self::Pinion,
+        Self::Drive,
+        Self::Hanger,
     ];
 
     pub const fn file(self) -> &'static str {
@@ -59,6 +95,21 @@ impl Piece {
             Self::Pump => "pump",
             Self::Beam => "beam",
             Self::Rod => "rod",
+            Self::Headlamp => "headlamp",
+            Self::Side => "side",
+            Self::Flat => "flat",
+            Self::Uncoupler => "uncoupler",
+            Self::Hose => "hose",
+            Self::Chain => "chain",
+            Self::Charger => "charger",
+            Self::Harness => "harness",
+            Self::Plate => "plate",
+            Self::Coils => "coils",
+            Self::Lens => "lens",
+            Self::Gear => "gear",
+            Self::Pinion => "pinion",
+            Self::Drive => "drive",
+            Self::Hanger => "hanger",
         }
     }
 }
@@ -84,7 +135,10 @@ pub(super) struct Grips(pub [Vec3; 2]);
 struct Fitted;
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(Update, (fit_props, hold.run_if(in_state(AppState::InGame))));
+    app.add_systems(
+        Update,
+        (fit_props, (hold, wrench).run_if(in_state(AppState::InGame))),
+    );
     app.add_systems(
         PostUpdate,
         (level, turn, rock).in_set(PresentationSystems::SyncTransforms),
@@ -138,6 +192,13 @@ fn fit_props(
                 moving(on, &models, (Moving::Beam, Piece::Beam), at(pivot));
                 moving(on, &models, (Moving::Rod, Piece::Rod), at(pivot + ROD));
             }),
+            // Its glass goes out with it: a child of its own (see `carried_lamps`).
+            PropKind::Headlamp => {
+                prop.with_children(|on| draw_parts(on, models.piece(Piece::Headlamp)))
+            }
+            PropKind::Side => {
+                prop.with_children(|on| piece(on, &models, Piece::Side, Transform::IDENTITY))
+            }
             _ => continue,
         };
         prop.insert(Fitted);
@@ -158,9 +219,43 @@ pub(super) fn fit_car(on: &mut ChildSpawnerCommands, models: &TrainModels) {
     }
 }
 
+/// A flat wagon, on the same axles.
+pub(super) fn fit_flat(on: &mut ChildSpawnerCommands, models: &TrainModels) {
+    piece(on, models, Piece::Flat, Transform::IDENTITY);
+    for side in [-1.0, 1.0] {
+        let at = Vec3::new(side * CarKind::Flat.bogies() / 2.0, WHEEL, 0.0);
+        let at = Transform::from_translation(at);
+        moving(on, models, (Moving::Axle, Piece::Axle), at);
+    }
+}
+
+/// The wrench on the bolts of a piece, each time it bites.
+fn wrench(
+    pieces: Query<(&Bolted, &GlobalTransform), Changed<Bolted>>,
+    listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
+    mut last: Local<f32>,
+    time: Res<Time>,
+    mut commands: Commands,
+) {
+    let now = time.elapsed_secs();
+    let (Some(listener), true) = (listener, now - *last > BITES) else {
+        return;
+    };
+    for (bolted, at) in pieces.iter().filter(|(bolted, _)| bolted.0 > 0.0) {
+        *last = now;
+        let at = at.translation();
+        let volume = distance_volume(listener.translation(), at);
+        // Higher as it comes loose.
+        let sound = PlaySound::new(SoundEffect::Lever)
+            .at(at)
+            .with_volume(volume);
+        commands.trigger(sound.with_speed(0.7 + 0.5 * bolted.0));
+    }
+}
+
 /// How far a handcar's wheels have turned, and how far its beam leans, in radians, once it rolled `rolled`
 /// meters towards its front.
-fn turned(rolled: f32) -> (f32, f32) {
+pub(super) fn turned(rolled: f32) -> (f32, f32) {
     // Rolling to its front, along x, the top of its wheels goes there too.
     let wheels = -rolled / WHEEL;
     (wheels, ROCKS * ops::sin(wheels * GEAR))

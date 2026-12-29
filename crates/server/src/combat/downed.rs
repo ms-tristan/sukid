@@ -8,7 +8,7 @@
 use super::Standing;
 use crate::items::scatter_items;
 use crate::ragdolls::Bodies;
-use avian3d::prelude::Collider;
+use crate::trains::{Berth, Berths};
 use bevy::prelude::*;
 use lightyear::prelude::input::native::ActionState;
 use lightyear::prelude::{LocalTimeline, PeerId};
@@ -16,21 +16,15 @@ use sukid_shared::arena::Arena;
 use sukid_shared::battery::{Giving, Power, is_too_flat};
 use sukid_shared::inventory::Inventory;
 use sukid_shared::life::{Death, Down, Life, REVIVED_HEALTH, Revival};
-use sukid_shared::obstacles::{self, Obstacle};
-use sukid_shared::player::{self, RADIUS, REACH};
-use sukid_shared::props::{Grabbed, PropCaster, PropKind};
+use sukid_shared::player::{self, REACH};
+use sukid_shared::props::{PropCaster, PropKind};
 use sukid_shared::protocol::{
-    Actions, FramePosition, Health, Orientation, PlayerId, PlayerInput, Position, Stance, Traversal,
+    Actions, FramePosition, Health, PlayerId, PlayerInput, Position, Stance, Traversal,
 };
-use sukid_shared::train::{self, Car, CarDoors, CarPlace};
 
 /// Once started, reviving goes on this much further than the reach, in meters, wherever the player
 /// aims: a body is thin, and may be dragged along meanwhile.
 const TENDING_MARGIN: f32 = 1.0;
-/// How high a body may lie over the ground and still stand up there, in meters. On anything higher
-/// (a car's roof, a crate), it stands up beside who revived it.
-const LYING: f32 = 0.6;
-
 /// Starts, goes on with and gives up revivals, as players hold the pick-up button on bodies.
 pub(super) fn tend(
     timeline: Res<LocalTimeline>,
@@ -101,14 +95,7 @@ pub(super) fn raise_or_lose(
     timeline: Res<LocalTimeline>,
     arena: Res<Arena>,
     bodies: Bodies,
-    cars: Query<(&Car, &CarPlace, &CarDoors)>,
-    props: Query<(
-        &PropKind,
-        &Position,
-        &Orientation,
-        &Collider,
-        Option<&Grabbed>,
-    )>,
+    berths: Berths,
     mut players: Query<
         (
             &PlayerId,
@@ -149,9 +136,14 @@ pub(super) fn raise_or_lose(
             if revival.progress(now) < 1.0 {
                 continue;
             }
-            let blocking = |feet| player::blocking_props(props.iter(), feet, None);
-            let (at, frame) = stand_up(&arena, &cars, blocking, body).unwrap_or((beside, frame));
-            player.stand(Health::new(REVIVED_HEALTH), at, frame, Traversal::Waking(0));
+            let (at, frame) = berths.stand_up(body).unwrap_or((beside, frame));
+            let berth = Berth {
+                at,
+                frame,
+                heading: *player.heading,
+                traversal: Traversal::Waking(0),
+            };
+            player.stand(Health::new(REVIVED_HEALTH), berth);
             bodies.take_away(down.corpse, &mut commands);
             info!("{by} revived {}", id.0);
         } else if up.is_empty()
@@ -171,37 +163,4 @@ pub(super) fn raise_or_lose(
             *player.life = Life::Downed(down.giving_up());
         }
     }
-}
-
-/// Where who lies at `body` stands up, in the world and in its frame: in the car it lies in, or on
-/// the ground. None if it has no room there.
-fn stand_up<'a, B: Iterator<Item = Obstacle<'a>>>(
-    arena: &Arena,
-    cars: &Query<(&Car, &CarPlace, &CarDoors)>,
-    blocking: impl Fn(Vec3) -> B,
-    body: Vec3,
-) -> Option<(Vec3, FramePosition)> {
-    let car = cars.iter().find(|(_, place, _)| place.holds(body));
-    let Some((&car, place, doors)) = car else {
-        let feet = body.with_y(arena.ground(body));
-        let fits = body.y - feet.y < LYING
-            && player::has_room(arena, feet, Stance::Standing, blocking(feet));
-        return fits.then_some((feet, FramePosition::world(feet)));
-    };
-    let layout = place.kind.layout();
-    let (low, high) = layout.inside;
-    let margin = Vec3::new(RADIUS, 0.0, RADIUS);
-    let feet = place
-        .to_local(body)
-        .clamp(low + margin, high - margin)
-        .with_y(layout.floor());
-    let world = place.to_world(feet);
-    let walls = train::obstacles(*place, *doors);
-    let blocked = obstacles::overlaps(walls, world, Stance::Standing)
-        || obstacles::overlaps(blocking(world), world, Stance::Standing);
-    let frame = FramePosition {
-        car: Some(car),
-        feet,
-    };
-    (!blocked).then_some((world, frame))
 }

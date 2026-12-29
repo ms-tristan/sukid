@@ -4,6 +4,7 @@ use bevy::math::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::city::builder::CityBuilder;
+use crate::train::CarKind;
 
 /// The most cars a train placed by a map has: as many as the players' trains coupled together.
 pub const MAX_PARKED_CARS: u8 = 4;
@@ -20,6 +21,25 @@ pub struct ParkedTrain {
     /// How many cars it has, from 1 to [`MAX_PARKED_CARS`].
     #[serde(default = "one")]
     pub cars: u8,
+    /// What its cars are.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub kind: CarKind,
+    /// Whether it was left there long ago: without a battery, some of its windows broken.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub dead: bool,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+/// A train standing on the track, as the arena knows it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StandingTrain {
+    pub middle: crate::train::rail::RailPlace,
+    pub cars: u8,
+    pub kind: CarKind,
+    pub dead: bool,
 }
 
 fn one() -> u8 {
@@ -33,6 +53,9 @@ impl ParkedTrain {
     }
 
     pub(super) fn build(&self, b: &mut CityBuilder) {
-        b.train(self.point(), self.cars.clamp(1, MAX_PARKED_CARS));
+        b.train(Self {
+            cars: self.cars.clamp(1, MAX_PARKED_CARS),
+            ..*self
+        });
     }
 }

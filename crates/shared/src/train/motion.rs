@@ -2,7 +2,7 @@
 //! speed a pace along it, and its cars stand where that puts them, their front bogies leading
 //! through the bends.
 //!
-//! Until it has an engine, players move it by hand, as they drag a heavy prop: grabbing a car and
+//! Until it has a pump (see [`super::pump`]) or an engine, players move it by hand, as they drag a heavy prop: grabbing a car and
 //! pulling it with their strength, of which only what goes along the track counts. It is heavy and
 //! rolls hard, so a player gets a short train going slowly, and a long one hardly at all alone.
 //! Left alone, it slows down, unless it rolls into a station: then it eases onto the middle of the
@@ -39,11 +39,13 @@ pub const FULL_SPEED: f32 = 8.0;
 /// ...and how hard it pulls, in newtons: a car alone gets going at 0.6 m/s², four at a quarter of
 /// that. A train slows down with its brakes, at [`BRAKING`], however long.
 const ENGINE_FORCE: f32 = 0.6 * CAR_MASS;
-/// How fast one pumping alone drives a handcar, and two, in meters per second: faster than on foot behind
+/// How fast one pumping alone drives a train, and two, in meters per second: faster than on foot behind
 /// it, slower than any engine at full...
 pub const PUMPED: [f32; 2] = [2.2, 3.5];
-/// ...and how hard each pumps, in newtons: a metro car in tow, it hardly gets going.
-const PUMP_FORCE: f32 = 240.0;
+/// ...how hard each pumps, in newtons: a metro car takes some ten seconds to get going, two pumping it seven...
+const PUMP_FORCE: f32 = 750.0;
+/// ...and at most how fast that speeds up a light one, in meters per second squared.
+const PUMP_RATE: f32 = 1.0;
 /// How fast a handcar left alone slows down, in meters per second squared: its gears turn with it, and it has no
 /// brake.
 const COASTING: f32 = 0.35;
@@ -122,7 +124,7 @@ pub fn driven(rails: &Track, cars: &[CarKind], engines: u8, run: Run, speed: f32
     )
 }
 
-/// A train of `cars` `dt` seconds later, `hands` players pumping its handcar along: the way it goes, or from a
+/// A train of `cars` `dt` seconds later, `hands` players pumping it along: the way it goes, or from a
 /// standstill, `way` (towards its front if positive).
 pub fn pumped(rails: &Track, cars: &[CarKind], hands: u8, run: Run, way: f32, dt: f32) -> Run {
     let speed = match PUMPED[..usize::from(hands).min(PUMPED.len())].last() {
@@ -130,7 +132,7 @@ pub fn pumped(rails: &Track, cars: &[CarKind], hands: u8, run: Run, way: f32, dt
         None => 0.0,
     };
     let rate = if speed.abs() > run.speed.abs() {
-        PUMP_FORCE * f32::from(hands) / mass(cars)
+        (PUMP_FORCE * f32::from(hands) / mass(cars)).min(PUMP_RATE)
     } else {
         COASTING
     };

@@ -40,6 +40,7 @@ UNDER = 0.25  # the bottom of its underframe: nobody crawls under it
 CANT = 3.5  # where its sides end and its roof starts
 ROOF = 4.0  # the top of its roof
 CEILING = 3.3  # under the ceiling inside
+PUMP = 0.95  # the pivot of a pump's beam over the floor, once it is set on it
 BOGIES = 7.0  # its bogies' pivots, either side of its middle
 
 # Its doors: three a side, the same on both, each a pair of leaves.
@@ -64,6 +65,7 @@ SILL = FLOOR + 0.85
 WINDOW_TOP = FLOOR + 1.85
 
 HORN = -1.1  # across, where the horn goes on the front end
+HEADLAMP = 1.1  # and the headlamp
 
 BODY = "metal_blue"  # outside, below the windows
 BAND = "paint_blue"  # outside, the windows' band and above
@@ -90,7 +92,6 @@ class Car:
         self.brakes = []
         self.buttons = []
         self.panes = []
-        self.charger = None
         self.pump = None
 
     def box(self, mat, center, size, hide=(), mats=None):
@@ -167,7 +168,6 @@ class Car:
         for kind, center, size in self.mounts:
             lines.append(f"        (kind: {kind}, center: {v(center)}, size: {v(size)}),")
         lines.append("    ],")
-        lines.append(f"    charger: {v(self.charger)},")
         lines.append(f"    pump: {f'Some({v(self.pump)})' if self.pump else None},")
         for name, controls in (("brakes", self.brakes), ("buttons", self.buttons)):
             lines.append(f"    {name}: [")
@@ -322,6 +322,9 @@ def fittings(c):
     for x in DOORS:
         for dx in (-1.0, 1.0):
             for z in (-0.95, 0.95):
+                # Nor where one stands who pumps.
+                if x + dx < -6.5 and z > 0:
+                    continue
                 c.tube("metal_grey", (x + dx, FLOOR, z), (x + dx, CEILING, z), 0.02, sides=8)
                 for y in (FLOOR + 0.02, CEILING - 0.14):
                     c.tube("brass", (x + dx, y, z), (x + dx, y + 0.04, z), 0.045, sides=8)
@@ -336,45 +339,6 @@ def far_corner(c):
     c.box("metal_grey", (-8.15, FLOOR + 0.5, z + 0.05), (0.26, 0.34, 0.1))
     c.box("rubber", (-8.21, FLOOR + 0.52, z + 0.12), (0.06, 0.24, 0.05))
     c.box("red_light", (-8.09, FLOOR + 0.62, z + 0.102), (0.03, 0.03, 0.01))
-
-
-def charger(c):
-    """Where a robot charges, against the right side, between the front door and the battery: it stands on the
-    plate, its back against the pad, between two arms whose contacts take it at the shoulders."""
-    # Its back stands on the window's frame, as thick as that is.
-    x, frame = 7.45, 0.035
-    wall = HALF_WIDTH - WALL - frame
-    at = lambda out, y, across=0.0: (x + across, FLOOR + y, wall - out)
-    size = lambda out, y, across: (across, y, out)
-    # What it stands on, edged as the mounts are.
-    c.box("metal_grey", at(0.36, 0.012), size(0.72, 0.024, 0.6), hide=("bottom",))
-    for across in (-0.3, 0.3):
-        c.box("metal_yellow", at(0.36, 0.014, across), size(0.79, 0.028, 0.06), hide=("bottom",))
-    c.box("metal_yellow", at(0.725, 0.014), size(0.06, 0.028, 0.66), hide=("bottom",))
-    for across in (-0.12, 0.12):
-        c.box("brass", at(0.4, 0.027, across), size(0.3, 0.008, 0.11), hide=("bottom",))
-    # Its back: a steel sheet bolted across the window, what is leant on.
-    c.box("metal_dark", at(0.015 - frame / 2, 0.98), size(0.03 + frame, 1.8, 0.56))
-    for y in (0.14, 1.82):
-        for across in (-0.24, 0.24):
-            c.tube("metal_grey", at(0.028, y, across), at(0.042, y, across), 0.014)
-    for y in (0.72, 0.9, 1.08, 1.26):
-        c.box("leather", at(0.055, y), size(0.055, 0.16, 0.26))
-    c.box("leather", at(0.06, 1.52), size(0.065, 0.17, 0.2))
-    # The arms, their contacts, and the cables that feed them.
-    for s in (-1, 1):
-        c.box("metal_yellow", at(0.05, 1.2, s * 0.25), size(0.07, 0.16, 0.07))
-        c.tube("metal_grey", at(0.06, 1.2, s * 0.25), at(0.3, 1.24, s * 0.3), 0.02, sides=8)
-        c.tube("brass", at(0.3, 1.24, s * 0.31), at(0.3, 1.24, s * 0.25), 0.036, sides=10)
-        c.tube("rubber", at(0.07, 1.28, s * 0.25), at(0.05, 1.62, s * 0.2), 0.014)
-        c.tube("rubber", at(0.05, 1.62, s * 0.2), at(0.04, 1.8, s * 0.06), 0.014)
-        c.tube("rubber", at(0.04, 1.8, s * 0.06), at(0.04, CEILING - FLOOR, s * 0.06), 0.014)
-    # Its lamp, over the head, and its name.
-    c.tube("brass", at(0.03, 1.72), at(0.05, 1.72), 0.045, sides=12)
-    c.tube("bulb", at(0.05, 1.72), at(0.062, 1.72), 0.034, sides=12)
-    c.box("metal_yellow", at(0.012 - frame / 2, 1.98), size(0.024 + frame, 0.11, 0.52))
-    c.f.text("metal_dark", "ЗАРЯДКА", true(at(0.026, 1.95)), 0.075 / SCALE, yaw=math.pi, depth=0.0)
-    c.charger = at(0.42, 0.0)
 
 
 def driving_post(c, e):
@@ -445,7 +409,7 @@ def end(c, e):
     c.f.text("sodium", "ДЕПО", true((face + e * 0.026, 3.25, 0.0)), 0.17 / SCALE, yaw=e * math.pi / 2, depth=0.0)
     with c.f.at(*true((e * COUPLER, 0.0, 0.0)), yaw=0.0 if e > 0 else math.pi):
         sculpted(c.f, "train_coupler", {
-            "shank": "metal_dark", "head": "metal_dark", "pin": "metal_grey", "hose": "rubber",
+            "shank": "metal_dark", "head": "metal_dark", "pin": "metal_grey", "hose": None,
             "beam": "metal_red",
         })
     # What a body walking into the coupler meets.
@@ -453,11 +417,14 @@ def end(c, e):
     c.couplers.append((e * COUPLER, 0.8, 0.0))
     driving_post(c, e)
     if e > 0:
-        # The bracket a horn is set on, over the marker lamp, as deep as the coupler leaves room for.
+        # The brackets a horn and a headlamp are set on, over the marker lamps, as deep as the coupler leaves
+        # room for.
         top = FLOOR + 0.5
-        c.block("metal_grey", (HALF_LENGTH + 0.18, top - 0.015, HORN), (0.36, 0.03, 0.46))
-        for z in (HORN - 0.19, HORN + 0.19):
-            c.tube("metal_grey", (HALF_LENGTH, top - 0.2, z), (HALF_LENGTH + 0.3, top - 0.03, z), 0.014)
+        for across in (HORN, HEADLAMP):
+            c.block("metal_grey", (HALF_LENGTH + 0.18, top - 0.015, across), (0.36, 0.03, 0.46))
+            for z in (across - 0.19, across + 0.19):
+                c.tube("metal_grey", (HALF_LENGTH, top - 0.2, z), (HALF_LENGTH + 0.3, top - 0.03, z), 0.014)
+        c.mount("Headlamp", (HALF_LENGTH + 0.2, top, HEADLAMP), (0.6, 0.75, 0.7))
         c.tube("brass", (HALF_LENGTH, top + 0.08, HORN), (HALF_LENGTH + 0.02, top + 0.08, HORN), 0.025, sides=8)
         c.mount("Horn", (HALF_LENGTH + 0.19, top, HORN), (0.7, 0.7, 0.8))
 
@@ -510,15 +477,15 @@ def car():
         c.lamp((x, CEILING - 0.15, 0.0), 160_000.0, 7.0)
     fittings(c)
     far_corner(c)
-    charger(c)
     # The floor's sheets, joined by strips of steel.
     for x in (-7.6, -4.4, -1.6, 1.6, 4.4, 7.6):
         c.box("metal_dark", (x, FLOOR + 0.002, 0.0), (0.03, 0.004, 2 * inner - 0.02), hide=("bottom",))
 
     # Where parts go later, marked on the floor against the sides, clear of the lane between the
-    # gangways: an engine at the rear, its battery and what the crew brings back at the front.
-    def marked(kind, x, z, w, d):
-        c.mount(kind, (x, FLOOR, z), (w, 1.2, d))
+    # gangways: at the rear, room at both ends of a pump, until an engine takes its place; at the front, the crew's
+    # charger, which faces the middle, and what they bring back.
+    def marked(kind, x, z, w, d, high=1.2):
+        c.mount(kind, (x, FLOOR, z), (w, high, d))
         for dz in (-d / 2, d / 2):
             c.box("metal_yellow", (x, FLOOR + 0.005, z + dz), (w, 0.01, 0.06))
         for dx in (-w / 2, w / 2):
@@ -527,8 +494,10 @@ def car():
             for dz in (-d / 2 + 0.12, d / 2 - 0.12):
                 c.box("metal_grey", (x + dx, FLOOR + 0.02, z + dz), (0.06, 0.04, 0.06), hide=("bottom",))
 
-    marked("Engine", -8.4, 1.03, 1.4, 0.74)
-    marked("Battery", 8.4, 1.03, 1.0, 0.74)
+    marked("Engine", -7.95, 1.03, 1.4, 0.74)
+    c.mount("Pump", (-7.95, FLOOR, 1.03), (1.4, 1.4, 0.74))
+    c.pump = (-7.95, FLOOR + PUMP, 1.03)
+    marked("Charger", 8.32, 1.05, 1.14, 0.7, high=1.7)
     marked("Cargo", 8.4, -1.03, 1.0, 0.74)
 
     # Its number, outside on both sides near the front.

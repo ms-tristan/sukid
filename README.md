@@ -96,7 +96,7 @@ cats and zombies live in the city.
   platforms. Each car is a reference frame of its own, coupled to the next at its couplers; a map
   stands trains on its rails, and the players wake in one of their own, the same for all of them; it couples
   to the trains it runs into, which players walk
-  through from car to car. Players pull a train by hand along the track, its front leading
+  through from car to car, and lets go of them by a lever. Players pull a train by hand along the track, its front leading
   through the bends, and it stops at the middle of a platform; an engine, brought down from the town
   over a station, dragged onto a car's mount drives it by itself as its lever says, a brake stops it in a shower of
   sparks, and a horn set on its front sounds from inside. At a junction,
@@ -111,16 +111,16 @@ cats and zombies live in the city.
   players go back to a station for the barrel that clears them. A map of the lines, found on a platform, shows
   where; short side branches end at someone's camp, with something worth the trip. See
   [A journey's lines](#a-journeys-lines).
-- **Batteries.** A train goes on a battery that drains, and so do the robots who ride it, who charge from it,
-  or are given some by a teammate.
-  Without power, a train is dark, drives nowhere and brings nobody back: players look for another battery
-  in the stations. See [Batteries](#batteries).
+- **The charger, and its batteries.** A crew carries one charger along from the first depot, from train to train: its robots
+  wake in it, come back in it, and charge against it, and whatever train it stands on goes on the batteries clipped to its
+  back, which drain. Without power, a train is dark, drives nowhere and nobody comes back: players look for another
+  battery in the stations. A teammate can give some of its own. See [Batteries](#batteries).
 - **The horde.** It finds a train that stays: the lamps falter, groans come down the stairs, then waves of
   zombies from the surface. Going on loses it. See [The horde](#the-horde).
 - **Noise.** Shots, broken glass, blasts, trains, what falls and who talks draw the dead: hands and bats
   are quiet. In Kedrovy, something hears better than them. See [Noise and surprises](#noise-and-surprises).
 - **The introduction.** On a network, who never played wakes without a train, under an old depot, and leaves it
-  on one they made: a pallet on two axles, with a pump. Nothing is explained. See [The introduction](#the-introduction).
+  on one they made: a pallet on two axles, with a pump and a charger. Nothing is explained. See [The introduction](#the-introduction).
 - **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
   close; cats stroll, sit and nap, run from running players, and can be petted; zombies wander, then shamble
   after the player who comes too near and hit it. They're hurt like players, and leave a ragdoll too.
@@ -131,7 +131,7 @@ cats and zombies live in the city.
 - **Animated robots.** Players are robots of rigid parts (their plates in each player's color) on
   the human character's skeleton; zombies are robots too, of an older series: gaunt, rusted, plates and an eye
   missing, the other a small red light, with three looks. Idle, walk, run, jump, crouch, slide, climb
-  and get-up clips, with footsteps where the feet land, sounding of what they land on (a car's
+  and waking clips, with footsteps where the feet land, sounding of what they land on (a car's
   steel, snow, loose ground, concrete), shown 1.44 m tall (`player::SIZE`, 0.8 of the model, so that the
   trains and the city feel roomy; zombies too); items sit in the hand, and the arm aims, raises, swings and reaches over the
   clips. Guns are held in both hands, and reloaded by the other one; aimed, they come up to the eyes,
@@ -394,30 +394,36 @@ A map which places no engine has no mission: its stations' technical rooms have 
 
 Everything runs on batteries (`shared/battery.rs`, `server/trains/battery.rs`), and nothing fills a train's.
 
-- **The train's** (`PropKind::Battery`, 80 kg) is a prop on its mount, at the front of a car: every train comes with a full one. It
-  lights its car for 40 minutes, and drives an engine at full speed for 12; coupled trains share theirs. The gauge on
-  its front says what is left, and so does looking at it. From half a battery down (all those of its cars together), its
+- **The charger** (`PropKind::Charger`, 45 kg) is the crew's, the only one that works: a prop, which players carry onto a car's
+  mount, or stand anywhere. Its **batteries** (`PropKind::Battery`, 80 kg) aren't set on the train but clipped on it, two at
+  most: let go of against its back or its sides, one goes in its place, and the pick-up press takes the emptier out
+  (`Charger::clips`, `take_out`). It is where the crew lives: set on another car, that one's train is theirs
+  (`trains::Home`).
+- **The train's power** is that of the chargers on its cars. A full battery
+  lights a car for 40 minutes, and drives an engine at full speed for 12; coupled trains share theirs. The gauge on
+  its front says what is left, and so does looking at the charger. From half a battery down (all those of its cars together), its
   lamps falter: now and then, then more and more often, all the time on the last of it, under three flashes a second
   (`client/game/carried_lamps.rs`, from the `Supply` of each car).
 - **The robot's** lasts 12 minutes, shown in cells under the health bar, outlined
-  while they fill (the charger, or a teammate's gift). It charges by standing on the **charger**, against the side of
-  a car, next to its battery: 20 seconds from flat to full, for 6 % of a train's battery, walking off whenever it wants. Flat,
-  the robot goes down where it is. Back from the dead, it has a fifth of its power at least, enough to go and charge,
-  which takes 1.2 % of the train's battery each time (`battery::REBIRTH`).
+  while they fill (the charger, or a teammate's gift). It charges by standing against the **charger**, its harness coming down
+  on its shoulders and its hands on the bar, one robot at a time: 20 seconds from flat to full, for 6 % of a battery, walking
+  off whenever it wants. Coils turn and glow behind it, and arcs run round it (`client/game/charger.rs`). Flat,
+  the robot goes down where it is. Back from the dead, it has a fifth of its power at least, enough to go on charging,
+  which takes 1.2 % of a battery each time (`battery::REBIRTH`).
 - **Given.** A robot gives another its own power by holding the use button on it (`server/giving.rs`): from full to flat in
   ten seconds, to the last of it if it holds on, and then goes down itself. Both walk meanwhile, within an arm's length
   or so of each other. Nobody can give to who is full. A robot down for lack of power can't be revived until it is given a fifth,
   which the same hold does first. Hands held out, an arc and a hum that rises as the other fills say so, the hum at a
   charger too (`client/game/giving.rs`).
-- **Flat**, a train is dark: its engine stops, its charger is dead, and the dead of its players stay dead
-  (`battery::Stranded`). It can still be pushed by hand.
-- **Another** lies in the technical room of every station, to drag down to the train and set on the mount in place
-  of the old one, and now and then in a [camp](#a-journeys-lines) at the end of a branch. There are no others.
-- **Game over.** Once nobody is alive and the train is flat, players have 12 seconds to read it, and it all starts over:
+- **Flat**, a charger brings nobody back: the dead stay dead (`battery::Stranded`), and its train is dark, its engine stopped.
+  It can still be pushed by hand, or pumped.
+- **Another** lies in the technical room of every station, to drag down to the charger and clip on it,
+  and now and then in a [camp](#a-journeys-lines) at the end of a branch. There are no others.
+- **Game over.** Once nobody is alive and the charger is flat, players have 12 seconds to read it, and it all starts over:
   a new game, from the introduction, on new tunnels (see [Saves](#saves)).
 
-Trains drain only while somebody is alive in the game, and robots from their first step: the handcar made in
-[the introduction](#the-introduction) charges them once its battery is on it, and who dies before having a train comes
+Trains drain only while somebody is alive in the game, and robots from their first step: the charger found in
+[the introduction](#the-introduction) charges them once a battery is on it, and who dies before that comes
 back with a full one. A map without any train, thus any charger, runs nobody down.
 
 ## The horde
@@ -445,7 +451,7 @@ back. A zombie that hears one goes and looks around there, half a minute at most
 
 - **The Listener** (`server/npcs/listener.rs`) waits in Kedrovy's boiler house. Blind, it hears who runs 18 m
   away and who walks 6 m away, not who crouches or stands still, and every noise half as far again as zombies.
-  It charges there at 8 m/s, slower than who runs, strikes for 45, listens a while, and goes back. It takes five times what a zombie does.
+  It charges there at 6 m/s, slower than who runs, strikes for 45, listens a while, and goes back. It takes five times what a zombie does.
   Killed, it leaves its **throat** (`NpcDefinition::drops`), a loudspeaker's horn on its hose, an item that still screams: every zombie within 18 m,
   the hunters of a pack or of the horde too, runs away for 6 s, and those further off, up to 70 m, come and see.
   It screams with all its breath, which it takes 25 s to catch again while someone carries it.
@@ -467,6 +473,8 @@ A journey (a network grown from a seed) begins with a level of its own, the only
 later wakes in that one. **It never explains anything in words**, nor paints the way:
 light and what lies around show it, a red cross where not to go.
 
+- **Waking.** Each hangs in an old charger, slumped in its harness, until a jolt from its coils starts it: it lifts its head, looks
+  round, takes hold of the bar and throws the harness up over it (`Traversal::Undocking`). That is how anyone wakes in a charger, from then on.
 - **Up.** Players climb out of a shelter, through a window to break, under a fallen pipe, up a well from ledge to ledge.
   A lever behind bars opens the stairs to the depot.
 - **The pallet** hangs over the rails from a hoist, a bridge from the containers to the gallery, where the hoist's
@@ -474,15 +482,18 @@ light and what lies around show it, a red cross where not to go.
   down, and that is the deck of [a handcar](#trains); else it lands on the ground (never on a player), and players lift
   it onto them. The crash wakes what the red cross was about (one zombie and one more for each player, none with
   `--npcs zombie=0`).
-- **The pump** waits further on, where the first robot fell, and a battery. Players push the deck to the platform by
-  hand, set both on it, and pump their way out through a barricade. Off the platform, the pump comes back up by the
+- **The charger** they take along stands by the track in the depot, a battery near it to clip on its back: from then on, they
+  come back there. It goes on the deck.
+- **The pump** waits further on, where the first robot fell. Players push the deck to the platform by
+  hand, set it on, and pump their way out through a barricade. Off the platform, the pump comes back up by the
   ramp at its end.
-- **Its story** is in what is left there: a drawing, tallies, a grave, four cradles.
+- **Its story** is in what is left there: a drawing, tallies, a grave, four old chargers.
 - **Its light** says where to go: each lamp has its reason and its pool, over a ledge, a lever, the picture on
   the depot's wall, with the dark in between, and red over the one door to leave shut. A stopped fan, lit from its
   duct, throws its blades across the machine room.
 
-Who dies there comes back at the last of its four camps anyone reached. The handcar is the players' train
+Who dies there comes back at the last of its four camps anyone reached, or in the next of the old chargers before the first,
+until the crew's own has power. The handcar is the players' train
 once one of them rides it out. The places are in `shared/introduction.rs`, the
 rules in `server/introduction.rs`.
 
@@ -726,7 +737,7 @@ with the server.
 ```sh
 cargo run -p sukid_server -- --map crates/shared/maps/tunnels.ron   # a train in the side station
 blender -b --factory-startup --python tools/blender/fixtures/build.py -- train_car train_door train_brake train_button train_handle
-blender -b --factory-startup --python tools/blender/fixtures/build.py -- train_pallet train_axle train_blocks train_pump train_beam train_rod
+blender -b --factory-startup --python tools/blender/fixtures/build.py -- train_pallet train_axle train_blocks train_pump train_beam train_rod train_flat train_headlamp train_side
 ```
 
 A train is one or more **cars** (`crates/shared/src/train/`), each an entity of its own and a
@@ -735,8 +746,8 @@ front along its yaw) that everything of the car is laid out in. That layout,
 `crates/shared/trains/car.ron`, is written with the model by `tools/blender/fixtures/models/train.py`
 from the same calls: the walls, floor and roof that collide, the doorways, the lamps, the inner
 room, the couplers at both ends, the gangway in each end wall, and the marked places where parts go
-(an engine, its battery, what a crew brings back), against its sides, clear of the lane between
-its gangways (a test keeps them there), the robots' charger, the bracket of a horn outside, on its front, and at each end a
+(a pump until there is an engine, the crew's charger, what it brings back), against its sides, clear of the lane between
+its gangways (a test keeps them there), the bracket of a horn outside, on its front, and at each end a
 driver's brake lever and horn button. Its bogies and couplers are modelled in Sculta
 (`meshes/train_*.sculta`). The car fits the room the tunnels leave a train (`tunnel::car`): 20 m
 over its couplers, 3.1 m wide, its roof 4 m and its floor 1.1 m over the rails, level with a
@@ -749,9 +760,27 @@ comes off only pulled aside. A **pallet** (42 kg, one player lifts it) let go ov
 their place with them: a car 3.2 m long, open to everything, which players can already push by hand. A **pump**
 (46 kg) set on its deck, as an engine on its mount, drives it (`train/pump.rs`): whoever stands at an end of it holds
 the use button on its handle, and pushes the car the way they face, at 2.2 m/s, or 3.5 with a second one across from
-them. An engine set there instead does without them. A battery goes between its four irons, and robots charge on the
-plate across from it. Its parts are drawn by `client/game/handcar.rs`, from `tools/blender/fixtures/models/handcar.py`:
+them. Set in a metro car, it drives that, twelve times as heavy, as fast once it is going. An engine set there instead does without
+them. The crew's charger stands beside it. In front of the slot where either goes, on both cars, **gears** take it to
+the wheels (`client/game/gears.rs`, `models/gears.py`): a pinion on its shaft, one half out of the floor, down to the one keyed on an axle,
+all meshed, turning as the car rolls whatever moves it. Its parts are drawn by `client/game/handcar.rs`, from `tools/blender/fixtures/models/handcar.py`:
 each has texture coordinates of its own, a board cut from another place of its photograph than the next.
+
+**What others left on the rails** (`network/journey.rs`, `server/trains/wrecks.rs`). A journey has, besides, three
+trains that nobody runs any more, for a crew to make its own better, in the order it finds them:
+
+- **A flat wagon** (`CarKind::Flat`), at the end of the nearest side branch, its **headlamp** still shining back up the
+  tunnel. Run into, it couples, and carries what a crew hauls.
+- **Another crew's handcar**, at the end of the next one, with four **steel sides** and a **horn**: a rockfall may stand on
+  the way to it, never on the way to the others.
+- **A metro car**, dead, at the end of a side branch further on, never on the way: dark, some windows broken, nothing on its
+  mounts. Coupled to a train that has power, it shares it, and lights up. A crew that moves its charger and its pump into it
+  lives there from then on, and can let go of the handcar.
+
+A piece still **bolted** (`train::Bolted`) can't be dragged: the pick-up button held on it for 4 s unbolts it, faster by
+two, heard by creatures 28 m away. Then it goes on its mount as an engine does: a car has one for a headlamp and a horn on
+its front, a handcar four for the sides, a wagon a headlamp's at each end (`train::seats`). A headlamp shines with its
+train's power and falters with it (`wrecks::light`), and a horn is worked itself where a car has no button for it.
 
 Nothing of a car is baked into the city, so it can stand anywhere: it meets bodies as obstacles of
 their movement (`blocking_cars`), as the doors do, on the server and in prediction alike; the
@@ -782,23 +811,25 @@ the editor shows them where they'll stand and says so when one is too far from a
 `maps/tunnels.ron` has a train of two cars in its side station, and a network grown from a seed
 one at its first platform, a short walk from where players appear, unless it begins with the introduction.
 
-**Waking.** Players who join a map with track wake in the same train, side by side on the floor of its first
-car (`trains::Berths`): one bare metro car (but in [the introduction](#the-introduction)), which the server stands where it fits whole
+**Waking.** Players who join a map with track wake in the same train, one in its charger, the others side by side on the floor around
+it (`trains::Berths`): one bare metro car (but in [the introduction](#the-introduction)), which the server stands where it fits whole
 on the track, clear of the other trains and of the spawn points: at a station's platform if one
 is free (under a town first: `trains::wake_place`), else the farthest from them of a few random
-places (`trains::free_place`). A player gets up, 1.6 s in which it doesn't move
-(`Traversal::Waking`), playing the get-up clip everyone sees, and the car creaks. The world comes
+places (`trains::free_place`). A player gets up from the floor, 1.6 s in which it doesn't move
+(`Traversal::Waking`), or out of the charger, 3.1 s (`Traversal::Undocking`), playing a clip everyone sees, its own eyes going with it
+(`client/game/trains.rs`), and the car creaks. The world comes
 out of the black, then out of the grey, a few seconds longer than that. Until it is out of the black, creatures
 neither notice it nor hurt it. A car rolls louder and higher the faster it goes, its
 wheels clacking over each joint of the rails, an engine whose lever is set hums, its flywheel turning,
 and side doors hiss open and slide shut, their handles turned. A train braking hard squeals and
 throws sparks under its wheels (a client sees it by how fast the car goes, faster than hands push
-one), and two cars coupling clank, throw sparks and shake the camera of whoever stands near (a
-client sees it by a car's front end door opening). A train stopped dead, by the end of the track or
+one). Two cars coupling clank, jolt back, throw sparks and shake the camera of whoever stands near; the lock then drops with its lever,
+and the brakes' hoses come up to meet, or a handcar's hook is thrown over on its chain; let go, all of it goes the other way
+(`client/game/coupling.rs`, from `CarControls::coupled`). A train stopped dead, by the end of the track or
 another train, booms, throws sparks and dust and shakes whoever is near, harder the faster it went
 (`train::Crash`); so does one running into a prop on the track, or over a creature, which dies of it, or into a player, thrown and hurt
 as much as it is fast (a train pushed by hand only pushes). Its windows break
-like any (`CarDoors::broken`), for good. A player who dies comes back in it, getting up from its floor. Without track, or room on it, a
+like any (`CarDoors::broken`), for good. A player who dies comes back in the charger, or gets up from the floor beside it if another is in it. Without track, or room on it, a
 player appears at a spawn point, and comes back there.
 
 **Moving.** A train's place is its middle on the track and a speed along it, which only the server
@@ -811,13 +842,15 @@ counts, within a player's strength, against 3 t a metro car (250 kg the handcar)
 gets a car going slowly and a train of four hardly at all, and a train never goes faster than
 1.5 m/s by hand. One player holds a car at a time; a passenger can't pull its own train. Left
 alone it rolls on and slows down, unless it rolls within 3 m of a station's platform middle
-(`Arena::stops`): then it eases onto it and stops there. It never runs off the track: its leading
+(`Arena::stops`), and no other train is in the way there: then it eases onto it and stops there. It never runs off the track: its leading
 coupler stops where the rail ends. At a junction it goes the way the switch is set (see below). A car's
 kinematic body moves by its velocity, so a crate on its floor rides along. Coupled trains run as
 one block (`trains::Block`, its trains front first, each car keeping its name): pulled by a hand
 on any of its cars, as heavy as all of them, every car following the bends on its own. A train
 running into another stops at its coupler (`trains::bumps`). If one of them is the players', they couple, up to
-four trains in a block, which goes on whichever engines it has, and drains the batteries of all of them.
+four trains in a block, which goes on whichever engines it has, and drains the batteries of all of them. The pick-up press on their
+coupling, from beside the track, lets go of it: each half rolls a little apart (`trains::controls::uncouple`). An end door
+only opens onto a car with walls.
 
 **Junctions.** Players choose their way by hand: they stop before a junction, step off and pull the
 lever of its switch, with the pick-up press, on a stand by the wall a meter before the track
@@ -1069,7 +1102,7 @@ blender -b --factory-startup --python tools/blender/crouch_clips.py -- \
 # Then its slide and climb clips, key poses made from its idle one:
 blender -b --factory-startup --python tools/blender/traversal_clips.py -- \
     crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
-# Then its get-up clip, the same way:
+# Then its waking clips, from the floor and out of a charger, the same way:
 blender -b --factory-startup --python tools/blender/wake_clips.py -- \
     crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
 # Then the players' robot, on its skeleton:
@@ -1374,9 +1407,9 @@ crates/
 │   ├── doors.rs      doors: their styles, where a leaf is at a swing, which way it opens, which
 │   │                 door a player uses
 │   ├── horde.rs      how near the horde is, as players are told, and whether the power is cut
-│   ├── introduction.rs  the introduction's places (cradles, camps, levers, props, marks) and its levers
+│   ├── introduction.rs  the introduction's places (old chargers, camps, levers, props, marks) and its levers
 │   ├── samovar.rs    how far a samovar warms, and when
-│   ├── battery.rs    the trains' batteries and the robots' own: how long they last, charging
+│   ├── battery.rs    the crew's charger, its batteries and the robots' own: how long they last, charging
 │   ├── glass.rs      panes of glass, which break: which are broken, one component for all
 │   ├── paint.rs      spray cans' colours, splats (an entity each, on what they're painted on),
 │   │                 paint in the eyes
@@ -1419,7 +1452,7 @@ crates/
 │   │                 tunnels.ron, every tunnel module end to end; outpost.ron, a
 │   │                 snowfield over a station
 │   ├── tunnels/      the tunnel modules, maps of parts built into both binaries
-│   ├── trains/       car.ron and handcar.ron, the layouts of the trains' cars, written by tools/blender/fixtures
+│   ├── trains/       car.ron, handcar.ron and flat.ron, the layouts of the trains' cars, written by tools/blender/fixtures
 │   └── examples/     kedrovy.rs, which laid Kedrovy out; break_apart.rs, which breaks a map's
 │                     fixtures into parts; refit.rs, which brings a rebuilt fixture to a map where
 │                     it was broken apart; tunnel_modules.rs, which laid the tunnel modules out, and
@@ -1444,7 +1477,8 @@ crates/
 │   │                 opens their doors for who uses them, slides them, never shut on a body, sets
 │   │                 the junctions' switches; trains/controls.rs: their brakes and horns; trains/battery.rs:
 │   │                 what drains their batteries and the robots', and the end of the game;
-│   │                 trains/handcar.rs: the axles on the rails, and the handcar made with them
+│   │                 trains/handcar.rs: the axles on the rails, and the handcar made with them;
+│   │                 trains/wrecks.rs: what others left on the rails, unbolted, brought back to life
 │   ├── saves.rs      the whole game, saved to a file and laid over its map again, and its end
 │   ├── glass.rs      the broken panes, and which panes a shot or a blast breaks
 │   ├── paint.rs      the splats of spray cans, in the frame of what they land on, paint in the eyes
@@ -1504,7 +1538,7 @@ crates/
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
     │                 creatures, thumbnails of them
     ├── game/         the main menu's scene (title) and the light that passes it (beam), city (and the fixtures' materials), doors, their handles, rain and snow, the spray of
-    │                 waterfalls, glass, what it reflects (reflections), mirrors, swings, vehicles, trains, what drives them (driving), the horde's signs, the streets' surprises, the map of the lines (line_map), players, creatures
+    │                 waterfalls, glass, what it reflects (reflections), mirrors, swings, vehicles, trains, what drives them (driving), their couplings and gears, the crew's charger, the horde's signs, the streets' surprises, the map of the lines (line_map), players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
     │                 wounds, hitmarker, effects (gunfire, explosions, pieces of glass), marks (bullet holes, blood and oil on walls), flames, blows (melee), decals, paint (splats,
@@ -1523,7 +1557,7 @@ crates/
         │               the world's sounds as heard down a tunnel
         ├── models/     glTF models (the character is lightened by tools/blender/lowpoly_character.py,
         │               its crouching clips made by tools/blender/crouch_clips.py, its slide and
-        │               climb clips by tools/blender/traversal_clips.py, its get-up clip by
+        │               climb clips by tools/blender/traversal_clips.py, its waking clips by
         │               tools/blender/wake_clips.py; the players' robot, on its skeleton, by
         │               tools/blender/robot.py, zombies by tools/blender/zombie.py, and the Listener by
         │               tools/blender/listener.py; weapons, supplies, the engine, the battery and the horn, in items/, by tools/blender/items.py)

@@ -135,6 +135,13 @@ pub enum PropKind {
     Pallet,
     /// What a handcar is driven by, set on its deck (see [`crate::train::pump`]).
     Pump,
+    /// What lights the track ahead of a train, once set on its front: with that train's power.
+    Headlamp,
+    /// A sheet of steel out of a car's side, which stands on the edge of a deck.
+    Side,
+    /// Where robots wake, charge and come back to, wherever it is carried: it holds the batteries that feed them,
+    /// and the train it is set on (see [`crate::battery::Charger`]).
+    Charger,
     /// An item lying in the world.
     Item(ItemKind),
     /// Supplies lying in the world.
@@ -194,7 +201,7 @@ pub enum PlayerContact {
 
 impl PropKind {
     /// Every kind of prop, besides the items and the bodies.
-    pub const BASIC: [Self; 15] = [
+    pub const BASIC: [Self; 18] = [
         Self::Crate,
         Self::Barrel,
         Self::Ball,
@@ -210,6 +217,9 @@ impl PropKind {
         Self::Axle,
         Self::Pallet,
         Self::Pump,
+        Self::Headlamp,
+        Self::Side,
+        Self::Charger,
     ];
 
     /// Every kind of prop the level places: all of them but the bodies, which only dead players
@@ -382,6 +392,34 @@ impl PropKind {
                 friction: 0.5,
                 restitution: 0.0,
             },
+            Self::Headlamp => PropDefinition {
+                label: "Headlamp",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(0.42, 0.5, 0.42),
+                },
+                mass: 18.0,
+                friction: 0.6,
+                restitution: 0.1,
+            },
+            Self::Side => PropDefinition {
+                label: "Steel side",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(1.44, 1.0, 0.08),
+                },
+                mass: 36.0,
+                friction: 0.5,
+                restitution: 0.0,
+            },
+            // As tall as a robot, and one alone lifts it still, whatever it holds.
+            Self::Charger => PropDefinition {
+                label: "Charger",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(1.1, 1.6, 0.64),
+                },
+                mass: 45.0,
+                friction: 0.5,
+                restitution: 0.0,
+            },
             // As the battery is.
             Self::Samovar => PropDefinition {
                 label: "Samovar",
@@ -499,6 +537,16 @@ pub struct PropHit {
     pub kind: PropKind,
     /// How far along the line, in meters.
     pub distance: f32,
+    /// Whether the line meets it, rather than goes by it: only then is it in front of what the line meets
+    /// further on.
+    pub is_met: bool,
+}
+
+impl PropHit {
+    /// How far it is, if it is in front of what is further along the line.
+    pub fn in_front(self) -> Option<f32> {
+        self.is_met.then_some(self.distance)
+    }
 }
 
 /// Finds props along lines.
@@ -590,6 +638,7 @@ impl PropCaster<'_, '_> {
                     entity,
                     kind: *kind,
                     distance,
+                    is_met: radius <= 0.0,
                 })
             })
             .min_by(|a, b| a.distance.total_cmp(&b.distance))
@@ -681,6 +730,21 @@ mod tests {
         assert_eq!(target(&mut world, EYE, Vec3::NEG_Z), Some(PropKind::Ball));
         assert_eq!(target(&mut world, EYE, Vec3::Z), Some(PropKind::Crate));
         assert_eq!(target(&mut world, EYE, Vec3::X), None);
+    }
+
+    #[test]
+    fn a_prop_beside_the_line_is_targeted_but_in_front_of_nothing() {
+        let ball = Vec3::new(0.0, 1.5, -1.5);
+        let mut world = world_with(&[(PropKind::Ball, ball)]);
+        let in_front = |world: &mut World, eye: Vec3| {
+            let aim = Aim::from_direction(Vec3::NEG_Z);
+            let hit = world.run_system_once(move |caster: PropCaster| caster.target(eye, aim));
+            hit.unwrap().map(|hit| hit.in_front().is_some())
+        };
+        let radius = PropKind::Ball.definition().shape.bounding_radius();
+        assert_eq!(in_front(&mut world, EYE), Some(true));
+        let beside = EYE + Vec3::X * (radius + 0.5 * TARGETING_TOLERANCE);
+        assert_eq!(in_front(&mut world, beside), Some(false));
     }
 
     #[test]

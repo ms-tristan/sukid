@@ -206,12 +206,12 @@ fn show_death(
             Some(("DOWN", what, left, first + (last - first) * gone))
         }
         Ok((_, Life::Dead(_), _, true)) if players.iter().all(|(.., stranded)| stranded) => {
-            let what = "Nobody is left, and the train is out of power".into();
+            let what = "Nobody is left, and the charger is out of power".into();
             let next = "You start over, on a new journey".into();
             Some(("GAME OVER", what, next, 1.0))
         }
         Ok((_, Life::Dead(death), _, true)) => {
-            let left = "The train is out of power: it needs a battery to bring you back".into();
+            let left = "The charger is out of power: it needs a battery to bring you back".into();
             Some(("LIGHTS OUT", describe(death.cause), left, 1.0))
         }
         Ok((_, Life::Dead(death), _, false)) => {

@@ -94,7 +94,7 @@ fn players_appear_in_the_open_with_room_around() {
         assert_eq!(arena.clamp(spawn), spawn, "spawn {spawn} is in something");
         assert!(arena.is_open_sky(spawn), "spawn {spawn} is under a roof");
         for direction in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y] {
-            let moved = walk(&arena, spawn, direction, 0.3, false).position.0;
+            let moved = walk(&arena, spawn, direction, 0.4, false).position.0;
             assert!(
                 moved.distance(spawn) > 1.5,
                 "spawn {spawn} is boxed in towards {direction}"

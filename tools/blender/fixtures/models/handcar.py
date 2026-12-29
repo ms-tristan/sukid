@@ -4,26 +4,22 @@ set on two of them, and a pump to stand on that.
 - `train_axle.glb`: two cast wheels on their axle, around its middle, across the track; and
   `train_blocks.glb`, the timber blocks its bearings carry, which stay upright as it rolls: what the
   pallet rests on.
-- `train_pallet.glb`: a freight pallet, around its middle, with the irons a battery stands between and the
-  plate robots charge on. On two axles, it is the deck of a handcar, whose rules are written through
+- `train_pallet.glb`: a freight pallet, around its middle, with the runners a charger stands
+  between. On two axles, it is the deck of a handcar, whose rules are written through
   train.py's `Car` to `trains/handcar.ron`.
 - `train_pump.glb`: the pump on its skids, from the floor under its middle; its beam, around its pivot
   (`train_beam.glb`), and its rod, around its pin (`train_rod.glb`), move.
 
-They are seen from a step away and carried in hands, so they aren't drawn with the kit's boxes: every
-piece has its edges broken, and its own texture coordinates, cut from another place of its photograph
-than its neighbour's. All in true meters: x along the track, y up, z to the right.
+They are seen from a step away and carried in hands, so they are drawn with shapes.py, not the kit's
+boxes. All in true meters: x along the track, y up, z to the right.
 """
 
 import math
-import random
 
-import bmesh
-import bpy
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
-from kit import MODELS, Fixture, clear_scene, material
-from .train import FLOOR, UNDER, Car
+from shapes import Part
+from .train import FLOOR, PUMP, UNDER, Car
 
 LENGTH = 1.5  # half the pallet's length...
 WIDTH = 1.2  # ...half its width: a stride from a platform's edge...
@@ -34,232 +30,8 @@ AXLES = 0.8  # its axles, either side of its middle...
 AXLE = 0.42  # ...their height, thus their wheels' radius...
 RAIL = 0.76  # ...where the rails are, either side of the track's middle...
 BLOCKS = 0.46  # ...and their blocks
-PUMP = 0.95  # its beam's pivot over the floor...
-ARM = 0.8  # ...and half the beam's length
+ARM = 0.8  # half the length of the pump's beam, on its pivot
 ROD = (0.3, -0.08)  # where the rod hangs from the beam, from its pivot
-
-# How many meters of a thing one repetition of its material's photograph covers.
-METRES = {"boards": 1.1, "boards_new": 1.1, "timber": 1.1, "sleeper": 0.9, "grip": 0.5, "cast_iron": 1.3,
-          "worn_steel": 0.8, "paint_chipped": 1.2, "stencil": 0.6}
-
-
-def frame(at, along, up=(0.0, 1.0, 0.0)):
-    """Where something drawn around the origin along x goes: its x along `along`, its y nearest `up`."""
-    x = Vector(along).normalized()
-    y = Vector(up) - x * Vector(up).dot(x)
-    if y.length < 1e-4:
-        y = Vector((1.0, 0.0, 0.0)) - x * x.x
-    y.normalize()
-    turn = Matrix((x, y, x.cross(y))).transposed().to_4x4()
-    return Matrix.Translation(Vector(at)) @ turn
-
-
-class Shapes:
-    """A model by material, each piece with its own texture coordinates."""
-
-    def __init__(self, name):
-        self.name = name
-        self.parts = {}
-        self.dice = random.Random(name)
-
-    def add(self, mat, piece, matrix, uv=None, grain=0):
-        """Adds `piece`, a mesh of its own, moved by `matrix`; its texture laid by `uv` (a loop's
-        coordinates in meters) or flat on each of its faces, its grain along its axis `grain`."""
-        into = self.parts.get(mat)
-        if into is None:
-            into = self.parts[mat] = bmesh.new()
-            into.loops.layers.uv.new("UVMap")
-        layer = into.loops.layers.uv.active
-        cut = (self.dice.random(), self.dice.random())
-        metres = METRES.get(mat, 1.5)
-        bmesh.ops.recalc_face_normals(piece, faces=piece.faces)
-        points = {vert: into.verts.new(matrix @ vert.co) for vert in piece.verts}
-        across = [axis for axis in range(3) if axis != grain]
-        for face in piece.faces:
-            flat = max(range(3), key=lambda axis: abs(face.normal[axis]))
-            u, v = across if flat == grain else (next(a for a in across if a != flat), grain)
-            copy = into.faces.new([points[vert] for vert in face.verts])
-            for loop, source in zip(copy.loops, face.loops):
-                at = uv[source] if uv else (source.vert.co[u], source.vert.co[v])
-                loop[layer].uv = (at[0] / metres + cut[0], at[1] / metres + cut[1])
-        piece.free()
-
-    def box(self, mat, center, size, bevel=0.006, along=(1.0, 0.0, 0.0), up=(0.0, 1.0, 0.0), taper=1.0, cuts=0,
-            worn=0.0):
-        """A box `size` long, high and wide, its long side along `along`: its edges broken by `bevel`,
-        its far end `taper` times as big, and, cut `cuts` times along, warped by `worn` meters."""
-        piece = bmesh.new()
-        bmesh.ops.create_cube(piece, size=1.0, matrix=Matrix.Diagonal((*size, 1.0)))
-        if cuts:
-            long = [e for e in piece.edges if abs(e.verts[0].co.x - e.verts[1].co.x) > size[0] / 2]
-            bmesh.ops.subdivide_edges(piece, edges=long, cuts=cuts, use_grid_fill=True)
-        rings = {}
-        for vert in piece.verts:
-            share = vert.co.x / size[0] + 0.5
-            vert.co.y *= 1.0 + (taper - 1.0) * share
-            vert.co.z *= 1.0 + (taper - 1.0) * share
-            if worn:
-                ring = rings.setdefault(round(share, 3), [self.dice.uniform(-worn, worn) for _ in range(2)])
-                vert.co.y += ring[0]
-                vert.co.z += ring[1]
-        if bevel:
-            sharp = [e for e in piece.edges if len(e.link_faces) == 2 and e.calc_face_angle() > 0.6]
-            bmesh.ops.bevel(piece, geom=sharp, offset=bevel, segments=1, affect="EDGES", profile=0.5)
-        self.add(mat, piece, frame(center, along, up))
-
-    def bar(self, mat, a, b, high, wide, bevel=0.003, up=(0.0, 1.0, 0.0), taper=1.0):
-        """A flat bar from `a` to `b`."""
-        a, b = Vector(a), Vector(b)
-        self.box(mat, (a + b) / 2, ((b - a).length, high, wide), bevel, b - a, up, taper)
-
-    def lathe(self, mat, at, axis, profile, sides=12, closed=False, stands=False, ends=True):
-        """What turns around `axis` from `at`: its `profile` is [(along the axis, radius), ...]. One that
-        `stands` on something has no underside: nobody sees it; without `ends`, it is a band."""
-        piece = bmesh.new()
-        rings = []
-        for along, radius in profile:
-            if radius < 1e-5:
-                rings.append([piece.verts.new((along, 0.0, 0.0))] * sides)
-                continue
-            rings.append([piece.verts.new((along, radius * math.cos(math.tau * k / sides),
-                                           radius * math.sin(math.tau * k / sides))) for k in range(sides)])
-        uv, gone = {}, 0.0
-        turns = list(zip(range(len(rings)), range(1, len(rings))))
-        if closed:
-            turns.append((len(rings) - 1, 0))
-        for i, j in turns:
-            (x0, r0), (x1, r1) = profile[i], profile[j]
-            wide = math.hypot(x1 - x0, r1 - r0)
-            # Round it as many whole times as it is long, for its seam not to show.
-            round_it = max(r0, r1) * math.tau
-            for k in range(sides):
-                corners = [(rings[i][k], k, gone), (rings[i][(k + 1) % sides], k + 1, gone),
-                           (rings[j][(k + 1) % sides], k + 1, gone + wide), (rings[j][k], k, gone + wide)]
-                seen, unique = set(), []
-                for corner in corners:
-                    if corner[0] not in seen:
-                        seen.add(corner[0])
-                        unique.append(corner)
-                if len(unique) < 3:
-                    continue
-                face = piece.faces.new([vert for vert, _, _ in unique])
-                for loop, (_, step, along) in zip(face.loops, unique):
-                    uv[(face, loop.vert)] = (round_it * step / sides, along)
-            gone += wide
-        # An open end that isn't a point is closed flat.
-        if not closed and ends:
-            for ring, (_, radius) in ((rings[0], profile[0]), (rings[-1], profile[-1])):
-                if radius > 1e-5 and not (stands and ring is rings[0]):
-                    face = piece.faces.new(ring)
-                    for loop in face.loops:
-                        uv[(face, loop.vert)] = (loop.vert.co.y, loop.vert.co.z)
-        self.add(mat, piece, frame(at, axis), ByCorner(uv))
-
-    def rod(self, mat, points, radius, sides=8):
-        """A round rod or a cable through `points`."""
-        points = [Vector(p) for p in points]
-        piece, rings, gone = bmesh.new(), [], 0.0
-        side = None
-        for i, point in enumerate(points):
-            way = (points[min(i + 1, len(points) - 1)] - points[max(i - 1, 0)]).normalized()
-            if side is None:
-                side = way.orthogonal()
-            side = (side - way * side.dot(way)).normalized()
-            other = way.cross(side)
-            gone += (point - points[i - 1]).length if i else 0.0
-            ring = [piece.verts.new(point + (side * math.cos(math.tau * k / sides)
-                                             + other * math.sin(math.tau * k / sides)) * radius) for k in range(sides)]
-            rings.append((ring, gone))
-        uv = {}
-        for (low, a), (high, b) in zip(rings, rings[1:]):
-            for k in range(sides):
-                corners = [(low[k], k, a), (low[(k + 1) % sides], k + 1, a), (high[(k + 1) % sides], k + 1, b),
-                           (high[k], k, b)]
-                face = piece.faces.new([vert for vert, _, _ in corners])
-                for loop, (_, step, along) in zip(face.loops, corners):
-                    uv[(face, loop.vert)] = (radius * math.tau * step / sides, along)
-        for ring, _ in (rings[0], rings[-1]):
-            face = piece.faces.new(ring)
-            for loop in face.loops:
-                uv[(face, loop.vert)] = (loop.vert.co.x, loop.vert.co.y)
-        self.add(mat, piece, Matrix.Identity(4), ByCorner(uv))
-
-    def bolt(self, at, normal, size=0.016, mat="cast_iron", washer=True):
-        """A hexagonal head, on its washer."""
-        profile = [(0.004, size * 1.7)] if washer else []
-        self.lathe(mat, at, normal, [*profile, (0.004, size), (size * 0.95, size * 0.94)], sides=6, stands=True)
-
-    def rivet(self, at, normal, size=0.013, mat="cast_iron"):
-        """A round head, as a carriage bolt has."""
-        self.lathe(mat, at, normal, [(0.0, size), (size * 0.5, size * 0.55)], sides=6, stands=True)
-
-    def profile(self, mat, at, outline, wide, bevel=0.006):
-        """A beam `wide` across, sawn to `outline`, [(x, y), ...] seen from its right."""
-        piece = bmesh.new()
-        low, high = ([piece.verts.new((x, y, side * wide / 2)) for x, y in outline] for side in (-1, 1))
-        for k in range(len(outline)):
-            after = (k + 1) % len(outline)
-            piece.faces.new((low[k], low[after], high[after], high[k]))
-        rims = [piece.faces.new(low), piece.faces.new(high)]
-        edges = list({edge for rim in rims for edge in rim.edges})
-        bmesh.ops.bevel(piece, geom=edges, offset=bevel, segments=1, affect="EDGES", profile=0.5)
-        self.add(mat, piece, Matrix.Translation(Vector(at)))
-
-    def copied(self, mat, points, faces):
-        """Faces drawn elsewhere: a sculpted mesh, letters."""
-        piece = bmesh.new()
-        verts = [piece.verts.new(p) for p in points]
-        for face in faces:
-            if len(set(face)) == len(face) > 2:
-                piece.faces.new([verts[i] for i in face])
-        self.add(mat, piece, Matrix.Identity(4))
-
-    def save(self):
-        clear_scene()
-        for mat, shape in sorted(self.parts.items()):
-            mesh = bpy.data.meshes.new(f"{self.name}_{mat}")
-            # The game's (x, y, z) is Blender's (x, -z, y): glTF's export turns it back.
-            for vert in shape.verts:
-                vert.co = (vert.co.x, -vert.co.z, vert.co.y)
-            bmesh.ops.triangulate(shape, faces=[f for f in shape.faces if len(f.verts) > 4])
-            shape.to_mesh(mesh)
-            shape.free()
-            mesh.materials.append(material(mat))
-            for polygon in mesh.polygons:
-                polygon.use_smooth = True
-            mesh.set_sharp_from_angle(angle=math.radians(50))
-            thing = bpy.data.objects.new(mesh.name, mesh)
-            bpy.context.scene.collection.objects.link(thing)
-            # Broken edges catch the light, the flats between them stay flat.
-            weighted = thing.modifiers.new("flats", "WEIGHTED_NORMAL")
-            weighted.keep_sharp = True
-            thing.select_set(True)
-        triangles = sum(len(p.vertices) - 2 for o in bpy.context.scene.objects for p in o.data.polygons)
-        bpy.ops.export_scene.gltf(
-            filepath=str(MODELS / f"{self.name}.glb"), export_format="GLB", use_selection=True, export_texcoords=True,
-            export_normals=True, export_apply=True, export_yup=True, export_materials="EXPORT",
-            export_animations=False, export_skins=False, export_morph=False, export_cameras=False,
-            export_lights=False, export_extras=False,
-        )
-        print(f"{self.name}: {triangles} triangles")
-
-
-class ByCorner:
-    """Texture coordinates kept by face and vertex, asked by loop."""
-
-    def __init__(self, uv):
-        self.uv = uv
-
-    def __getitem__(self, loop):
-        return self.uv[(loop.face, loop.vert)]
-
-
-class Part(Shapes):
-    """A part of the handcar, as the kit's fixtures are saved."""
-
-    def save(self, layout=True):
-        super().save()
-
 
 class Deck(Car):
     """The pallet, and what the rules need of the handcar it makes."""
@@ -395,59 +167,50 @@ def pallet():
         for dz in (-0.075, 0.075):
             s.bolt((sx * (LENGTH + 0.01), 0.0, dz), (sx, 0, 0), 0.013)
         c.couplers.append((sx * COUPLER, 0.8, 0.0))
-    stencil(s, "МЕТРОСТРОЙ", (0.05, top + 0.0012, 0.62 - 1.0), 0.17)
-    battery_irons(c, top)
-    charging_plate(c, top)
+    s.stencil("МЕТРОСТРОЙ", (0.05, top + 0.0012, -0.74), 0.17)
+    charger_shoes(c, top)
+    sockets(c, top)
     c.mount("Pump", (0.0, FLOOR, 0.0), (1.2, 1.4, 0.9))
     c.mount("Engine", (0.0, FLOOR, 0.0), (1.3, 1.2, 0.8))
     c.pump = (0.0, FLOOR + PUMP, 0.0)
     return c
 
 
-def stencil(s, words, at, high):
-    """Letters sprayed through a stencil on what lies flat, read from its right side."""
-    letters = Fixture("letters")
-    letters.text("paint_white", words, (0.0, 0.0, 0.0), high, depth=0.0)
-    points, faces = letters.parts["paint_white"]
-    x, y, z = at
-    s.copied("stencil", [(px + x, y, z - py) for px, py, _ in points], faces)
-
-
-def battery_irons(c, top):
-    """Four angle irons, for a battery to stand between."""
+def sockets(c, top):
+    """Where a crew bolts what it finds: a plate at each front corner, for a lamp and a horn, their bolts bare,
+    and iron shoes along both edges, for the pins of four sides."""
     s = c.s
-    z, wide, deep = 0.84, 0.88, 0.62
+    for sz, kind, size in ((1, "Headlamp", (0.5, 0.75, 0.5)), (-1, "Horn", (0.5, 0.7, 0.6))):
+        x, z = LENGTH - 0.2, sz * 0.92
+        s.box("cast_iron", (x, top + 0.004, z), (0.26, 0.01, 0.3), bevel=0.002)
+        for dx in (-0.095, 0.095):
+            for dz in (-0.115, 0.115):
+                s.rod("worn_steel", [(x + dx, top + 0.006, z + dz), (x + dx, top + 0.03, z + dz)], 0.007, sides=6)
+        c.mount(kind, (x, FLOOR, z), size)
     for sx in (-1, 1):
         for sz in (-1, 1):
-            corner = (sx * wide / 2, z + sz * deep / 2)
-            s.box("cast_iron", (corner[0] - sx * 0.055, top + 0.032, corner[1]), (0.11, 0.064, 0.008), bevel=0.002)
-            s.box("cast_iron", (corner[0], top + 0.032, corner[1] - sz * 0.055), (0.11, 0.064, 0.008), bevel=0.002, along=(0, 0, 1))
-            s.box("cast_iron", (corner[0] - sx * 0.055, top + 0.004, corner[1] - sz * 0.055), (0.11, 0.008, 0.11), bevel=0.002)
-            s.bolt((corner[0] - sx * 0.06, top + 0.008, corner[1] - sz * 0.06), (0, 1, 0), 0.011)
-    c.mount("Battery", (0.0, FLOOR, z), (wide, 1.2, deep + 0.1))
+            z = sz * (WIDTH - 0.03)
+            for dx in (-0.52, 0.52):
+                x = sx * 0.74 + dx
+                for side in (-1, 1):
+                    s.box("cast_iron", (x + side * 0.042, top + 0.022, z), (0.014, 0.05, 0.05), bevel=0.002)
+                s.box("cast_iron", (x, top + 0.003, z), (0.15, 0.008, 0.055), bevel=0.0015)
+            c.mount("Side", (sx * 0.74, FLOOR, z), (1.5, 1.2, 0.3))
 
 
-def charging_plate(c, top):
-    """What a robot stands on to charge: an iron plate in a yellow edge, brass studs under its feet, and the
-    cable from between the battery's irons."""
+def charger_shoes(c, top):
+    """Two iron runners the skids of a charger drop between, a stop at their rear, beside the pump: whoever
+    stands before it faces the front."""
     s = c.s
-    z = -0.84
-    s.box("cast_iron", (0.0, top + 0.006, z), (0.62, 0.012, 0.5), bevel=0.003)
-    for sx in (-1, 1):
-        s.box("metal_yellow", (sx * 0.31, top + 0.011, z), (0.54, 0.022, 0.035), bevel=0.004, along=(0, 0, 1))
+    x, z, long, wide = -0.72, 0.79, 1.1, 0.64
     for sz in (-1, 1):
-        s.box("metal_yellow", (0.0, top + 0.011, z + sz * 0.25), (0.6, 0.022, 0.035), bevel=0.004)
-    for foot in (-0.13, 0.13):
-        for i in range(2):
-            for j in range(4):
-                s.rivet((foot + 0.065 * (i - 0.5), top + 0.011, z - 0.1 + 0.066 * j), (0, 1, 0), 0.018, "brass")
-    y = top + 0.012
-    s.rod("rubber", [(0.3, y, z + 0.22), (0.42, y, z + 0.32), (0.5, y, -0.3), (0.53, y, 0.1), (0.5, y, 0.42),
-                     (0.4, y, 0.52), (0.34, y + 0.01, 0.6)], 0.011, sides=6)
-    for x, at in ((0.505, -0.28), (0.523, 0.2)):
-        s.box("cast_iron", (x, y + 0.004, at), (0.07, 0.02, 0.025), bevel=0.004)
-    s.lathe("brass", (0.34, y + 0.01, 0.6), (-0.4, 0.25, 0.9), [(0.0, 0.014), (0.03, 0.017), (0.05, 0.01)], sides=8)
-    c.charger = (0.0, FLOOR, z)
+        edge = z + sz * (wide / 2 + 0.006)
+        s.box("cast_iron", (x, top + 0.02, edge), (long, 0.04, 0.008), bevel=0.002)
+        s.box("cast_iron", (x, top + 0.004, edge + sz * 0.018), (long, 0.008, 0.045), bevel=0.002)
+        for dx in (-0.45, 0.0, 0.45):
+            s.bolt((x + dx, top + 0.008, edge + sz * 0.024), (0, 1, 0), 0.009, washer=False)
+        s.box("cast_iron", (x - long / 2 - 0.006, top + 0.03, z + sz * 0.26), (0.1, 0.06, 0.012), bevel=0.003, along=(0, 0, 1))
+    c.mount("Charger", (x, FLOOR, z), (1.3, 1.7, 0.9))
 
 
 def train_pump():

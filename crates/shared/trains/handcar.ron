@@ -21,11 +21,16 @@
         (1.6, 0.8, 0.0),
     ],
     mounts: [
-        (kind: Battery, center: (0.0, 1.1, 0.84), size: (0.88, 1.2, 0.72)),
+        (kind: Charger, center: (-0.72, 1.1, 0.79), size: (1.3, 1.7, 0.9)),
+        (kind: Headlamp, center: (1.3, 1.1, 0.92), size: (0.5, 0.75, 0.5)),
+        (kind: Horn, center: (1.3, 1.1, -0.92), size: (0.5, 0.7, 0.6)),
+        (kind: Side, center: (-0.74, 1.1, -1.17), size: (1.5, 1.2, 0.3)),
+        (kind: Side, center: (-0.74, 1.1, 1.17), size: (1.5, 1.2, 0.3)),
+        (kind: Side, center: (0.74, 1.1, -1.17), size: (1.5, 1.2, 0.3)),
+        (kind: Side, center: (0.74, 1.1, 1.17), size: (1.5, 1.2, 0.3)),
         (kind: Pump, center: (0.0, 1.1, 0.0), size: (1.2, 1.4, 0.9)),
         (kind: Engine, center: (0.0, 1.1, 0.0), size: (1.3, 1.2, 0.8)),
     ],
-    charger: (0.0, 1.1, -0.84),
     pump: Some((0.0, 2.05, 0.0)),
     brakes: [
     ],

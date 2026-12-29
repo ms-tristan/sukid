@@ -71,10 +71,11 @@ fn a_lamp_is_switched_off_and_on_again_for_everyone() {
         });
     }
     assert_eq!(harness.props(None, kind).len(), 1, "it isn't taken");
-    // What has no switch isn't switched.
+    // What has no switch isn't switched, but a headlamp, out on no train.
     let world = harness.server.world_mut();
-    let mut switched = world.query::<&SwitchedOff>();
-    assert_eq!(switched.iter(world).count(), 1);
+    let mut switched = world.query_filtered::<&PropKind, With<SwitchedOff>>();
+    let mut switched = switched.iter(world);
+    assert!(switched.all(|other| *other == kind || *other == PropKind::Headlamp));
 }
 
 #[test]

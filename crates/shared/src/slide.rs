@@ -115,8 +115,8 @@ mod tests {
     fn a_slide_from_a_run_covers_a_few_meters() {
         let velocity = start(Vec2::X * RUN_SPEED, Vec3::Y, true).unwrap();
         let (distance, time) = slide(velocity, Vec3::Y, 10.0);
-        assert!((7.0..10.0).contains(&distance), "{distance} m");
-        assert!((1.0..2.0).contains(&time), "{time} s");
+        assert!((4.5..7.0).contains(&distance), "{distance} m");
+        assert!((0.7..1.5).contains(&time), "{time} s");
     }
 
     #[test]

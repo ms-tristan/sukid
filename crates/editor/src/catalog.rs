@@ -501,6 +501,8 @@ impl Entry {
                 at,
                 height: 0.0,
                 cars: 2,
+                kind: sukid_shared::train::CarKind::Metro,
+                dead: false,
             }),
             Self::TownHall => Element::TownHall(TownHall {
                 at,

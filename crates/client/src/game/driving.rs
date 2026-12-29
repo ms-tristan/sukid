@@ -121,7 +121,7 @@ struct Squeal;
 
 /// The models of what moves on engines, horns and batteries, and of a brake's lamp.
 #[derive(Resource)]
-struct Pieces {
+pub(super) struct Pieces {
     lever: Vec<PartAssets>,
     wheel: Vec<PartAssets>,
     bells: Vec<PartAssets>,
@@ -232,16 +232,19 @@ fn fit_props(
                 let bells = commands.spawn(bells).id();
                 models::attach(&mut commands, bells, &pieces.bells, &style);
             }
-            PropKind::Battery => {
-                let place = Transform::from_translation(DIAL);
-                let gauge = (ChildOf(prop), Gauge, place, Visibility::default());
-                let gauge = commands.spawn(gauge).id();
-                models::attach(&mut commands, gauge, &pieces.gauge, &style);
-            }
+            PropKind::Battery => fit_gauge(&mut commands, prop, &pieces),
             _ => continue,
         }
         commands.entity(prop).insert(Fitted);
     }
+}
+
+/// Gives a battery its gauge, drawn by itself or on a charger.
+pub(super) fn fit_gauge(commands: &mut Commands, battery: Entity, pieces: &Pieces) {
+    let place = Transform::from_translation(DIAL);
+    let gauge = (ChildOf(battery), Gauge, place, Visibility::default());
+    let gauge = commands.spawn(gauge).id();
+    models::attach(commands, gauge, &pieces.gauge, &ModelStyle::default());
 }
 
 /// Raises the light of every battery's gauge to what is left in it.
@@ -402,12 +405,10 @@ fn show_controls(
                         *since = 0.0;
                     }
                 }
-                play(
-                    SoundEffect::Empty,
-                    place.kind.layout().buttons[end],
-                    0.8,
-                    0.8,
-                );
+                // A handcar's horn is worked itself.
+                if let Some(&button) = place.kind.layout().buttons.get(end) {
+                    play(SoundEffect::Empty, button, 0.8, 0.8);
+                }
             }
             if was.tried[end] != controls.tried[end] {
                 for (_, mut handle) in
@@ -456,7 +457,9 @@ fn move_controls(
                 };
                 *post = Worked::Button(car, end, since + dt);
                 let depth = (since / 0.05).min(1.0) * (1.0 - (since - HELD) / 0.1).clamp(0.0, 1.0);
-                let rest = place.kind.layout().buttons[end];
+                let Some(&rest) = place.kind.layout().buttons.get(end) else {
+                    continue;
+                };
                 transform.translation = rest + Vec3::X * rest.x.signum() * PUSH * depth;
             }
             Worked::Lamp(car) => {

@@ -15,6 +15,7 @@
 use super::GameState;
 use super::aiming::{Bodies, first_body};
 use super::camera::{self, CameraShake, PlayerCamera};
+use super::charger::Harnessed;
 use super::effects::Effects;
 use super::grips;
 use super::handcar::Grips;
@@ -604,13 +605,13 @@ fn pose_arms(
         &mut ShownUse,
         &Aiming,
         Has<Controlled>,
-        Has<Grips>,
+        (Has<Grips>, Has<Harnessed>),
     )>,
     items: Query<&ShownItem>,
     mut transforms: Query<&mut Transform>,
 ) {
     let dt = time.delta_secs();
-    for (player, hand, bones, gesture_bones, mut shown, aiming, is_local, pumps) in &mut players {
+    for (player, hand, bones, gesture_bones, mut shown, aiming, is_local, holds) in &mut players {
         if let Some(animation) = &mut shown.animation {
             animation.elapsed += dt;
             if animation.progress().is_none() {
@@ -621,11 +622,14 @@ fn pose_arms(
         let Ok(facing) = transforms.get(player).map(|player| player.rotation) else {
             continue;
         };
-        // Its hands are on the pump's handle (see `gestures`).
-        let aim = aiming.0.filter(|_| !pumps).map(|aim| match &camera {
-            Some(camera) if is_local => camera.rotation() * Vec3::NEG_Z,
-            _ => aim.direction(),
-        });
+        // Its hands are on the pump's handle, or the harness's (see `gestures`).
+        let aim = aiming
+            .0
+            .filter(|_| holds == (false, false))
+            .map(|aim| match &camera {
+                Some(camera) if is_local => camera.rotation() * Vec3::NEG_Z,
+                _ => aim.direction(),
+            });
         let aim = aim.map(|aim| facing.inverse() * aim);
         let blow = (shown.animation.as_ref())
             .and_then(|animation| animation.pose().map(|pose| (pose, animation.pitch)));

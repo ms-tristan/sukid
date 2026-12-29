@@ -27,7 +27,7 @@ use sukid_shared::props::{Grabbed, PropCaster, PropKind};
 use sukid_shared::protocol::{
     Actions, FramePosition, Orientation, PlayerId, PlayerInput, Position, Stance,
 };
-use sukid_shared::train::{self, Car, CarDoors, CarPlace, pump};
+use sukid_shared::train::{self, Bolted, Car, CarDoors, CarPlace, pump};
 
 /// How far from the player's eyes props are held: not against its face, and within reach.
 const HOLD_DISTANCE_RANGE: (f32, f32) = (1.6, REACH);
@@ -70,7 +70,7 @@ fn start_grabs(
     creatures: NpcCaster,
     props: Query<(&Position, &Orientation, &Collider, Has<Grabbed>), With<PropKind>>,
     parts: Query<(&PropKind, &Position)>,
-    hung: Query<(), With<Hung>>,
+    held: Query<(), Or<(With<Hung>, With<Bolted>)>>,
     cars: Query<(Entity, &CarPlace, &CarDoors, Has<Grabbed>)>,
     rides: Query<(&Car, &CarPlace)>,
     mut commands: Commands,
@@ -120,7 +120,7 @@ fn start_grabs(
             });
             continue;
         }
-        let Some(hit) = prop.filter(|hit| !hit.kind.is_fixed() && !hung.contains(hit.entity))
+        let Some(hit) = prop.filter(|hit| !hit.kind.is_fixed() && !held.contains(hit.entity))
         else {
             continue;
         };

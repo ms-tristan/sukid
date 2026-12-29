@@ -54,7 +54,7 @@ use sukid_client::{ClientNetworkPlugin, ClientPlugin, assets};
 use sukid_server::{Population, ServerListenAddr, ServerPlugin, ServerSettings};
 use sukid_shared::aim::Aim;
 use sukid_shared::arena::Arena;
-use sukid_shared::battery::{Charge, Power};
+use sukid_shared::battery::{Charge, Charger, Power};
 use sukid_shared::inventory::{Carried, Inventory, SelectedSlot};
 use sukid_shared::items::{AmmoKind, ItemKind};
 use sukid_shared::map::Map;
@@ -64,7 +64,7 @@ use sukid_shared::pack::MapPack;
 use sukid_shared::player::{MAX_HEALTH, eye_position};
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{
-    Actions, FramePosition, Health, PlayerId, PlayerInput, Position, Stance, Traversal,
+    Actions, FramePosition, Heading, Health, PlayerId, PlayerInput, Position, Stance, Traversal,
 };
 use sukid_shared::train::CarPlace;
 
@@ -110,7 +110,7 @@ enum Step {
     Hurt(f32),
     /// What is left in the battery of the player of that name, from 0 to 1.
     Power(String, f32),
-    /// What is left in every train's battery, from 0 to 1.
+    /// What is left in every battery, on a charger or not, from 0 to 1.
     Charge(f32),
     /// Puts a creature there: the next of its kind among those the server has.
     Creature(NpcKind, Vec3),
@@ -120,6 +120,8 @@ enum Step {
     Aboard,
     /// Another player joins, and stands there.
     Friend(String, Vec3),
+    /// The player of that name wakes where it stands, as in a charger, facing that way (radians).
+    Wakes(String, f32),
     /// That other player holds the pick-up press on a point, or lets it go.
     Tend(String, Option<Vec3>),
     /// Takes the interface away, for good.
@@ -436,7 +438,8 @@ fn go_on(
                         .map(|(entity, _)| entity);
                     if let Some(entity) = next {
                         let still = (LinearVelocity::ZERO, AngularVelocity::ZERO);
-                        world.entity_mut(entity).insert((BodyPosition(at), still));
+                        let there = (BodyPosition(at), Position(at));
+                        world.entity_mut(entity).insert((there, still));
                         host.placed.push(entity);
                     }
                 });
@@ -517,8 +520,18 @@ fn go_on(
                 for mut charge in world.query::<&mut Charge>().iter_mut(world) {
                     charge.0 = left;
                 }
+                for mut charger in world.query::<&mut Charger>().iter_mut(world) {
+                    for battery in charger.batteries.iter_mut().flatten() {
+                        *battery = left;
+                    }
+                }
             }),
             Step::Friend(name, at) => server.order(move |host| host.befriend(&name, at)),
+            Step::Wakes(name, facing) => server.order(move |host| {
+                host.player(&name, |player| {
+                    player.insert((Traversal::Undocking(0), Heading::new(facing)));
+                });
+            }),
             Step::Tend(name, at) => server.order(move |host| {
                 let input = at.map(|at| {
                     let mut eye = Vec3::ZERO;

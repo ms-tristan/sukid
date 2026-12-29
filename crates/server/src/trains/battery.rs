@@ -1,57 +1,174 @@
-//! What runs on batteries (see [`sukid_shared::battery`]), once a second: the trains, off those on their
-//! cars' mounts, and the robots, off their own, charged at a car's charger.
+//! What runs on batteries (see [`sukid_shared::battery`]), once a second: the trains, off the chargers on their
+//! cars' mounts, and the robots, off their own, charged against a charger wherever it stands.
 //!
-//! A train whose batteries are flat goes dark, its engines' levers fall back to stop, and the players'
-//! brings nobody back: once they all are dead, the game is over.
+//! A battery let go of against a charger is clipped on it, and comes off as a prop again. A train whose
+//! chargers are flat goes dark, and its engines' levers fall back to stop. Once no charger has any power left,
+//! nobody comes back: when they all are dead, the game is over.
 
 use super::{Block, Drawn, Home};
+use crate::props::PropSpawn;
 use crate::saves::GameOver;
+use crate::uses::Used;
 use bevy::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::battery::{
-    Charge, DRIVE, GAME_OVER, LIGHTS, Power, ROBOT, Stranded, Supply, is_at_charger, recharge,
+    Charge, Charger, DRIVE, GAME_OVER, LIGHTS, Power, ROBOT, Stranded, Supply, is_at_charger,
+    recharge, takes,
 };
 use sukid_shared::life::Life;
 use sukid_shared::props::{Grabbed, PropKind};
-use sukid_shared::protocol::{FramePosition, PlayerId, Position};
+use sukid_shared::protocol::{Orientation, PlayerId, Position, Traversal};
 use sukid_shared::train::motion::FULL_SPEED;
 use sukid_shared::train::{Car, CarPlace, Lever, is_seated};
-use sukid_shared::uses::SwitchedOff;
+use sukid_shared::uses::{SwitchedOff, Usage};
 
 /// How often batteries drain, in seconds.
 pub(super) const EVERY: f32 = 1.0;
+/// How far from the side of a charger a battery taken out of it is put, in meters.
+const BESIDE: f32 = 0.05;
 
-/// Every battery is full, unless its save says otherwise.
+/// Every battery is full, and every charger has none, unless told otherwise.
+#[allow(clippy::type_complexity)]
 pub(super) fn fill(
-    new: Query<(Entity, &PropKind), (Added<PropKind>, Without<Charge>)>,
+    new: Query<(Entity, &PropKind), (Added<PropKind>, Without<Charge>, Without<Charger>)>,
     mut commands: Commands,
 ) {
-    for (battery, _) in new.iter().filter(|(_, kind)| **kind == PropKind::Battery) {
-        commands.entity(battery).insert(Charge::default());
+    for (prop, kind) in &new {
+        match kind {
+            PropKind::Battery => commands.entity(prop).insert(Charge::default()),
+            PropKind::Charger => commands.entity(prop).insert(Charger::default()),
+            _ => continue,
+        };
     }
 }
 
-/// Drains the batteries of every train and every robot, and charges the robots at the trains' chargers.
-/// The players' train pays for those it brought back too.
+/// Clips a battery let go of against a charger on it. And a charger let go of in a car is where the crew lives from
+/// then on, once it is on its way.
+pub(super) fn let_go(
+    trigger: On<Remove<Grabbed>>,
+    props: Query<(&PropKind, &Position, Option<&Charge>)>,
+    mut chargers: Query<(&Position, &Orientation, &mut Charger), Without<Grabbed>>,
+    cars: Query<(&Car, &CarPlace)>,
+    mut home: ResMut<Home>,
+    mut commands: Commands,
+) {
+    let Ok((kind, at, charge)) = props.get(trigger.entity) else {
+        return;
+    };
+    match kind {
+        PropKind::Battery => {
+            let near = chargers.iter_mut().find_map(|(there, turn, charger)| {
+                let place = charger.clips((there.0, turn.0), at.0)?;
+                Some((charger, place))
+            });
+            if let Some((mut charger, place)) = near {
+                charger.batteries[place] = Some(charge.copied().unwrap_or_default().0);
+                commands.entity(trigger.entity).try_despawn();
+            }
+        }
+        PropKind::Charger if home.0.is_some() => {
+            let on =
+                (cars.iter()).find(|(_, place)| is_seated(place.kind, *kind, place.to_local(at.0)));
+            if let Some((car, _)) = on.filter(|(car, _)| home.0 != Some(**car)) {
+                info!("The crew moves into another car");
+                home.0 = Some(*car);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A battery comes off its charger, on the side its player aims at.
+pub(super) fn take_out(
+    mut uses: MessageReader<Used>,
+    mut chargers: Query<(&Position, &Orientation, &mut Charger)>,
+    mut commands: Commands,
+) {
+    for used in uses.read().filter(|used| used.usage == Usage::TakeOut) {
+        let Ok((at, turn, mut charger)) = chargers.get_mut(used.prop) else {
+            continue;
+        };
+        if charger.batteries == [None; 2] {
+            continue;
+        }
+        let Some((place, left)) = charger.take_out() else {
+            continue;
+        };
+        let size = |kind: PropKind| kind.definition().shape.size();
+        let aside = (size(PropKind::Charger).z + size(PropKind::Battery).z) / 2.0 + BESIDE;
+        let side = (turn.0.inverse() * (used.at - at.0)).z;
+        let out = Charger::PLACES[place] + Vec3::Z * aside.copysign(side);
+        let spawn = PropSpawn {
+            orientation: turn.0,
+            ..PropSpawn::new(PropKind::Battery, at.0 + turn.0 * out)
+        };
+        commands.spawn((spawn.bundle(), Charge(left)));
+    }
+}
+
+/// Whom each charger charges: who stands against it, until it is full, or walks off.
+#[allow(clippy::type_complexity)]
+pub(super) fn plug_in(
+    mut chargers: Query<(&Position, &Orientation, &mut Charger, Has<Grabbed>)>,
+    players: Query<(&PlayerId, &Position, &Life, &Power, &Traversal)>,
+) {
+    for (at, turn, mut charger, is_carried) in &mut chargers {
+        let was = charger.robot;
+        let is_plugged = |(id, feet, life, power, traversal): &(
+            &PlayerId,
+            &Position,
+            &Life,
+            &Power,
+            &Traversal,
+        )| {
+            life.is_alive()
+                && traversal.waking().is_none()
+                && (takes(life, **power) || was == Some(id.0) && power.0 < 1.0)
+                && is_at_charger((at.0, turn.0), feet.0)
+        };
+        let has_power = !is_carried && charger.left() > 0.0;
+        let there = players.iter().filter(|_| has_power).filter(is_plugged);
+        // Whoever it charges already stays the one.
+        let robot = there
+            .max_by_key(|(id, ..)| was == Some(id.0))
+            .map(|(id, ..)| id.0);
+        if charger.robot != robot {
+            charger.robot = robot;
+        }
+    }
+}
+
+/// Drains every charger and every robot, and charges those plugged in. Whom the chargers brought back costs them too.
 #[allow(clippy::type_complexity)]
 pub(super) fn drain(
     home: Res<Home>,
     mut drawn: ResMut<Drawn>,
     blocks: Query<&Block>,
     cars: Query<(Entity, &Car, &CarPlace, Has<SwitchedOff>, Option<&Supply>)>,
-    // Dragged off its mount, a battery is unplugged at once.
-    mut batteries: Query<(&PropKind, &Position, &mut Charge), Without<Grabbed>>,
-    engines: Query<(Entity, &PropKind, &Position, &Lever)>,
-    mut players: Query<(&Life, &FramePosition, &mut Power)>,
+    // Carried off its mount, a charger is unplugged at once.
+    mut chargers: Query<(&Position, &mut Charger, Has<Grabbed>)>,
+    engines: Query<(Entity, &PropKind, &Position, &Lever), Without<Grabbed>>,
+    mut players: Query<(&PlayerId, &Life, &mut Power)>,
     arena: Res<Arena>,
     mut commands: Commands,
 ) {
     // Nothing is lost while nobody is there to look for more; and only the players' train is lit for them.
-    let is_played = players.iter().any(|(life, ..)| life.is_alive());
+    let is_played = players.iter().any(|(_, life, _)| life.is_alive());
     // Nor where there is no car at all, nor will be, thus no charger.
     if !cars.is_empty() || arena.introduction().is_some() {
-        for (_, _, mut power) in (players.iter_mut()).filter(|(life, ..)| life.is_alive()) {
+        for (.., mut power) in (players.iter_mut()).filter(|(_, life, _)| life.is_alive()) {
             power.0 = (power.0 - EVERY / ROBOT).max(0.0);
+        }
+    }
+    let mut reborn = core::mem::take(&mut drawn.0);
+    for (_, mut charger, _) in &mut chargers {
+        if reborn > 0.0 && charger.left() > 0.0 {
+            reborn -= charger.draw(reborn);
+        }
+        let robot =
+            (charger.robot).and_then(|robot| players.iter_mut().find(|(id, ..)| id.0 == robot));
+        if let Some((.., mut power)) = robot {
+            recharge(&mut charger, &mut power, EVERY);
         }
     }
     for block in &blocks {
@@ -64,38 +181,26 @@ pub(super) fn drain(
         let running: Vec<_> = (engines.iter())
             .filter(|(_, kind, at, lever)| lever.0 != 0 && on_mount(**kind, at))
             .collect();
-        let mut plugged: Vec<_> = (batteries.iter_mut())
-            .filter(|(kind, at, charge)| {
-                **kind == PropKind::Battery && charge.0 > 0.0 && on_mount(**kind, at)
-            })
-            .map(|(.., charge)| charge)
-            .collect();
-        let (lights, reborn) = match block.has(*home) && is_played {
-            true => (cars.len() as f32 / LIGHTS, core::mem::take(&mut drawn.0)),
-            false => (0.0, 0.0),
+        let lights = match block.has(*home) && is_played {
+            true => cars.len() as f32 / LIGHTS,
+            false => 0.0,
         };
         let drive: f32 = (running.iter())
             .map(|(.., lever)| lever.speed().abs() / FULL_SPEED / DRIVE)
             .sum();
-        let each = ((lights + drive) * EVERY + reborn) / plugged.len().max(1) as f32;
-        if each > 0.0 {
-            for charge in &mut plugged {
-                charge.0 = (charge.0 - each).max(0.0);
-            }
-        }
-        for (life, frame, mut power) in &mut players {
-            let charges = (cars.iter()).any(|(_, car, place, ..)| {
-                frame.car == Some(**car) && is_at_charger(place.kind, frame.feet)
-            });
-            if !life.is_alive() || !charges || power.0 >= 1.0 {
+        let mut wanted = (lights + drive) * EVERY;
+        let mut left = 0.0;
+        for (at, mut charger, is_carried) in &mut chargers {
+            if is_carried || !on_mount(PropKind::Charger, at) {
                 continue;
             }
-            if let Some(fullest) = plugged.iter_mut().max_by(|a, b| a.0.total_cmp(&b.0)) {
-                recharge(&mut *fullest, &mut power, EVERY);
+            if wanted > 0.0 && charger.left() > 0.0 {
+                wanted -= charger.draw(wanted);
             }
+            left += charger.left();
         }
-        let is_flat = plugged.iter().all(|charge| charge.0 <= 0.0);
-        let left = Supply(plugged.iter().map(|charge| charge.0).sum::<f32>().min(1.0));
+        let is_flat = left <= 0.0;
+        let left = Supply(left.min(1.0));
         for (car, _, _, was_flat, supply) in &cars {
             if *supply != Some(&left) {
                 commands.entity(*car).insert(left);
@@ -112,14 +217,15 @@ pub(super) fn drain(
     }
 }
 
-/// Keeps the dead dead while the players' train is flat, and says so.
+/// Keeps the dead dead while no charger has anything left, and says so: once the crew has a train to live in.
+/// Before that, it comes back on its way through the introduction.
 pub(super) fn strand(
     home: Res<Home>,
-    flat: Query<&Car, With<SwitchedOff>>,
+    chargers: Query<&Charger>,
     players: Query<(Entity, &Life, Has<Stranded>), With<PlayerId>>,
     mut commands: Commands,
 ) {
-    let is_flat = flat.iter().any(|car| Some(*car) == home.0);
+    let is_flat = home.0.is_some() && chargers.iter().all(|charger| charger.left() <= 0.0);
     for (player, life, was_stranded) in &players {
         let is_stranded = is_flat && life.death().is_some();
         match is_stranded {
@@ -130,7 +236,7 @@ pub(super) fn strand(
     }
 }
 
-/// Once nobody is left whom the train could bring back, and they had the time to read it, the game is over.
+/// Once nobody is left whom a charger could bring back, and they had the time to read it, the game is over.
 pub(super) fn end_game(
     players: Query<Has<Stranded>, With<PlayerId>>,
     mut waited: Local<f32>,

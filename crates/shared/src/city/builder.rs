@@ -4,6 +4,7 @@
 use bevy::math::{Quat, Vec2, Vec3};
 use bevy::transform::components::Transform;
 
+use super::ParkedTrain;
 use super::rng::Rng;
 use super::tunnel::{self, Portal, Stretch};
 use super::{
@@ -188,7 +189,7 @@ pub struct CityBuilder<'a> {
     /// Where tunnel modules meet, in world space.
     pub portals: Vec<Portal>,
     /// Where the map stands trains, and how many cars each has (see [`crate::train`]).
-    pub trains: Vec<(Vec3, u8)>,
+    pub trains: Vec<ParkedTrain>,
     /// The middles of the stations' platforms, where trains stop, in world space.
     pub stops: Vec<Vec3>,
     /// Where the ground is open, which the terrain is drawn without (see [`super::openings`]).
@@ -473,10 +474,10 @@ impl<'a> CityBuilder<'a> {
         self.canvas.underground(below);
     }
 
-    /// A train of `cars` cars standing on the track nearest `at`, in the world: the server puts it
-    /// there, nothing of it is built into the city.
-    pub fn train(&mut self, at: Vec3, cars: u8) {
-        self.trains.push((at, cars));
+    /// A train standing on the track nearest where it says, in the world: the server puts it there, nothing of
+    /// it is built into the city.
+    pub fn train(&mut self, train: ParkedTrain) {
+        self.trains.push(train);
     }
 
     /// The middle of a station's platform, in the world: a train rolling in stops there.

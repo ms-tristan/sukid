@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use core::time::Duration;
 use lightyear::prelude::PeerId;
 use sukid_client::connection::{ConnectionStatus, LeaveServer};
-use sukid_shared::battery::{Charge, Power};
+use sukid_shared::battery::{Charger, Power};
 use sukid_shared::city::tunnel::PLATFORM_HEIGHT;
 use sukid_shared::decorations::DecorationKind;
 use sukid_shared::doors::{Door, DoorSwing};
@@ -73,8 +73,8 @@ fn is_a_door_open(h: &mut Harness, client: Option<usize>) -> bool {
 }
 
 /// Waits for a client to see the game they left: one engine and no other, on its mount, one horn on its
-/// bracket, one painted gnome at `gnome`, a lamp switched off, all in the train, its battery as far gone, the
-/// station's where it was, the paint on the train, a door open, and one zombie, hurt.
+/// bracket, one painted gnome at `gnome`, a lamp switched off, all in the train, its charger's battery as far gone,
+/// the station's where it was, the paint on the train, a door open, and one zombie, hurt.
 fn finds_the_game(h: &mut Harness, client: usize, gnome: Vec3) {
     h.run_until("the player to find the game as it was left", |h| {
         let world = Some(client);
@@ -86,17 +86,18 @@ fn finds_the_game(h: &mut Harness, client: usize, gnome: Vec3) {
             return false;
         };
         let is_seated = |kind, at| train::is_seated(CarKind::Metro, kind, place.to_local(at));
-        let (on, off): (Vec<_>, Vec<_>) = (h.props(world, PropKind::Battery).into_iter())
-            .partition(|(_, at)| is_seated(PropKind::Battery, *at));
-        let ([battery], [_]) = (&on[..], &off[..]) else {
+        let [charger] = h.props(world, PropKind::Charger)[..] else {
             return false;
         };
-        let charge = h.world_mut(world).get::<Charge>(battery.0).copied();
+        let batteries = (h.world_mut(world).get::<Charger>(charger.0)).map(|on| on.batteries);
+        let is_left = matches!(batteries, Some([None, Some(left)]) if (0.35..=0.4).contains(&left));
         let zombies = h.creatures(world, NpcKind::Zombie);
         let hurt = h.creature::<Health>(world, NpcKind::Zombie);
         is_seated(PropKind::Engine, engine.1)
             && is_seated(PropKind::Horn, horn.1)
-            && charge.is_some_and(|charge| (0.35..=0.4).contains(&charge.0))
+            && is_seated(PropKind::Charger, charger.1)
+            && is_left
+            && h.props(world, PropKind::Battery).len() == 1
             && place.to_local(painted.1).distance(gnome) < 0.05
             && h.world_mut(world).get::<SwitchedOff>(lamp.0).is_some()
             && paint_on(h, world, painted.0) == [(Vec3::Y * 0.2, Paint::Blue)]
@@ -150,13 +151,10 @@ fn a_team_finds_its_game_as_it_left_it() {
             LinearVelocity::ZERO,
         ));
     }
-    let batteries = harness.props(None, PropKind::Battery);
-    let mut on_mounts = (batteries.iter())
-        .filter(|(_, at)| train::is_seated(CarKind::Metro, PropKind::Battery, place.to_local(*at)));
-    let (battery, _) = *on_mounts.next().expect("the train's battery");
+    let (charger, _) = harness.props(None, PropKind::Charger)[0];
     let (lamp, _) = harness.props(None, LAMP)[0];
     let world = harness.server.world_mut();
-    world.entity_mut(battery).insert(Charge(0.4));
+    world.get_mut::<Charger>(charger).unwrap().batteries = [None, Some(0.4)];
     world.entity_mut(lamp).insert(SwitchedOff);
     let (gnome, _) = harness.props(None, GNOME)[0];
     for (on, at, paint) in [
@@ -201,7 +199,7 @@ fn a_team_finds_its_game_as_it_left_it() {
     leaves(&mut harness, b, bob);
     leaves(&mut harness, a, ada);
     let state = |h: &mut Harness| {
-        let charge = h.server.world().get::<Charge>(battery).unwrap().0;
+        let charge = h.server.world().get::<Charger>(charger).unwrap().left();
         (charge, h.creatures(None, NpcKind::Zombie))
     };
     harness.run_for(Duration::from_millis(200));

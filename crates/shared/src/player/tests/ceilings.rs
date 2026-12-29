@@ -72,7 +72,7 @@ fn crouching_players_go_under_low_things_and_stay_down_there() {
     assert_eq!(stand.stance, Stance::Crouching);
     assert!((stand.position.xz() - under.position.xz()).length() < 1e-4);
     // Out from under it, it stands up.
-    let out = ticked(&arena, walk, stand, 64);
+    let out = ticked(&arena, walk, stand, 96);
     assert!(out.position.x > 2.0);
     assert_eq!(out.stance, Stance::Standing);
 }

@@ -1,7 +1,7 @@
-//! The introduction, on a map that has one (see [`sukid_shared::introduction`]): players wake there, on
-//! their cradles, until its car leaves with one of them, and is their train from then on (see
-//! [`crate::trains::Home`]). The dead come back at the furthest camp any of them reached, so that nobody
-//! climbs all of it again, nor waits below.
+//! The introduction, on a map that has one (see [`sukid_shared::introduction`]): players wake there, in
+//! its old chargers, until theirs has power. The dead come back at the furthest camp any of them reached, so that
+//! nobody climbs all of it again, nor waits below, then at that charger (see [`crate::trains::Berths`]). The car
+//! that leaves with one of them is their train from then on (see [`crate::trains::Home`]).
 //!
 //! Its levers are pulled for good (see [`crate::items`]): one opens the way up, the other sets the
 //! car down, whose landing brings down the door of those who were shut in there.
@@ -18,7 +18,7 @@ use sukid_shared::life::Life;
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::paint::{Canvas, Paint, Splat};
 use sukid_shared::player::PlayerMovementSystems;
-use sukid_shared::protocol::{Heading, PlayerId, Position};
+use sukid_shared::protocol::{Heading, PlayerId, Position, Traversal};
 use sukid_shared::ragdoll::{Corpse, Remains};
 
 use crate::doors::Opening;
@@ -26,7 +26,7 @@ use crate::npcs::{Brains, Noise, NpcSpawn, Placed};
 use crate::paint::stretch_canvas;
 use crate::ragdolls::Fallen;
 use crate::settings::ServerSettings;
-use crate::trains::{Home, Landed};
+use crate::trains::{Berth, Home, Landed};
 
 /// How far the door coming down is heard, in meters: by those behind it, who come to the car.
 const RACKET: f32 = 50.0;
@@ -42,17 +42,23 @@ pub(crate) struct Introduction {
 
 impl Introduction {
     /// Where the next player wakes, if there is an introduction.
-    pub(crate) fn cradle(&mut self, arena: &Arena) -> Option<Vec3> {
+    pub(crate) fn cradle(&mut self, arena: &Arena) -> Option<Berth> {
         let site = arena.introduction()?;
         let cradle = CRADLES[self.woken % CRADLES.len()];
         self.woken += 1;
-        Some(site.at(cradle))
+        Some(Berth {
+            heading: Heading::new(site.yaw(core::f32::consts::FRAC_PI_2)),
+            traversal: Traversal::Undocking(0),
+            ..Berth::standing(site.at(cradle))
+        })
     }
 
     /// Where a player who died in the introduction comes back.
-    pub(crate) fn camp(&self, arena: &Arena) -> Option<Vec3> {
-        let camp = self.camp.and_then(|camp| CAMPS.get(camp));
-        Some(arena.introduction()?.at(*camp.unwrap_or(&CRADLES[0])))
+    pub(crate) fn camp(&mut self, arena: &Arena) -> Option<Berth> {
+        match self.camp.and_then(|camp| CAMPS.get(camp)) {
+            Some(&camp) => Some(Berth::standing(arena.introduction()?.at(camp))),
+            None => self.cradle(arena),
+        }
     }
 }
 

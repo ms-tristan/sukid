@@ -10,7 +10,8 @@ use super::*;
 use bevy::math::{Quat, Vec3Swizzles};
 use sukid_shared::doors::DoorStyle;
 use sukid_shared::introduction::{
-    BEAMS, CAR, CRADLES, DOORS, GALLERY as G, LEVERS, MACHINES as M, PLATFORM as P, SHELTER as S,
+    BEAMS, CAR, CHARGER, CRADLES, DOORS, FIRST_CRADLE, GALLERY as G, LEVERS, MACHINES as M,
+    PLATFORM as P, SHELTER as S,
 };
 use sukid_shared::train::STAND;
 
@@ -1353,11 +1354,11 @@ fn home(kit: &mut Kit) {
     );
     // Beside the way out, dead ahead of who wakes: so that they see what they are.
     kit.fixture(FixtureKind::Mirror, Vec3::new(min.x, S, 1.87), FRAC_PI_2);
-    // The cradles, each its lamp and its cable; the first robot's, by the wall, is dark.
+    // The chargers they wake in, each its lamp and its cable; the first robot's, by the wall, is dead.
     for cradle in CRADLES {
-        dressing::cradle(kit, cradle, 0.0, true);
+        dressing::dock(kit, cradle, PI, true);
     }
-    dressing::cradle(kit, Vec3::new(126.0, S + 0.55, 4.2), PI, false);
+    dressing::dock(kit, FIRST_CRADLE, FRAC_PI_2, false);
     kit.shown(
         Vec3::new(132.5, max.y - 0.35, -4.4),
         Vec3::new(132.9, max.y - 0.1, 4.4),

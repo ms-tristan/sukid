@@ -82,7 +82,7 @@ fn the_network_is_the_same_on_every_machine() {
     // What a journey has in its tunnels as well.
     let journey = generate(1, &NetworkParams::JOURNEY).map_with(&[]).map;
     let text = journey.to_ron().expect("written");
-    assert_eq!(hash(&text), 16947032741398262768);
+    assert_eq!(hash(&text), 5622008623319347821);
 }
 
 /// Points along the middle of every shell and rail of a module, in the world.
@@ -346,10 +346,11 @@ fn the_footprint_covers_every_block() {
 #[test]
 fn a_train_waits_at_the_first_platform() {
     let arena = Arena::new(&generate(1, &NetworkParams::default()).map());
-    let [(middle, cars)] = arena.trains() else {
+    let [train] = arena.trains() else {
         panic!("{:?}", arena.trains());
     };
-    assert_eq!(*cars, FIRST_TRAIN);
+    assert_eq!((train.cars, train.dead), (FIRST_TRAIN, false));
+    let middle = &train.middle;
     // Where trains stop, a short walk from where players appear.
     assert_eq!(Some(middle), arena.stops().first());
     let at = crate::train::rail::point(arena.rails(), *middle);

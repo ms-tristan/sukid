@@ -1,9 +1,14 @@
-"""Adds the waking clip to the character: `get_up`.
+"""Adds the waking clips to the character: `get_up` and `undock`.
 
-It plays once, over the time a player takes to get up (`player::GET_UP_TICKS`): lying on its back
+`get_up` plays once, over the time a player takes to get up (`player::GET_UP_TICKS`): lying on its back
 on the floor, the body sits up on its hands, rolls onto a knee, then stands. Its first frame is
 how a player lies asleep. The lying body stays around the character's feet (its origin), its head
 behind them, so that it fits in a car whichever way it lies.
+
+`undock` plays once too, over `player::UNDOCK_TICKS`: a robot hangs in the harness of its charger, its power comes
+back in a jolt, it lifts its head in two goes, looks on either side, then pushes the harness up over its head and
+stands. The game moves the harness and puts the hands on its bar at the same moments (`game/charger.rs`), so its
+arms only have to be about there.
 
 The poses are made as in traversal_clips.py, whose helpers this script uses: turns of bones around
 the world's axes, from the first frame of the idle clip, and an offset of the hips.
@@ -12,10 +17,11 @@ the world's axes, from the first frame of the idle clip, and an offset of the hi
 
 The input is the game's character (crates/client/assets/models/characters/character.glb) with
 its traversal clips (tools/blender/traversal_clips.py). Running it again on its own output
-replaces the clip, but Blender's glTF round trip adds a few redundant keys to the other clips each
+replaces the clips, but Blender's glTF round trip adds a few redundant keys to the other clips each
 time: to change a pose, run the scripts again from the model before them.
 """
 
+import math
 import os
 import sys
 
@@ -132,14 +138,78 @@ GET_UP = [
     (FRAMES, {"hips": Vector(), "turns": []}),
 ]
 
+UP = Vector((0.0, 0.0, 1.0))
+# 3.125 s, as long as a robot takes to leave its charger.
+UNDOCK_FRAMES = 75
 
-def make_get_up(armature, rest):
-    new_clip(armature, "get_up")
-    for frame, spec in GET_UP:
+
+def hung(spine, head, knees=0.3, arms=()):
+    """Standing with its knees bent by `knees`, its back rounded by `spine`, its head down by `head`, its arms hanging
+    straight whatever the back does; then the turns of `arms`."""
+    return {
+        # As much lower as thighs and shins of 0.45 m bent that much are shorter.
+        "hips": Vector((0.0, 0.0, -0.9 * (1.0 - math.cos(knees)))),
+        "turns": [
+            ("LeftUpLeg", LEFT, -knees),
+            ("LeftLeg", LEFT, 2.0 * knees),
+            ("LeftFoot", LEFT, -knees),
+            ("RightUpLeg", LEFT, -knees),
+            ("RightLeg", LEFT, 2.0 * knees),
+            ("RightFoot", LEFT, -knees),
+            ("Spine", LEFT, 0.5 * spine),
+            ("Spine1", LEFT, 0.5 * spine),
+            ("Neck", LEFT, 0.5 * head),
+            ("Head", LEFT, 0.5 * head),
+            ("LeftArm", LEFT, -spine),
+            ("RightArm", LEFT, -spine),
+            *arms,
+        ],
+    }
+
+
+def reach(lift, bend):
+    """Both arms up in front by `lift`, their elbows bent by `bend`."""
+    return [
+        (side + bone, LEFT, -angle)
+        for side in ("Left", "Right")
+        for bone, angle in (("Arm", lift), ("ForeArm", bend))
+    ]
+
+
+UNDOCK = [
+    # Out of power, hanging in the harness.
+    (0, hung(0.4, 1.1)),
+    (12, hung(0.4, 1.1)),
+    # The power comes back: one jolt, all along its back and down an arm.
+    (14, hung(0.12, 0.45, 0.2, [("Head", FORWARD, 0.25), ("RightForeArm", LEFT, -0.7), ("LeftArm", FORWARD, 0.2)])),
+    (18, hung(0.4, 1.05, 0.3, [("Head", FORWARD, -0.1)])),
+    (22, hung(0.4, 1.05)),
+    # Its head comes up, slips, and holds.
+    (26, hung(0.25, 0.4, 0.22)),
+    (29, hung(0.28, 0.6, 0.22)),
+    (33, hung(0.12, -0.05, 0.15)),
+    # One look on either side: where is it?
+    (37, hung(0.1, -0.05, 0.12, [("Neck", UP, 0.25), ("Head", UP, 0.35)])),
+    (42, hung(0.1, 0.05, 0.12, [("Neck", UP, -0.22), ("Head", UP, -0.3), *reach(0.5, 0.9)])),
+    # Both hands on the bar, it gathers itself under it...
+    (47, hung(0.25, 0.75, 0.2, reach(0.7, 1.0))),
+    (52, hung(0.28, 0.8, 0.36, reach(0.75, 1.0))),
+    (57, hung(0.24, 0.7, 0.32, reach(0.85, 1.0))),
+    # ...and throws it up.
+    (64, hung(-0.08, -0.3, 0.02, reach(1.9, 0.5))),
+    (69, hung(-0.05, -0.15, 0.05, reach(1.5, 0.5))),
+    # Standing, as the idle clip starts.
+    (UNDOCK_FRAMES, {"hips": Vector(), "turns": []}),
+]
+
+
+def make(armature, rest, name, poses):
+    new_clip(armature, name)
+    for frame, spec in poses:
         pose(armature, rest, spec)
         key(armature, frame)
-    for frame, _ in GET_UP:
-        report(armature, "get_up", frame)
+    for frame, _ in poses:
+        report(armature, name, frame)
 
 
 def main():
@@ -157,7 +227,8 @@ def main():
     for action in bpy.data.actions:
         action.use_fake_user = True
     rest = rest_pose(armature)
-    make_get_up(armature, rest)
+    make(armature, rest, "get_up", GET_UP)
+    make(armature, rest, "undock", UNDOCK)
     use(armature, bpy.data.actions["idle"])
 
     bpy.ops.export_scene.gltf(

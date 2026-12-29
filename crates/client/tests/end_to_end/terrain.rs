@@ -120,7 +120,7 @@ fn the_fog_round_a_town_turns_players_back() {
     let mut harness = Harness::with_map(map);
     let (a, peer) = harness.join();
     let (_, start) = harness.server_player(peer).unwrap();
-    // Out of the town: in three seconds it would be 18 m further, past the thickest at 70 m.
+    // Out of the town: in three seconds it would be 13 m further, past the thickest at 70 m.
     harness.set_input(a, Vec2::X);
     harness.run_for(Duration::from_secs(3));
     let (_, stopped) = harness.server_player(peer).unwrap();
@@ -132,7 +132,7 @@ fn the_fog_round_a_town_turns_players_back() {
     harness.set_input(a, Vec2::ZERO);
     harness.run_for(Duration::from_millis(500));
     let (_, back) = harness.server_player(peer).unwrap();
-    assert!(back.x < stopped.x - 9.0, "{stopped} -> {back}");
+    assert!(back.x < stopped.x - 7.0, "{stopped} -> {back}");
     harness.run_until("the client's prediction to match the server", |h| {
         h.client_player(a, peer)
             .is_some_and(|(_, predicted, _)| predicted.distance(back) < 0.02)
