@@ -1,6 +1,7 @@
 //! What others left on the rails, and what a crew makes of it: a headlamp unbolted from a wagon, which shines
 //! on the handcar once that has power, a dead metro car brought back to life, and an engine for the pump.
 
+use avian3d::prelude::Rotation as BodyRotation;
 use bevy::prelude::*;
 use core::time::Duration;
 use lightyear::prelude::PeerId;
@@ -103,8 +104,15 @@ fn a_headlamp_is_unbolted_from_a_wagon_and_shines_on_a_handcar_that_has_power() 
 
     // On the handcar, out; with a battery beside it, it shines, and falters with what that has left.
     let car = make(&mut harness, at);
+    let world = harness.server.world_mut();
+    let askew = BodyRotation(Quat::from_rotation_y(1.2));
+    world.entity_mut(lamp).insert(askew);
     set(&mut harness, PropKind::Headlamp, at, car);
     harness.run_until_within(Duration::from_secs(4), "it to go out", |h| !is_on(h, lamp));
+    // However it was put down, it looks ahead, though the handcar stands.
+    let ahead = place_of(&mut harness, None, car).rotation();
+    let turn = harness.server.world().get::<Orientation>(lamp).unwrap().0;
+    assert!(turn.angle_between(ahead) < 0.05, "{turn}, not {ahead}");
     let batteries = laid(&mut harness, PropKind::Battery, at);
     let ours = |(battery, _): &&(Entity, Vec3)| {
         harness.server.world().get::<Charge>(*battery) == Some(&Charge(1.0))

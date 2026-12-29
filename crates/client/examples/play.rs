@@ -436,7 +436,8 @@ fn go_on(
                         .map(|(entity, _)| entity);
                     if let Some(entity) = next {
                         let still = (LinearVelocity::ZERO, AngularVelocity::ZERO);
-                        world.entity_mut(entity).insert((BodyPosition(at), still));
+                        let there = (BodyPosition(at), Position(at));
+                        world.entity_mut(entity).insert((there, still));
                         host.placed.push(entity);
                     }
                 });

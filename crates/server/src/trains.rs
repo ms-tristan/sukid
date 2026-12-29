@@ -231,7 +231,7 @@ const CANDIDATES: usize = 32;
 /// How far apart two trains stand at least, coupler to coupler, in meters.
 const GAP: f32 = 2.0;
 /// How near its seat an engine on the mount of a car standing still must be to stay where it is,
-/// in meters: it rests on the floor, a little into it.
+/// in meters, and in radians from how it faces there: it rests on the floor, a little into it.
 const SEATED: f32 = 0.01;
 /// Slower than this, a train stopped by something only touches it, in meters per second.
 const CRASH: f32 = 0.5;
@@ -998,11 +998,14 @@ fn seat_props(
         // leaves it asleep where it sits, so that it isn't sent again.
         let arm = car_turn.0 * seat.translation;
         let still = car_linear.0 == Vec3::ZERO && car_angular.0 == Vec3::ZERO;
-        if still && body.0.distance(car_body.0 + arm) < SEATED {
+        let facing = car_turn.0 * seat.rotation;
+        let is_there =
+            body.0.distance(car_body.0 + arm) < SEATED && turn.0.angle_between(facing) < SEATED;
+        if still && is_there {
             continue;
         }
         body.0 = car_body.0 + arm;
-        turn.0 = car_turn.0 * seat.rotation;
+        turn.0 = facing;
         linear.0 = car_linear.0 + car_angular.0.cross(arm);
         angular.0 = car_angular.0;
     }
