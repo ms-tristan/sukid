@@ -357,6 +357,43 @@ fn players_leave_the_introduction_on_its_handcar_which_is_their_train_from_then_
 }
 
 #[test]
+fn a_game_saved_before_the_handcar_stood_ready_finds_it_there() {
+    let folder = folder("unmade");
+    // Another crew's, out on the line, isn't theirs.
+    let mut map = line();
+    map.elements.push(Element::Train(ParkedTrain {
+        at: Vec2::new(120.0, 0.0),
+        height: 0.0,
+        cars: 1,
+        kind: CarKind::Handcar,
+        dead: true,
+    }));
+    let mut harness = Harness::with_save(map.clone(), &folder);
+    harness.run_for(Duration::from_millis(300));
+    harness.server.world_mut().write_message(AppExit::Success);
+    harness.server.update();
+    drop(harness);
+
+    // As it was written then: no handcar there, and what to make one with.
+    let file = folder.join("world.ron");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let from = text.find("(trains:[(id:1,").expect("the introduction's");
+    let to = from + text[from..].find("hung:0.0)").unwrap() + "hung:0.0)".len();
+    let text = [text[..from].trim_end_matches(','), &text[to..]].concat();
+    assert!(text.contains("kind:HeavyCrate"));
+    std::fs::write(&file, text.replace("kind:HeavyCrate", "kind:Pallet")).unwrap();
+
+    let mut harness = Harness::with_save(map, &folder);
+    harness.run_for(Duration::from_millis(300));
+    let there = site(&harness).at(Vec3::X * HANDCAR).xz();
+    let all = cars(&mut harness, None);
+    let ready = |(_, place): &&(Car, CarPlace)| place.position.xz().distance(there) < 0.1;
+    assert_eq!((all.len(), all.iter().filter(ready).count()), (2, 1));
+    assert!(harness.props(None, PropKind::Pallet).is_empty());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_new_player_leaves_its_charger_and_what_lies_there_stays_put() {
     let mut harness = Harness::with_map(line());
     let site = site(&harness);

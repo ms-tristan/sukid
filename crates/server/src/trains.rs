@@ -194,13 +194,8 @@ impl Block {
         block
     }
 
-    /// Whether a handcar is among its cars.
-    pub(crate) fn has_a_handcar(&self) -> bool {
-        self.kinds().contains(&CarKind::Handcar)
-    }
-
     /// Whether it is the players' train.
-    fn has(&self, home: Home) -> bool {
+    pub(crate) fn has(&self, home: Home) -> bool {
         home.0.is_some_and(|car| self.index_of(car).is_some())
     }
 
@@ -373,7 +368,7 @@ fn park_trains(
 }
 
 /// The car the players start with, named after the map's trains, of which the introduction's handcar is the last.
-fn players_car(arena: &Arena) -> Option<Car> {
+pub(crate) fn players_car(arena: &Arena) -> Option<Car> {
     let trains = arena.trains().len() - usize::from(arena.introduction().is_some());
     Some(Car {
         train: u16::try_from(trains).ok()?,
