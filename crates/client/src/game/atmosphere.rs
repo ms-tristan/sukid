@@ -19,6 +19,10 @@ use sukid_shared::sky::{MapSky, Sky, Weather};
 /// How often the atmosphere is recomputed, in seconds: the day is slow enough for it not to show,
 /// and everything that reads the atmosphere is sent to the GPU again each time.
 const REFRESH_SECONDS: f32 = 0.1;
+/// How far one sees where the fog round a town is thickest, in meters.
+const FOG_SIGHT: f32 = 6.0;
+/// The darkest that fog gets: at night, the snow under it lights it, or it would only be the dark.
+const FOG_PALE: LinearRgba = LinearRgba::rgb(0.075, 0.09, 0.145);
 /// How long the weather takes to change, in seconds.
 const WEATHER_BLEND_SECONDS: f32 = 10.0;
 
@@ -148,6 +152,33 @@ impl Atmosphere {
             cloud_cover: self.cloud_cover.max(overcast),
             snow_cover: cover,
             rain,
+            ..*self
+        }
+    }
+}
+
+impl Atmosphere {
+    /// The same, `thick` (from 0 to 1) in the fog round a town: it closes the view, the sky's too,
+    /// well before the end of the town's ground.
+    fn in_fog(&self, thick: f32) -> Self {
+        let lerp = |a: f32, b: f32| a + (b - a) * thick;
+        let fog = LinearRgba::from(self.fog);
+        let pale = Color::linear_rgb(
+            fog.red.max(FOG_PALE.red),
+            fog.green.max(FOG_PALE.green),
+            fog.blue.max(FOG_PALE.blue),
+        );
+        let into_fog = |color: Color| color.mix(&pale, thick);
+        Self {
+            fog: into_fog(self.fog),
+            sky_zenith: into_fog(self.sky_zenith),
+            sky_middle: into_fog(self.sky_middle),
+            sky_horizon: into_fog(self.sky_horizon),
+            cloud_tint: into_fog(self.cloud_tint),
+            fog_start: lerp(self.fog_start, 0.0),
+            // As much closer with each step, however far one sees from.
+            fog_end: self.fog_end * (FOG_SIGHT / self.fog_end).powf(thick),
+            fog_max: lerp(self.fog_max, 1.0),
             ..*self
         }
     }
@@ -479,6 +510,8 @@ pub(crate) struct SkyClock {
     in_town: bool,
     /// How much of the town's sky is seen, from 0 to 1, easing in and out.
     inside: f32,
+    /// How thick the fog round the towns is where the camera is, from 0 to 1.
+    thick: f32,
     /// Whether the server has spoken: the first word settles the weather at once, instead of
     /// easing in from clear skies.
     known: bool,
@@ -549,7 +582,7 @@ impl SkyClock {
         let hour = self
             .town
             .map_or(map, |town| map.mix(&Atmosphere::at(town.time), self.inside));
-        hour.weathered(self.levels(), self.cover)
+        hour.weathered(self.levels(), self.cover).in_fog(self.thick)
     }
 }
 
@@ -591,15 +624,17 @@ fn receive_sky(
     }
 }
 
-/// Whether the camera is in a town with its own sky, and which.
+/// Whether the camera is in a town with its own sky, and which, and how far in the fog round it.
 fn enter_towns(
     map: Option<Res<Map>>,
+    arena: Option<Res<Arena>>,
     camera: Option<Single<&GlobalTransform, With<SpatialListener>>>,
     mut clock: ResMut<SkyClock>,
 ) {
-    let (Some(map), Some(camera)) = (map, camera) else {
+    let (Some(map), Some(arena), Some(camera)) = (map, arena, camera) else {
         return;
     };
+    clock.thick = arena.fog(camera.translation());
     let at = camera.translation().xz();
     let town = map
         .patches
@@ -699,6 +734,33 @@ mod tests {
         assert!(foggy.fog_start < clear.fog_start);
         assert!(foggy.fog_end < clear.weathered(levels(Weather::Rain), 0.0).fog_end);
         assert_eq!(levels(Weather::Fog).rain, 0.0, "fog isn't rain");
+    }
+
+    #[test]
+    fn the_fog_round_a_town_hides_the_end_of_its_ground() {
+        use sukid_shared::relief::{FOG, Patch};
+        use sukid_shared::terrain::Terrain;
+        let town = Patch {
+            at: Vec2::ZERO,
+            yaw: 0.0,
+            terrain: Terrain::flat(10.0, 31, 31).unwrap(),
+            sky: None,
+        };
+        // As it snows over Kedrovy, up to where the fog lets players go.
+        let snowy = Atmosphere::at(0.95).weathered(levels(Weather::Snow), 1.0);
+        for step in 0..=20 {
+            let to_the_end = FOG - step as f32 / 20.0 * FOG / 2.0;
+            let seen = snowy.in_fog(town.fog(Vec2::X * (150.0 - to_the_end)));
+            assert!(
+                seen.fog_end < to_the_end,
+                "{} at {to_the_end}",
+                seen.fog_end
+            );
+        }
+        let lost = snowy.in_fog(1.0);
+        assert!((lost.fog_end - FOG_SIGHT).abs() < 1e-3);
+        assert_eq!((lost.fog_start, lost.fog_max), (0.0, 1.0));
+        assert_eq!(snowy.in_fog(0.0).fog_end, snowy.fog_end);
     }
 
     #[test]

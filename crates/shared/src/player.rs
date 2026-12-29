@@ -446,6 +446,7 @@ fn update_aiming(
 ///   or use something.
 /// - The city (see [`Arena`]) and heavy props (`obstacles`) stop players, who can stand on them,
 ///   and walk up and down ramps and steps.
+/// - The fog round a town slows whoever goes into it, to a stop (see [`Arena::slowed_by_fog`]).
 pub fn step<'a>(
     input: PlayerInput,
     state: PlayerState,
@@ -469,6 +470,7 @@ pub fn step<'a>(
     if held
         && climb::can_grab(grounded, state.vertical_velocity.0)
         && let Some(climb) = climb::find(arena, state.position.0, direction, obstacles.clone())
+        && arena.fog(climb.to) < 1.0
     {
         return climbing(input, state, climb, dt);
     }
@@ -519,6 +521,8 @@ pub fn step<'a>(
     } else {
         carried
     };
+    let velocity = arena.slowed_by_fog(state.position.0, velocity);
+    let carried = arena.slowed_by_fog(state.position.0, carried);
     let moving = velocity + carried;
 
     // Semi-implicit Euler: update the velocity, then move with the new one.
