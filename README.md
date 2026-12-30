@@ -1869,7 +1869,7 @@ Before going to production:
   scripts alone (`--example tunnel_modules -- introduction`, `-- gate`), and `tests/introduction.rs` walks the first. A network picks
   it by its `Course` (one with stairs where it wants a way up); a changed module changes the networks too, so check a few
   with the `tunnel_network` example and update the pinned fingerprints of `network/tests.rs`.
-- **Maps:** a map is a RON file listing elements, spawn points, limits, props, creatures and an
+- **Maps:** design one with the [map bible](docs/map-bible.md) first. A map is a RON file listing elements, spawn points, limits, props, creatures and an
   optional terrain (`map.rs`); an editor changes the `Map` resource and the arena, the server's
   city body and the client's scenery follow. The [map editor](#map-editor) writes these files:
   a new kind of prop, item, creature or element shows up in its drawer once it is listed in

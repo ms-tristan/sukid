@@ -93,6 +93,10 @@ README).
   a mesh) and the drawn mesh, so they can't disagree. What the city builds stands on the ground
   under its foot (`CityBuilder::stand_on_ground_at`); anything that assumes the floor is at y = 0
   must go through the arena instead.
+- **A new map starts from the map bible** (`docs/map-bible.md`): read it whole before designing, building or reworking
+  a map. It says what a map needs (one idea, a way through found without being told, something new, its rhythm, a film's
+  light, real textures and sounds), the sizes to build with, the choices not to reopen, and the list to go through before
+  calling it done. What the user asks for wins over it.
 - **The map is data, not a global.** `Map` (RON, `crates/shared/maps/`) is a resource; `LoadMap`
   inserts it with the `Arena` built from it, and editing it rebuilds the arena (and the server's
   city body, the client's scenery). Rules take `&Arena` / `Res<Arena>`; tests use
@@ -491,6 +495,7 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
 
 - `.10x/`: specs, ADRs and decision logs from earlier feature work (status in `.10x/status.md`),
   and ideas kept for later (`.10x/backlog.md`).
+- `docs/map-bible.md`: the brief to paste when asking for a map, and what whoever makes it must think of.
 - `tools/generate_sounds.py`: regenerates the WAV files in `crates/client/assets/sounds`.
 - `tools/generate_textures.py`: regenerates the PNG files in `crates/client/assets/textures`.
 - `tools/generate_button_font.py`: regenerates `SukidButtons.ttf`, the gamepad symbols. Text that
