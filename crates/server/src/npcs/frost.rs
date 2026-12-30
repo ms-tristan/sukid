@@ -1,6 +1,6 @@
 //! Grandfather Frost: the automaton a department store had made for its children, twice as tall as they were, who
 //! nodded and gave them their presents. It has stood on its plinth since the night the store closed, and wakes with
-//! its power, or once somebody hurts it.
+//! its power, or once somebody hurts it: the store's power then comes on with it.
 //!
 //! It walks every floor of its store (see [`super::paths`]), and goes for whoever it sees: ahead of it, with nothing in
 //! between. Who gets out of its sight is looked for where they were last seen or heard; who crouches behind a counter
@@ -25,12 +25,14 @@ use sukid_shared::doors::{CLOSED, Door, DoorSwing};
 use sukid_shared::life::Life;
 use sukid_shared::npc::{Activity, FROST_BLOW, FROST_LANDS, NpcKind};
 use sukid_shared::player;
+use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{PlayerId, Position, Stance};
+use sukid_shared::uses::SwitchedOff;
 
-/// How fast it goes round its floors, and after somebody, in meters per second: they walk slower than that, and run
-/// faster.
+/// How fast it goes round its floors, and after somebody, in meters per second: its zombies are slower
+/// than that, who runs is faster.
 const PACE: f32 = 2.0;
-const CHARGE: f32 = 5.4;
+const CHARGE: f32 = 6.5;
 /// How long it takes to wake, in seconds: for who threw the breaker to see it.
 const WAKING: f32 = 3.5;
 /// How far it sees, in meters; how far from straight ahead, as the cosine of the angle; and how near it feels somebody
@@ -80,7 +82,7 @@ pub(crate) struct Frost {
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         FixedUpdate,
-        (push_doors, chill.run_if(on_timer(BITES))).in_set(NpcStep::Move),
+        (push_doors, throw_breaker, chill.run_if(on_timer(BITES))).in_set(NpcStep::Move),
     );
 }
 
@@ -220,6 +222,25 @@ fn chill(
     }
 }
 
+/// Awake, it has its store lit: who hits it in the dark throws the breaker as surely as by hand.
+fn throw_breaker(
+    arena: Res<Arena>,
+    frosts: Query<(&Frost, &Position)>,
+    breakers: Query<(Entity, &PropKind, &Position), With<SwitchedOff>>,
+    mut commands: Commands,
+) {
+    for (_, at) in frosts.iter().filter(|(frost, _)| frost.awake) {
+        let Some(hall) = arena.hall(at.0) else {
+            continue;
+        };
+        for (breaker, kind, place) in &breakers {
+            if *kind == PropKind::Breaker && hall.contains(place.0) {
+                commands.entity(breaker).remove::<SwitchedOff>();
+            }
+        }
+    }
+}
+
 /// Shut doors open before it, but the locked ones.
 fn push_doors(
     arena: Res<Arena>,
@@ -260,6 +281,7 @@ mod tests {
             velocity: Vec3::ZERO,
             what: What::Player,
             low: false,
+            spared: false,
         }])
     }
 

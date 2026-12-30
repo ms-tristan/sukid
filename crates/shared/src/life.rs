@@ -39,8 +39,8 @@ pub const LETHAL_FALL_SPEED: f32 = 22.0;
 /// [`crate::protocol::Momentum`]), doesn't hurt, in meters per second: a train pushed by hand.
 pub const SAFE_SMASH_SPEED: f32 = 2.0;
 /// Running into something this fast kills, in meters per second: a train at full speed
-/// ([`crate::train::motion::FULL_SPEED`]), the ground having worn it down a little.
-pub const LETHAL_SMASH_SPEED: f32 = 7.0;
+/// ([`crate::train::motion::FULL_SPEED`]), or that sped up all along a station.
+pub const LETHAL_SMASH_SPEED: f32 = 10.0;
 
 /// A prop with less kinetic energy than this (towards the player) doesn't hurt, in joules: a ball
 /// kicked hard, a thrown item, a heavy crate dragged along.
@@ -190,9 +190,9 @@ pub fn smash_damage(speed: f32) -> f32 {
     damage_between(speed, SAFE_SMASH_SPEED, LETHAL_SMASH_SPEED)
 }
 
-/// How much a prop of `mass` kilograms coming at `speed` meters per second hurts.
+/// How much a prop of `mass` kilograms coming at `speed` meters per second hurts: going away, not at all.
 pub fn impact_damage(mass: f32, speed: f32) -> f32 {
-    let energy = 0.5 * mass * speed * speed;
+    let energy = 0.5 * mass * speed.max(0.0).powi(2);
     damage_between(energy, SAFE_IMPACT_ENERGY, LETHAL_IMPACT_ENERGY)
 }
 
@@ -248,6 +248,8 @@ mod tests {
         assert_eq!(block, MAX_HEALTH);
         // A steel block pushed by a hammer only bruises.
         assert!(impact_damage(mass(PropKind::SteelBlock), 1.5) < 5.0);
+        // The charger a train carries away from who stands behind it.
+        assert_eq!(impact_damage(mass(PropKind::SteelBlock), -8.0), 0.0);
     }
 
     #[test]

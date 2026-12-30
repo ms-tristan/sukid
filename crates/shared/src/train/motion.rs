@@ -32,26 +32,29 @@ const STOP_EASE: f32 = 1.5;
 const STOPPED: f32 = 0.005;
 
 /// How hard a train slows down when its lever asks for less, in meters per second squared.
-pub const BRAKING: f32 = 1.2;
+pub const BRAKING: f32 = 2.0;
 /// How fast an engine drives its train, its lever at slow and at full, in meters per second...
-pub const SLOW_SPEED: f32 = 3.0;
-pub const FULL_SPEED: f32 = 8.0;
-/// ...and how hard it pulls, in newtons: a car alone gets going at 0.6 m/s², four at a quarter of
+/// Even slow, it goes faster than one walks, and full, nobody on foot keeps up.
+pub const SLOW_SPEED: f32 = 5.0;
+pub const FULL_SPEED: f32 = 13.0;
+/// ...and how hard it pulls, in newtons: a car alone gets going at 1 m/s², four at a quarter of
 /// that. A train slows down with its brakes, at [`BRAKING`], however long.
-const ENGINE_FORCE: f32 = 0.6 * CAR_MASS;
-/// How fast one pumping alone drives a train, and two, in meters per second: faster than on foot behind
-/// it, slower than any engine at full...
-pub const PUMPED: [f32; 2] = [2.2, 3.5];
+const ENGINE_FORCE: f32 = CAR_MASS;
+/// How fast one pumping alone drives a train, and two, in meters per second: faster than anybody walks, and two
+/// faster than anybody runs, slower than any engine at full...
+pub const PUMPED: [f32; 2] = [6.5, 9.0];
 /// ...how hard each pumps, in newtons: a metro car takes some ten seconds to get going, two pumping it seven...
-const PUMP_FORCE: f32 = 750.0;
+const PUMP_FORCE: f32 = 2000.0;
 /// ...and at most how fast that speeds up a light one, in meters per second squared.
-const PUMP_RATE: f32 = 1.0;
-/// How fast a handcar left alone slows down, in meters per second squared: its gears turn with it, and it has no
-/// brake.
-const COASTING: f32 = 0.35;
+const PUMP_RATE: f32 = 1.5;
+/// How fast what is pumped slows down once nobody does, in meters per second squared: its gears turn with it, and a
+/// handcar has no brake. Let go of some fifteen meters before a place by who pumps alone, it stops there.
+const COASTING: f32 = 1.5;
+/// How hard a handcar rolls, pushed by hand, in meters per second squared.
+const STIFFNESS: f32 = 0.35;
 /// How hard a train brakes with its brakes on, in meters per second squared: from full ahead, it stands
-/// some twelve meters further, its wheels locked.
-pub const HARD_BRAKING: f32 = 2.6;
+/// some twenty meters further, its wheels locked.
+pub const HARD_BRAKING: f32 = 4.0;
 
 /// Where a train is on the track and how fast it goes along it, in meters per second (positive
 /// towards its front).
@@ -158,7 +161,7 @@ fn rolled(rails: &Track, cars: &[CarKind], middle: RailPlace, speed: f32, dt: f3
 /// How fast a train of `cars` slows down by itself, in meters per second squared.
 fn resistance(cars: &[CarKind]) -> f32 {
     match cars.contains(&CarKind::Handcar) {
-        true => COASTING,
+        true => STIFFNESS,
         false => RESISTANCE,
     }
 }

@@ -226,6 +226,9 @@ struct Creature {
     hunter: bool,
     #[serde(default)]
     chasing: bool,
+    /// Whether it still sits slumped in its station.
+    #[serde(default)]
+    slumped: bool,
 }
 
 /// A train's car, which its train places.
@@ -462,6 +465,7 @@ impl Scene<'_, '_> {
                     placed,
                     hunter: zombie.is_some_and(|zombie| zombie.hunter),
                     chasing: zombie.is_some_and(|zombie| zombie.chasing),
+                    slumped: zombie.is_some_and(|zombie| zombie.slumped),
                 },
             )
             .collect();
@@ -645,7 +649,9 @@ fn lay(
         let mut entity = commands.entity(entity);
         entity.insert(Health::new(within(creature.health, f32::MAX)));
         if creature.npc.kind == NpcKind::Zombie {
-            entity.insert(Zombie::minding(creature.hunter, creature.chasing));
+            let mut zombie = Zombie::minding(creature.hunter, creature.chasing);
+            zombie.slumped = creature.slumped;
+            entity.insert(zombie);
         }
         if creature.placed {
             entity.insert(Placed);

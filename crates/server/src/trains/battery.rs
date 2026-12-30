@@ -5,20 +5,21 @@
 //! chargers are flat goes dark, and its engines' levers fall back to stop. Once no charger has any power left,
 //! nobody comes back: when they all are dead, the game is over.
 
-use super::{Block, Drawn, Home};
+use super::{Block, Drawn, Home, Pumping};
+use crate::npcs::RUNNING_SPEED;
 use crate::props::PropSpawn;
 use crate::saves::GameOver;
 use crate::uses::Used;
 use bevy::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::battery::{
-    Charge, Charger, DRIVE, GAME_OVER, LIGHTS, Power, ROBOT, Stranded, Supply, is_at_charger,
-    recharge, takes,
+    Charge, Charger, DRIVE, EFFORT, GAME_OVER, LIGHTS, Power, ROBOT, Stranded, Supply,
+    is_at_charger, load, recharge, takes,
 };
 use sukid_shared::life::Life;
 use sukid_shared::props::{Grabbed, PropKind};
-use sukid_shared::protocol::{Orientation, PlayerId, Position, Traversal};
-use sukid_shared::train::motion::FULL_SPEED;
+use sukid_shared::protocol::{HorizontalVelocity, Orientation, PlayerId, Position, Traversal};
+use sukid_shared::train::motion::{FULL_SPEED, mass};
 use sukid_shared::train::{Car, CarPlace, Lever, is_seated};
 use sukid_shared::uses::{SwitchedOff, Usage};
 
@@ -147,21 +148,27 @@ pub(super) fn plug_in(
 pub(super) fn drain(
     home: Res<Home>,
     mut drawn: ResMut<Drawn>,
+    pumping: Res<Pumping>,
     blocks: Query<&Block>,
     cars: Query<(Entity, &Car, &CarPlace, Has<SwitchedOff>, Option<&Supply>)>,
     // Carried off its mount, a charger is unplugged at once.
     mut chargers: Query<(&Position, &mut Charger, Has<Grabbed>)>,
     engines: Query<(Entity, &PropKind, &Position, &Lever), Without<Grabbed>>,
-    mut players: Query<(&PlayerId, &Life, &mut Power)>,
+    mut players: Query<(&PlayerId, &Life, &HorizontalVelocity, &mut Power)>,
     arena: Res<Arena>,
     mut commands: Commands,
 ) {
     // Nothing is lost while nobody is there to look for more; and only the players' train is lit for them.
-    let is_played = players.iter().any(|(_, life, _)| life.is_alive());
+    let is_played = players.iter().any(|(_, life, ..)| life.is_alive());
     // Nor where there is no car at all, nor will be, thus no charger.
     if !cars.is_empty() || arena.introduction().is_some() {
-        for (.., mut power) in (players.iter_mut()).filter(|(_, life, _)| life.is_alive()) {
-            power.0 = (power.0 - EVERY / ROBOT).max(0.0);
+        for (id, _, pace, mut power) in (players.iter_mut()).filter(|(_, life, ..)| life.is_alive())
+        {
+            let effort = match pace.0.length() > RUNNING_SPEED || pumping.0.contains(&id.0) {
+                true => EFFORT,
+                false => 1.0,
+            };
+            power.0 = (power.0 - effort * EVERY / ROBOT).max(0.0);
         }
     }
     let mut reborn = core::mem::take(&mut drawn.0);
@@ -186,13 +193,13 @@ pub(super) fn drain(
             .filter(|(_, kind, at, lever)| lever.0 != 0 && on_mount(**kind, at))
             .collect();
         let lights = match block.has(*home) && is_played {
-            true => cars.len() as f32 / LIGHTS,
+            true => 1.0 / LIGHTS,
             false => 0.0,
         };
-        let drive: f32 = (running.iter())
-            .map(|(.., lever)| lever.speed().abs() / FULL_SPEED / DRIVE)
-            .sum();
-        let mut wanted = (lights + drive) * EVERY;
+        // Several engines share the work: what it takes is the train's weight, and how fast it goes.
+        let speed = (running.iter()).map(|(.., lever)| lever.speed().abs());
+        let drive = speed.fold(0.0, f32::max) / FULL_SPEED / DRIVE;
+        let mut wanted = load(mass(&block.kinds())) * (lights + drive) * EVERY;
         let mut left = 0.0;
         for (at, mut charger, is_carried) in &mut chargers {
             if is_carried || !on_mount(PropKind::Charger, at) {

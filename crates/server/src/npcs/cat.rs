@@ -189,6 +189,7 @@ mod tests {
             velocity: Vec3::NEG_X * speed,
             what: What::Player,
             low: false,
+            spared: false,
         }
     }
 

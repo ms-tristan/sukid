@@ -9,7 +9,8 @@ use core::time::Duration;
 use lightyear::prelude::PeerId;
 use sukid_server::NEW_GAME;
 use sukid_shared::battery::{
-    Charge, Charger, GAME_OVER, Giving, Power, REBIRTH, REVIVED, Stranded, Supply, stands_at,
+    Charge, Charger, DRIVE, EFFORT, GAME_OVER, Giving, LIGHTS, Power, REBIRTH, REVIVED, ROBOT,
+    Stranded, Supply, stands_at,
 };
 use sukid_shared::city::{Element, ParkedTrain};
 use sukid_shared::config::TICK_RATE_HZ;
@@ -523,4 +524,67 @@ fn nobody_runs_down_where_nothing_charges() {
     let (a, peer) = harness.join();
     harness.run_for(Duration::from_millis(2500));
     assert_eq!(harness.player(Some(a), peer), Some(Power(1.0)));
+}
+
+/// How much something drains at once, as the server counts it every second.
+fn drained(h: &mut Harness, what: &str, left: impl Fn(&mut Harness) -> f32) -> f32 {
+    let mut before = left(h);
+    // The first one may have begun before what is measured did.
+    for _ in 0..2 {
+        let was = left(h);
+        h.run_until(what, |h| left(h) < was);
+        before = was;
+    }
+    before - left(h)
+}
+
+#[test]
+fn who_runs_drains_twice_as_fast_and_so_does_a_train_twice_as_heavy() {
+    let mut map = long_line();
+    map.elements.push(Element::Train(ParkedTrain {
+        at: Vec2::new(36.0, 0.0),
+        height: 0.0,
+        cars: 2,
+        kind: CarKind::Metro,
+        dead: false,
+    }));
+    let (mut harness, a, peer, _, own) = aboard_in(Harness::with_map(map));
+    let power = |h: &mut Harness| h.player::<Power>(None, peer).unwrap().0;
+    // Beside the line: on it, it would run into its own train, wherever that stands.
+    harness.teleport(a, peer, Vec3::new(250.0, 0.0, 30.0));
+    let still = drained(&mut harness, "A to drain", power);
+    assert!((still - 1.0 / ROBOT).abs() < 1e-5, "{still}");
+    harness.send(a, PlayerInput::new(Vec2::X, Actions::RUN));
+    let running = drained(&mut harness, "A to drain as it runs", power);
+    harness.send(a, PlayerInput::default());
+    assert!(
+        (running / still - EFFORT).abs() < 0.01,
+        "{running}, {still}"
+    );
+
+    // Theirs, of a single car, has its lamps lit.
+    let lit = drained(&mut harness, "their train to drain", |h| {
+        charger(h, None, own).unwrap().1
+    });
+    assert!((lit - 1.0 / LIGHTS).abs() < 1e-5, "{lit}");
+    // The map's, of two, goes slowly: what it takes is twice what it would alone, all its batteries together.
+    let front = Car { train: 0, index: 0 };
+    let place = place_of(&mut harness, None, front).unwrap();
+    let seat = train::seat(CarKind::Metro, PropKind::Engine).unwrap();
+    let engine = bring(&mut harness, PropKind::Engine, place.to_world(seat));
+    harness.run_for(Duration::from_millis(300));
+    let world = harness.server.world_mut();
+    world.entity_mut(engine).insert(Lever(1));
+    let both = |h: &mut Harness| -> f32 {
+        let cars = [0, 1].map(|index| Car { train: 0, index });
+        let places = cars.map(|car| place_of(h, None, car).unwrap());
+        (places
+            .into_iter()
+            .filter_map(|place| charger(h, None, place)))
+        .map(|(_, left)| left)
+        .sum()
+    };
+    let driven = drained(&mut harness, "the map's train to drain", both);
+    let alone = motion::SLOW_SPEED / motion::FULL_SPEED / DRIVE;
+    assert!((driven / alone - 2.0).abs() < 0.02, "{driven}, {alone}");
 }

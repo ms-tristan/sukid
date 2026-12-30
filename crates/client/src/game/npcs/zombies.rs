@@ -5,7 +5,8 @@
 //! [`super::frost`]).
 //!
 //! Whoever sleeps, in a store without power, stands as the mannequins do, its eyes out; whoever a flash dazzles
-//! throws its arms before them, out too.
+//! throws its arms before them, out too. One left in a station sits slumped, its eyes out as well, on the first frame
+//! of the clip it gets up with.
 
 use super::super::camera::PlayerCamera;
 use super::super::grips;
@@ -20,7 +21,7 @@ use bevy::app::AnimationSystems;
 use bevy::math::ops;
 use bevy::prelude::*;
 use core::time::Duration;
-use sukid_shared::npc::{Activity, FROST_BLOW, Npc, NpcKind};
+use sukid_shared::npc::{Activity, FROST_BLOW, Npc, NpcKind, RISE};
 use sukid_shared::player;
 
 /// Below this speed, in meters per second, a zombie stands.
@@ -35,10 +36,10 @@ const CLIMB_TIME: f32 = 0.5;
 const CLIMB_BLEND: Duration = Duration::from_millis(80);
 /// How fast the shown speed follows the measured one, per second.
 const SPEED_SMOOTHING: f32 = 8.0;
-/// How long a strike is shown, in seconds: arms up, then down at the victim.
-const STRIKE_TIME: f32 = 0.9;
-const STRIKE_RAISED: f32 = 0.35;
-const STRIKE_DOWN: f32 = 0.5;
+/// When an arm that strikes is up, down at the victim, and back, in seconds: the Listener's, and a zombie's, whose blow
+/// has landed as soon as it touches.
+const STRIKE: [f32; 3] = [0.35, 0.5, 0.9];
+const SWAT: [f32; 3] = [0.09, 0.19, 0.6];
 /// How far the head lolls to the side, the back bends forward and the neck up again, in radians;
 /// and the back and the neck of the Listener when it doesn't run, whose clip leans enough.
 const LOLL: f32 = 0.3;
@@ -68,6 +69,8 @@ const POUND_APART: f32 = 0.14;
 /// How fast one falls asleep or wakes, and how fast its arms come up before its eyes and down again, per second.
 const WAKING: f32 = 2.5;
 const DAZZLING: f32 = 9.0;
+/// How long one that is up takes to stoop and reach out, in seconds.
+const DOWN_BLEND: f32 = 0.4;
 /// How far the head hangs asleep, and is thrown back dazzled, in radians.
 const NODDED: f32 = -0.55;
 const FLINCH: f32 = 0.35;
@@ -132,6 +135,8 @@ pub(super) struct Shamble {
     /// How much it sleeps, and is dazzled, from 0 to 1.
     pub asleep: f32,
     pub dazzled: f32,
+    /// How much of its pose is that of who gets up off the ground, from 0 to 1.
+    down: f32,
     /// Whether its eyes were last shown shining.
     lit: bool,
 }
@@ -146,12 +151,13 @@ impl Shamble {
             striking: false,
             running: false,
             climbing: 0.0,
-            asleep: if activity == Activity::Sleep {
+            asleep: if matches!(activity, Activity::Sleep | Activity::Slumped) {
                 1.0
             } else {
                 0.0
             },
             dazzled: 0.0,
+            down: 0.0,
             lit: true,
         }
     }
@@ -161,11 +167,19 @@ impl Shamble {
         self.kind == NpcKind::Zombie
     }
 
+    /// When its arms are up, down and back as it strikes, in seconds.
+    fn strike_times(&self) -> [f32; 3] {
+        match self.kind {
+            NpcKind::Zombie => SWAT,
+            _ => STRIKE,
+        }
+    }
+
     /// How long its strikes are shown, in seconds.
     fn strike_time(&self) -> f32 {
         match self.kind {
             NpcKind::Frost => FROST_BLOW,
-            _ => STRIKE_TIME,
+            _ => self.strike_times()[2],
         }
     }
 
@@ -233,15 +247,32 @@ fn play_clips(
 
         shamble.running = *activity == Activity::Run;
         let climbs = *activity == Activity::Climb;
-        let blend = |weight: &mut f32, shown: Activity, pace: f32| {
-            let wanted = if *activity == shown { 1.0 } else { 0.0 };
+        let sits = *activity == Activity::Slumped;
+        let blend = |weight: &mut f32, shown: bool, pace: f32| {
+            let wanted = if shown { 1.0 } else { 0.0 };
             *weight += (wanted - *weight) * (1.0 - ops::exp(-pace * dt));
         };
-        blend(&mut shamble.climbing, Activity::Climb, POUND_BLEND);
-        blend(&mut shamble.asleep, Activity::Sleep, WAKING);
-        blend(&mut shamble.dazzled, Activity::Dazzled, DAZZLING);
+        blend(&mut shamble.climbing, climbs, POUND_BLEND);
+        blend(
+            &mut shamble.asleep,
+            sits || *activity == Activity::Sleep,
+            WAKING,
+        );
+        blend(
+            &mut shamble.dazzled,
+            *activity == Activity::Dazzled,
+            DAZZLING,
+        );
+        // Until it is up, its clip alone poses it.
+        let is_down = sits || *activity == Activity::Rising;
+        shamble.down = match is_down {
+            true => 1.0,
+            false => (shamble.down - dt / DOWN_BLEND).max(0.0),
+        };
         let clip = if climbs {
             Clip::Climb
+        } else if is_down {
+            Clip::Rise
         } else if shamble.speed <= STANDING {
             Clip::Idle
         } else if *activity == Activity::Run && npc.kind != NpcKind::Frost {
@@ -256,7 +287,13 @@ fn play_clips(
             continue;
         };
         if !animation_player.is_playing_animation(node) {
-            if climbs {
+            if is_down {
+                let length = (character.clip(clip).and_then(|rise| clips.get(rise)))
+                    .map_or(RISE, |rise| rise.duration());
+                transitions
+                    .play(&mut animation_player, node, Duration::ZERO)
+                    .set_speed(length / RISE);
+            } else if climbs {
                 let length = character
                     .clip(clip)
                     .and_then(|climb| clips.get(climb))
@@ -270,11 +307,11 @@ fn play_clips(
                     .repeat();
             }
         }
-        if clip == Clip::Idle
+        if matches!(clip, Clip::Idle | Clip::Rise)
             && let Some(active) = animation_player.animation_mut(node)
         {
             // Nothing of a machine without power moves.
-            let still = *activity == Activity::Sleep;
+            let still = sits || *activity == Activity::Sleep;
             if active.is_paused() != still {
                 match still {
                     true => active.pause(),
@@ -282,11 +319,15 @@ fn play_clips(
                 };
             }
         }
-        if clip == Clip::Walk
+        let pace = match clip {
+            Clip::Walk => Some(player::WALK_SPEED / SHUFFLE),
+            Clip::Run => Some(player::RUN_SPEED),
+            _ => None,
+        };
+        if let Some(pace) = pace
             && let Some(active) = animation_player.animation_mut(node)
         {
-            let speed =
-                (shamble.speed / size / player::WALK_SPEED * SHUFFLE).clamp(MIN_CLIP_SPEED, 1.2);
+            let speed = (shamble.speed / size / pace).clamp(MIN_CLIP_SPEED, 1.2);
             if (active.speed() - speed).abs() > 0.02 {
                 active.set_speed(speed);
             }
@@ -376,9 +417,11 @@ fn reach_out(
             NpcKind::Listener if !shamble.running => (LISTENER_STOOP, LISTENER_NECK, LOLL),
             _ => (STOOP, NECK, LOLL),
         };
+        let up = 1.0 - shamble.down;
+        let (stoop, neck, loll) = (stoop * up, neck * up, loll * up);
         let flinch = FLINCH * shamble.dazzled;
         let stoop = stoop * (1.0 - shamble.asleep) - flinch;
-        let neck = neck.lerp(NODDED, shamble.asleep) + flinch;
+        let neck = neck.lerp(NODDED, shamble.asleep * up) + flinch;
         // Thrown at the glass by each blow.
         let stoop = pounding.map_or(stoop, |pounding| {
             let thrown = [1.0, -1.0].map(|side| thrown(pounding.phase(side)));
@@ -401,7 +444,7 @@ fn reach_out(
             continue;
         }
         for (bones, side) in [(right_arm, 1.0), (&bones.left_arm, -1.0)] {
-            let (upper, forearm) = arm_directions(side, shamble.strike);
+            let (upper, forearm) = arm_directions(side, shamble.strike, shamble.strike_times());
             let shielding = shielding(side);
             let upper = upper.lerp(shielding.0, dazzled).normalize();
             let forearm = forearm.lerp(shielding.1, dazzled).normalize();
@@ -409,7 +452,7 @@ fn reach_out(
                 continue;
             };
             let reaching = match poses {
-                true => (1.0 - shamble.climbing) * (1.0 - shamble.asleep),
+                true => (1.0 - shamble.climbing) * (1.0 - shamble.asleep) * up,
                 false => dazzled,
             };
             if let Some(elbow) = arm.point(&shoulder, bones.upper_arm, upper, reaching) {
@@ -463,8 +506,8 @@ pub(super) fn shielding(side: f32) -> (Vec3, Vec3) {
 }
 
 /// Where a zombie's arm points, in its space (facing `-Z`, its right towards `+X`): reaching
-/// forward, or striking (`strike` seconds into the blow).
-fn arm_directions(side: f32, strike: Option<f32>) -> (Vec3, Vec3) {
+/// forward, or striking (`strike` seconds into the blow, which has it up, down and back at those times).
+fn arm_directions(side: f32, strike: Option<f32>, [up, down, back]: [f32; 3]) -> (Vec3, Vec3) {
     let reaching = (
         Vec3::new(0.12 * side, 0.1, -1.0).normalize(),
         Vec3::new(0.04 * side, 0.08, -1.0).normalize(),
@@ -485,20 +528,12 @@ fn arm_directions(side: f32, strike: Option<f32>) -> (Vec3, Vec3) {
         let t = t * t * (3.0 - 2.0 * t);
         (a.0.lerp(b.0, t).normalize(), a.1.lerp(b.1, t).normalize())
     };
-    if elapsed < STRIKE_RAISED {
-        blend(reaching, raised, elapsed / STRIKE_RAISED)
-    } else if elapsed < STRIKE_DOWN {
-        blend(
-            raised,
-            struck,
-            (elapsed - STRIKE_RAISED) / (STRIKE_DOWN - STRIKE_RAISED),
-        )
+    if elapsed < up {
+        blend(reaching, raised, elapsed / up)
+    } else if elapsed < down {
+        blend(raised, struck, (elapsed - up) / (down - up))
     } else {
-        blend(
-            struck,
-            reaching,
-            (elapsed - STRIKE_DOWN) / (STRIKE_TIME - STRIKE_DOWN),
-        )
+        blend(struck, reaching, (elapsed - down) / (back - down))
     }
 }
 
@@ -508,14 +543,17 @@ mod tests {
 
     #[test]
     fn arms_reach_forward_and_strike_down() {
-        let (upper, _) = arm_directions(1.0, None);
-        assert!(upper.z < -0.9);
-        let (raised, _) = arm_directions(1.0, Some(STRIKE_RAISED));
-        assert!(raised.y > 0.8, "{raised}");
-        let (struck, _) = arm_directions(-1.0, Some(STRIKE_DOWN));
-        assert!(struck.y < -0.2 && struck.z < -0.8, "{struck}");
-        let (back, _) = arm_directions(1.0, Some(STRIKE_TIME));
-        assert!(back.distance(upper) < 1e-4);
+        for times in [STRIKE, SWAT] {
+            let [up, down, back] = times;
+            let (upper, _) = arm_directions(1.0, None, times);
+            assert!(upper.z < -0.9);
+            let (raised, _) = arm_directions(1.0, Some(up), times);
+            assert!(raised.y > 0.8, "{raised}");
+            let (struck, _) = arm_directions(-1.0, Some(down), times);
+            assert!(struck.y < -0.2 && struck.z < -0.8, "{struck}");
+            let (back, _) = arm_directions(1.0, Some(back), times);
+            assert!(back.distance(upper) < 1e-4);
+        }
     }
 
     #[test]

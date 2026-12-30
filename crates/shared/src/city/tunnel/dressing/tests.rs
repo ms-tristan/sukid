@@ -206,3 +206,44 @@ fn what_is_found_lies_free_within_reach_and_every_station_has_what_a_train_needs
     }
     assert!(in_bins > 40, "only {in_bins} things in bins");
 }
+
+#[test]
+fn every_other_station_has_a_battery_the_first_to_begin_with() {
+    let mut map = station(ModuleKind::StationSide, 1);
+    for along in [100.0, 200.0, 300.0] {
+        map.elements.push(Element::Module(Module {
+            kind: ModuleKind::StationSide,
+            at: Vec2::Y * along,
+            height: 0.0,
+            yaw: 0.0,
+        }));
+    }
+    let batteries = (finds(&map).into_iter()).filter(|find| find.kind == PropKind::Battery);
+    let stations: Vec<_> = batteries
+        .map(|find| (find.pose.position.z / 100.0) as i32)
+        .collect();
+    assert_eq!(stations, [0, 2]);
+}
+
+#[test]
+fn a_few_zombies_are_left_in_a_station_with_a_wall_behind_them_and_room_to_get_up() {
+    for (kind, seed) in stations().flat_map(|kind| (0..60).map(move |seed| (kind, seed))) {
+        let mut map = station(kind, seed);
+        assert_eq!(left(&map), [], "a town has its own");
+        map.terrain = None;
+        let (arena, left) = (Arena::new(&map), left(&map));
+        assert!((3..=6).contains(&left.len()), "{kind:?} {seed}: {left:?}");
+        let slumped = left.iter().filter(|zombie| zombie.slumped).count();
+        assert!((2..left.len()).contains(&slumped), "{kind:?} {seed}");
+        for zombie in left {
+            let feet = zombie.at.position + Vec3::Y * 0.02;
+            let standing = player::body_height(Stance::Standing);
+            assert!(
+                arena.has_room(feet, standing),
+                "{kind:?} {seed}: {zombie:?}"
+            );
+            let wall = arena.raycast(feet + Vec3::Y * 0.5, Vec3::Z, SLUMPED + 0.1);
+            assert!(wall.is_some(), "{kind:?} {seed}: nothing behind {zombie:?}");
+        }
+    }
+}

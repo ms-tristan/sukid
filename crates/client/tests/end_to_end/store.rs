@@ -1,6 +1,6 @@
-//! The department store: whoever throws its breaker gives it power, which opens its strongroom and wakes Grandfather
-//! Frost, whose staff hurts, whose cold empties batteries, and who leaves his own once he is down. And a camera's flash,
-//! which dazzles whoever sees it.
+//! The department store: whoever throws its breaker, or hits Grandfather Frost, gives it power, which opens its
+//! strongroom and wakes him, whose staff hurts, whose cold empties batteries, and who leaves his own once he is down.
+//! And a camera's flash, which dazzles whoever sees it.
 
 use bevy::prelude::*;
 use core::time::Duration;
@@ -103,6 +103,30 @@ fn the_breaker_opens_the_strongroom_and_wakes_grandfather_frost() {
     assert!(harness.creatures(None, NpcKind::Frost).is_empty());
     drop(harness);
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn who_hits_grandfather_frost_in_the_dark_lights_his_store() {
+    let mut harness = Harness::with_map(mall());
+    let (a, peer) = harness.join();
+    let is_dark = |h: &mut Harness| {
+        let world = h.world_mut(Some(a));
+        let mut off = world.query_filtered::<&PropKind, With<SwitchedOff>>();
+        off.iter(world).any(|kind| *kind == PropKind::Breaker)
+    };
+    harness.run_until("A to see him asleep in the dark", |h| {
+        is_dark(h) && h.creature::<Activity>(Some(a), NpcKind::Frost) == Some(Activity::Sleep)
+    });
+    let (_, at) = harness.creatures(None, NpcKind::Frost)[0];
+    harness.teleport(a, peer, at.with_y(4.2) + Vec3::NEG_X * 8.0);
+    let mut inventory = Inventory::default();
+    inventory.insert(Carried::new(ItemKind::Rifle, 30), slot(0));
+    harness.equip(a, peer, inventory);
+    let shot = harness.aiming_at(a, peer, at + Vec3::Y * 1.4);
+    harness.press(a, shot, Actions::USE);
+    harness.run_until("the breaker to be thrown, and the shutter gone", |h| {
+        !is_dark(h) && h.props(Some(a), PropKind::Shutter).is_empty()
+    });
 }
 
 #[test]

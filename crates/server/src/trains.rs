@@ -234,6 +234,7 @@ pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<Line>();
     app.init_resource::<Home>();
     app.init_resource::<Drawn>();
+    app.init_resource::<Pumping>();
     app.add_message::<Crash>();
     app.add_message::<Worked>();
     app.add_plugins(merchant::plugin);
@@ -419,6 +420,10 @@ pub(crate) fn power_up(commands: &mut Commands, place: CarPlace) {
 /// What bringing robots back took of the chargers' batteries since they last drained, in full ones.
 #[derive(Resource, Default)]
 pub(crate) struct Drawn(pub(crate) f32);
+
+/// Who pumped a train along on the last tick: hard work, for a robot's battery (see [`battery::drain`]).
+#[derive(Resource, Default)]
+struct Pumping(Vec<PeerId>);
 
 /// How a player wakes or comes back: where its feet are, in the world and in its frame, which way it faces, and
 /// what it is doing.
@@ -776,6 +781,7 @@ fn run_trains(
     arena: Res<Arena>,
     mut line: ResMut<Line>,
     home: Res<Home>,
+    mut pumping: ResMut<Pumping>,
     mut blocks: Query<(Entity, &mut Block)>,
     mut visits: Query<&mut merchant::Visit>,
     mut cars: Query<(
@@ -799,6 +805,7 @@ fn run_trains(
         .iter()
         .map(|((_, car), place, ..)| (*car, *place))
         .collect();
+    pumping.0.clear();
     // The blocks that ran into others: which, which train they met, and whether from behind.
     let mut meetings = Vec::new();
     for (entity, mut block) in &mut blocks {
@@ -826,6 +833,7 @@ fn run_trains(
                     .and_then(|(eye, aim)| pump::pushes(place, frame.feet, eye, aim));
                 if let Some(way) = way {
                     pushed[usize::from(way > 0.0)] = Some(way);
+                    pumping.0.push(id.0);
                 }
             }
             let engine = props.iter().find(|(kind, position, ..)| {
@@ -1073,7 +1081,9 @@ fn seat_props(
         let facing = car_turn.0 * seat.rotation;
         let is_there =
             body.0.distance(car_body.0 + arm) < SEATED && turn.0.angle_between(facing) < SEATED;
-        if still && is_there {
+        // As its car stops dead, it still goes on by itself, and would hit who stands before it.
+        let rests = linear.0.length() < CRASH;
+        if still && is_there && rests {
             continue;
         }
         body.0 = car_body.0 + arm;

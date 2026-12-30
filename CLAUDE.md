@@ -215,12 +215,13 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   let go of on another car's mount, it takes `Home` there. The way out of it is `Traversal::Undocking` (its clip in
   `wake_clips.py`, its eyes in `game/trains.rs`, its harness in `game/charger.rs`: three timings of one movement, changed together).
 - **Everything runs on batteries** (`shared/src/battery.rs`: how long; `server/trains/battery.rs`: once a second). They're
-  props, never items, clipped on the charger (`Charger::batteries`, two at most), which powers the train it is on: no car has a mount for one.
+  props, never items, clipped on the charger (`Charger::batteries`, two at most), which powers the train it is on: no car has a mount for one. All of a train's give to all of
+  it, and what it draws goes with the weight of all its cars (`battery::load`, the user's choice): a longer train drains them faster.
   The server alone writes `Charge`, `Charger`, and `Power` (a player's own: it has one
   from its first step, which drains wherever the map has a car, thus a charger). A flat train is `SwitchedOff` on its cars: whatever a
   car does with power asks that. What its cars have left (`Supply`) is told by their lamps faltering, never by a figure on
   the HUD. `Stranded` keeps its dead dead, and all of them stranded is the end of the game. Every
-  station needs a battery to be found: its technical room. What drains stops while nobody is alive. Nothing about
+  other station has a battery to be found, the first one to begin with: its technical room. They are rare on purpose. What drains stops while nobody is alive. Nothing about
   power holds a player in place: it charges, gives and is given (`server/giving.rs`) as it walks.
 - **No horde comes for a train that stays** (the user's choice: it was removed). Players take their time at a station.
 - **Robots' parts are the money** (`ItemKind::Part`, `server/salvage.rs`): one a body, taken by hand, from zombies alone. They
@@ -235,9 +236,11 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   `TEMPO` its figures keep. It tells of itself by what it does and by its tickets: no menu. It is a clerk in an old street tram, not
   a circus's (the user's choice): varnished wood, two paints, thin lines.
 - **Zombies notice who comes near** (`npcs/zombie.rs`), and only packs
-  (`Zombie::hunter`) know where players are. One down on a track climbs up the platform's edge, or if a train
+  (`Zombie::hunter`) know where players are. They are faster than who walks, slower than who runs, and the bosses are between the two.
+  Their blow lands as they touch, and a pack strikes in turn (`Vitals::is_spared`). One down on a track climbs up the platform's edge, or if a train
   is in the way, goes up by the stairs it finds in the arena: a new station needs stairs from its track (a test
-  walks them all). Over a network, creatures live in its towns. Whose prey is shut in
+  walks them all). Over a network, the population lives in its towns; the stations no
+  town is over have a few zombies of their own (`dressing::left`), most of them `Slumped` until a noise or who doesn't crouch wakes them. Whose prey is shut in
   a train beats on its windows (`npcs/siege.rs`, `Activity::Pound`), which never breaks them, and climbs in by a
   broken one.
 - **Zombies climb what stops them** (`npcs/locomotion.rs`, `shamble`), by players' own `climb::find`, up to
@@ -250,7 +253,7 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   only through its `gap`. The population appears in none: who is there is the map's.
 - **Creatures walk straight, but in a hall** (`npcs/paths.rs`): there, each keeps a `Route` over the points of its floors, worked out from
   the arena as the map loads. Nothing of it is authored: what a body can't step onto is no way, and a test walks fourteen of them.
-- **Grandfather Frost sleeps until there is power** (`npcs/frost.rs`), and is walked past before: nothing else may wake him but a blow. He is slower than who runs. His
+- **Grandfather Frost sleeps until there is power** (`npcs/frost.rs`), and is walked past before: nothing else may wake him but a blow, which throws his store's breaker. He is slower than who runs. His
   blow's times (`FROST_BLOW`, `FROST_LANDS`) are shared: the client raises his staff by them (`game/npcs/frost.rs`).
 - **A flash is seen, not heard** (`noise::Flash`, `Crowd::dazzles`): `Behavior::DAZZLED` says how long it dazzles a kind, 0 for who has no eyes
   (the Listener). `combat.rs` multiplies shots by `DAZZLED_HURT` meanwhile. A flash of the store or of the camera is one burst, never repeated within a third of a second.
@@ -504,7 +507,7 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   low-poly script).
 - `tools/blender/traversal_clips.py`: adds the slide and climb clips to the character (run it after
   the crouch script).
-- `tools/blender/wake_clips.py`: adds the waking clips (up from the floor, out of a charger) to the character (run it after the traversal
+- `tools/blender/wake_clips.py`: adds the waking clips (up from the floor, out of a charger, a zombie off its wall) to the character (run it after the traversal
   script, whose helpers it imports).
 - `tools/blender/listener.py`: builds the Listener (`listener.glb`) on the character's skeleton (run it
   after the character's scripts).

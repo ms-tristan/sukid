@@ -592,7 +592,7 @@ fn an_engine_drives_its_train_as_its_lever_says_and_brakes_it() {
     // Back to stop, it brakes as hard however long it is, and stands.
     let braked = drive(4, 1, full, 0, 64 * 7);
     assert_eq!(braked.speed, 0.0);
-    assert!(braked.middle.along - full.middle.along < 30.0);
+    assert!(braked.middle.along - full.middle.along < 45.0);
     // Its engine gone, it brakes, never stops dead.
     let lost = motion::driven(&rails, &[METRO], 0, full, 0.0, DT);
     assert!((full.speed - lost.speed - motion::BRAKING * DT).abs() < 1e-4);
@@ -702,7 +702,7 @@ fn brakes_stop_a_train_shorter_than_its_engine_does_and_hold_it() {
     };
     let braked = after(&|run| motion::braked(&rails, &[METRO; 4], run, DT));
     let eased = after(&|run| motion::driven(&rails, &[METRO; 4], 1, run, 0.0, DT));
-    assert!((10.0..14.0).contains(&braked), "{braked}");
+    assert!((18.0..24.0).contains(&braked), "{braked}");
     assert!(braked < eased / 2.0 + 1.0, "{braked}, {eased}");
     let still = motion::Run { speed: 0.0, ..full };
     assert_eq!(motion::braked(&rails, &[METRO], still, DT), still);
@@ -1370,7 +1370,7 @@ fn two_pump_a_handcar_faster_than_one_and_it_stops_by_itself() {
     assert_eq!(pumped(alone, 1, start, -1.0, 10).speed, -motion::PUMPED[0]);
     // A metro car takes its time.
     let heavy = [1, 2].map(|hands| pumped(&[METRO], hands, start, 1.0, 5).speed);
-    assert!(heavy[0] > 0.8 && heavy[0] < 1.5, "{heavy:?}");
+    assert!(heavy[0] > 2.5 && heavy[0] < 4.5, "{heavy:?}");
     assert!(
         heavy[1] > heavy[0] && heavy[1] < motion::PUMPED[1],
         "{heavy:?}"
@@ -1380,6 +1380,6 @@ fn two_pump_a_handcar_faster_than_one_and_it_stops_by_itself() {
     let still = (0..64 * 6).fold(coasts, |run, _| {
         motion::advanced(&rails, &[], alone, run, 0.0, DT)
     });
-    assert!(coasts.speed < 1.5 && coasts.speed > 0.5, "{coasts:?}");
+    assert!(coasts.speed < 2.5 && coasts.speed > 1.5, "{coasts:?}");
     assert_eq!(still.speed, 0.0);
 }

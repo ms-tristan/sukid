@@ -61,7 +61,7 @@ const LEFT_ARM_BONES: [&str; 4] = [
 /// The bones gestures turn the upper body and the head with.
 const SPINE_BONES: [&str; 3] = ["mixamorig:Spine", "mixamorig:Neck", "mixamorig:Head"];
 /// The glTF animation names of the character's clips, in the order of [`Clip`].
-const CLIPS: [&str; 10] = [
+const CLIPS: [&str; 11] = [
     "idle",
     "walk",
     "run",
@@ -72,6 +72,7 @@ const CLIPS: [&str; 10] = [
     "climb",
     "get_up",
     "undock",
+    "rise",
 ];
 /// A player moving away from where it faces (aiming while walking backwards) plays its walk
 /// backwards: this is how far from facing its movement must be, as the cosine of the angle.
@@ -258,6 +259,8 @@ pub(super) enum Clip {
     Climb,
     GetUp,
     Undock,
+    /// A zombie's, off the ground.
+    Rise,
 }
 
 impl Clip {

@@ -174,6 +174,7 @@ mod tests {
             velocity: Vec3::ZERO,
             what: What::Player,
             low: false,
+            spared: false,
         };
         let crowd = Crowd::of([prey]).with_car(place, doors);
         let mut me = standing(&arena, place.to_world(from));
@@ -240,6 +241,7 @@ mod tests {
             velocity: Vec3::ZERO,
             what: What::Player,
             low: false,
+            spared: false,
         };
         // On the platform, before the window at the charger's end.
         let me = standing(&arena, place.to_world(Vec3::new(8.3, car::FLOOR, 2.5)));

@@ -2,7 +2,9 @@
 //! station and back up), and hit it once they reach it, or beat on the windows of the train it is shut
 //! in, and climb in by a broken one. They go and see what makes a noise. A pack's know where the
 //! players are, however far. In a store without power (see [`sukid_shared::hall`]), they stand among its mannequins,
-//! until somebody comes too near, or a noise, or the light.
+//! until somebody comes too near, or a noise, or the light. Those left in the stations (see
+//! [`sukid_shared::city::tunnel::dressing::left`]) sit slumped against a wall, their power down, until something
+//! wakes them: a train that runs by, a shot, somebody who doesn't crouch.
 
 use super::hunting::{Assault, Detour, Style};
 use super::locomotion::{Locomotion, ground_near};
@@ -16,18 +18,18 @@ use core::ops::RangeInclusive;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::{PLATFORM_EDGE, PLATFORM_HEIGHT, heading, right_of};
 use sukid_shared::city::{self, rng::Rng};
-use sukid_shared::npc::{Activity, NpcKind};
+use sukid_shared::npc::{Activity, NpcKind, RISE};
 use sukid_shared::train::rail::{self, RailPlace};
 
-/// How fast a zombie walks, in meters per second: half as fast as a walking player, who keeps away
-/// only by going on.
-const SPEED: f32 = 3.0;
+/// How fast a zombie goes after somebody, in meters per second: faster than a player walks, not than one runs.
+const SPEED: f32 = 5.5;
 /// How close it gets before it strikes, from its feet to the target's, in meters.
 const STRIKE_RANGE: f32 = 1.1;
+/// It hurts as soon as it touches, then every 0.8 s.
 const BLOW: Style = Style {
-    time: 0.9,
-    lands: 0.45,
-    cooldown: 0.5,
+    time: 0.6,
+    lands: 0.0,
+    cooldown: 0.2,
     reach: 1.6,
     damage: 15.0,
     impulse: 150.0,
@@ -43,13 +45,18 @@ const LOST: f32 = 60.0;
 /// The same for one that stands in the dark, without power.
 const BRUSHED: f32 = 3.0;
 const SHAKEN_OFF: f32 = 16.0;
+/// How near who runs by wakes one that sits slumped, in meters: who walks, as one that stands in the dark. Who
+/// crouches doesn't.
+const ROUSED: f32 = 10.0;
+/// They don't all get up at once: how late one may be, in seconds.
+const LATE: f32 = 0.8;
 /// How close it gets to where it heard something, in meters, and how long it tries, in seconds.
 const INVESTIGATED: f32 = 3.0;
 const CURIOSITY: f32 = 30.0;
 /// How long it flees a scream, in seconds, how fast, in meters per second, and how far ahead of it it
 /// looks for a way.
 const FRIGHT: f32 = 6.0;
-const FLIGHT_SPEED: f32 = 5.0;
+const FLIGHT_SPEED: f32 = 6.5;
 const FLIGHT: f32 = 10.0;
 /// On the stairs up from the track, how close a player must be for it to leave them, and how close to
 /// a point of its way it is there, in meters.
@@ -80,6 +87,9 @@ pub(crate) struct Zombie {
     /// With nobody to go after: where it wanders, or how long it stands still.
     wander: Option<Vec3>,
     idle: f32,
+    /// Whether it sits slumped against a wall; and how long it still takes to be up from there, in seconds.
+    pub(crate) slumped: bool,
+    rising: f32,
 }
 
 impl Behavior for Zombie {
@@ -102,11 +112,19 @@ impl Behavior for Zombie {
         }
     }
 
+    /// Its eyes are out until it is up.
+    fn sees(&self) -> bool {
+        !self.slumped && self.rising <= 0.0
+    }
+
     fn startle(&mut self) {
         self.assault = Assault::default();
     }
 
     fn think(&mut self, me: &Me<'_>, crowd: &Crowd, rng: &mut Rng) -> Intent {
+        if let Some(down) = self.sit(me, crowd, rng) {
+            return down;
+        }
         if let Some(flight) = self.flee(me, crowd, rng) {
             return flight;
         }
@@ -124,7 +142,11 @@ impl Behavior for Zombie {
         self.heard = None;
         self.follow_trail(me.feet, prey);
         if reaches(me.feet, prey) {
-            return self.assault.strike(prey);
+            // Each in its turn: a pack doesn't kill at once whoever it catches.
+            return match prey.spared {
+                true => Intent::new(Activity::Idle, Goal::Face(prey.feet)),
+                false => self.assault.strike(prey),
+            };
         }
         let window = way_in(me, crowd, prey.feet);
         let gait = (SPEED, STRIKE_RANGE);
@@ -137,7 +159,7 @@ impl Behavior for Zombie {
         let way = (self.trail.last().copied())
             .or(window)
             .unwrap_or_else(|| me.arena.way(me.feet, prey.feet));
-        Intent::new(Activity::Walk, self.chase(me, crowd, way, rng))
+        Intent::new(Activity::Run, self.chase(me, crowd, way, rng))
     }
 }
 
@@ -149,6 +171,44 @@ impl Zombie {
             chasing,
             ..default()
         }
+    }
+
+    /// One left in a station: slumped against a wall, or up already.
+    pub fn left(slumped: bool) -> Self {
+        Self {
+            slumped,
+            ..default()
+        }
+    }
+
+    /// What it does until it is up, if it isn't: it sits there, until something wakes it, then gets up.
+    fn sit(&mut self, me: &Me, crowd: &Crowd, rng: &mut Rng) -> Option<Intent> {
+        if self.slumped {
+            let noise = crowd.heard(me, 1.0);
+            let brushed = |creature: &Creature| {
+                let near = if creature.is_running() {
+                    ROUSED
+                } else {
+                    BRUSHED
+                };
+                creature.what == What::Player
+                    && !creature.low
+                    && creature.feet.distance_squared(me.feet) < near * near
+            };
+            if noise.is_some() || me.hurt || crowd.closest(me.entity, me.feet, brushed).is_some() {
+                self.slumped = false;
+                self.rising = RISE + rng.range(0.0, LATE);
+                self.heard = noise.map(|at| (at, CURIOSITY));
+            }
+        } else if self.rising <= 0.0 {
+            return None;
+        }
+        self.rising = (self.rising - me.dt).max(0.0);
+        let activity = match self.slumped || self.rising > RISE {
+            true => Activity::Slumped,
+            false => Activity::Rising,
+        };
+        Some(Intent::new(activity, Goal::Stay))
     }
 
     /// Whether it goes for a player at `prey`, or keeps going.
@@ -212,7 +272,7 @@ impl Zombie {
         }
         let to = self.detour.towards(me, me.feet + away * FLIGHT, rng);
         let speed = FLIGHT_SPEED;
-        Some(Intent::new(Activity::Walk, Goal::Walk { to, speed }))
+        Some(Intent::new(Activity::Run, Goal::Walk { to, speed }))
     }
 
     /// Nobody around: it goes and sees what it heard, and stays around there.
@@ -224,7 +284,7 @@ impl Zombie {
             *left -= me.dt;
             let noise = *noise;
             if *left > 0.0 && me.feet.xz().distance(noise.xz()) > INVESTIGATED {
-                return Intent::new(Activity::Walk, self.chase(me, crowd, noise, rng));
+                return Intent::new(Activity::Run, self.chase(me, crowd, noise, rng));
             }
             self.heard = None;
             self.wander = None;
@@ -351,6 +411,7 @@ mod tests {
             velocity: Vec3::ZERO,
             what: What::Player,
             low: false,
+            spared: false,
         }
     }
 
@@ -547,6 +608,80 @@ mod tests {
         assert!(goes(&mut zombie, AVENUE, &silence, &mut rng));
         assert!(!goes(&mut zombie, shot, &silence, &mut rng));
         assert!(!goes(&mut zombie, AVENUE, &silence, &mut rng));
+    }
+
+    #[test]
+    fn who_sits_slumped_is_woken_by_noise_or_who_doesnt_crouch_and_takes_time_to_get_up() {
+        let mut rng = Rng::new(1);
+        let beside = |crouching: bool, away: f32, speed: f32| {
+            Crowd::of([Creature {
+                velocity: Vec3::X * speed,
+                low: crouching,
+                ..player(2, AVENUE + Vec3::NEG_Z * away)
+            }])
+        };
+        let mut does = |zombie: &mut Zombie, crowd: &Crowd| {
+            let intent = zombie.think(&me(AVENUE), crowd, &mut rng);
+            assert!(intent.activity == Activity::Run || intent.goal == Goal::Stay);
+            intent.activity
+        };
+        let mut zombie = Zombie::left(true);
+        for quiet in [
+            beside(true, 0.8, 0.0),
+            beside(false, BRUSHED + 0.5, 4.5),
+            beside(false, ROUSED + 0.5, 7.5),
+        ] {
+            assert_eq!(does(&mut zombie, &quiet), Activity::Slumped);
+        }
+        let train = Noise {
+            at: AVENUE + Vec3::X * 25.0,
+            reach: 30.0,
+        };
+        let sits = || Zombie::left(true);
+        for woken in [
+            beside(false, BRUSHED - 0.5, 0.0),
+            beside(false, ROUSED - 0.5, 7.5),
+            Crowd::of([]).with_noise(train),
+        ] {
+            let mut zombie = sits();
+            does(&mut zombie, &woken);
+            assert!(!zombie.slumped);
+            // Then nothing more is needed: it gets up, and only then goes for somebody.
+            let up = (0..64 * 5).find(|_| {
+                let activity = does(&mut zombie, &beside(false, 9.0, 0.0));
+                !matches!(activity, Activity::Slumped | Activity::Rising)
+            });
+            let seconds = up.expect("it gets up") as f32 / 64.0;
+            assert!(
+                (RISE - 0.1..RISE + LATE + 0.1).contains(&seconds),
+                "{seconds}"
+            );
+            assert_eq!(does(&mut zombie, &beside(false, 9.0, 0.0)), Activity::Run);
+        }
+    }
+
+    #[test]
+    fn a_pack_strikes_in_turn() {
+        let mut rng = Rng::new(1);
+        let prey = player(2, AVENUE + Vec3::NEG_Z * 0.8);
+        let mut strikes = |spared: bool| {
+            let crowd = Crowd::of([Creature { spared, ..prey }]);
+            let mut zombie = Zombie::default();
+            zombie.think(&me(AVENUE), &crowd, &mut rng).activity == Activity::Strike
+        };
+        assert!(strikes(false) && !strikes(true));
+    }
+
+    #[test]
+    fn a_blow_lands_as_it_touches_then_every_eight_tenths_of_a_second() {
+        let mut rng = Rng::new(1);
+        let crowd = Crowd::of([player(2, AVENUE + Vec3::NEG_Z * 0.8)]);
+        let mut zombie = Zombie::default();
+        let lands = |_: &usize| zombie.think(&me(AVENUE), &crowd, &mut rng).blow.is_some();
+        let blows: Vec<usize> = (0..64 * 4).filter(lands).collect();
+        assert!(blows[0] <= 1, "{blows:?}");
+        let apart = (blows.windows(2)).map(|pair| (pair[1] - pair[0]) as f32 / 64.0);
+        assert!(blows.len() == 5 && apart.into_iter().all(|gap| (gap - 0.8).abs() < 0.05));
     }
 
     #[test]

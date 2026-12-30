@@ -104,8 +104,8 @@ fn shop(x: f32, floor: usize, side: f32) -> impl Fn(Vec3) -> Vec3 {
     }
 }
 
-/// What is found in the store, each thing where it was sold, but what it takes to open its strongroom: the breaker, up in
-/// the booth. A prop is placed by its middle, a little over what it lies on.
+/// What is found in the store, each thing where it was sold, but what it takes to open its strongroom: the breaker, by
+/// the metro's stairs. A prop is placed by its middle, a little over what it lies on.
 fn props() -> Vec<Placement> {
     let lying = |kind: PropKind, at: Vec3, yaw: f32| {
         let placed = Placement::new(kind, at, yaw);
@@ -131,10 +131,10 @@ fn props() -> Vec<Placement> {
     let breaker = PropKind::Breaker.definition().shape.size();
     let shutter = PropKind::Shutter.definition().shape.size();
     vec![
-        // On the booth's back wall, its blades down.
+        // On its switchboard, ahead of who comes up from the metro, its blades down.
         Placement::new(
             PropKind::Breaker,
-            nave(29.65, 2, 0.0) + Vec3::new(-breaker.z / 2.0, 1.55, 0.0),
+            nave(-15.43, 0, 5.3) + Vec3::new(-breaker.z / 2.0, 1.55, 0.0),
             -FRAC_PI_2,
         ),
         Placement::new(
@@ -184,7 +184,7 @@ fn props() -> Vec<Placement> {
             hardware(Vec3::new(-0.8, 0.0, -6.2)),
             0.2,
         ),
-        // Up in the booth, by its desk, for what throwing the breaker brings.
+        // Up in the booth, by its desk, for who climbs that far.
         lying(supply(PickupKind::Ammo), nave(26.1, 2, 2.2), 1.5),
         // What makes a car a home.
         lying(
@@ -217,11 +217,6 @@ fn props() -> Vec<Placement> {
         lying(
             PropKind::Battery,
             strongroom(Vec3::new(-0.8, 0.43, -5.3)),
-            0.0,
-        ),
-        lying(
-            PropKind::Battery,
-            strongroom(Vec3::new(0.8, 0.43, -5.3)),
             0.0,
         ),
         lying(

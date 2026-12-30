@@ -1336,6 +1336,6 @@ fn a_zombie_beats_on_the_windows_of_the_train_its_prey_is_shut_in() {
 
     set_doors(&mut harness, car, |doors| doors.sides = [1.0; 2]);
     harness.run_until("A to see it stop, and come for the doors", |h| {
-        h.creature::<Activity>(Some(a), NpcKind::Zombie) == Some(Activity::Walk)
+        h.creature::<Activity>(Some(a), NpcKind::Zombie) == Some(Activity::Run)
     });
 }

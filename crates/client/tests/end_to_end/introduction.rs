@@ -326,7 +326,10 @@ fn players_leave_the_introduction_on_its_handcar_which_is_their_train_from_then_
     });
     let fits = |h: &mut Harness, client, peer| {
         assert_eq!(cars(h, Some(client)).len(), 1);
-        assert_eq!(feet(h, None, peer).car, Some(car));
+        // Standing by a platform, it has them beside its charger, on the platform.
+        let charger = h.props(None, PropKind::Charger)[0].1;
+        let feet = h.server_player(peer).unwrap().1;
+        assert!(feet.xz().distance(charger.xz()) < 1.3, "{feet}, {charger}");
     };
     assert_eq!(feet(&mut harness, None, bob).car, None);
     dies_and_comes_back(&mut harness, b, bob);

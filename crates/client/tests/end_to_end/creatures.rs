@@ -3,17 +3,23 @@
 
 use bevy::prelude::*;
 use core::time::Duration;
-use sukid_server::Population;
+use sukid_server::{Population, ServerSettings};
+use sukid_shared::city::{Element, ParkedTrain};
 use sukid_shared::inventory::Inventory;
 use sukid_shared::items::{BREATH, ItemKind};
 use sukid_shared::life::Life;
-use sukid_shared::npc::{Activity, NpcKind, Pats};
+use sukid_shared::npc::{Activity, Npc, NpcKind, Pats};
+use sukid_shared::pack::MapPack;
 use sukid_shared::player::{self, MAX_HEALTH};
+use sukid_shared::pose::Pose;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, Health, Position, Traversal};
 use sukid_shared::ragdoll::Skeleton;
+use sukid_shared::train::{self, Car, CarKind, Lever};
 
+use crate::handcar::lay;
 use crate::harness::{Harness, slot};
+use crate::train::{long_line, place_of};
 
 #[test]
 fn creatures_are_petted_strike_die_and_leave_bodies() {
@@ -92,21 +98,35 @@ fn creatures_are_petted_strike_die_and_leave_bodies() {
     harness.run_for(Duration::from_millis(150));
     let aim = harness.aiming_at(a, peer_a, zombie_at + Vec3::Y * 1.0);
     harness.press(a, aim, Actions::USE);
-    let wounded = NpcKind::Zombie.definition().health - ItemKind::Pistol.definition().usage.damage;
-    harness.run_until("everyone to see the zombie hurt", |h| {
+    let zombies = NpcKind::Zombie.definition();
+    let shot = ItemKind::Pistol.definition().usage.damage / zombies.toughness;
+    let everyone_sees = move |h: &mut Harness, left: f32| {
         [None, Some(a), Some(b)].into_iter().all(|world| {
             h.creature::<Health>(world, NpcKind::Zombie)
-                .is_some_and(|health| health.current() == wounded)
+                .is_some_and(|health| (health.current() - left).abs() < 0.01)
         })
+    };
+    let left = zombies.health - shot;
+    harness.run_until("everyone to see the zombie hurt", |h| {
+        everyone_sees(h, left)
     });
 
-    // A shoots it in the head: one shot puts it down, for everyone.
-    harness.run_for(Duration::from_millis(500));
-    let zombie_at = harness.place(zombie, spot + Vec3::new(-6.0, 0.0, 3.0));
-    harness.run_for(Duration::from_millis(150));
-    let aim = harness.aiming_at(a, peer_a, zombie_at + Vec3::Y * (player::HEIGHT - 0.1));
-    harness.press(a, aim, Actions::USE);
-    harness.run_until("everyone to see the zombie die of one shot", |h| {
+    // In the head, it hurts twice as much, which doesn't put it down: two more do, for everyone.
+    let head = |h: &mut Harness| {
+        h.run_for(Duration::from_millis(500));
+        let zombie_at = h.place(zombie, spot + Vec3::new(-6.0, 0.0, 3.0));
+        h.run_for(Duration::from_millis(150));
+        let aim = h.aiming_at(a, peer_a, zombie_at + Vec3::Y * (player::HEIGHT - 0.1));
+        h.press(a, aim, Actions::USE);
+    };
+    head(&mut harness);
+    let left = left - 2.0 * shot;
+    harness.run_until("everyone to see it shot in the head", |h| {
+        everyone_sees(h, left)
+    });
+    head(&mut harness);
+    head(&mut harness);
+    harness.run_until("everyone to see the zombie die", |h| {
         [None, Some(a), Some(b)].into_iter().all(|world| {
             h.creature::<Life>(world, NpcKind::Zombie)
                 .is_none_or(|life| !life.is_alive())
@@ -200,5 +220,73 @@ fn the_listener_leaves_its_throat_whose_scream_drives_zombies_away() {
     harness.run_until("both to count its breath coming back", |h| {
         let [server, client] = [None, Some(a)].map(|world| breath(h, world).unwrap());
         server > spent && client > spent && server.abs_diff(client) <= 1
+    });
+}
+
+/// What the zombies a world sees are doing.
+fn doing(h: &mut Harness, world: Option<usize>) -> Vec<Activity> {
+    let world = h.world_mut(world);
+    let mut zombies = world.query::<(&Npc, &Activity)>();
+    let zombies = zombies.iter(world);
+    let zombies = zombies.filter(|(npc, _)| npc.kind == NpcKind::Zombie);
+    zombies.map(|(_, activity)| *activity).collect()
+}
+
+#[test]
+fn zombies_slumped_in_a_station_get_up_as_a_train_goes_by_and_come_running() {
+    let mut map = long_line();
+    map.elements.push(Element::Train(ParkedTrain {
+        at: Vec2::new(11.0, 0.0),
+        height: 0.0,
+        cars: 1,
+        kind: CarKind::Metro,
+        dead: false,
+    }));
+    // What players start with falls there, which makes a noise.
+    let far = Vec3::new(250.0, 0.0, 0.0);
+    map.spawns = vec![Pose::at(far)];
+    let zombies = Population::none().with(NpcKind::Zombie, 1);
+    let mut harness = Harness::with(None, zombies, MapPack::of(map));
+    // Without those that are up, whose fists on the players' train would wake the others.
+    let world = harness.server.world_mut();
+    world.resource_mut::<ServerSettings>().npcs = Population::none();
+    let mut zombies = world.query::<(Entity, &Npc, &Activity)>();
+    let up: Vec<Entity> = (zombies.iter(world))
+        .filter(|(_, npc, activity)| npc.kind == NpcKind::Zombie && **activity != Activity::Slumped)
+        .map(|(entity, ..)| entity)
+        .collect();
+    up.into_iter().for_each(|up| {
+        world.despawn(up);
+    });
+    let (a, ada) = harness.join();
+    // Far down the tunnel, where those that are up don't notice it.
+    harness.teleport(a, ada, far);
+    let slumped = |h: &mut Harness, world| {
+        let sits = |activity: &&Activity| **activity == Activity::Slumped;
+        doing(h, world).iter().filter(sits).count()
+    };
+    harness.run_until("A to see some of them slumped", |h| {
+        slumped(h, Some(a)) >= 2
+    });
+    let sleepers = slumped(&mut harness, None);
+    harness.run_for(Duration::from_secs(2));
+    assert_eq!(slumped(&mut harness, None), sleepers, "nothing woke them");
+
+    // An engine on its mount, the map's train goes by: they get up, and are up a moment later.
+    let car = Car { train: 0, index: 0 };
+    let place = place_of(&mut harness, None, car).unwrap();
+    let seat = place.to_world(train::seat(CarKind::Metro, PropKind::Engine).unwrap());
+    let (engine, _) = harness.props(None, PropKind::Engine)[0];
+    lay(&mut harness, engine, seat);
+    harness.run_for(Duration::from_millis(300));
+    let world = harness.server.world_mut();
+    world.entity_mut(engine).insert(Lever(1));
+    harness.run_until_within(Duration::from_secs(20), "A to see one get up", |h| {
+        doing(h, Some(a)).contains(&Activity::Rising)
+    });
+    harness.run_until_within(Duration::from_secs(20), "A to see all of them up", |h| {
+        let doing = doing(h, Some(a));
+        !(doing.iter()).any(|activity| matches!(activity, Activity::Slumped | Activity::Rising))
+            && doing.contains(&Activity::Run)
     });
 }

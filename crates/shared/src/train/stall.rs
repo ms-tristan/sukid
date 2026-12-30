@@ -201,7 +201,7 @@ pub const fn price(kind: PropKind) -> Option<u16> {
         PropKind::Headlamp | PropKind::Side => 6,
         PropKind::Item(ItemKind::Pistol) => 8,
         PropKind::Pump => 10,
-        PropKind::Battery => 12,
+        PropKind::Battery => 24,
         PropKind::Item(ItemKind::Rifle) => 15,
         PropKind::Engine => 30,
         _ => return None,

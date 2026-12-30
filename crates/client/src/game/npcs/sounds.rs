@@ -150,6 +150,7 @@ fn reaction(kind: NpcKind, before: Activity, activity: Activity) -> Option<Sound
         (NpcKind::Cat, Activity::Run) => Some(SoundEffect::CatHiss),
         (NpcKind::Zombie | NpcKind::Listener, Activity::Strike) => Some(SoundEffect::ZombieStrike),
         (NpcKind::Listener, Activity::Run) => Some(SoundEffect::ListenerScream),
+        (NpcKind::Zombie, Activity::Rising) => Some(SoundEffect::ZombieGroan),
         _ => None,
     }
 }
@@ -160,7 +161,7 @@ fn call(kind: NpcKind, activity: Activity) -> Option<SoundEffect> {
         (NpcKind::Pigeon, Activity::Fly)
         | (NpcKind::Cat, Activity::Run)
         | (NpcKind::Listener, Activity::Run)
-        | (_, Activity::Sleep) => None,
+        | (_, Activity::Sleep | Activity::Slumped) => None,
         (NpcKind::Pigeon, _) => Some(SoundEffect::PigeonCoo),
         (NpcKind::Cat, _) => Some(SoundEffect::CatMeow),
         (NpcKind::Zombie, _) => Some(SoundEffect::ZombieGroan),
