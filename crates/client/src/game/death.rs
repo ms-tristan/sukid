@@ -134,6 +134,8 @@ fn describe(cause: DeathCause) -> String {
         DeathCause::Smashed => "Smashed at full speed".into(),
         DeathCause::Drained => "Out of battery".into(),
         DeathCause::Attacked(NpcKind::Zombie) => "Mauled by a zombie".into(),
+        DeathCause::Attacked(NpcKind::Porter) => "Run down by a porter".into(),
+        DeathCause::Attacked(NpcKind::Crawler) => "Dragged down by the ankles".into(),
         DeathCause::Attacked(NpcKind::Listener) => "The Listener heard you".into(),
         DeathCause::Attacked(NpcKind::Frost) => "Grandfather Frost gave you your present".into(),
         DeathCause::Attacked(kind) => {

@@ -66,6 +66,8 @@ pub(crate) const POWER_HUM: &str = "sounds/ambient_hum.wav";
 pub(crate) const HOIST: &str = "sounds/hoist.wav";
 /// The sealed gate's siren, at full speed: a loop.
 pub(crate) const SIREN: &str = "sounds/siren.wav";
+/// A Leech drinking a battery: a loop.
+pub(crate) const LEECH_DRINKS: &str = "sounds/leech_drinks.wav";
 /// The tune of the merchant's organ: a loop.
 pub(crate) const MERCHANT_ORGAN: &str = "sounds/merchant_organ.wav";
 /// A prop dragged over the ground: a loop whose volume and pitch follow how fast it slides.
@@ -160,6 +162,8 @@ pub(crate) enum SoundEffect {
     ZombieStrike,
     /// A zombie's fist landed on a train's window.
     ZombiePound,
+    /// A Porter whistles, about to rush.
+    PorterWhistle,
     /// The Listener, listening.
     ListenerClick,
     /// It heard someone.
@@ -258,7 +262,7 @@ pub(crate) enum SoundEffect {
 }
 
 impl SoundEffect {
-    const ALL: [Self; 84] = [
+    const ALL: [Self; 85] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -295,6 +299,7 @@ impl SoundEffect {
         Self::ZombieGroan,
         Self::ZombieStrike,
         Self::ZombiePound,
+        Self::PorterWhistle,
         Self::ListenerClick,
         Self::ListenerScream,
         Self::CarAlarm,
@@ -384,6 +389,7 @@ impl SoundEffect {
             Self::ZombieGroan => "sounds/zombie_groan.wav",
             Self::ZombieStrike => "sounds/zombie_strike.wav",
             Self::ZombiePound => "sounds/zombie_pound.wav",
+            Self::PorterWhistle => "sounds/porter_whistle.wav",
             Self::ListenerClick => "sounds/listener_click.wav",
             Self::ListenerScream => "sounds/listener_scream.wav",
             Self::CarAlarm => "sounds/car_alarm.wav",
@@ -480,6 +486,7 @@ impl SoundEffect {
             | Self::ZombieGroan
             | Self::ZombieStrike
             | Self::ZombiePound
+            | Self::PorterWhistle
             | Self::ListenerClick
             | Self::ListenerScream
             | Self::CarAlarm

@@ -30,6 +30,8 @@ mod handcar;
 mod introduction;
 #[path = "end_to_end/items.rs"]
 mod items;
+#[path = "end_to_end/kin.rs"]
+mod kin;
 #[path = "end_to_end/merchant.rs"]
 mod merchant;
 #[path = "end_to_end/mission.rs"]

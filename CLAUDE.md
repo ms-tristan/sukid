@@ -237,7 +237,7 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   other station has a battery to be found, the first one to begin with: its technical room. They are rare on purpose. What drains stops while nobody is alive. Nothing about
   power holds a player in place: it charges, gives and is given (`server/giving.rs`) as it walks.
 - **No horde comes for a train that stays** (the user's choice: it was removed). Players take their time at a station.
-- **Robots' parts are the money** (`ItemKind::Part`, `server/salvage.rs`): one a body, taken by hand, from zombies alone. They
+- **Robots' parts are the money** (`ItemKind::Part`, `server/salvage.rs`): what `NpcDefinition::parts` says a body, in one pile, taken by hand, from zombies and their kin alone. They
   stack without a limit (`Loaded` says how many a prop is), stay with the dead, and the merchant takes them only from who buys: nothing buys
   them back, so what gives more of them changes every price (`stall::price`).
 - **The merchant is a car of its own** (`server/trains/merchant.rs`; what both sides agree on, `train/stall.rs`): no `Block` holds it, nothing couples
@@ -259,6 +259,10 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
 - **Zombies climb what stops them** (`npcs/locomotion.rs`, `shamble`), by players' own `climb::find`, up to
   `CLIMBED`, never towards what is well under them: they would end up on the wall round a station's stairs. What
   must keep them out is higher than that, and nothing else climbs.
+- **The zombies' kin are zombies** (`NpcKind::{Porter, Leech, Crawler}`, `is_zombie`): one mind, `npcs/zombie.rs`, and what tells them apart in `npcs/kin.rs`
+  (server: its `Kin` table and what each does by itself) and `game/npcs/kin.rs` (client). Another is a line there and a figure of `tools/blender/kin.py`. The Leech never takes the last
+  fifth of a battery, a robot's or a train's (`LOW`: the user's choice), and what it drank comes back when it dies. A Crawler never gets up on a platform and isn't run over; it lies (`NpcKind::stance`).
+  A line shows them one at a time, none in its first station (`dressing::strangers`). What throws a player writes its `Momentum` (`Strike::throw`), which its owner predicts.
 - **A hall is a place of its own above the ground** (`shared/src/hall.rs`: the box of a `PartShape::Interior`, `Arena::hall`): its
   air, echo and inks (`game/hall.rs`, `print::HALL_DARK` and `HALL_LIT`), its lamps, which wait for its breaker (`needs_power`: not
   signals, lanterns nor flames, which are all one sees by until then), and its creatures, which sleep until it has power (`Me::asleep`).
@@ -405,7 +409,7 @@ and sound" in the README.
   clouds, fur, feathers, lit windows, effects' sprites) and loaded through `TextureLibrary`. The city's are projected by position: its models need no UVs.
   What is seen from a step away brings its own (`tools/blender/fixtures/shapes.py`): each board or iron cut from
   another place of its photograph, edges broken, looked at in the game before it is done.
-- **Models are low-poly:** 3,000 to 5,000 triangles for a character (7,000 for Grandfather Frost, who is alone), a few thousand for a building, twelve
+- **Models are low-poly:** 3,000 to 5,500 triangles for a character (7,000 for Grandfather Frost, who is alone), a few thousand for a building, twelve
   for the train's car, where players live, and twenty-four for the merchant's, which stands alone and is looked at closely.
   Lighten heavy models with a script in `tools/blender/`, not by hand.
 - **The picture is 448 lines** (`screen.rs`), world and interface alike, stretched smoothly with
@@ -527,8 +531,8 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   after the character's scripts).
 - `tools/blender/frost.py`: builds Grandfather Frost (`frost.glb`) the same way.
 - `tools/blender/robot.py`: builds the players' robot (`robot.glb`) on the character's skeleton
-  (run it after the character's scripts), `tools/blender/zombie.py` the zombies (`zombie.glb`), `bodies.py` what
-  the three share. Their materials are zones, coloured in `client/src/game/outfits.rs`: the character itself
+  (run it after the character's scripts), `tools/blender/zombie.py` the zombies (`zombie.glb`), `kin.py` their kin
+  (`porter.glb`, `leech.glb`, `crawler.glb`), `bodies.py` what they all share. Their materials are zones, coloured in `client/src/game/outfits.rs`: the character itself
   (`character.glb`) is only the source of the clips.
 - `tools/blender/items.py`: builds the weapons, the supplies, the camera, the flashlight, the engine, the battery and the horn (`models/items/*.glb`; what moves
   on one is a model of its own, a `Piece` of `models.rs`), each at the size of its

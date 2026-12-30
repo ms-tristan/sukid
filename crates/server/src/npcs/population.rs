@@ -202,15 +202,14 @@ fn spawn_left(
     brains: Res<Brains>,
     mut commands: Commands,
 ) {
-    let kind = NpcKind::Zombie;
-    if settings.npcs.of(kind) == 0 {
+    if settings.npcs.of(NpcKind::Zombie) == 0 {
         return;
     }
-    let variants = kind.definition().variants.max(1);
     for (index, left) in dressing::left(&map).into_iter().enumerate() {
+        let variants = left.kind.definition().variants.max(1);
         let spawn = NpcSpawn {
             npc: Npc {
-                kind,
+                kind: left.kind,
                 variant: (index % usize::from(variants)) as u8,
             },
             feet: left.at.position,
@@ -231,7 +230,9 @@ fn spawn_left(
 pub enum PopulationError {
     #[error("expected `kind=count`, got `{0}`")]
     Syntax(String),
-    #[error("no creature is called `{0}` (pigeon, cat, zombie, listener, frost)")]
+    #[error(
+        "no creature is called `{0}` (pigeon, cat, zombie, listener, frost, porter, leech, crawler)"
+    )]
     UnknownKind(String),
 }
 

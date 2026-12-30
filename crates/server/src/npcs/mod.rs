@@ -20,6 +20,7 @@
 mod cat;
 mod frost;
 mod hunting;
+mod kin;
 mod listener;
 mod locomotion;
 mod noise;
@@ -88,6 +89,7 @@ pub(crate) fn plugin(app: &mut App) {
         petting::plugin,
         paths::plugin,
         frost::plugin,
+        kin::plugin,
     ));
     app.add_behavior::<pigeon::Pigeon>()
         .add_behavior::<cat::Cat>()
@@ -98,7 +100,8 @@ pub(crate) fn plugin(app: &mut App) {
 
 /// How a kind of creature behaves: its state of mind, a component of each one.
 pub(crate) trait Behavior: Component<Mutability = Mutable> + Default {
-    const KIND: NpcKind;
+    /// The kinds that behave so.
+    const KINDS: &'static [NpcKind];
     /// How long a camera's flash dazzles it, in seconds: 0 for who has no eyes.
     const DAZZLED: f32 = 0.0;
 
@@ -129,6 +132,7 @@ pub(crate) struct Me<'a> {
     /// The ways on foot inside its halls.
     pub paths: &'a Paths,
     pub entity: Entity,
+    pub kind: NpcKind,
     pub feet: Vec3,
     /// Which way it faces.
     pub facing: Vec3,
@@ -155,6 +159,7 @@ impl<'a> Me<'a> {
             arena,
             paths: &NONE,
             entity: Entity::from_raw_u32(1).unwrap_or(Entity::PLACEHOLDER),
+            kind: NpcKind::Zombie,
             feet,
             facing: Vec3::NEG_Z,
             home: feet,
@@ -199,6 +204,8 @@ pub(crate) enum Goal {
     Walk { to: Vec3, speed: f32 },
     /// Flies to a point, and lands there.
     Fly(Vec3),
+    /// Holds on to a car, at a point of its frame.
+    Cling { car: Entity, at: Vec3 },
 }
 
 /// A blow at someone (see [`Strike`]).
@@ -208,6 +215,7 @@ pub(crate) struct Blow {
     pub reach: f32,
     pub damage: f32,
     pub impulse: f32,
+    pub throw: f32,
 }
 
 /// The private state of every creature: its own random numbers, and where it appeared.
@@ -243,10 +251,8 @@ impl AddBehavior for App {
             },
             habitat: B::habitat,
         };
-        self.world_mut()
-            .resource_mut::<Brains>()
-            .0
-            .insert(B::KIND, brain);
+        let brains = &mut self.world_mut().resource_mut::<Brains>().0;
+        brains.extend(B::KINDS.iter().map(|&kind| (kind, brain)));
         self.add_systems(FixedUpdate, think::<B>.in_set(NpcStep::Think))
     }
 }
@@ -257,7 +263,7 @@ fn think<B: Behavior>(
     (arena, paths, power): (Res<Arena>, Res<Paths>, Res<Power>),
     crowd: Res<Crowd>,
     mut creatures: Query<(
-        Entity,
+        (Entity, &Npc),
         &mut B,
         &mut Mind,
         (&Position, &Heading),
@@ -270,7 +276,7 @@ fn think<B: Behavior>(
     mut strikes: MessageWriter<Strike>,
 ) {
     for (
-        entity,
+        (entity, npc),
         mut behavior,
         mut mind,
         (feet, heading),
@@ -289,16 +295,17 @@ fn think<B: Behavior>(
             arena: &arena,
             paths: &paths,
             entity,
+            kind: npc.kind,
             feet: feet.0,
             facing: heading.to_quat() * Vec3::NEG_Z,
             home: mind.home,
             blocked: footing.blocked,
             petted: pats.is_some_and(|pats| pats.is_changed() && !pats.is_added()),
             asleep: power.at(&arena, feet.0) == Some(false),
-            hurt: health.current() < B::KIND.definition().health,
+            hurt: health.current() < npc.kind.definition().health,
             dt: time.delta_secs(),
         };
-        if B::DAZZLED > 0.0 && behavior.sees() && crowd.dazzles(&me, B::KIND) {
+        if B::DAZZLED > 0.0 && behavior.sees() && crowd.dazzles(&me) {
             mind.dazzled = B::DAZZLED;
             behavior.startle();
         }
@@ -315,6 +322,7 @@ fn think<B: Behavior>(
                 reach: blow.reach,
                 damage: blow.damage,
                 impulse: blow.impulse,
+                throw: blow.throw,
             });
         }
         // Only write actual changes: unchanged components are not re-sent over the network.

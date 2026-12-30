@@ -21,6 +21,8 @@ pub(super) struct Style {
     /// How much it hurts, in health points, and pushes, in newton-seconds.
     pub damage: f32,
     pub impulse: f32,
+    /// How fast it throws a player away, or towards itself, in meters per second.
+    pub throw: f32,
 }
 
 /// The blow under way, or the wait before the next one.
@@ -48,6 +50,7 @@ impl Assault {
                 reach: style.reach,
                 damage: style.damage,
                 impulse: style.impulse,
+                throw: style.throw,
             });
         }
         if *elapsed >= style.time {

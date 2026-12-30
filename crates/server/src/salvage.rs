@@ -1,5 +1,5 @@
-//! What players take out of the zombies they killed: a part of their works, which the merchant is paid with.
-//! A body has one, and gives it to who holds the pick-up button on it long enough, with a noise.
+//! What players take out of the zombies they killed: parts of their works, which the merchant is paid with.
+//! A body has one, or a few of the kinds that are harder to kill, and gives them all at once to who holds the pick-up button on it long enough, with a noise.
 
 use crate::npcs::Noise;
 use crate::players::PlayerActionSystems;
@@ -8,7 +8,7 @@ use crate::ragdolls::Bodies;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use lightyear::prelude::input::native::ActionState;
-use sukid_shared::items::{ItemKind, Salvage};
+use sukid_shared::items::{ItemKind, Loaded, Salvage};
 use sukid_shared::life::Life;
 use sukid_shared::player;
 use sukid_shared::props::{PropCaster, PropKind};
@@ -69,7 +69,7 @@ fn strip(
         let Some(body) = bodies.of(part) else {
             continue;
         };
-        let Some((root, _, at, mut salvage)) =
+        let Some((root, corpse, at, mut salvage)) =
             (left.iter_mut()).find(|(_, corpse, ..)| corpse.id == body)
         else {
             continue;
@@ -89,7 +89,7 @@ fn strip(
                 velocity: Vec3::Y * OUT,
                 ..PropSpawn::new(PropKind::Item(ItemKind::Part), at.0 + Vec3::Y * 0.3)
             };
-            commands.spawn(spawn.bundle());
+            commands.spawn((spawn.bundle(), Loaded(corpse.of.parts())));
         }
     }
 }

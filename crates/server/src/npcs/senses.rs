@@ -8,6 +8,7 @@ use crate::players::Motion;
 use avian3d::prelude::LinearVelocity;
 use bevy::prelude::*;
 use sukid_shared::arena::Arena;
+use sukid_shared::battery::{Charger, LOW, Power};
 use sukid_shared::city::tunnel::PLATFORM_HEIGHT;
 use sukid_shared::items::{FLASH_CONE, ItemKind};
 use sukid_shared::life::Life;
@@ -43,7 +44,9 @@ pub(crate) struct Crowd {
     /// Where the Listener's throat screams, and whether it is underground.
     screams: Vec<(Vec3, bool)>,
     flashes: Vec<Flash>,
-    cars: Vec<(CarPlace, CarDoors)>,
+    cars: Vec<(Entity, CarPlace, CarDoors)>,
+    /// The chargers, their feet where they stand.
+    chargers: Vec<Creature>,
 }
 
 /// Someone, or something, a creature may react to.
@@ -58,6 +61,8 @@ pub(crate) struct Creature {
     pub low: bool,
     /// Whether another zombie's blow would do nothing yet (see [`Vitals::is_spared`]).
     pub spared: bool,
+    /// Whether a Leech has nothing to take from it: it leaves the last [`LOW`] of a battery.
+    pub flat: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,11 +131,30 @@ impl Crowd {
             .map(|(at, _)| *at)
     }
 
-    /// Whether a camera flashes in the eyes of `me`, of a `kind`: it is what the camera sees, near enough, and nothing
+    /// The closest charger of those that `filter` keeps.
+    pub fn charger(&self, point: Vec3, filter: impl Fn(&Creature) -> bool) -> Option<&Creature> {
+        let away = |charger: &&Creature| charger.feet.distance_squared(point);
+        (self.chargers.iter())
+            .filter(|charger| filter(charger))
+            .min_by(|a, b| away(a).total_cmp(&away(b)))
+    }
+
+    pub fn cars(&self) -> impl Iterator<Item = (Entity, &CarPlace)> {
+        self.cars.iter().map(|(car, place, _)| (*car, place))
+    }
+
+    /// Whether who stands at `feet` is in a car with walls.
+    pub fn is_indoors(&self, feet: Vec3) -> bool {
+        let middle = feet + Vec3::Y * player::HEIGHT / 2.0;
+        self.cars()
+            .any(|(_, place)| place.kind.is_closed() && place.holds(middle))
+    }
+
+    /// Whether a camera flashes in the eyes of `me`: it is what the camera sees, near enough, and nothing
     /// of the city is in between.
-    pub fn dazzles(&self, me: &Me, kind: NpcKind) -> bool {
+    pub fn dazzles(&self, me: &Me) -> bool {
         let reach = ItemKind::Camera.definition().usage.range;
-        let eyes = me.feet + Vec3::Y * kind.definition().body.height * 0.85;
+        let eyes = me.feet + Vec3::Y * me.kind.definition().body.height * 0.85;
         self.flashes.iter().any(|flash| {
             let to = eyes - flash.eye;
             let distance = to.length();
@@ -147,12 +171,12 @@ impl Crowd {
     /// Whether a car stands or runs on the track at `point`, on the track's middle.
     pub fn is_under_a_car(&self, point: Vec3) -> bool {
         let inside = point + Vec3::Y * PLATFORM_HEIGHT + Vec3::Y * player::HEIGHT / 2.0;
-        self.cars.iter().any(|(place, _)| place.holds(inside))
+        self.cars().any(|(_, place)| place.holds(inside))
     }
 
     /// The car near `feet` that `prey` is shut in, if any: it stands, with no door open on their side.
-    pub fn shelter(&self, feet: Vec3, prey: Vec3) -> Option<&(CarPlace, CarDoors)> {
-        let shut = |(place, doors): &&(CarPlace, CarDoors)| {
+    pub fn shelter(&self, feet: Vec3, prey: Vec3) -> Option<(CarPlace, CarDoors)> {
+        let shut = |(place, doors): &(CarPlace, CarDoors)| {
             let side = if place.to_local(feet).z < 0.0 {
                 Side::Left
             } else {
@@ -164,7 +188,9 @@ impl Crowd {
                 && place.holds(prey + Vec3::Y * player::HEIGHT / 2.0)
                 && doors.side(side) <= train::SHUT
         };
-        self.cars.iter().find(shut)
+        (self.cars.iter())
+            .map(|&(_, place, doors)| (place, doors))
+            .find(shut)
     }
 }
 
@@ -174,10 +200,11 @@ pub(super) fn sense(
     mut noises: MessageReader<Noise>,
     mut screams: MessageReader<Scream>,
     mut flashes: MessageReader<Flash>,
-    players: Query<(Entity, &Position, &Motion, &Stance, &Life, &Vitals), With<PlayerId>>,
+    players: Query<(Entity, &Position, &Motion, &Stance, &Life, &Vitals, &Power), With<PlayerId>>,
     creatures: Query<(Entity, &Npc, &Position, &Motion, &Life)>,
     props: Query<(Entity, &Position, &LinearVelocity), With<PropKind>>,
-    cars: Query<(&CarPlace, &CarDoors)>,
+    cars: Query<(Entity, &CarPlace, &CarDoors)>,
+    chargers: Query<(Entity, &Position, &Charger)>,
 ) {
     let heard = noises.read();
     crowd.noises.clear();
@@ -188,20 +215,34 @@ pub(super) fn sense(
     crowd.flashes.clear();
     crowd.flashes.extend(flashes.read());
     crowd.cars.clear();
-    (crowd.cars).extend(cars.iter().map(|(&place, &doors)| (place, doors)));
+    (crowd.cars).extend((cars.iter()).map(|(car, &place, &doors)| (car, place, doors)));
+    let half = PropKind::Charger.definition().shape.size().y / 2.0;
+    crowd.chargers.clear();
+    (crowd.chargers).extend(chargers.iter().map(|(entity, at, charger)| Creature {
+        entity,
+        feet: at.0 - Vec3::Y * half,
+        velocity: Vec3::ZERO,
+        what: What::Prop,
+        low: false,
+        spared: false,
+        flat: charger.left() <= LOW,
+    }));
     crowd.creatures.clear();
     let players = players
         .iter()
         // Who wakes can't defend itself yet.
-        .filter(|(.., life, vitals)| life.is_alive() && !vitals.is_dazed())
-        .map(|(entity, feet, motion, stance, _, vitals)| Creature {
-            entity,
-            feet: feet.0,
-            velocity: motion.velocity,
-            what: What::Player,
-            low: *stance != Stance::Standing,
-            spared: vitals.is_spared(),
-        });
+        .filter(|(.., life, vitals, _)| life.is_alive() && !vitals.is_dazed())
+        .map(
+            |(entity, feet, motion, stance, _, vitals, power)| Creature {
+                entity,
+                feet: feet.0,
+                velocity: motion.velocity,
+                what: What::Player,
+                low: *stance != Stance::Standing,
+                spared: vitals.is_spared(),
+                flat: power.0 <= LOW,
+            },
+        );
     let creatures = creatures.iter().filter(|(.., life)| life.is_alive()).map(
         |(entity, npc, feet, motion, _)| Creature {
             entity,
@@ -210,6 +251,7 @@ pub(super) fn sense(
             what: What::Npc(npc.kind),
             low: false,
             spared: false,
+            flat: true,
         },
     );
     // Props at rest sleep, and aren't worth a look.
@@ -223,6 +265,7 @@ pub(super) fn sense(
             what: What::Prop,
             low: false,
             spared: false,
+            flat: true,
         });
     let everyone = players.chain(creatures).chain(props);
     crowd.creatures.extend(everyone);
@@ -245,7 +288,13 @@ impl Crowd {
 
     /// The same, with a car standing or running there.
     pub fn with_car(mut self, place: CarPlace, doors: CarDoors) -> Self {
-        self.cars.push((place, doors));
+        self.cars.push((Entity::PLACEHOLDER, place, doors));
+        self
+    }
+
+    /// The same, with a charger standing there.
+    pub fn with_charger(mut self, charger: Creature) -> Self {
+        self.chargers.push(charger);
         self
     }
 

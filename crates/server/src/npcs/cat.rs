@@ -46,7 +46,7 @@ impl Default for Cat {
 }
 
 impl Behavior for Cat {
-    const KIND: NpcKind = NpcKind::Cat;
+    const KINDS: &'static [NpcKind] = &[NpcKind::Cat];
 
     fn locomotion(_feet: Vec3) -> Locomotion {
         Locomotion::Paws
@@ -131,7 +131,7 @@ fn fright<'a>(me: &Me, crowd: &'a Crowd, asleep: bool) -> Option<&'a Creature> {
             let distance = creature.feet.distance(me.feet);
             match creature.what {
                 What::Player => creature.is_running() && distance < alarm,
-                What::Npc(NpcKind::Zombie) => distance < ZOMBIE_ALARM,
+                What::Npc(kind) if kind.is_zombie() => distance < ZOMBIE_ALARM,
                 What::Npc(_) | What::Prop => false,
             }
         })
@@ -190,6 +190,7 @@ mod tests {
             what: What::Player,
             low: false,
             spared: false,
+            flat: false,
         }
     }
 

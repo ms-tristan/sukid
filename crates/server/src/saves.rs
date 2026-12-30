@@ -229,6 +229,9 @@ struct Creature {
     /// Whether it still sits slumped in its station.
     #[serde(default)]
     slumped: bool,
+    /// What a Leech drank, in a charger's full batteries.
+    #[serde(default)]
+    swallowed: f32,
 }
 
 /// A train's car, which its train places.
@@ -466,6 +469,7 @@ impl Scene<'_, '_> {
                     hunter: zombie.is_some_and(|zombie| zombie.hunter),
                     chasing: zombie.is_some_and(|zombie| zombie.chasing),
                     slumped: zombie.is_some_and(|zombie| zombie.slumped),
+                    swallowed: zombie.map_or(0.0, |zombie| zombie.swallowed),
                 },
             )
             .collect();
@@ -648,9 +652,10 @@ fn lay(
         };
         let mut entity = commands.entity(entity);
         entity.insert(Health::new(within(creature.health, f32::MAX)));
-        if creature.npc.kind == NpcKind::Zombie {
+        if creature.npc.kind.is_zombie() {
             let mut zombie = Zombie::minding(creature.hunter, creature.chasing);
             zombie.slumped = creature.slumped;
+            zombie.swallowed = within(creature.swallowed, 2.0);
             entity.insert(zombie);
         }
         if creature.placed {

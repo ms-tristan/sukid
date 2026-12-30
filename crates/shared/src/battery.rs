@@ -121,6 +121,17 @@ impl Charger {
         drawn
     }
 
+    /// Puts up to `given` back in it, in full batteries, and says how much it had room for.
+    pub fn fill(&mut self, given: f32) -> f32 {
+        let mut left = given;
+        for battery in self.batteries.iter_mut().flatten() {
+            let taken = left.min(1.0 - *battery).max(0.0);
+            *battery += taken;
+            left -= taken;
+        }
+        given - left
+    }
+
     /// Takes out the battery with the least left: which it was, and what is left in it.
     pub fn take_out(&mut self) -> Option<(usize, f32)> {
         let on =

@@ -6,7 +6,8 @@
 //!
 //! Whoever sleeps, in a store without power, stands as the mannequins do, its eyes out; whoever a flash dazzles
 //! throws its arms before them, out too. One left in a station sits slumped, its eyes out as well, on the first frame
-//! of the clip it gets up with.
+//! of the clip it gets up with. A Porter crouches behind its buffers to rush, and a Crawler, flat on its board, pulls
+//! itself along with one arm after the other.
 
 use super::super::camera::PlayerCamera;
 use super::super::grips;
@@ -65,6 +66,14 @@ const POUND_LEAN: f32 = 0.14;
 /// beats: a pack's would be dozens of sounds at once. In seconds.
 const POUND_LEAD: f32 = 0.09;
 const POUND_APART: f32 = 0.14;
+
+/// How far a Porter bends behind its buffers to rush, in radians, how much it shakes as it braces itself, and how fast it
+/// gets down there, per second.
+const CROUCH: f32 = 0.62;
+const TREMOR: f32 = 0.035;
+const CROUCHES: f32 = 9.0;
+/// How far a Crawler goes at each pull of an arm, in meters.
+const PULL: f32 = 0.8;
 
 /// How fast one falls asleep or wakes, and how fast its arms come up before its eyes and down again, per second.
 const WAKING: f32 = 2.5;
@@ -125,7 +134,9 @@ impl Pounding {
 pub(super) struct Shamble {
     kind: NpcKind,
     last: Option<Vec3>,
-    speed: f32,
+    pub speed: f32,
+    /// How far it has gone, in meters.
+    gone: f32,
     /// How long the strike shown has lasted, in seconds.
     pub strike: Option<f32>,
     striking: bool,
@@ -135,6 +146,9 @@ pub(super) struct Shamble {
     /// How much it sleeps, and is dazzled, from 0 to 1.
     pub asleep: f32,
     pub dazzled: f32,
+    /// How far down behind its buffers it is, from 0 to 1, and how much it shakes there.
+    crouched: f32,
+    tremor: f32,
     /// How much of its pose is that of who gets up off the ground, from 0 to 1.
     down: f32,
     /// Whether its eyes were last shown shining.
@@ -147,6 +161,7 @@ impl Shamble {
             kind,
             last: None,
             speed: 0.0,
+            gone: 0.0,
             strike: None,
             striking: false,
             running: false,
@@ -157,6 +172,8 @@ impl Shamble {
                 0.0
             },
             dazzled: 0.0,
+            crouched: 0.0,
+            tremor: 0.0,
             down: 0.0,
             lit: true,
         }
@@ -164,13 +181,13 @@ impl Shamble {
 
     /// Whether its arms reach forward (a zombie's do, always) or hang until it strikes.
     fn reaches(&self) -> bool {
-        self.kind == NpcKind::Zombie
+        matches!(self.kind, NpcKind::Zombie | NpcKind::Leech)
     }
 
     /// When its arms are up, down and back as it strikes, in seconds.
     fn strike_times(&self) -> [f32; 3] {
         match self.kind {
-            NpcKind::Zombie => SWAT,
+            NpcKind::Zombie | NpcKind::Crawler => SWAT,
             _ => STRIKE,
         }
     }
@@ -214,9 +231,9 @@ fn play_clips(
     }
     for (entity, npc, activity, transform, &Rig(rig), shamble) in &mut zombies {
         let size = match npc.kind {
-            NpcKind::Zombie | NpcKind::Listener => 1.0,
+            NpcKind::Zombie | NpcKind::Listener | NpcKind::Leech | NpcKind::Crawler => 1.0,
             // Its strides are as long as it is tall.
-            NpcKind::Frost => npc.kind.definition().size,
+            NpcKind::Frost | NpcKind::Porter => npc.kind.definition().size,
             NpcKind::Pigeon | NpcKind::Cat => continue,
         };
         let Some(mut shamble) = shamble else {
@@ -230,6 +247,10 @@ fn play_clips(
             .last
             .map_or(0.0, |last| (position - last).xz().length());
         shamble.last = Some(position);
+        // Not the way a car takes it.
+        if *activity != Activity::Cling {
+            shamble.gone += moved;
+        }
         shamble.speed += (moved / dt - shamble.speed) * (1.0 - ops::exp(-SPEED_SMOOTHING * dt));
         // A strike starts over each time the server says so.
         let striking = *activity == Activity::Strike;
@@ -263,8 +284,17 @@ fn play_clips(
             *activity == Activity::Dazzled,
             DAZZLING,
         );
-        // Until it is up, its clip alone poses it.
-        let is_down = sits || *activity == Activity::Rising;
+        let braces = *activity == Activity::Brace;
+        blend(
+            &mut shamble.crouched,
+            braces || *activity == Activity::Rush,
+            CROUCHES,
+        );
+        let shakes = if braces { TREMOR } else { 0.0 };
+        shamble.tremor = shakes * ops::sin(time.elapsed_secs_wrapped() * 70.0);
+        // Until it is up, its clip alone poses it. One without legs lies as it is.
+        let has_legs = npc.kind != NpcKind::Crawler;
+        let is_down = has_legs && (sits || *activity == Activity::Rising);
         shamble.down = match is_down {
             true => 1.0,
             false => (shamble.down - dt / DOWN_BLEND).max(0.0),
@@ -273,9 +303,11 @@ fn play_clips(
             Clip::Climb
         } else if is_down {
             Clip::Rise
-        } else if shamble.speed <= STANDING {
+        } else if shamble.speed <= STANDING || !has_legs {
             Clip::Idle
-        } else if *activity == Activity::Run && npc.kind != NpcKind::Frost {
+        } else if *activity == Activity::Rush
+            || *activity == Activity::Run && !matches!(npc.kind, NpcKind::Frost | NpcKind::Porter)
+        {
             Clip::Run
         } else {
             Clip::Walk
@@ -415,6 +447,13 @@ fn reach_out(
         let (stoop, neck, loll) = match shamble.kind {
             NpcKind::Frost => (frost::stoop(shamble.strike), 0.0, 0.0),
             NpcKind::Listener if !shamble.running => (LISTENER_STOOP, LISTENER_NECK, LOLL),
+            // Its board holds it straight, and its head is bent back already.
+            NpcKind::Crawler => (0.0, 0.0, 0.0),
+            // Its eye on who it is about to run down.
+            NpcKind::Porter => {
+                let bent = STOOP.lerp(CROUCH, shamble.crouched) + shamble.tremor;
+                (bent, 0.8 * bent, 0.0)
+            }
             _ => (STOOP, NECK, LOLL),
         };
         let up = 1.0 - shamble.down;
@@ -439,12 +478,21 @@ fn reach_out(
             continue;
         }
         let dazzled = shamble.dazzled;
-        let poses = shamble.reaches() || shamble.strike.is_some();
-        if !poses && dazzled < 0.01 {
+        let crawls = shamble.kind == NpcKind::Crawler;
+        let poses = shamble.reaches() || crawls || shamble.strike.is_some();
+        let crouched = shamble.crouched;
+        if !poses && dazzled < 0.01 && crouched < 0.01 {
             continue;
         }
         for (bones, side) in [(right_arm, 1.0), (&bones.left_arm, -1.0)] {
-            let (upper, forearm) = arm_directions(side, shamble.strike, shamble.strike_times());
+            let (upper, forearm) = match shamble.strike {
+                None if crawls => pulling(side, shamble.gone / PULL),
+                strike => arm_directions(side, strike, shamble.strike_times()),
+            };
+            let (upper, forearm) = match poses {
+                true => (upper, forearm),
+                false => charging(side),
+            };
             let shielding = shielding(side);
             let upper = upper.lerp(shielding.0, dazzled).normalize();
             let forearm = forearm.lerp(shielding.1, dazzled).normalize();
@@ -453,7 +501,7 @@ fn reach_out(
             };
             let reaching = match poses {
                 true => (1.0 - shamble.climbing) * (1.0 - shamble.asleep) * up,
-                false => dazzled,
+                false => dazzled.max(crouched),
             };
             if let Some(elbow) = arm.point(&shoulder, bones.upper_arm, upper, reaching) {
                 arm.point(&elbow, bones.forearm, forearm, reaching);
@@ -495,6 +543,36 @@ fn thrown(phase: f32) -> f32 {
     } else {
         1.0 - (phase - BEAT_LANDS) / (1.0 - BEAT_LANDS)
     }
+}
+
+/// Where the arm of a Porter that rushes points, in its space: its elbows back, its fists by its buffers.
+fn charging(side: f32) -> (Vec3, Vec3) {
+    (
+        Vec3::new(0.62 * side, -0.7, 0.35).normalize(),
+        Vec3::new(-0.12 * side, -0.05, -1.0).normalize(),
+    )
+}
+
+/// Where the arm of a Crawler points, in its space, `pulls` pulls of an arm along: reaching ahead on the ground, drawn
+/// back past its shoulder, its elbow up, and thrown ahead again, one arm after the other.
+fn pulling(side: f32, pulls: f32) -> (Vec3, Vec3) {
+    let phase = (pulls / 2.0 + if side < 0.0 { 0.5 } else { 0.0 }).fract();
+    // Slowly back, with its weight on it, and quickly ahead, over the ground.
+    let (back, over) = if phase < 0.6 {
+        (phase / 0.6, 0.0)
+    } else {
+        let t = (phase - 0.6) / 0.4;
+        (1.0 - t, ops::sin(t * core::f32::consts::PI))
+    };
+    let back = back * back * (3.0 - 2.0 * back);
+    let upper = Vec3::new(0.3, -0.16, -1.0).lerp(Vec3::new(0.95, 0.35, 0.25), back);
+    let forearm = Vec3::new(0.05, -0.2, -1.0).lerp(Vec3::new(0.05, -0.75, -0.65), back);
+    let lift = Vec3::Y * 0.3 * over;
+    let mirrored = Vec3::new(side, 1.0, 1.0);
+    (
+        ((upper + lift) * mirrored).normalize(),
+        ((forearm + lift) * mirrored).normalize(),
+    )
 }
 
 /// Where an arm thrown before dazzled eyes points, in its space.
@@ -554,6 +632,21 @@ mod tests {
             let (back, _) = arm_directions(1.0, Some(back), times);
             assert!(back.distance(upper) < 1e-4);
         }
+    }
+
+    #[test]
+    fn a_crawlers_arms_pull_in_turn_and_never_jump() {
+        let mut before = pulling(1.0, 0.0);
+        for step in 1..=200 {
+            let pulls = step as f32 * 0.01;
+            let (upper, forearm) = pulling(1.0, pulls);
+            assert!(upper.distance(before.0) < 0.1 && forearm.distance(before.1) < 0.1);
+            before = (upper, forearm);
+            // One is ahead as the other comes back.
+            let (other, _) = pulling(-1.0, pulls);
+            assert!(upper.z < 0.0 || other.z < 0.0, "{pulls}");
+        }
+        assert!(before.0.distance(pulling(1.0, 0.0).0) < 1e-3);
     }
 
     #[test]

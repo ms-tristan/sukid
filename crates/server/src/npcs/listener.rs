@@ -39,6 +39,7 @@ const BLOW: Style = Style {
     reach: 2.3,
     damage: 45.0,
     impulse: 420.0,
+    throw: 0.0,
 };
 
 #[derive(Component, Clone, Debug, Default, PartialEq)]
@@ -53,7 +54,7 @@ pub(crate) struct Listener {
 }
 
 impl Behavior for Listener {
-    const KIND: NpcKind = NpcKind::Listener;
+    const KINDS: &'static [NpcKind] = &[NpcKind::Listener];
 
     fn locomotion(feet: Vec3) -> Locomotion {
         Locomotion::legs(feet)
@@ -146,6 +147,7 @@ mod tests {
             what: What::Player,
             low: false,
             spared: false,
+            flat: false,
         }])
     }
 

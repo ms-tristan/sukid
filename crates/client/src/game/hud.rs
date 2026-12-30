@@ -57,6 +57,10 @@ const LOW: f32 = 0.3;
 /// How long the bar stays lit and outlined once the health stops rising, in seconds: longer than
 /// between two sips of a samovar's warmth.
 const MENDING: f32 = 1.3;
+/// How much of its battery a robot loses a second that something else than its own steps takes, and how long that is
+/// shown, in seconds.
+const DRUNK: f32 = 0.02;
+const DRINKING: f32 = 0.3;
 /// How fast what a blow took leaves the bar, in bars per second, and how long it stays first.
 const LOSS_SPEED: f32 = 0.5;
 const LOSS_STAYS: f32 = 0.4;
@@ -87,14 +91,9 @@ const CELLS: u8 = 12;
 #[derive(Component)]
 struct HealthLoss;
 
-/// The line around a bar while it fills, whatever fills it.
-fn outline(is_rising: bool) -> Outline {
-    let color = if is_rising {
-        palette::ACCENT
-    } else {
-        Color::NONE
-    };
-    Outline::new(px(1), px(1), color)
+/// The line around a bar while it fills, whatever fills it, or is drunk.
+fn outline(color: Option<Color>) -> Outline {
+    Outline::new(px(1), px(1), color.unwrap_or(Color::NONE))
 }
 
 fn spawn_hud(mut commands: Commands) {
@@ -142,7 +141,7 @@ fn spawn_hud(mut commands: Commands) {
                 children![
                     (
                         HealthTrack,
-                        outline(false),
+                        outline(None),
                         Node {
                             width: percent(100),
                             height: px(5),
@@ -156,7 +155,7 @@ fn spawn_hud(mut commands: Commands) {
                     ),
                     (
                         Cells,
-                        outline(false),
+                        outline(None),
                         Node {
                             height: px(4),
                             column_gap: px(2),
@@ -280,7 +279,7 @@ fn update_health(
         lost.0 -= LOSS_SPEED * time.delta_secs();
     }
     lost.0 = lost.0.max(left);
-    track.set_if_neq(outline(*mending > 0.0));
+    track.set_if_neq(outline((*mending > 0.0).then_some(palette::ACCENT)));
     let color = if *mending > 0.0 {
         palette::ACCENT
     } else if left < LOW {
@@ -309,6 +308,8 @@ fn update_power(
     mut last: Local<f32>,
     // How long it is still shown as charging: longer than between two steps of it.
     mut charging: Local<f32>,
+    // The same as something drinks it, and how long ago it last went down.
+    (mut drunk, mut since): (Local<f32>, Local<f32>),
 ) {
     let (mut row, mut line) = row.into_inner();
     let power = player.single().ok();
@@ -327,7 +328,19 @@ fn update_power(
         true => MENDING,
         false => *charging - time.delta_secs(),
     };
-    line.set_if_neq(outline(*charging > 0.0));
+    *since += time.delta_secs();
+    *drunk -= time.delta_secs();
+    if left < was {
+        if was - left > DRUNK * *since {
+            *drunk = DRINKING;
+        }
+        *since = 0.0;
+    }
+    line.set_if_neq(outline(if *charging > 0.0 {
+        Some(palette::ACCENT)
+    } else {
+        (*drunk > 0.0).then_some(palette::ERROR)
+    }));
     let lit = if *charging > 0.0 {
         palette::ACCENT
     } else if left < battery::LOW {
