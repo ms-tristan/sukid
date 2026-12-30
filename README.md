@@ -27,6 +27,7 @@ cats and zombies live in the city.
 - [Noise and surprises](#noise-and-surprises)
 - [The introduction](#the-introduction)
 - [Kedrovy](#kedrovy)
+- [The Zarya](#the-zarya)
 - [Tunnels](#tunnels)
 - [Trains](#trains)
 - [Look and sound](#look-and-sound)
@@ -87,6 +88,9 @@ cats and zombies live in the city.
   snow and a slight fog, its panel block, garages, boiler house, shop, militia post and road
   tunnel to be entered, climbed and crossed by the roofs, a forgotten shelter, and a river fed by a
   waterfall. See [Kedrovy](#kedrovy).
+- **The Zarya, a department store.** A third map, whose metro stairs come up inside it: three floors of arcades round a
+  nave under a broken glass vault, shut on a New Year's Eve and dark since. Its breaker is at the top: thrown, it
+  lights everything, opens the strongroom and wakes whoever stood before the tree. See [The Zarya](#the-zarya).
 - **Metro tunnels.** Hand-made modules of a metro's tunnels (straights, gentle and tight bends,
   junctions, dead ends, a station with no way up), each in variants, which meet at their portals
   in any order: the kit a network is assembled from. Each holds the path its track takes, for the
@@ -218,7 +222,7 @@ button.
 | Strike with what is in hand, or bare hands | <kbd>F</kbd> |
 | Drag a prop, with empty hands | Hold left click |
 | Pet a cat, with empty hands | Left click it |
-| Pick up the item aimed at, open or close the door, pull the lever, brake the train, sound its horn, switch the lamp, call or buy from the merchant / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
+| Pick up the item aimed at, open or close the door, pull the lever, brake the train, sound its horn, switch the lamp, throw the breaker, call or buy from the merchant / throw the held one | <kbd>E</kbd> / <kbd>Z</kbd> |
 | Drop the whole stack held | Crouch and <kbd>Z</kbd> |
 | Strip a zombie's body of its part | Hold <kbd>E</kbd> on it |
 | Revive a downed teammate | Hold <kbd>E</kbd> on its body |
@@ -455,7 +459,7 @@ A new game knows no merchant; a save remembers which one it is, and how long its
 ## Noise and surprises
 
 Whatever is loud is heard (`server/npcs/noise.rs`): a shot 60 m away, the Listener's throat 70, a blast 90, a crash of trains 60, a
-broken pane, a rolling train 30, a prop that falls and fists on a train's window 16, a voice 14, never from the streets to the tunnels nor
+broken pane, a rolling train 30, a prop that falls and fists on a train's window 16, a trolley's wheels 15, a voice 14, never from the streets to the tunnels nor
 back. A zombie that hears one goes and looks around there, half a minute at most: a bottle thrown leads it away.
 
 - **The Listener** (`server/npcs/listener.rs`) waits in Kedrovy's boiler house. Blind, it hears who runs 18 m
@@ -550,6 +554,43 @@ The map was laid out by an example program (`cargo run -p sukid_shared --example
 broken apart (`--example break_apart`), and its river, swings and vehicles added by programs run
 once; the editor is its source since, and running the first again would overwrite all of that.
 The design is in `.10x/specs/2026-12-01-kedrovy-map.md`.
+
+## The Zarya
+
+```sh
+cargo run -p sukid_server -- --map crates/shared/maps/mall.sukmap
+```
+
+The *Univermag "Zarya"*, a department store after Moscow's GUM: 69 m of arcades on three floors, footbridges and two
+dead escalators round a nave, under a glass vault. It shut on a New Year's Eve, its tree up, and nobody opened it
+again. The metro's stairs come up inside, at one end of the nave; part of the vault fell in, and the moon and the snow
+come down through it on a dry fountain. High at the other end, behind the tree, one red lamp: the control booth.
+
+- **In the dark**, zombies stand among the dummies of the shop windows, their eyes out. They sleep until
+  somebody brushes past them or a noise calls them. The big figure one walks past on the way in, on its plinth, candles at
+  its feet, sleeps deeper: a blow or power alone wakes it.
+- **The way up** is on foot: the first escalator to the first floor, a footbridge across the nave, the second one
+  to the top floor and round it to the booth; or the service stairs in the corner. The shops on the way have what they sold:
+  a rifle and rounds at the hunter's, a hammer, first aid at the café, the camera at the photographer's.
+- **The breaker** (`PropKind::Breaker`, the pick-up press) gives the store its power, for good: the lamps come on from the booth to the
+  far end, the loudspeakers play the tree's song off a forty-year-old tape, the shutter of the *Beryozka* rolls up on two batteries, a rifle, rounds and
+  first aid, and everybody wakes.
+- **Grandfather Frost** (`server/npcs/frost.rs`) goes round the three floors, and charges at 5.4 m/s, slower than who runs, at
+  whoever it sees within 26 m or hears. Its staff takes 1 s to come down, hits for 45 and throws. The cold round it
+  empties a full battery in 40 s within 6 m, on its floor. It takes twelve times what a zombie does, shut doors open before it, and it finds its
+  way by the escalators, the stairs and the bridges (`server/npcs/paths.rs`). It leaves the battery it ran on.
+- **The camera** (`ItemKind::Camera`) flashes: within 11 m, whoever has eyes and is in the picture is dazzled, a zombie for 4 s,
+  Grandfather Frost for 5 (`Activity::Dazzled`), stands there with its hands before its eyes, and is hurt three times as much by shots. Its
+  capacitor takes 6 s to charge again.
+- **Trolleys** (`PropKind::Trolley`) roll: what is laid in one is brought back in one go, down to the metro. They
+  rattle, which is heard 15 m away.
+
+A **hall** (`PartShape::Interior`, `shared/hall.rs`) is what makes it a place of its own: a box above the ground, with the hole
+of its roof. In it, no rain nor snow falls but through the hole; the camera sees its zone's inks and hears its echo; its
+lamps wait for its breaker, but signals, lanterns and flames; and creatures sleep until it has power, or find their ways in it once it has.
+The building is a fixture (`tools/blender/fixtures/models/univermag.py`, its shops' goods in `store.py`), and
+`cargo run -p sukid_shared --example mall` writes the map: the fixture broken apart, the station under it, props and
+creatures. Run it again after building the fixture. `tests/mall.rs` checks what lies in it, `tests/stations.rs` its stairs, `npcs/paths.rs` its ways.
 
 ## Tunnels
 
@@ -648,7 +689,7 @@ its lines and stations (`network/journey.rs`). Another network only has the camp
 
 **Towns over stations.** The network is the world; towns are maps laid over some of its stations
 (`Network::map_with`, `network/towns.rs`). A town is made around one station with stairs to the
-surface (Kedrovy around its `StationExit`): turned and moved so that this station is one of the
+surface (Kedrovy around its `StationExit`, the Zarya around its `StationExitEnd`): turned and moved so that this station is one of the
 network's of the same kind, which takes its place, its tunnels and flat ground left out, what
 stands beyond its terrain (its horizon) too. Its terrain keeps its own fine grid, laid over the
 snowfield as a **patch** (`relief.rs`, `Map::patches`): a coarse grid can span the kilometre of a
@@ -659,8 +700,8 @@ rises from its edge at 45° at most (the back of its horizon faces the snowfield
 comes up through its ground where it is played (the river's bed is lower than a tunnel's roof),
 outside of which the ground is raised into an embankment over any tunnel passing under, and where
 it overlaps no other town, nor another station's stairs up; among those, the seed chooses. A town that fits over no station of a
-network is left out: only one network in four has room for Kedrovy. The server lays Kedrovy, built into
-the server, over its network, grown again from seeds derived from it until the town fits
+network is left out: only one network in four has room for Kedrovy, one in seven for the Zarya too. The server lays both, built into
+it, over its network, grown again from seeds derived from it until they fit
 (`network::generate_under`). A patch keeps its town's sky
 (`Patch::sky`): a client whose camera is over or under the town sees its hour and weather instead
 of the server's, easing in and out over 4 s (`SkyClock`), and hears its ambience. Players wake at
@@ -679,7 +720,7 @@ town's ground can be seen, and creatures appear on the town's side of it. Kedrov
 
 A station with stairs to the surface is a module like the others, under a map with a terrain,
 and the surface over it is that map: platform, stairs and street are one world, walked with no
-loading in between. Kedrovy has one under the town; `maps/outpost.ron`, a bare snowfield, has
+loading in between. Kedrovy has one under the town, the Zarya one under its floor; `maps/outpost.ron`, a bare snowfield, has
 the other, to show a station is added without touching the system:
 
 ```sh
@@ -991,7 +1032,7 @@ palette of its own for every zone.
   curve, the zone's three inks (for its dark, its middle and its light), bands of light with a grain
   between two, a dark line around things. Every zone has a `Mood`: its inks, its air, and the colours of its
   lamps, two of them set against each other: petrol and sodium in the tunnels, indigo and candles in the
-  brick ones, cyan and magenta in the abandoned station, ultramarine and pink in Kedrovy's night. The mood
+  brick ones, cyan and magenta in the abandoned station, ultramarine and pink in Kedrovy's night, the blue of the moon in the Zarya, then gold and red once it is lit. The mood
   eases from one to the next as the camera goes (`print::Zone`).
 - **Mirrors are windows** (`game/mirrors.rs`): the material `Mirror` shows the world as a second camera sees it, from
   where the eye is mirrored, out through the glass and fitted to it: no bigger a picture than the glass is. It says how
@@ -1036,7 +1077,8 @@ palette of its own for every zone.
   water and rapids, clouds, fur, feathers, the lit windows, and the effects' sprites (glow,
   smoke, flash, fire, blood and oil, scorch, the hand).
 - **Models** are low-poly: about 5,000 triangles for the players' robot (`tools/blender/robot.py`),
-  the zombies (`tools/blender/zombie.py`) and the Listener (`tools/blender/listener.py`), all
+  the zombies (`tools/blender/zombie.py`) and the Listener (`tools/blender/listener.py`), 7,000 for Grandfather Frost
+  (`tools/blender/frost.py`), the only one of its kind, all
   modelled on the skeleton of the original character, which is only drawn from for its clips. Their materials
   are zones, which `game/outfits.rs` colours; how deep a fold is, is in their vertices. What is worn out has
   one red light left, which fails now and then (`outfits::fail`): a player's visor is a bar of amber.
@@ -1115,10 +1157,11 @@ blender -b --factory-startup --python tools/blender/wake_clips.py -- \
     crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
 # Then the players' robot, on its skeleton:
 blender -b --factory-startup --python tools/blender/robot.py
-# And the zombies and the Listener, on it too:
+# And the zombies, the Listener and Grandfather Frost, on it too:
 blender -b --factory-startup --python tools/blender/zombie.py
 blender -b --factory-startup --python tools/blender/listener.py
-# What players hold and take (weapons, the ammunition tin, the first aid case), the trains' engine, battery and horn, all or some:
+blender -b --factory-startup --python tools/blender/frost.py
+# What players hold and take (weapons, the camera, the ammunition tin, the first aid case), the trains' engine, battery and horn, all or some:
 blender -b --factory-startup --python tools/blender/items.py -- rifle ammo
 # The fixtures (buildings, street furniture, trees), the doors' leaves and their handles, all or some of them:
 blender -b --factory-startup --python tools/blender/fixtures/build.py -- panel_block garages
@@ -1262,7 +1305,7 @@ Things worth knowing:
 | `--day-minutes` | `SUKID_DAY_MINUTES` | `20` | How long a day lasts, from one noon to the next (0.1 to 1440); a map that keeps its sky ignores it |
 | `--npcs` | `SUKID_NPCS` | 18 pigeons, 6 cats, 30 zombies | Creatures of the city, changing the default: `kind=count` pairs, such as `zombie=0,cat=10` |
 | `--map` | `SUKID_MAP` | none: a journey | The map of a new game, instead of a network grown from a seed: a map file (`.sukmap` pack, or RON: see `crates/shared/maps/`, such as `kedrovy.sukmap`): clients receive it when they join |
-| `--seed` | `SUKID_SEED` | random | The seed of a new game's network of metro tunnels, Kedrovy over one of its stations and [the introduction](#the-introduction) at its start (see [Tunnels](#tunnels)) |
+| `--seed` | `SUKID_SEED` | random | The seed of a new game's network of metro tunnels, Kedrovy and the Zarya over two of its stations and [the introduction](#the-introduction) at its start (see [Tunnels](#tunnels)) |
 | `--save` | `SUKID_SAVE` | `save`, in the current folder; nowhere with `--map` | The folder the game is saved in, one server at a time: the game there goes on, whatever `--map` and `--seed` say (see [Saves](#saves)) |
 | — | `SUKID_PRIVATE_KEY` | random per process | 64 hex characters, shared with a token backend |
 
@@ -1417,6 +1460,7 @@ crates/
 │   ├── doors.rs      doors: their styles, where a leaf is at a swing, which way it opens, which
 │   │                 door a player uses
 │   ├── blackout.rs   whether the power is cut
+│   ├── hall.rs       great rooms above the ground, with their own air and power: the Zarya
 │   ├── introduction.rs  the introduction's places (old chargers, camps, levers, props, marks) and its levers
 │   ├── samovar.rs    how far a samovar warms, and when
 │   ├── battery.rs    the crew's charger, its batteries and the robots' own: how long they last, charging
@@ -1460,11 +1504,12 @@ crates/
 │   ├── auth.rs       connect-token handshake (wire format)
 │   ├── maps/         map files: town_square.ron, the default, built into both binaries;
 │   │                 kedrovy.sukmap and the textures of its ground (kedrovy_assets/);
+│   │                 mall.sukmap, the Zarya;
 │   │                 tunnels.ron, every tunnel module end to end; outpost.ron, a
 │   │                 snowfield over a station
 │   ├── tunnels/      the tunnel modules, maps of parts built into both binaries
 │   ├── trains/       car.ron, handcar.ron, flat.ron and merchant.ron, the layouts of the trains' cars, written by tools/blender/fixtures
-│   └── examples/     kedrovy.rs, which laid Kedrovy out; break_apart.rs, which breaks a map's
+│   └── examples/     kedrovy.rs, which laid Kedrovy out; mall.rs, which writes the Zarya; break_apart.rs, which breaks a map's
 │                     fixtures into parts; refit.rs, which brings a rebuilt fixture to a map where
 │                     it was broken apart; tunnel_modules.rs, which laid the tunnel modules out, and
 │                     still builds the introduction (`tunnel_modules/introduction.rs`: its
@@ -1496,8 +1541,9 @@ crates/
 │   ├── paint.rs      the splats of spray cans, in the frame of what they land on, paint in the eyes
 │   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, blasts, drowning,
 │   │                 first aid, deaths and respawns, with combat/: reviving the downed, or losing them
-│   ├── npcs/         creatures: senses, noises, behaviors (pigeon, cat, zombie, listener, and how
-│   │                 the last two hunt, and the siege of a train), locomotion, population, petting
+│   ├── npcs/         creatures: senses, noises, behaviors (pigeon, cat, zombie, listener, frost, and how
+│   │                 the last three hunt, and the siege of a train), locomotion, the ways inside a hall
+│   │                 (paths), population, petting
 │   ├── ragdolls.rs   the bodies of the dead: jointed props, put to sleep once still
 │   ├── salvage.rs    stripping a zombie's body of its part
 │   ├── level.rs      spawns the props the map lists, and what lies in its stations (`dressing::finds`)
@@ -1505,6 +1551,7 @@ crates/
 │   ├── surprises.rs  car alarms, a radio calling, blackouts, what a strongbox keeps
 │   ├── introduction.rs  the introduction: its camps, its levers, what the handcar's first roll wakes
 │   ├── samovar.rs    the samovars' warmth
+│   ├── store.rs      which halls have power, and the shutters which roll up once they do
 │   ├── uses.rs       what a player uses: an engine's lever, a lamp's switch
 │   ├── chat.rs       relays chat lines, announces arrivals and departures
 │   ├── emotes.rs     starts and ends emotes
@@ -1551,7 +1598,7 @@ crates/
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
     │                 creatures, thumbnails of them
     ├── game/         the main menu's scene (title) and the light that passes it (beam), city (and the fixtures' materials), doors, their handles, rain and snow, the spray of
-    │                 waterfalls, glass, what it reflects (reflections), mirrors, swings, vehicles, trains, what drives them (driving), their couplings and gears, the crew's charger, the merchant and its telephones, the blackout, the streets' surprises, the map of the lines (line_map), players, creatures
+    │                 waterfalls, glass, what it reflects (reflections), mirrors, swings, vehicles, trains, what drives them (driving), their couplings and gears, the crew's charger, the air, the light and the moon of a hall (hall), its breaker and trolleys (store), the merchant and its telephones, the blackout, the streets' surprises, the map of the lines (line_map), players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
     │                 wounds, hitmarker, effects (gunfire, explosions, pieces of glass), marks (bullet holes, blood and oil on walls), flames, blows (melee), decals, paint (splats,
@@ -1572,8 +1619,8 @@ crates/
         │               its crouching clips made by tools/blender/crouch_clips.py, its slide and
         │               climb clips by tools/blender/traversal_clips.py, its waking clips by
         │               tools/blender/wake_clips.py; the players' robot, on its skeleton, by
-        │               tools/blender/robot.py, zombies by tools/blender/zombie.py, and the Listener by
-        │               tools/blender/listener.py; weapons, supplies, the engine, the battery and the horn, in items/, by tools/blender/items.py)
+        │               tools/blender/robot.py, zombies by tools/blender/zombie.py, the Listener by
+        │               tools/blender/listener.py, and Grandfather Frost by tools/blender/frost.py; weapons, supplies, the engine, the battery and the horn, in items/, by tools/blender/items.py)
         ├── shaders/    the world's material (retro.wesl) and the screen pass (screen.wesl)
         └── fonts/      the interface's fonts (SIL Open Font License, see the OFL files), and the
                         gamepad symbols, made by tools/generate_button_font.py

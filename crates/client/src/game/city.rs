@@ -583,19 +583,48 @@ fn zone_middle(zone: (i32, i32)) -> Vec3 {
     )
 }
 
+impl Palette {
+    /// Whether `surface` shines in a great hall by its power alone (see [`super::hall`]): what is lit by a battery
+    /// or a wick doesn't.
+    fn waits_for_power(&self, surface: &Surface, arena: &Arena) -> bool {
+        const BY_THEMSELVES: [&str; 6] = [
+            "red_light",
+            "sodium",
+            "flame",
+            "curtain_lit",
+            "curtain_lit_green",
+            "curtain_lit_red",
+        ];
+        surface.lighting == Lighting::Fullbright
+            && !arena.halls().is_empty()
+            && !BY_THEMSELVES
+                .iter()
+                .any(|name| self.by_name(name).material == surface.material)
+    }
+}
+
+/// What the alpha of a vertex in a great hall says (see [`sheltered`]).
+const IN_A_HALL: f32 = 1.5;
+
 /// Whether the scenery of `surface` is lit, not a light itself.
 fn is_lit(surface: &Surface) -> bool {
     surface.lighting == Lighting::Still
 }
 
 /// What is over each vertex of `batch`, for its material: white, and in the alpha 0 in the open, 1
-/// under a roof (no snow settles there, the sky hardly lights it), 2 underground.
-fn sheltered(batch: &Batch, arena: &Arena, underground: bool) -> Vec<[f32; 4]> {
+/// under a roof (no snow settles there, the sky hardly lights it), 1.5 under a great hall's (see
+/// [`super::hall`]), 2 underground.
+fn sheltered(batch: &Batch, arena: &Arena, underground: bool, shines: bool) -> Vec<[f32; 4]> {
     (batch.positions.iter())
         .map(|p| {
             let over = match underground {
                 true => 2.0,
-                false => f32::from(u8::from(!arena.is_open_sky(Vec3::from(*p)))),
+                false => match Vec3::from(*p) {
+                    // A lamp under what is gone of its roof is still the hall's.
+                    p if !shines && arena.is_open_sky(p) => 0.0,
+                    p if arena.hall(p).is_some() => IN_A_HALL,
+                    _ => 1.0,
+                },
             };
             [1.0, 1.0, 1.0, over]
         })
@@ -911,7 +940,8 @@ impl CityCanvas {
         }
         for (key, (surface, batch)) in self.batches {
             let origin = zone_middle(key.zone);
-            let over = is_lit(&surface).then(|| sheltered(&batch, arena, key.underground));
+            let told = is_lit(&surface) || self.palette.waits_for_power(&surface, arena);
+            let over = told.then(|| sheltered(&batch, arena, key.underground, !is_lit(&surface)));
             commands.spawn((
                 CityPart,
                 DespawnOnExit(AppState::InGame),
@@ -942,7 +972,7 @@ impl CityCanvas {
             }
             for (material, batch) in parts {
                 let surface = self.palette.by_name(material.name());
-                let over = is_lit(surface).then(|| sheltered(&batch, arena, false));
+                let over = is_lit(surface).then(|| sheltered(&batch, arena, false, false));
                 commands.spawn((
                     Name::new("Pane"),
                     CityPart,

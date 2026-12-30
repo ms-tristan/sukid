@@ -344,6 +344,11 @@ impl Blink {
     }
 }
 
+/// The colour of an electric arc.
+const WHITE: Vec3 = Vec3::new(0.82, 0.92, 1.15);
+/// And a shot's.
+const FIRE: Vec3 = Vec3::new(1.0, 0.66, 0.3);
+
 /// How something lights the place for a moment.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Glare {
@@ -353,6 +358,8 @@ pub(super) struct Glare {
     /// How long it burns before it dies down, and how long that takes, in seconds.
     pub burns: f32,
     pub dies: f32,
+    /// An arc's or a flash's, not a fire's.
+    pub white: bool,
 }
 
 /// How long debris stays where it landed, in seconds.
@@ -421,11 +428,11 @@ impl Effects<'_, '_> {
     pub fn light(&mut self, at: Vec3, glare: Glare, hand: Option<Entity>) {
         let lamp = Lamp {
             brightness: glare.brightness,
+            color: if glare.white { WHITE } else { FIRE },
             // Its own light, day and night, and no bulb to see.
             glow: None,
             underground: true,
             carried: true,
-            color: Vec3::new(1.0, 0.66, 0.3),
             ..Lamp::new(&Transform::IDENTITY, 1.0, glare.range, LampKind::Flame)
         };
         self.commands.spawn((

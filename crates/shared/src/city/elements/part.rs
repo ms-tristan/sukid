@@ -9,7 +9,7 @@
 //! are parts of their own. Nothing of it is an entity: the server bakes the colliders into the
 //! city's, the client merges what is drawn with the rest of the scenery.
 
-use bevy::math::{Quat, Vec2, Vec3};
+use bevy::math::{Quat, Vec2, Vec3, Vec4};
 use bevy::transform::components::Transform;
 use serde::{Deserialize, Serialize};
 
@@ -123,6 +123,14 @@ pub enum PartShape {
     /// bodies in it stand on what the city builds. Creatures go through it to follow their prey
     /// underground (see [`crate::arena::Arena::way`]).
     Opening { size: Vec3 },
+    /// A great room above the ground, `size` around the part's place (see [`crate::hall`]): in it, the air and the
+    /// light are its own, and its lamps wait for its breaker. `gap` is where its roof is gone, which the moon
+    /// shows in the air: the least `x` and `z` then the greatest, from its middle; all 0 if it is whole.
+    Interior {
+        size: Vec3,
+        #[serde(default, skip_serializing_if = "is_zero_vec4")]
+        gap: Vec4,
+    },
 }
 
 fn is_zero(value: &u16) -> bool {
@@ -135,6 +143,10 @@ fn is_false(value: &bool) -> bool {
 
 fn is_zero_vec2(value: &Vec2) -> bool {
     *value == Vec2::ZERO
+}
+
+fn is_zero_vec4(value: &Vec4) -> bool {
+    *value == Vec4::ZERO
 }
 
 fn ones() -> Vec3 {
@@ -270,6 +282,7 @@ impl PartShape {
             Self::Rail { .. } => "Rail",
             Self::Portal => "Tunnel portal",
             Self::Opening { .. } => "Opening in the ground",
+            Self::Interior { .. } => "Great room",
         }
     }
 
@@ -294,7 +307,8 @@ impl PartShape {
             | Self::Collider { size, .. }
             | Self::Slope { size, .. }
             | Self::Water { size, .. }
-            | Self::Opening { size } => Some(size),
+            | Self::Opening { size }
+            | Self::Interior { size, .. } => Some(size),
             Self::Model { size, scale, .. } => Some(size * scale),
             _ => None,
         }
@@ -304,9 +318,10 @@ impl PartShape {
     pub fn set_size(&mut self, new: Vec3) {
         let new = new.clamp(Vec3::splat(0.001), Vec3::splat(MAX_PART_SIZE));
         match self {
-            Self::Box { size, .. } | Self::Collider { size, .. } | Self::Opening { size } => {
-                *size = new
-            }
+            Self::Box { size, .. }
+            | Self::Collider { size, .. }
+            | Self::Opening { size }
+            | Self::Interior { size, .. } => *size = new,
             Self::Water { size, drop, .. } => {
                 // It keeps its steepness.
                 *drop *= new.x / size.x;
@@ -349,7 +364,10 @@ impl Part {
                 let middle = self.at + turned * Vec3::new(size.x / 2.0, size.y / 2.0, 0.0);
                 (middle, size / 2.0, self.yaw)
             }
-            PartShape::Collider { .. } | PartShape::Model { .. } | PartShape::Opening { .. } => {
+            PartShape::Collider { .. }
+            | PartShape::Model { .. }
+            | PartShape::Opening { .. }
+            | PartShape::Interior { .. } => {
                 let half = self.shape.size().unwrap_or(Vec3::ONE) / 2.0;
                 (self.at, half, self.yaw)
             }
@@ -379,6 +397,7 @@ impl Part {
         let shape = match self.shape {
             PartShape::Box { size, tilt, .. } => size_ok(size) && tilt.is_finite(),
             PartShape::Collider { size, .. } | PartShape::Opening { size } => size_ok(size),
+            PartShape::Interior { size, gap } => size_ok(size) && gap.is_finite(),
             PartShape::Slope { size, rise } => {
                 size_ok(size) && rise.is_finite() && rise.abs() <= MAX_PART_SIZE
             }
@@ -473,12 +492,14 @@ impl Part {
         )
     }
 
-    /// Whether it is what shines in a lamp, a fire or a sign.
-    pub fn shines(&self) -> bool {
+    /// What it is made of, if it is what shines in a lamp, a fire or a sign (a lamp's glass, for a model's).
+    pub fn shines(&self) -> Option<Material> {
         match self.shape {
-            PartShape::Box { material, .. } => material.shines(),
-            PartShape::Model { fixture, index, .. } => fixture.shining_model() == Some(index),
-            _ => false,
+            PartShape::Box { material, .. } => material.shines().then_some(material),
+            PartShape::Model { fixture, index, .. } => {
+                (fixture.shining_model() == Some(index)).then_some(Material::Bulb)
+            }
+            _ => None,
         }
     }
 
@@ -497,8 +518,8 @@ impl Part {
 impl Build for Part {
     fn build(&self, b: &mut CityBuilder) {
         let w = Group::WORLD;
-        if self.shines() {
-            b.glow(w, self.at);
+        if let Some(material) = self.shines() {
+            b.glow(w, self.at, material);
         }
         let turned = Quat::from_rotation_y(self.yaw);
         match self.shape {
@@ -624,8 +645,8 @@ impl Build for Part {
                 at: self.at,
                 yaw: self.yaw,
             }),
-            // The arena and the terrain read it from the map (see `city::openings`).
-            PartShape::Opening { .. } => {}
+            // The arena and the terrain read them from the map (see `city::openings` and `city::halls`).
+            PartShape::Opening { .. } | PartShape::Interior { .. } => {}
         }
     }
 }

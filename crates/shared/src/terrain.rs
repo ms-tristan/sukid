@@ -132,8 +132,14 @@ pub struct Hole {
 }
 
 impl Hole {
+    /// Where `p` of its own frame, from its center, is in the world.
+    pub fn world(&self, p: Vec3) -> Vec3 {
+        let flat = crate::city::turn_by(p.xz(), self.yaw);
+        self.center + Vec3::new(flat.x, p.y, flat.y)
+    }
+
     /// Where `p` is in its own frame, from its center.
-    fn local(&self, p: Vec3) -> Vec3 {
+    pub fn local(&self, p: Vec3) -> Vec3 {
         let flat = crate::city::turn_by((p - self.center).xz(), -self.yaw);
         Vec3::new(flat.x, p.y - self.center.y, flat.y)
     }

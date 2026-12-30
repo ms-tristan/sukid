@@ -1,7 +1,7 @@
 //! What players carry: a hotbar of a few slots, one of which is in their hands, and the rounds
 //! for their guns.
 
-use crate::items::{AmmoKind, BREATH, ItemKind};
+use crate::items::{AmmoKind, ItemKind};
 use crate::protocol::PlayerInput;
 use bevy::prelude::*;
 use lightyear::prelude::input::native::ActionState;
@@ -214,15 +214,15 @@ impl Inventory {
         }
     }
 
-    /// Whether a throat in it hasn't all its breath.
+    /// Whether a throat in it hasn't all its breath, or a flash its charge.
     pub(crate) fn is_out_of_breath(&self) -> bool {
-        (self.items()).any(|carried| carried.item == ItemKind::Throat && carried.loaded < BREATH)
+        (self.items()).any(|Carried { item, loaded }| item.recovers() && loaded < item.capacity())
     }
 
-    /// Gives a point of breath to the throats in it.
+    /// Gives a point of breath to the throats in it, and of charge to the flashes.
     pub(crate) fn catch_breath(&mut self) {
         for carried in self.slots.iter_mut().flatten() {
-            if carried.item == ItemKind::Throat {
+            if carried.item.recovers() {
                 *carried = Carried::new(carried.item, carried.loaded + 1);
             }
         }

@@ -5,6 +5,7 @@
 
 use super::PresentationSystems;
 use super::players::PlayerVisuals;
+use super::store;
 use super::trains::{Dressed, TrainModels, draw_parts};
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect, distance_volume};
@@ -60,10 +61,15 @@ pub(super) enum Piece {
     Pinion,
     Drive,
     Hanger,
+    /// What works in a department store (see [`super::store`]).
+    Breaker,
+    Knife,
+    Slat,
+    Trolley,
 }
 
 impl Piece {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 25] = [
         Self::Pallet,
         Self::Axle,
         Self::Blocks,
@@ -85,6 +91,10 @@ impl Piece {
         Self::Pinion,
         Self::Drive,
         Self::Hanger,
+        Self::Breaker,
+        Self::Knife,
+        Self::Slat,
+        Self::Trolley,
     ];
 
     pub const fn file(self) -> &'static str {
@@ -110,6 +120,10 @@ impl Piece {
             Self::Pinion => "pinion",
             Self::Drive => "drive",
             Self::Hanger => "hanger",
+            Self::Breaker => "breaker",
+            Self::Knife => "knife",
+            Self::Slat => "slat",
+            Self::Trolley => "trolley",
         }
     }
 }
@@ -145,7 +159,12 @@ pub(super) fn plugin(app: &mut App) {
     );
 }
 
-fn piece(on: &mut ChildSpawnerCommands, models: &TrainModels, piece: Piece, at: Transform) {
+pub(super) fn piece(
+    on: &mut ChildSpawnerCommands,
+    models: &TrainModels,
+    piece: Piece,
+    at: Transform,
+) {
     on.spawn((at, Visibility::default()))
         .with_children(|on| draw_parts(on, models.piece(piece)));
 }
@@ -182,8 +201,11 @@ fn fit_props(
 
 /// Whether a prop of `kind` is drawn here, as the trains are (see [`draw_prop`]).
 pub(super) fn is_fitted(kind: PropKind) -> bool {
-    use PropKind::{Axle, Headlamp, Pallet, Pump, Side};
-    matches!(kind, Pallet | Axle | Pump | Headlamp | Side)
+    use PropKind::{Axle, Breaker, Headlamp, Pallet, Pump, Shutter, Side, Trolley};
+    matches!(
+        kind,
+        Pallet | Axle | Pump | Headlamp | Side | Breaker | Shutter | Trolley
+    )
 }
 
 /// Draws the prop `on` is given to, if it [`is_fitted`].
@@ -206,6 +228,7 @@ pub(super) fn draw_prop(on: &mut ChildSpawnerCommands, models: &TrainModels, kin
         // Its glass goes out with it: a child of its own (see `carried_lamps`).
         PropKind::Headlamp => draw_parts(on, models.piece(Piece::Headlamp)),
         PropKind::Side => piece(on, models, Piece::Side, Transform::IDENTITY),
+        PropKind::Breaker | PropKind::Shutter | PropKind::Trolley => store::draw(on, models, kind),
         _ => {}
     }
 }

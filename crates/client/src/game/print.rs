@@ -8,6 +8,7 @@
 
 use super::atmosphere::{Atmosphere, Depth};
 use super::camera::Viewer;
+use super::hall::{HallLight, closed};
 use bevy::camera::Hdr;
 use bevy::core_pipeline::fullscreen_material::{FullscreenMaterial, FullscreenMaterialPlugin};
 use bevy::core_pipeline::tonemapping::tonemapping;
@@ -249,6 +250,37 @@ const WINTER: Mood = mood(
     [0.0, 0.02],
     [[0.0; 3]; 3],
 );
+/// The great store (see [`super::hall`]) as it was left: the blue of a moon through dirty glass, its shade a
+/// violet, for the snow and the signals' red alone to be warm.
+const HALL_DARK: Mood = Mood {
+    sky: Vec3::new(0.036, 0.072, 0.135),
+    ground: Vec3::new(0.026, 0.05, 0.088),
+    ..mood(
+        [
+            [0.06, 0.15, 0.31, 0.5],
+            [0.24, 0.4, 0.52, 0.24],
+            [0.8, 0.93, 1.0, 0.3],
+        ],
+        [2.2, 1.12, 0.92, 0.35],
+        [0.05, 0.08, 0.19],
+        [110.0, 0.05],
+        HALL_GELS,
+    )
+};
+/// The same once its breaker is thrown: a New Year's evening, honey and rose over aubergine shade.
+const HALL_LIT: Mood = mood(
+    [
+        [0.2, 0.05, 0.28, 0.46],
+        [0.62, 0.34, 0.3, 0.12],
+        [1.0, 0.88, 0.6, 0.26],
+    ],
+    [0.95, 1.16, 1.22, 0.3],
+    [0.2, 0.1, 0.17],
+    [150.0, 0.035],
+    HALL_GELS,
+);
+/// Its shops' tubes, cool against the honey of its globes, and the chandeliers' rose on its vault.
+const HALL_GELS: [[f32; 3]; 3] = [[0.66, 1.0, 0.98], [1.5, 0.86, 0.34], [1.5, 0.5, 0.4]];
 /// The mood the camera is in.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct Zone(pub Mood);
@@ -290,9 +322,19 @@ impl Zone {
                 | ModuleKind::DeadEndRubble => DROWNED,
                 _ => TUNNEL,
             },
+            _ if arena.hall(eye).is_some() => HALL_DARK,
             _ if map.sky.permanent_snow => WINTER,
             _ => TOWN,
         })
+    }
+
+    /// The same once the lamps around `eye` are lit, in a hall: `light` says how much.
+    #[must_use]
+    pub fn powered(self, light: &HallLight, eye: Vec3) -> Self {
+        match self.0 == HALL_DARK {
+            true => Self(HALL_DARK.mix(&HALL_LIT, light.at(eye))),
+            false => self,
+        }
     }
 }
 
@@ -301,12 +343,14 @@ fn enter_zones(
     map: Option<Res<Map>>,
     arena: Option<Res<Arena>>,
     camera: Option<Single<&GlobalTransform, With<SpatialListener>>>,
+    light: Res<HallLight>,
     mut zone: ResMut<Zone>,
 ) {
     let (Some(map), Some(arena), Some(camera)) = (map, arena, camera) else {
         return;
     };
-    let there = Zone::at(&map, &arena, camera.translation());
+    let eye = camera.translation();
+    let there = Zone::at(&map, &arena, eye).powered(&light, eye);
     if zone.0 != there.0 {
         let t = 1.0 - (-time.delta_secs() / EASING).exp();
         zone.0 = zone.0.mix(&there.0, t);
@@ -368,10 +412,12 @@ const LINED: f32 = 45.0;
 fn set_the_press(
     zone: Res<Zone>,
     atmosphere: Res<Atmosphere>,
-    depth: Res<Depth>,
+    (depth, hall): (Res<Depth>, Res<HallLight>),
     mut cameras: Query<(&GlobalTransform, &Projection, &mut Print), With<Viewer>>,
 ) {
-    let lined = LINED.min(atmosphere.fog_end).lerp(LINED, depth.0);
+    let lined = LINED
+        .min(atmosphere.fog_end)
+        .lerp(LINED, closed(*depth, &hall));
     for (place, projection, mut print) in &mut cameras {
         let Projection::Perspective(lens) = projection else {
             continue;

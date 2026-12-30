@@ -25,6 +25,7 @@ const GLARE: Glare = Glare {
     range: 26.0,
     burns: 0.0,
     dies: 0.45,
+    white: false,
 };
 
 impl Effects<'_, '_> {

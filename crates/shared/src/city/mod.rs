@@ -268,7 +268,7 @@ pub trait Canvas {
     }
     /// The middle of something that shines, a bulb or a flame: a lamp's light comes from in front
     /// of it, for the wall behind to be lit, but its glow is seen there.
-    fn glow(&mut self, _at: Vec3) {}
+    fn glow(&mut self, _at: Vec3, _of: Material) {}
     /// A sound looping at `at`, heard around it.
     fn sound(&mut self, _at: Vec3, _sound: AmbientSound) {}
     /// A face of a part, of `material`, through its four `corners` (counter-clockwise seen from
@@ -328,6 +328,23 @@ pub fn openings(map: &Map) -> Vec<Hole> {
                 center: part.at,
                 half: size / 2.0,
                 yaw: part.yaw,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The great rooms of `map` above the ground (see [`PartShape::Interior`]), in the world.
+pub fn halls(map: &Map) -> Vec<crate::hall::Hall> {
+    parts(map)
+        .filter_map(|part| match part.shape {
+            PartShape::Interior { size, gap } => Some(crate::hall::Hall {
+                room: Hole {
+                    center: part.at,
+                    half: size / 2.0,
+                    yaw: part.yaw,
+                },
+                gap,
             }),
             _ => None,
         })

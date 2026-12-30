@@ -16,7 +16,7 @@ use super::GameState;
 use super::aiming::{Bodies, first_body};
 use super::camera::{self, CameraShake, PlayerCamera};
 use super::charger::Harnessed;
-use super::effects::Effects;
+use super::effects::{Effects, Glare};
 use super::grips;
 use super::handcar::Grips;
 use super::melee::{Blow, Pose, Striking};
@@ -47,6 +47,17 @@ use shots::Shot;
 /// much it shakes the camera, and how far, in meters.
 const SCREAM: (f32, f32) = (0.3, 0.9);
 const SCREAM_SHAKE: f32 = 0.6;
+/// The same of a camera's flash, a finger pressed; its light, for a moment the only one of a dark hall; and how
+/// far before the eyes it is, in meters.
+const FLASH: (f32, f32) = (0.05, 0.25);
+const FLASHLIGHT: Glare = Glare {
+    brightness: 0.8,
+    range: 30.0,
+    burns: 0.07,
+    dies: 0.5,
+    white: true,
+};
+const AHEAD: f32 = 0.45;
 const SCREAM_FELT: f32 = 14.0;
 /// How high a club is held, ready, while aiming with it, in radians above the horizon.
 const READY: f32 = 0.9;
@@ -59,6 +70,10 @@ const STRIKE_SPEED: f32 = 50.0;
 /// Where a handle is in the hand, from the wrist, in meters, in the space of the hand's bone: its
 /// `Y` axis runs along the fingers, `X` towards the thumb, and `Z` out of the palm.
 const PALM: Vec3 = Vec3::new(0.0, 0.08, 0.03);
+/// Where the right wrist holds a camera up to the eye, as [`Gun::sight`] does a gun, and the left one under its lens, as
+/// [`Gun::support`].
+const VIEWFINDER: Vec3 = Vec3::new(0.12, -0.2, -0.3);
+const UNDER_LENS: Vec3 = Vec3::new(-0.09, -0.1, 0.05);
 /// Where the elbows point while holding a gun, in the space of the player (which faces `-Z`, its
 /// right is `+X`): down and outwards.
 const RIGHT_ELBOW: Vec3 = Vec3::new(1.0, -1.0, 0.3);
@@ -180,7 +195,8 @@ fn gun(item: Option<ItemKind>) -> Option<Gun> {
         | ItemKind::Hammer
         | ItemKind::Spray(_)
         | ItemKind::Throat
-        | ItemKind::Part => None,
+        | ItemKind::Part
+        | ItemKind::Camera => None,
         ItemKind::Pistol => Some(Gun {
             muzzle: Vec3::new(0.0, 0.05, -0.125),
             support: Vec3::new(-0.06, -0.09, 0.09),
@@ -225,7 +241,8 @@ fn carry(item: Option<ItemKind>) -> Quat {
             | ItemKind::Rifle
             | ItemKind::Spray(_)
             | ItemKind::Throat
-            | ItemKind::Part,
+            | ItemKind::Part
+            | ItemKind::Camera,
         ) => Quat::from_mat3(&Mat3::from_cols(-Vec3::Z, Vec3::X, -Vec3::Y)),
         None => Quat::IDENTITY,
     }
@@ -241,7 +258,8 @@ fn pointing(item: Option<ItemKind>) -> Quat {
             | ItemKind::Rifle
             | ItemKind::Spray(_)
             | ItemKind::Throat
-            | ItemKind::Part,
+            | ItemKind::Part
+            | ItemKind::Camera,
         ) => Quat::IDENTITY,
         Some(ItemKind::Bat | ItemKind::Hammer) => Quat::from_rotation_x(-FRAC_PI_2),
         None => Quat::from_rotation_x(-FRAC_PI_2) * carry(None).inverse(),
@@ -258,6 +276,8 @@ fn handle(item: ItemKind) -> Vec3 {
         ItemKind::Spray(_) => Vec3::ZERO,
         ItemKind::Throat => Vec3::new(0.0, 0.0, -0.06),
         ItemKind::Part => Vec3::new(0.0, 0.0, -0.05),
+        // By the right end of its body.
+        ItemKind::Camera => Vec3::new(-0.05, 0.05, -0.05),
     }
 }
 
@@ -381,6 +401,10 @@ pub(super) fn show_uses(
                 angle: SCREAM.0,
                 duration: SCREAM.1,
             },
+            _ if usage.style == UseStyle::Flash => UseMotion::Recoil {
+                angle: FLASH.0,
+                duration: FLASH.1,
+            },
             _ => {
                 let blow = Blow::with(item_use.item, shown.struck);
                 shown.struck = shown.struck.wrapping_add(1);
@@ -419,6 +443,10 @@ pub(super) fn show_uses(
                 PlaySound::new(gun.sound)
             }
             (UseMotion::Strike(blow), _) => blow.whoosh(),
+            (UseMotion::Recoil { .. }, None) if usage.style == UseStyle::Flash => {
+                effects.light(eye + direction * AHEAD, FLASHLIGHT, None);
+                PlaySound::new(SoundEffect::Flash)
+            }
             (UseMotion::Recoil { .. }, None) => {
                 let felt = 1.0 - camera.translation.distance(eye) / SCREAM_FELT;
                 shake.add(SCREAM_SHAKE * felt.max(0.0));
@@ -520,7 +548,9 @@ fn arm_target(shown: &ShownUse, item: Option<ItemKind>, aim: Option<Vec3>) -> Op
         Some(UseStyle::Swing) => Some(raised(READY + ops::asin(aim.y.clamp(-1.0, 1.0)) * 0.5)),
         // A gun, a can or a throat points where the player aims, a hand empty or with parts in it reaches out
         // for what it grabs.
-        Some(UseStyle::Shot | UseStyle::Spray | UseStyle::Scream) | None => Some(aim),
+        Some(UseStyle::Shot | UseStyle::Spray | UseStyle::Scream | UseStyle::Flash) | None => {
+            Some(aim)
+        }
     }
 }
 
@@ -724,6 +754,15 @@ fn pose_arms(
                 }
             };
             grips::reach(&mut arm, bones, wrist, RIGHT_ELBOW, weight);
+        } else if let (Some(ItemKind::Camera), Some(head)) = (item, head) {
+            let wrist = sighted_wrist(
+                head.translation,
+                direction,
+                VIEWFINDER,
+                Vec3::ZERO,
+                f32::MAX,
+            );
+            grips::reach(&mut arm, bones, wrist, RIGHT_ELBOW, weight);
         } else {
             let Some(shoulder) = arm.compose(&bones.chain) else {
                 continue;
@@ -756,16 +795,18 @@ fn pose_arms(
         if let Ok(mut transform) = arm.transforms.get_mut(hand.0) {
             *transform = in_hand;
         }
-        // The other hand holds the gun, or reloads it.
-        let (Some(gun), Some(item), Some(left)) = (gun, item, gesture_bones) else {
+        // The other hand holds the gun, or reloads it, or the camera.
+        let (Some(item), Some(left)) = (item, gesture_bones) else {
             continue;
         };
-        let (point, left_weight) = match reload {
-            Some(progress) => {
+        let (point, left_weight) = match (gun, reload) {
+            (Some(gun), Some(progress)) => {
                 let (point, hold) = reload_hand(&gun, progress);
                 (point, hold * weight)
             }
-            None => (gun.support, weight),
+            (Some(gun), None) => (gun.support, weight),
+            (None, _) if item == ItemKind::Camera => (UNDER_LENS, weight),
+            (None, _) => continue,
         };
         if left_weight > 0.0 {
             let target = in_hand.transform_point(handle(item) + point);
@@ -900,7 +941,8 @@ mod tests {
                 | ItemKind::Rifle
                 | ItemKind::Spray(_)
                 | ItemKind::Throat
-                | ItemKind::Part => (Vec3::NEG_Z, Vec3::Y),
+                | ItemKind::Part
+                | ItemKind::Camera => (Vec3::NEG_Z, Vec3::Y),
                 ItemKind::Bat | ItemKind::Hammer => (Vec3::Y, Vec3::X),
             };
             assert!(

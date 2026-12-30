@@ -25,7 +25,7 @@ struct Retro {
 }
 
 // A lamp: (position, range), (color, flicker seed or 0), (the way it points, the cosine of its edge),
-// (the cosine of its heart, its tile in the shadow atlas or -1, 1 if the city's hours and power rule it, 0).
+// (the cosine of its heart, its tile in the shadow atlas or -1, 1 if the city's hours and power rule it or 2 if a hall's breaker does, 0).
 struct Lamp {
     at: vec4<f32>,
     color: vec4<f32>,
@@ -59,10 +59,11 @@ struct World {
     sun_direction: vec4<f32>,
     // Its light, and how much of the open the camera sees (0 in a tunnel).
     sun: vec4<f32>,
-    // The light from above and from below, where the camera is.
+    // The light from above and from below, where the camera is. Their last numbers, and those of the next two: where a
+    // hall's breaker is, and how far from it its lamps are lit (see hall.rs).
     sky: vec4<f32>,
     ground: vec4<f32>,
-    // The same underground, whatever the camera sees.
+    // The same underground and in a hall, whatever the camera sees.
     below_sky: vec4<f32>,
     below_ground: vec4<f32>,
     // The haze's color, and how much snow covers the ground.
@@ -83,10 +84,14 @@ struct World {
     // The camera's place: what is seen from elsewhere, in a mirror, has no such picture.
     eye: vec4<f32>,
     beam: Beam,
+    // Where a hall's roof is gone, and if the moon shows there; which way it is turned (cosine, sine), half its size.
+    gap: vec4<f32>,
+    gap_side: vec4<f32>,
 }
 
 // The map's lamps and, for each cell of the ground, the few that light it: (west, north, the cells' size, how
-// many a row), then (rows, ...), the lamps, and twelve indices per cell.
+// many a row), then (rows, the bottom of the lowest storey, how high each is, how many there are), the lamps, and
+// twelve indices per cell.
 struct Lamps {
     grid: vec4<f32>,
     size: vec4<f32>,
@@ -115,7 +120,7 @@ struct Varyings {
     @location(1) world_position: vec3<f32>,
     @location(2) normal: vec3<f32>,
     @location(3) tint: vec3<f32>,
-    // 0 in the open, 1 under a roof, 2 underground.
+    // 0 in the open, 1 under a roof, 1.5 in a hall, 2 underground.
     @location(4) shelter: f32,
 @if(VISIBILITY_RANGE_DITHER)
     @location(5) @interpolate(flat) dither: i32,
@@ -160,9 +165,30 @@ fn flicker(seed: u32) -> f32 {
     return select(0.1, 1.0, (hash(u32(time * 15.0) ^ (seed * 0x9e3779b9u)) & 1u) == 1u);
 }
 
+// How much of its power a hall has at `p` (hall.rs's `at`).
+fn hall_power(p: vec3<f32>) -> f32 {
+    let breaker = vec3<f32>(world.sky.w, world.ground.w, world.below_sky.w);
+    return clamp((world.below_ground.w - distance(p, breaker)) / 2.0, 0.0, 1.0);
+}
+
+// The first index of the lamps lighting the cell `p` is in, or -1 where there is none.
+fn cell_of(p: vec3<f32>) -> i32 {
+    let cell = vec2<i32>(floor((p.xz - map.grid.xy) / map.grid.z));
+    let row = i32(map.grid.w);
+    let storey = i32(floor((p.y - map.size.y) / map.size.z));
+    if cell.x < 0 || cell.x >= row || cell.y < 0 || cell.y >= i32(map.size.x) || storey < 0
+        || storey >= i32(map.size.w) {
+        return -1;
+    }
+    return ((storey * i32(map.size.x) + cell.y) * row + cell.x) * i32(LAMPS_PER_CELL / 4u);
+}
+
 // How lit a lamp is now, by its flicker, the hours and the city's power.
 fn power(lamp: Lamp) -> f32 {
     var lit = mix(1.0, world.counts.w, lamp.more.z);
+    if lamp.more.z > 1.5 {
+        lit = hall_power(lamp.at.xyz);
+    }
     if lamp.color.w > 0.0 {
         lit *= flicker(u32(lamp.color.w));
     }
@@ -298,7 +324,7 @@ fn near_bodies(p: vec3<f32>, normal: vec3<f32>, itself: bool) -> f32 {
 
 // What a light source at `p` gives: a lamp's bulb is as lit as its lamp, in its colour, too bright for the
 // film (it blooms); anything else is only itself.
-fn bulb(p: vec3<f32>, base: vec3<f32>) -> vec3<f32> {
+fn bulb(p: vec3<f32>, base: vec3<f32>, shelter: f32) -> vec3<f32> {
     var near = 0.0;
     var lit = vec3<f32>(0.0);
     for (var i = 0u; i < u32(world.counts.y); i++) {
@@ -310,6 +336,11 @@ fn bulb(p: vec3<f32>, base: vec3<f32>) -> vec3<f32> {
             let color = lamp.color.rgb / max(max(lamp.color.r, max(lamp.color.g, lamp.color.b)), 1e-3);
             lit += mix(color, vec3<f32>(1.0), 0.25) * ((0.06 + 5.0 * power(lamp)) * share);
         }
+    }
+    // A hall's own wait for its power, a little of their glass showing.
+    if shelter > 1.25 && shelter < 1.75 {
+        let on = hall_power(p);
+        return base * select(0.03 + 1.3 * on, 0.03 + on * dot(lit, vec3<f32>(0.33)) / near, near > 0.0);
     }
     if near == 0.0 {
         return base * 1.3;
@@ -473,6 +504,45 @@ fn beam_in_the_air(eye: vec3<f32>, ray: vec3<f32>, reached: f32, pixel: vec2<f32
     return world.beam.color.rgb * (seen * far * world.beam.color.w);
 }
 
+// Where `p` is of what the moon lights through the gap of a hall's roof: its place from the middle of the gap, seen
+// from the moon, in the gap's frame, from -1 to 1 between its edges.
+fn under_the_gap(p: vec3<f32>) -> vec2<f32> {
+    let sun = world.sun_direction.xyz;
+    let d = p.xz + sun.xz * ((world.gap.y - p.y) / max(sun.y, 0.1)) - world.gap.xz;
+    let side = world.gap_side;
+    return vec2<f32>(d.x * side.x - d.y * side.y, d.x * side.y + d.y * side.x) / side.zw;
+}
+
+// The moon in the dust and the snow under the gap of a hall's roof, between the eye and a point `reached` away along
+// `ray`: a slanted shaft, whose sides the ray meets in two places; looked at in a few between them.
+fn moon_in_the_air(eye: vec3<f32>, ray: vec3<f32>, reached: f32, pixel: vec2<f32>) -> vec3<f32> {
+    let origin = under_the_gap(eye);
+    let way = under_the_gap(eye + ray) - origin;
+    let step = select(way, vec2<f32>(1e-5), abs(way) < vec2<f32>(1e-5));
+    let one = (-1.0 - origin) / step;
+    let other = (1.0 - origin) / step;
+    let into = min(one, other);
+    let out_of = max(one, other);
+    let start = max(max(into.x, into.y), 0.0);
+    var end = min(min(out_of.x, out_of.y), reached);
+    if ray.y > 0.0 {
+        end = min(end, (world.gap.y - eye.y) / ray.y);
+    }
+    if end <= start {
+        return vec3<f32>(0.0);
+    }
+    let shift = fract(52.9829189 * fract(dot(floor(pixel), vec2<f32>(0.06711056, 0.00583715))));
+    let far = (end - start) / 6.0;
+    var seen = 0.0;
+    for (var i = 0; i < 6; i++) {
+        let p = eye + ray * (start + (f32(i) + shift) * far);
+        let edge = 1.0 - abs(under_the_gap(p));
+        let dust = noise(p * 0.55 + vec3<f32>(0.0, globals.time * 0.12, 0.0));
+        seen += smoothstep(0.0, 0.35, edge.x) * smoothstep(0.0, 0.35, edge.y) * (0.45 + 1.1 * dust);
+    }
+    return world.sun.rgb * (seen * far * 0.05);
+}
+
 // `n` made a unit vector, or up where there is none (the tip of a cone).
 fn upright(n: vec3<f32>) -> vec3<f32> {
     let long = length(n);
@@ -490,12 +560,10 @@ fn light_in_the_air(p: vec3<f32>) -> vec3<f32> {
     for (var i = 0u; i < u32(world.counts.x); i++) {
         light += lamp_in_the_air(world.moving[i], p);
     }
-    let cell = vec2<i32>(floor((p.xz - map.grid.xy) / map.grid.z));
-    let row = i32(map.grid.w);
-    if cell.x >= 0 && cell.x < row && cell.y >= 0 && cell.y < i32(map.size.x) {
-        let first = u32(cell.y * row + cell.x) * (LAMPS_PER_CELL / 4u);
+    let first = cell_of(p);
+    if first >= 0 {
         for (var i = 0u; i < LAMPS_PER_CELL; i++) {
-            let index = map.cells[first + i / 4u][i % 4u];
+            let index = map.cells[u32(first) + i / 4u][i % 4u];
             if index == 0u {
                 break;
             }
@@ -617,7 +685,7 @@ fn before_glass(p: vec3<f32>, eye: vec3<f32>, shelter: f32) -> vec4<f32> {
     var seen = mix(world.ground.rgb, world.fog.rgb, smoothstep(-0.35, 0.0, way.y));
     seen = mix(seen, world.sky.rgb, smoothstep(0.1, 0.8, way.y));
     seen += world.sun.rgb * (6.0 * pow(max(dot(way, world.sun_direction.xyz), 0.0), 600.0));
-    if shelter > 1.5 {
+    if shelter > 1.25 {
         seen = mix(world.below_ground.rgb, world.below_sky.rgb, 0.5 + 0.5 * way.y);
     } else if shelter > 0.5 {
         seen *= 0.4;
@@ -674,11 +742,11 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     var lit = base * in.tint;
     var shine = vec3<f32>(0.0);
     if material.lighting == 2u {
-        lit = bulb(p, lit);
+        lit = bulb(p, lit, in.shelter);
     } else if material.lighting < 2u {
         let itself = material.lighting == 0u;
         let sheltered = in.shelter > 0.5;
-        let underground = in.shelter > 1.5;
+        let underground = in.shelter > 1.75;
         if material.relief > 0.0 {
             normal = relieved(normal, p, in.uv, dot(texel.rgb, vec3<f32>(0.3, 0.59, 0.11)));
         }
@@ -701,7 +769,7 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
         }
         let up = 0.5 + 0.5 * normal.y;
         var ambient = mix(world.ground.rgb, world.sky.rgb, up);
-        if underground {
+        if in.shelter > 1.25 {
             ambient = mix(world.below_ground.rgb, world.below_sky.rgb, up);
         } else if sheltered {
             ambient *= 0.4;
@@ -721,12 +789,10 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
             light += one.diffuse;
             shine += one.shine;
         }
-        let cell = vec2<i32>(floor((p.xz - map.grid.xy) / map.grid.z));
-        let row = i32(map.grid.w);
-        if cell.x >= 0 && cell.x < row && cell.y >= 0 && cell.y < i32(map.size.x) {
-            let first = u32(cell.y * row + cell.x) * (LAMPS_PER_CELL / 4u);
+        let first = cell_of(p);
+        if first >= 0 {
             for (var i = 0u; i < LAMPS_PER_CELL; i++) {
-                let index = map.cells[first + i / 4u][i % 4u];
+                let index = map.cells[u32(first) + i / 4u][i % 4u];
                 if index == 0u {
                     break;
                 }
@@ -764,6 +830,9 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
         lit += glow_of_the_air(view.world_position, -eye, distance);
         if world.beam.color.g > 0.0 {
             lit += beam_in_the_air(view.world_position, -eye, distance, in.position.xy);
+        }
+        if world.gap.w > 0.0 {
+            lit += moon_in_the_air(view.world_position, -eye, distance, in.position.xy);
         }
     }
     if colour.a < 1.0 && material.alpha_cutoff == 0.0 {

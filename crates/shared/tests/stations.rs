@@ -21,12 +21,13 @@ use sukid_shared::train::rail;
 
 const DT: f32 = 1.0 / 64.0;
 /// The maps with stations under them.
-const MAPS: &[&str] = &["maps/kedrovy.sukmap", "maps/outpost.ron"];
+const MAPS: &[&str] = &[TOWN, STORE, "maps/outpost.ron"];
 /// A network grown from this seed, under the snowfield networks have, Kedrovy over a station...
 const NETWORK: u64 = 3;
 /// ...and one Kedrovy fits over none of the stations of, left out.
 const NO_ROOM: u64 = 42;
 const TOWN: &str = "maps/kedrovy.sukmap";
+const STORE: &str = "maps/mall.sukmap";
 
 fn load(name: &str) -> Map {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
@@ -40,7 +41,7 @@ fn load(name: &str) -> Map {
 /// Every station with stairs of every map, with its map's arena and the opening of the ground its
 /// stairs come up through.
 fn stations() -> Vec<(String, Arena, Module, Hole)> {
-    let network = with_town(NETWORK);
+    let network = under(NETWORK, &[TOWN, STORE]);
     MAPS.iter()
         .map(|&name| (name.to_string(), load(name)))
         .chain([(format!("network {NETWORK}"), network)])
@@ -198,28 +199,30 @@ fn a_town_that_fits_nowhere_is_left_out() {
     assert_eq!(map, generate(NO_ROOM, &NetworkParams::default()).map());
 }
 
+/// The first network from `seed` on all of `towns` fit over.
+fn under(seed: u64, towns: &[&str]) -> Map {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let load = |town: &&str| MapPack::load(&folder.join(town)).expect("the map opens");
+    let towns: Vec<_> = towns.iter().map(load).collect();
+    let (_, pack) = generate_under(seed, &NetworkParams::default(), &towns);
+    pack.map
+}
+
 #[test]
-fn a_network_is_grown_again_until_the_town_fits() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(TOWN);
-    let towns = [MapPack::load(&path).expect("the map opens")];
-    let under = |seed| {
-        generate_under(seed, &NetworkParams::default(), &towns)
-            .1
-            .map
-    };
+fn a_network_is_grown_again_until_the_towns_fit() {
     for seed in [1, 2, NO_ROOM] {
-        let map = under(seed);
-        assert_eq!(map.patches.len(), 1, "seed {seed}");
-        // Its own station's stairs alone come up on its ground, inside the fog round it.
+        let map = under(seed, &[TOWN, STORE]);
+        assert_eq!(map.patches.len(), 2, "seed {seed}");
+        // Its own station's stairs alone come up on the ground of each, inside the fog round it.
         let exits = city::openings(&map);
-        let on_it = exits
-            .iter()
-            .filter(|exit| map.patches[0].covers(exit.center.xz()));
-        assert_eq!(on_it.count(), 1, "seed {seed}");
+        for town in &map.patches {
+            let on_it = (exits.iter()).filter(|exit| town.covers(exit.center.xz()));
+            assert_eq!(on_it.count(), 1, "seed {seed}");
+        }
     }
-    assert_eq!(under(NO_ROOM), under(NO_ROOM));
+    assert_eq!(under(NO_ROOM, &[TOWN]), under(NO_ROOM, &[TOWN]));
     // One that has room is left as it is.
-    assert_eq!(under(NETWORK), with_town(NETWORK));
+    assert_eq!(under(NETWORK, &[TOWN]), with_town(NETWORK));
 }
 
 #[test]

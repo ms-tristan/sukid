@@ -20,6 +20,8 @@ pub enum Usage {
     TakeOut,
     /// A switch, which turns it off, then on again (see [`SwitchedOff`]).
     Switch,
+    /// A store's main breaker, thrown once and for all (see [`crate::hall`]).
+    Throw,
     /// A government telephone, which the merchant answers (see [`crate::train::stall`]).
     Call,
 }
@@ -40,6 +42,7 @@ impl PropKind {
             Self::Charger => Some(Usage::TakeOut),
             Self::Decoration(DecorationKind::StandingLamp) => Some(Usage::Switch),
             Self::Telephone => Some(Usage::Call),
+            Self::Breaker => Some(Usage::Throw),
             _ => None,
         }
     }

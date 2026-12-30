@@ -3,7 +3,7 @@
 //! animation (see [`super::motion`]); its body, once dead, has the same parts, each following its
 //! prop.
 //!
-//! Zombies and the Listener are bodies on the players' skeleton (see [`super::super::outfits`]).
+//! Zombies, the Listener and Grandfather Frost are bodies on the players' skeleton (see [`super::super::outfits`]).
 
 use super::super::models::{self, Finish, Look, ModelStyle, Part, PartAssets, PartShape};
 use super::super::textures::Texture;
@@ -91,7 +91,7 @@ fn shapes(kind: NpcKind, variant: u8) -> Option<Vec<(BodyPart, Part)>> {
     match kind {
         NpcKind::Cat => Some(cat(COATS[usize::from(variant) % COATS.len()])),
         NpcKind::Pigeon => Some(pigeon(PLUMAGES[usize::from(variant) % PLUMAGES.len()])),
-        NpcKind::Zombie | NpcKind::Listener => None,
+        NpcKind::Zombie | NpcKind::Listener | NpcKind::Frost => None,
     }
 }
 

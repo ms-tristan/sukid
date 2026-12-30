@@ -25,7 +25,7 @@ mod downed;
 use crate::explosions::{self, Detonate, Wear, in_the_open};
 use crate::glass::{CarBreaks, SHATTERING};
 use crate::introduction::Introduction;
-use crate::items::{hit_impulse, scatter_items};
+use crate::items::{hit_impulse, prop_spawn, scatter_items};
 use crate::paint::{Painted, Sprayed};
 use crate::players::{Motion, PlayerActionSystems, spawn_point};
 use crate::ragdolls::Fallen;
@@ -48,12 +48,12 @@ use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::explosions::{BLAST_IMPULSE, EventChannel, blast_damage, blast_falloff};
 use sukid_shared::glass::{BEHIND_SURFACE, BrokenPanes};
 use sukid_shared::hits::{HitConfirmed, Outcome};
-use sukid_shared::inventory::{HotbarSlot, Inventory};
+use sukid_shared::inventory::Inventory;
 use sukid_shared::items::{ItemKind, LastUse, UseKind, UseStyle};
 use sukid_shared::life::{
     BLEED_OUT, Death, DeathCause, Down, Life, fall_damage, impact_damage, smash_damage,
 };
-use sukid_shared::npc::{Npc, NpcKind};
+use sukid_shared::npc::{Activity, DAZZLED_HURT, Npc, NpcKind};
 use sukid_shared::obstacles::{self, BodyContact, Obstacle};
 use sukid_shared::player::{self, DAZED_TICKS, GRAVITY, STRENGTH};
 use sukid_shared::props::{Grabbed, PropCaster, PropKind, collider_radius};
@@ -223,11 +223,16 @@ impl Hitbox {
 
     /// How much a shot doing `damage` in the body hurts this body, with `health` left, where it
     /// lands. A shot in the head hurts a player more, and puts a creature down at once, but the
-    /// toughest.
-    fn shot_damage(self, damage: f32, health: f32, headshot: bool) -> f32 {
+    /// toughest. A creature is hurt more while it is `dazzled`.
+    fn shot_damage(self, damage: f32, health: f32, headshot: bool, dazzled: bool) -> f32 {
         let toughness = match self {
             Self::Player(_) => 1.0,
             Self::Npc(kind) => kind.definition().toughness,
+        };
+        let damage = if dazzled {
+            damage * DAZZLED_HURT
+        } else {
+            damage
         };
         match (headshot, self) {
             (false, _) => damage / toughness,
@@ -313,7 +318,7 @@ fn hit_with_items(
     )>,
     delays: Query<&InterpolationDelay>,
     targets: Query<(Entity, &PoseHistory, &Life)>,
-    mut victims: Query<(&mut Health, &mut Vitals)>,
+    mut victims: Query<(&mut Health, &mut Vitals, Option<&Activity>)>,
     caster: PropCaster,
     doors: Query<(Entity, &Door, &DoorSwing)>,
     cars: Query<(Entity, &CarPlace, &CarDoors)>,
@@ -337,8 +342,8 @@ fn hit_with_items(
             continue;
         }
         let usage = item_use.usage();
-        if usage.style == UseStyle::Scream {
-            continue; // Only heard: see `npcs::noise`.
+        if matches!(usage.style, UseStyle::Scream | UseStyle::Flash) {
+            continue; // Only heard, or seen: see `npcs::noise`.
         }
         let eye = player::eye_position(feet.0, *stance);
         let direction = item_use.aim.direction();
@@ -437,8 +442,10 @@ fn hit_with_items(
             (Some((target, distance, hitbox, headshot, _)), prop)
                 if prop.is_none_or(|prop| distance <= prop.distance) =>
             {
-                if let Ok((mut health, mut vitals)) = victims.get_mut(target) {
-                    let damage = hitbox.shot_damage(usage.damage, health.current(), headshot);
+                if let Ok((mut health, mut vitals, activity)) = victims.get_mut(target) {
+                    let dazzled = activity == Some(&Activity::Dazzled);
+                    let damage =
+                        hitbox.shot_damage(usage.damage, health.current(), headshot, dazzled);
                     health.damage(damage);
                     vitals.last_hit = Some(Hit {
                         cause: DeathCause::Killed {
@@ -866,9 +873,12 @@ fn kill(
             info!("{peer} went down: {:?}", hit.cause);
             continue;
         }
-        let mut left = inventory.map_or_else(default, |mut inventory| mem::take(&mut *inventory));
+        let left = inventory.map_or_else(default, |mut inventory| mem::take(&mut *inventory));
         if let Some(drop) = npc.and_then(|npc| npc.kind.definition().drops) {
-            left.insert(drop, HotbarSlot::default());
+            // Before it, out of its body.
+            let away = drop.definition().shape.bounding_radius() + player::RADIUS;
+            let at = arena.clamp(feet.0 + heading.to_quat() * Vec3::NEG_Z * away);
+            commands.spawn(prop_spawn(&arena, drop, at + Vec3::Y).bundle());
         }
         scatter_items(&mut commands, &arena, &left, feet.0);
         *life = Life::Dead(Death {
@@ -1006,11 +1016,11 @@ mod tests {
     #[test]
     fn headshots_hurt_players_more_and_put_creatures_down() {
         let player = Hitbox::Player(Stance::Standing);
-        assert_eq!(player.shot_damage(20.0, 100.0, false), 20.0);
-        assert_eq!(player.shot_damage(20.0, 100.0, true), 50.0);
+        assert_eq!(player.shot_damage(20.0, 100.0, false, false), 20.0);
+        assert_eq!(player.shot_damage(20.0, 100.0, true, false), 50.0);
         let zombie = Hitbox::Npc(NpcKind::Zombie);
-        assert_eq!(zombie.shot_damage(20.0, 80.0, false), 20.0);
-        assert_eq!(zombie.shot_damage(20.0, 80.0, true), 80.0);
+        assert_eq!(zombie.shot_damage(20.0, 80.0, false, false), 20.0);
+        assert_eq!(zombie.shot_damage(20.0, 80.0, true, false), 80.0);
     }
 
     #[test]

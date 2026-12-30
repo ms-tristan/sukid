@@ -101,3 +101,11 @@ the microphone he used; those that don't aren't clearly his.
 | `handset.wav` | [Phone pick up / hang up](https://freesound.org/people/deraj/sounds/218083/) | deraj | 3.2 s, 0.7 s |
 | `bulb_horn.wav` | [Honk! (Vintage Bicycle Horn)](https://freesound.org/people/Breviceps/sounds/468441/) | Breviceps | 0.03 s, 1.1 s |
 | `tram_bell.wav` | [Bell.](https://freesound.org/people/SamsterBirdies/sounds/486088/) | SamsterBirdies | 0.04 s, 2.4 s |
+| `contactor.wav` | [Contactor/motor overload relay noises](https://freesound.org/people/tt_runscript/sounds/807384/) | tt_runscript | 77.36 s, 0.7 s |
+| `power_switch.wav` | [Switch.Big.Power.wav](https://freesound.org/people/jessepash/sounds/139970/) | jessepash | 1.3 s, 0.7 s |
+| `camera_flash.wav` | [camera with flash.wav](https://freesound.org/people/skynproduction/sounds/91480/) | skynproduction | 0.6 s, 2.4 s |
+| `music_box.wav` | [Music box note](https://freesound.org/people/thomasjaunism/sounds/218459/) | thomasjaunism | 0 s, 1.6 s |
+| `trolley_rattle.wav` | [shopping cart metal rattle push ext.flac](https://freesound.org/people/kyles/sounds/453553/) | kyles | 10 s, 8.5 s |
+| `santa_laugh.wav` | [santa - ho ho ho #1.wav](https://freesound.org/people/canucklovingbrit/sounds/110641/) | canucklovingbrit | 0 s, 2.1 s |
+| `lake_ice.wav` | [ski_04.wav](https://freesound.org/people/blaukreuz/sounds/52151/) | blaukreuz | 0 s, 0.9 s |
+| `sleigh_bells.wav` | [Jingle-Bell.wav](https://freesound.org/people/romulofs/sounds/127553/) | romulofs | 0.9 s, 1.6 s |

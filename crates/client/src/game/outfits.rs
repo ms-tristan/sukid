@@ -20,6 +20,8 @@ pub(super) enum Outfit {
     Zombie(u8),
     /// The Listener, as it is.
     Listener,
+    /// Grandfather Frost, as it was made.
+    Frost,
 }
 
 /// What a zone is made of: a color, over a texture if it has one. Dark textures need a color over 1.
@@ -68,6 +70,7 @@ impl Outfit {
     pub fn of_creature(npc: Npc) -> Self {
         match npc.kind {
             NpcKind::Listener => Self::Listener,
+            NpcKind::Frost => Self::Frost,
             _ => Self::Zombie(npc.variant),
         }
     }
@@ -78,6 +81,7 @@ impl Outfit {
             Self::Player(plates) => (0, plates.to_srgba().to_u8_array()),
             Self::Zombie(variant) => (1, [variant, 0, 0, 0]),
             Self::Listener => (2, [0; 4]),
+            Self::Frost => (3, [0; 4]),
         }
     }
 
@@ -87,6 +91,7 @@ impl Outfit {
             Self::Player(plates) => Some(robot(zone, plates)),
             Self::Zombie(variant) => zombie(zone, variant),
             Self::Listener => Some(listener(zone)),
+            Self::Frost => Some(frost(zone)),
         }
     }
 }
@@ -155,6 +160,32 @@ fn listener(zone: &str) -> Surface {
     }
 }
 
+/// The light of Grandfather Frost's eyes and star: no other machine's is that cold.
+pub(super) const ICE: Color = Color::linear_rgb(0.3, 0.85, 1.7);
+
+/// Grandfather Frost: a shop's finest work, faded by the years.
+fn frost(zone: &str) -> Surface {
+    match zone {
+        "coat" => of(Texture::Canvas, Color::linear_rgb(0.07, 0.2, 0.72)),
+        "fur" => of(Texture::Fur, Color::linear_rgb(2.0, 2.0, 2.0)),
+        "beard" => of(Texture::Fur, Color::linear_rgb(2.4, 2.4, 2.3)),
+        "porcelain" => plain(Color::srgb(0.88, 0.8, 0.72)),
+        "blush" => plain(Color::srgb(0.75, 0.26, 0.2)),
+        "felt" => of(Texture::Canvas, Color::srgb(0.5, 0.45, 0.38)),
+        "sack" => of(Texture::Canvas, Color::srgb(0.6, 0.2, 0.14)),
+        "rope" => of(Texture::Canvas, Color::srgb(0.75, 0.62, 0.42)),
+        "staff" => of(Texture::Wood, Color::linear_rgb(1.6, 1.15, 0.8)),
+        "silver" => of(Texture::Iron, Color::linear_rgb(3.0, 3.1, 3.3)),
+        "brass" => of(Texture::Iron, Color::linear_rgb(2.6, 1.7, 0.6)),
+        "dark" => HOLLOW,
+        "eye" | "star" => shining(ICE),
+        _ => STEEL,
+    }
+}
+
+/// What shines on a character without power, or with its eyes dazzled: dull glass.
+const OUT: Surface = plain(Color::srgb(0.16, 0.17, 0.18));
+
 /// The eyes of what is worn out come and go, as the city's failing lamps do; those dressed alike together.
 pub(super) fn fail(
     time: Res<Time>,
@@ -195,7 +226,8 @@ pub(super) struct Looks(HashMap<((u8, [u8; 4]), String), Handle<RetroMaterial>>)
 impl Wardrobe<'_, '_> {
     /// Dresses the model spawned under `model`.
     pub fn dress(&mut self, model: Entity, outfit: Outfit, commands: &mut Commands) {
-        for entity in self.children.iter_descendants(model) {
+        let model: Vec<Entity> = self.children.iter_descendants(model).collect();
+        for entity in model {
             let Ok(zone) = self.zones.get(entity) else {
                 continue;
             };
@@ -203,22 +235,61 @@ impl Wardrobe<'_, '_> {
                 commands.entity(entity).despawn();
                 continue;
             };
-            let material = || {
-                let texture = surface.texture;
-                self.world
-                    .material(surface.color, surface.lighting)
-                    .with_texture(texture.map(|texture| self.textures.get(texture)))
-                    .with_finish_of(texture)
-            };
-            let handle = (self.looks.0)
-                .entry((outfit.key(), zone.0.clone()))
-                .or_insert_with(|| self.materials.add(material()))
-                .clone();
+            let handle = self.material((outfit.key(), zone.0.clone()), surface);
             commands
                 .entity(entity)
                 .remove::<MeshMaterial3d<StandardMaterial>>()
                 .insert(MeshMaterial3d(handle));
         }
+    }
+
+    /// Lights what shines on the model under `model`, dressed already, or puts it out. Whether it has any: it has
+    /// none until it is loaded.
+    pub fn light(
+        &mut self,
+        model: Entity,
+        outfit: Outfit,
+        lit: bool,
+        commands: &mut Commands,
+    ) -> bool {
+        let mut any = false;
+        let model: Vec<Entity> = self.children.iter_descendants(model).collect();
+        for entity in model {
+            let Ok(zone) = self.zones.get(entity) else {
+                continue;
+            };
+            let Some(shining) = (outfit.surface(&zone.0))
+                .filter(|surface| matches!(surface.lighting, Lighting::Fullbright))
+            else {
+                continue;
+            };
+            let handle = match lit {
+                true => self.material((outfit.key(), zone.0.clone()), shining),
+                false => self.material((outfit.key(), format!("{} out", zone.0)), OUT),
+            };
+            commands.entity(entity).insert(MeshMaterial3d(handle));
+            any = true;
+        }
+        any
+    }
+
+    /// The material of a zone, shared by all who wear it.
+    fn material(
+        &mut self,
+        zone: ((u8, [u8; 4]), String),
+        surface: Surface,
+    ) -> Handle<RetroMaterial> {
+        let material = || {
+            let texture = surface.texture;
+            self.world
+                .material(surface.color, surface.lighting)
+                .with_texture(texture.map(|texture| self.textures.get(texture)))
+                .with_finish_of(texture)
+        };
+        (self.looks.0)
+            .entry(zone)
+            .or_insert_with(|| self.materials.add(material()))
+            .clone()
     }
 }
 

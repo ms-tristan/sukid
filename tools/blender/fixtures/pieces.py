@@ -21,7 +21,7 @@ FIXTURES = Path(__file__).resolve().parent
 # The kit's own files: their frames aren't groups of a model.
 KIT_FILES = {"kit.py", "pieces.py", "build.py"}
 # The calls that make geometry other than boxes: the outermost one is a model part.
-COMPOSITES = {"cylinder", "tube", "prism", "text", "mesh", "polygon"}
+COMPOSITES = {"cylinder", "tube", "prism", "text", "mesh", "polygon", "shape"}
 # Every call of the kit that ends in a part.
 RECORDED = COMPOSITES | {"box", "solid", "clip", "slope", "lamp", "door", "perch", "sound", "swing"}
 # The sides of a box as the Rust side names them, in the order of the kit's BOX_FACES.
@@ -69,7 +69,7 @@ def _recording(method):
         elif name == "swing":
             state.add(group, self.frame.point(a["pivot"]), self.frame.yaw, (
                 "Swing", {"length": a["length"], "seat": tuple(a["seat"])}))
-        elif name == "box":
+        elif name == "box" and not inside_composite:
             tilt = a["tilt"] or (0.0, 0.0)
             faces = {}
             for side in a["hide"]:

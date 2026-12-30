@@ -43,7 +43,7 @@ pub const DISCOVERY_PORT: u16 = DEFAULT_PORT + 1;
 /// it, players waking in it; 46: the handcar standing ready, the hoist's hooks, players flying; 47: no horde, robots' parts, the merchant).
 /// The map travels with it, so changing [`crate::map::Map`] or what it lists (elements, props)
 /// changes the wire format too.
-const PROTOCOL_REVISION: u32 = 47;
+const PROTOCOL_REVISION: u32 = 48;
 
 /// Identifies this version of the network protocol.
 ///

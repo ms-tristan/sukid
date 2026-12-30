@@ -280,6 +280,11 @@ class Fixture:
         bpy.data.curves.remove(curve)
         self.mesh(mat, points, faces)
 
+    def shape(self, draw, *args, **kwargs):
+        """What `draw(self, ...)` draws, whatever it is made of, as a single part: a rack and its coats, a rib of
+        a vault and its bulbs. Nothing in it is solid: what stops bodies is written beside it."""
+        draw(self, *args, **kwargs)
+
     def swing(self, pivot, length, seat=(0.5, 0.05, 0.25), mat="planks", chain="metal_grey"):
         """A seat hanging `length` below `pivot` on two chains, its bar along local x: a map's
         parts swing it (see pieces.py); a whole fixture draws it hanging still."""

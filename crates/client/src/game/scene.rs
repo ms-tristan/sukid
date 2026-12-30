@@ -11,6 +11,7 @@ pub use super::camera::Viewer;
 use super::city;
 pub use super::city::{CityBuilt, ShowMarks};
 use super::doors;
+pub use super::hall::HallLight;
 use super::item_icons;
 use super::mirrors;
 use super::models::{self, Look, ModelStyle, Models, Part, PartAssets, PartShape};

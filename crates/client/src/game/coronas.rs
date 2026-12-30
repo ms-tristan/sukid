@@ -5,12 +5,14 @@
 use super::PresentationSystems;
 use super::atmosphere::{Atmosphere, lamp_color};
 use super::camera::Viewer;
+use super::hall::HallLight;
 use super::render::{Lamp, LampPower, Lighting, RetroMaterial, RetroWorld, flicker};
 use super::textures::{Texture, TextureLibrary};
 use crate::AppState;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use sukid_shared::city::LampKind;
+use sukid_shared::hall::needs_power;
 
 /// How far the sun's corona is: inside the sky dome, beyond the farthest scenery.
 const SUN_DISTANCE: f32 = 2000.0;
@@ -33,6 +35,8 @@ enum CoronaKind {
         kind: LampKind,
         /// A tunnel's: lit day and night.
         underground: bool,
+        /// A great hall's which waits for its power (see [`super::hall`]).
+        in_a_hall: bool,
         /// The city's, which may lose power: a train's cars have their own.
         powered: bool,
         /// A failing lamp's: it comes and goes with its light (see [`flicker`]).
@@ -51,6 +55,7 @@ impl Corona {
                 position: lamp.glow?,
                 kind: lamp.kind,
                 underground: lamp.underground,
+                in_a_hall: lamp.in_a_hall && needs_power(lamp.kind),
                 powered: !lamp.carried,
                 flicker: lamp.flicker_seed(),
                 is_out: false,
@@ -176,7 +181,7 @@ fn face_camera(
     camera: Option<Single<&Transform, (With<Viewer>, Without<Corona>)>>,
     atmosphere: Res<Atmosphere>,
     time: Res<Time>,
-    power: Res<LampPower>,
+    (power, hall): (Res<LampPower>, Res<HallLight>),
     mut coronas: Query<(&Corona, &mut Transform, &mut Visibility)>,
 ) {
     let Some(camera) = camera else {
@@ -189,6 +194,7 @@ fn face_camera(
             CoronaKind::Lamp {
                 position,
                 underground,
+                in_a_hall,
                 powered,
                 flicker: seed,
                 ..
@@ -197,6 +203,8 @@ fn face_camera(
                 let lifted = position + (eye - position).normalize_or_zero() * LIFT;
                 let lit = if underground {
                     1.0
+                } else if in_a_hall {
+                    hall.at(position)
                 } else {
                     (atmosphere.lamp_gain() - 0.2).clamp(0.0, 1.0)
                 };

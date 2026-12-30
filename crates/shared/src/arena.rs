@@ -11,6 +11,7 @@
 use crate::city::{self, Solid, turn_by};
 use crate::doors::Doorway;
 use crate::glass::{self, BrokenPanes, Pane, Window};
+use crate::hall::Hall;
 use crate::introduction::Site;
 use crate::map::Map;
 use crate::obstacles::{CONTACT_MARGIN, PIERCED};
@@ -317,6 +318,7 @@ pub struct Arena {
     modules: Vec<city::Module>,
     /// Where the ground is open, over the modules' stairs (see [`city::openings`]).
     holes: Vec<Hole>,
+    halls: Vec<Hall>,
 }
 
 // A thousand obstacles say nothing: what tells arenas apart.
@@ -429,7 +431,18 @@ impl Arena {
             stops,
             modules,
             holes,
+            halls: city::halls(map),
         }
+    }
+
+    /// The great room above the ground `p` is in, if it is in one.
+    pub fn hall(&self, p: Vec3) -> Option<&Hall> {
+        self.halls.iter().find(|hall| hall.contains(p))
+    }
+
+    /// The map's great rooms above the ground.
+    pub fn halls(&self) -> &[Hall] {
+        &self.halls
     }
 
     /// The paths trains follow, in the order of the map (see [`city::tunnel`]), every switch

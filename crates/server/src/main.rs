@@ -67,7 +67,10 @@ struct Cli {
 /// How long the ports of a game take to be free for the next one.
 const BETWEEN_GAMES: Duration = Duration::from_secs(1);
 /// The towns laid over a journey's stations, built in: the server's image ships its binary alone.
-const TOWNS: [&[u8]; 1] = [include_bytes!("../../shared/maps/kedrovy.sukmap")];
+const TOWNS: [&[u8]; 2] = [
+    include_bytes!("../../shared/maps/kedrovy.sukmap"),
+    include_bytes!("../../shared/maps/mall.sukmap"),
+];
 
 fn day_minutes(text: &str) -> Result<f32, String> {
     let minutes: f32 = text.parse().map_err(|_| "not a number".to_string())?;
@@ -83,8 +86,8 @@ fn new_map(cli: &Cli, seed: u64) -> Result<MapPack, PackError> {
         return MapPack::load(path);
     }
     info!("A new journey starts, from the seed {seed}");
-    MapPack::from_bytes(TOWNS[0])
-        .map(|kedrovy| generate_under(seed, &NetworkParams::JOURNEY, &[kedrovy]).1)
+    let towns: Vec<_> = (TOWNS.into_iter().map(MapPack::from_bytes)).collect::<Result<_, _>>()?;
+    Ok(generate_under(seed, &NetworkParams::JOURNEY, &towns).1)
 }
 
 fn main() -> AppExit {

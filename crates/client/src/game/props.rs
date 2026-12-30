@@ -10,11 +10,11 @@ use super::models::{ModelStyle, Models};
 use super::npcs::CreatureModels;
 use super::render::Stands;
 use super::vehicles::VehicleLook;
-use crate::audio::{PROP_SCRAPE, WorldLoop, distance_volume};
+use crate::audio::{PROP_SCRAPE, TROLLEY, WorldLoop, distance_volume};
 use crate::settings::{AudioSettings, Settings};
 use bevy::prelude::*;
 use sukid_shared::arena::Arena;
-use sukid_shared::props::{Grabbed, PropKind, PropScale, PropShape};
+use sukid_shared::props::{Grabbed, PropKind, PropScale};
 use sukid_shared::protocol::{Orientation, Position};
 use sukid_shared::ragdoll::{BodyPart, Corpse, HumanPart, Remains};
 
@@ -104,14 +104,7 @@ fn spawn_visuals(
 
 /// How a prop stands in the light, around its middle: as wide as it is across, whatever its turn.
 pub(super) fn standing(kind: PropKind, scale: f32) -> Stands {
-    let size = match kind.definition().shape {
-        PropShape::Cuboid { size } => size,
-        PropShape::Sphere { radius } => Vec3::splat(radius * 2.0),
-        PropShape::Cylinder { radius, height } => Vec3::new(radius * 2.0, height, radius * 2.0),
-        PropShape::Capsule { radius, length } => {
-            Vec3::new(radius * 2.0, length + radius * 2.0, radius * 2.0)
-        }
-    } * scale;
+    let size = kind.definition().shape.size() * scale;
     Stands {
         radius: size.x.min(size.z) * 0.5,
         height: size.y,
@@ -155,15 +148,25 @@ const SCRAPE_SMOOTHING: f32 = 0.12;
 /// A prop just grabbed gets its scraping loop, silent until it slides on the ground.
 fn start_scraping(
     assets: Res<AssetServer>,
-    grabbed: Query<Entity, (Added<Grabbed>, With<PropKind>)>,
+    grabbed: Query<(Entity, &PropKind), Added<Grabbed>>,
+    new: Query<(Entity, &PropKind), Added<PropKind>>,
     mut commands: Commands,
 ) {
-    for prop in &grabbed {
+    let on_wheels = |(_, kind): &(Entity, &PropKind)| **kind == PropKind::Trolley;
+    let dragged = grabbed.iter().filter(|prop| !on_wheels(prop));
+    // A trolley rattles whoever pushes it, and goes on by itself.
+    let trolleys = new.iter().filter(on_wheels);
+    for (prop, kind) in dragged.chain(trolleys) {
+        let file = if *kind == PropKind::Trolley {
+            TROLLEY
+        } else {
+            PROP_SCRAPE
+        };
         commands.entity(prop).with_child((
             Name::new("Scraping"),
             Scraping::default(),
             Transform::default(),
-            WorldLoop::new(assets.load(PROP_SCRAPE)),
+            WorldLoop::new(assets.load(file)),
         ));
     }
 }
@@ -192,7 +195,7 @@ fn scrape(
         let Ok((kind, position, orientation, scale, held)) = props.get(parent.parent()) else {
             continue;
         };
-        if !held {
+        if !held && *kind != PropKind::Trolley {
             commands.entity(entity).despawn();
             continue;
         }

@@ -17,8 +17,9 @@ use crate::pack::{AssetKind, MapPack};
 use crate::relief::Patch;
 use crate::terrain::Surface;
 
-/// How many networks are grown for one with room for the towns: Kedrovy fits over one in four.
-const TRIES: u64 = 32;
+/// How many networks are grown for one with room for the towns: Kedrovy fits over one in four, and the store beside it
+/// over one in seven.
+const TRIES: u64 = 64;
 
 /// The network of `seed` and its map, `towns` laid over it (see [`Network::map_with`]): grown again
 /// from seeds derived from it until every town has room, as missions need them. The first one if

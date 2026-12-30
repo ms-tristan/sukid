@@ -1,7 +1,7 @@
 //! What creatures perceive: who and what moves around them, and what they hear, gathered once per
 //! tick for all.
 
-use super::noise::{Noise, Scream};
+use super::noise::{Flash, Noise, Scream};
 use super::{Me, NpcStep};
 use crate::combat::{Vitals, daze};
 use crate::players::Motion;
@@ -9,11 +9,12 @@ use avian3d::prelude::LinearVelocity;
 use bevy::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::PLATFORM_HEIGHT;
+use sukid_shared::items::{FLASH_CONE, ItemKind};
 use sukid_shared::life::Life;
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::player;
 use sukid_shared::props::PropKind;
-use sukid_shared::protocol::{PlayerId, Position};
+use sukid_shared::protocol::{PlayerId, Position, Stance};
 use sukid_shared::train::{self, CarDoors, CarPlace, Side};
 
 /// A prop moving faster than this is something to watch out for, in meters per second: thrown,
@@ -41,6 +42,7 @@ pub(crate) struct Crowd {
     noises: Vec<(Noise, bool)>,
     /// Where the Listener's throat screams, and whether it is underground.
     screams: Vec<(Vec3, bool)>,
+    flashes: Vec<Flash>,
     cars: Vec<(CarPlace, CarDoors)>,
 }
 
@@ -52,6 +54,8 @@ pub(crate) struct Creature {
     /// In meters per second.
     pub velocity: Vec3,
     pub what: What,
+    /// Whether it is a player who crouches.
+    pub low: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,6 +124,24 @@ impl Crowd {
             .map(|(at, _)| *at)
     }
 
+    /// Whether a camera flashes in the eyes of `me`, of a `kind`: it is what the camera sees, near enough, and nothing
+    /// of the city is in between.
+    pub fn dazzles(&self, me: &Me, kind: NpcKind) -> bool {
+        let reach = ItemKind::Camera.definition().usage.range;
+        let eyes = me.feet + Vec3::Y * kind.definition().body.height * 0.85;
+        self.flashes.iter().any(|flash| {
+            let to = eyes - flash.eye;
+            let distance = to.length();
+            Dir3::new(to).is_ok_and(|towards| {
+                distance < reach
+                    && towards.dot(flash.ahead) > FLASH_CONE
+                    && (me.arena)
+                        .light_stops(flash.eye, *towards, distance)
+                        .is_none()
+            })
+        })
+    }
+
     /// Whether a car stands or runs on the track at `point`, on the track's middle.
     pub fn is_under_a_car(&self, point: Vec3) -> bool {
         let inside = point + Vec3::Y * PLATFORM_HEIGHT + Vec3::Y * player::HEIGHT / 2.0;
@@ -149,7 +171,8 @@ pub(super) fn sense(
     arena: Res<Arena>,
     mut noises: MessageReader<Noise>,
     mut screams: MessageReader<Scream>,
-    players: Query<(Entity, &Position, &Motion, &Life, &Vitals), With<PlayerId>>,
+    mut flashes: MessageReader<Flash>,
+    players: Query<(Entity, &Position, &Motion, &Stance, &Life, &Vitals), With<PlayerId>>,
     creatures: Query<(Entity, &Npc, &Position, &Motion, &Life)>,
     props: Query<(Entity, &Position, &LinearVelocity), With<PropKind>>,
     cars: Query<(&CarPlace, &CarDoors)>,
@@ -160,6 +183,8 @@ pub(super) fn sense(
     crowd.screams.clear();
     let screams = screams.read();
     (crowd.screams).extend(screams.map(|&Scream(at)| (at, arena.is_underground(at))));
+    crowd.flashes.clear();
+    crowd.flashes.extend(flashes.read());
     crowd.cars.clear();
     (crowd.cars).extend(cars.iter().map(|(&place, &doors)| (place, doors)));
     crowd.creatures.clear();
@@ -167,11 +192,12 @@ pub(super) fn sense(
         .iter()
         // Who wakes can't defend itself yet.
         .filter(|(.., life, vitals)| life.is_alive() && !vitals.is_dazed())
-        .map(|(entity, feet, motion, ..)| Creature {
+        .map(|(entity, feet, motion, stance, ..)| Creature {
             entity,
             feet: feet.0,
             velocity: motion.velocity,
             what: What::Player,
+            low: *stance != Stance::Standing,
         });
     let creatures = creatures.iter().filter(|(.., life)| life.is_alive()).map(
         |(entity, npc, feet, motion, _)| Creature {
@@ -179,6 +205,7 @@ pub(super) fn sense(
             feet: feet.0,
             velocity: motion.velocity,
             what: What::Npc(npc.kind),
+            low: false,
         },
     );
     // Props at rest sleep, and aren't worth a look.
@@ -190,6 +217,7 @@ pub(super) fn sense(
             feet: position.0,
             velocity: velocity.0,
             what: What::Prop,
+            low: false,
         });
     let everyone = players.chain(creatures).chain(props);
     crowd.creatures.extend(everyone);

@@ -2,9 +2,10 @@
 
 use crate::players::{Motion, PlayerActionSystems};
 use avian3d::prelude::{
-    AngularDamping, AngularVelocity, Collider, ColliderDensity, ComputedMass, Forces, Friction,
-    LinearDamping, LinearVelocity, MaxAngularSpeed, MaxLinearSpeed, Position as BodyPosition,
-    ReadRigidBodyForces, Restitution, RigidBody, Rotation as BodyRotation, WriteRigidBodyForces,
+    AngularDamping, AngularVelocity, CoefficientCombine, Collider, ColliderDensity, ComputedMass,
+    Forces, Friction, LinearDamping, LinearVelocity, MaxAngularSpeed, MaxLinearSpeed,
+    Position as BodyPosition, ReadRigidBodyForces, Restitution, RigidBody,
+    Rotation as BodyRotation, WriteRigidBodyForces,
 };
 use bevy::prelude::*;
 use lightyear::prelude::*;
@@ -92,7 +93,12 @@ impl PropSpawn {
                 // Unlike an explicit mass, the density also gives the right angular inertia, and
                 // it keeps a scaled prop as dense as it was: bigger means heavier.
                 ColliderDensity(definition.mass / definition.shape.volume()),
-                Friction::new(definition.friction),
+                match self.kind {
+                    // On wheels: nothing it stands on holds it back.
+                    PropKind::Trolley => Friction::new(definition.friction)
+                        .with_combine_rule(CoefficientCombine::Min),
+                    _ => Friction::new(definition.friction),
+                },
                 Restitution::new(definition.restitution),
                 (
                     LinearDamping(LINEAR_DAMPING),
@@ -261,7 +267,7 @@ mod tests {
         let mut app = simulation();
         // Side by side, each as wide as it is, on an avenue with room to roll along it: from where none meets
         // its lanterns.
-        let mut x = -23.8;
+        let mut x = -28.0;
         let props: Vec<_> = PropKind::all()
             .filter(|kind| !kind.is_fixed())
             .map(|kind| {

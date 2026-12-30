@@ -36,7 +36,8 @@ macro_rules! materials {
             pub const fn shines(self) -> bool {
                 matches!(
                     self,
-                    Self::Sodium | Self::Bulb | Self::Tube | Self::RedLight | Self::NeonRed | Self::Flame
+                    Self::Sodium | Self::Bulb | Self::Tube | Self::RedLight | Self::Flame
+                        | Self::NeonRed | Self::NeonPink | Self::NeonCyan | Self::NeonGreen | Self::NeonGold
                 )
             }
 
@@ -57,6 +58,8 @@ materials! {
     Stone: "stone",
     Rock: "rock",
     Marble: "marble",
+    MarbleDark: "marble_dark",
+    MarbleRed: "marble_red",
     Snow: "snow",
     Ice: "ice",
     Asphalt: "asphalt",
@@ -76,8 +79,15 @@ materials! {
     Rust: "rust",
     Corrugated: "corrugated",
     Brass: "brass",
+    Gilt: "gilt",
+    Porcelain: "porcelain",
+    EnamelRed: "enamel_red",
+    EnamelGreen: "enamel_green",
+    EnamelCream: "enamel_cream",
+    Lacquer: "lacquer",
     Wood: "wood",
     WoodDark: "wood_dark",
+    Rosewood: "rosewood",
     Planks: "planks",
     PlanksGrey: "planks_grey",
     Bark: "bark",
@@ -93,6 +103,7 @@ materials! {
     TileFloor: "tile_floor",
     Fabric: "fabric",
     FabricGreen: "fabric_green",
+    Serge: "serge",
     Leather: "leather",
     Paper: "paper",
     CurtainDark: "curtain_dark",
@@ -112,6 +123,10 @@ materials! {
     Tube: "tube",
     RedLight: "red_light",
     NeonRed: "neon_red",
+    NeonPink: "neon_pink",
+    NeonCyan: "neon_cyan",
+    NeonGreen: "neon_green",
+    NeonGold: "neon_gold",
     Flame: "flame",
     Screen: "screen",
 }
