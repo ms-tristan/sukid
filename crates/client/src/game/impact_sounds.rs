@@ -12,6 +12,7 @@ use sukid_shared::items::ItemKind;
 use sukid_shared::pickups::PickupKind;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::Position;
+use sukid_shared::upgrades::Upgrade;
 
 use super::camera::PlayerCamera;
 
@@ -158,6 +159,8 @@ pub(super) fn sound_of(kind: PropKind) -> (SoundEffect, f32) {
             DecorationKind::PottedPlant | DecorationKind::Gnome | DecorationKind::LineMap,
         ) => (SoundEffect::ImpactWood, 1.2),
         PropKind::Ball => (SoundEffect::ImpactSoft, 1.0),
+        PropKind::Upgrade(Upgrade::QuietFeet) => (SoundEffect::ImpactSoft, 1.3),
+        PropKind::Upgrade(_) => (SoundEffect::ImpactMetal, 1.15),
         // A body: a dull thud.
         PropKind::Body(_) => (SoundEffect::ImpactSoft, 0.7),
         // A car's body, a lorry's: deep and long.

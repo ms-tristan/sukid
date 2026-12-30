@@ -7,7 +7,7 @@ Avian 0.8 (physics). The server is authoritative; clients predict their own play
 
 - `crates/shared` (`sukid_shared`): everything both sides must agree on: protocol, movement
   rules (`player::step`, with `jump`, `slide` and `climb`), props, items (guns, rounds, reloads),
-  inventory, supplies (`pickups`), explosions, creatures (`npc`), ragdoll skeletons, doors, glass,
+  inventory, supplies (`pickups`), robots' `upgrades`, explosions, creatures (`npc`), ragdoll skeletons, doors, glass,
   vehicles, trains (`train`, the car's layout in `trains/`, their `decorations`), the map (`map`,
   files in `maps/`) and its `arena`, the fixtures' layouts and parts (`fixtures/`), the metro's
   tunnel modules (`city/tunnel`, files in `tunnels/`), auth wire format, constants.
@@ -240,6 +240,11 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
 - **Robots' parts are the money** (`ItemKind::Part`, `server/salvage.rs`): what `NpcDefinition::parts` says a body, in one pile, taken by hand, from zombies and their kin alone. They
   stack without a limit (`Loaded` says how many a prop is), stay with the dead, and the merchant takes them only from who buys: nothing buys
   them back, so what gives more of them changes every price (`stall::price`).
+- **Upgrades are a player's own, for good** (`shared/src/upgrades.rs`: `Upgrades`, one of each `Upgrade` at most; the user's choice): a kit is a prop
+  the merchant sells, put on with the pick-up press (`uses.rs`, `put_on`), kept by who dies, gone with a game over alone. What each does is
+  asked of `Upgrades` by the server where it decides that (`combat.rs`: `Vitals::hurt`, through which all damage goes but what kills at once;
+  `grabs.rs`, `trains/battery.rs`, `npcs/senses.rs`), never predicted. Its pieces are drawn on the robot's T-pose (`kits.py`) and hung on its
+  bones (`client/src/game/upgrades.rs`), players' and bodies' alike: look at them on both, and from a player's own eyes, after a change.
 - **The merchant is a car of its own** (`server/trains/merchant.rs`; what both sides agree on, `train/stall.rs`): no `Block` holds it, nothing couples
   to it, nobody gets in. It is there only while called (a `Telephone`, a fixed prop of every other station's `dressing`), and only its
   `Merchant` is saved: which one it is, how long the line is busy. What is bought becomes a prop once it is handed over
@@ -506,9 +511,9 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   names gamepad buttons is written through `ui::GlyphText`.
 - `tools/blender/fixtures/shapes.py`: bevelled boards, castings, rods and bolts with texture coordinates of their own, for
   what is seen from a step away (`models/handcar.py`, `models/upgrades.py`, `models/charger.py`, `models/coupling.py`, `models/gears.py`, `models/gate.py`,
-  `models/merchant.py`, `models/automata.py`).
+  `models/merchant.py`, `models/automata.py`, `models/kits.py`).
 - `tools/blender/fixtures/`: builds the fixtures, the doors' leaves and their handles (see the rule above), the trains' cars,
-  the handcar's parts, the charger, the merchant's car and its automata, the sealed gate's machines and its fuses.
+  the handcar's parts, the charger, the merchant's car and its automata, the sealed gate's machines and its fuses, the robots' upgrades.
 - `crates/shared/examples/tunnel_modules.rs`: laid the tunnel modules out once (the editor is their
   source since, but the introduction's and the gate's, which it still builds) and writes `maps/tunnels.ron`, which `crates/shared/tests/tunnels.rs` walks.
 - `crates/shared/examples/kedrovy.rs`: laid Kedrovy out once, before it was broken apart and its

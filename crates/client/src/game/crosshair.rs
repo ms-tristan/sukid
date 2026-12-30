@@ -21,6 +21,7 @@ use sukid_shared::protocol::{Health, Orientation, PlayerId, Traversal};
 use sukid_shared::ragdoll::Corpse;
 use sukid_shared::samovar::is_upright;
 use sukid_shared::train::stall::Good;
+use sukid_shared::upgrades::Upgrades;
 
 const SIZE: f32 = 3.0;
 const BORDER: f32 = 1.5;
@@ -100,7 +101,7 @@ fn update(
     settings: Res<Settings>,
     device: Res<ActiveGamepad>,
     wheel: Res<ItemWheel>,
-    player: Query<(&Inventory, &SelectedSlot, &Health), LocalPlayer>,
+    player: Query<(&Inventory, &SelectedSlot, &Health, &Upgrades), LocalPlayer>,
     me: Query<(&PlayerId, &Life, &Giving, &Traversal), LocalPlayer>,
     players: Query<(&PlayerId, &PlayerName, &Life, Option<&Power>)>,
     bodies: Query<&Corpse>,
@@ -136,6 +137,7 @@ fn update(
         | Target::Grabbing => palette::ACCENT,
     };
     let is_usable = match *target {
+        Target::Usable(hit, Use::PutOn) => !hands.wear(hit.kind),
         Target::Usable(_, usage) => !matches!(usage, Use::Unpowered | Use::Listen),
         Target::Good(good) => hands.parts >= good.price,
         Target::Switch(_) | Target::Lever | Target::Brake(_) | Target::HornButton(true) => true,
@@ -209,6 +211,9 @@ fn update(
     }
 }
 
+/// Said of a kit whoever looks at it has already.
+const WORN: &str = "You wear one already";
+
 /// What the player can do with its hands, and what it can take.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Hands {
@@ -219,10 +224,13 @@ struct Hands {
     /// Whether it can carry more rounds of some kind.
     has_room_for_rounds: bool,
     is_wounded: bool,
+    upgrades: Upgrades,
 }
 
 impl Hands {
-    fn of((inventory, selected, health): (&Inventory, &SelectedSlot, &Health)) -> Self {
+    fn of(
+        (inventory, selected, health, upgrades): (&Inventory, &SelectedSlot, &Health, &Upgrades),
+    ) -> Self {
         Self {
             are_empty: inventory.get(selected.0).is_none(),
             inventory_is_full: inventory.free_slot(selected.0).is_none(),
@@ -231,7 +239,13 @@ impl Hands {
                 .into_iter()
                 .any(|kind| inventory.ammunition().room(kind) > 0),
             is_wounded: !health.is_full(),
+            upgrades: *upgrades,
         }
+    }
+
+    /// Whether a kit of this kind is on them already.
+    fn wear(&self, kind: PropKind) -> bool {
+        matches!(kind, PropKind::Upgrade(kit) if self.upgrades.has(kit))
     }
 
     /// Whether the player would take these supplies: the server only gives them to who needs
@@ -394,7 +408,12 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
                 true => format!("[{}] Buy", settings.bindings.label(Action::PickUp, device)),
                 false => format!("You have {}", hands.parts),
             };
-            return format!("{label}, {cost}\n{buy}");
+            let effect = match kind {
+                _ if hands.wear(kind) => format!("{WORN}\n"),
+                PropKind::Upgrade(kit) => format!("{}\n", kit.effect()),
+                _ => String::new(),
+            };
+            return format!("{label}, {cost}\n{effect}{buy}");
         }
         Target::Coupler => {
             let press = settings.bindings.label(Action::PickUp, device);
@@ -463,6 +482,9 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
         return text;
     }
     let mut lines = vec![format!("{} ({} kg)", definition.label, definition.mass)];
+    if let PropKind::Upgrade(kit) = hit.kind {
+        lines.push(kit.effect().to_owned());
+    }
     if let Some(usage) = usage {
         let press = settings.bindings.label(Action::PickUp, device);
         lines.push(match usage {
@@ -474,6 +496,8 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
             Use::TakeOut => format!("[{press}] Take out a battery"),
             Use::SwitchOn => format!("[{press}] Switch on"),
             Use::SwitchOff => format!("[{press}] Switch off"),
+            Use::PutOn if hands.wear(hit.kind) => WORN.to_owned(),
+            Use::PutOn => format!("[{press}] Put it on"),
             // Told above.
             Use::Call | Use::Listen | Use::Throw => String::new(),
         });
@@ -516,6 +540,7 @@ mod tests {
     use sukid_shared::items::ItemKind;
     use sukid_shared::life::DeathCause;
     use sukid_shared::props::PropHit;
+    use sukid_shared::upgrades::Upgrade;
 
     fn prompt(kind: PropKind, are_empty: bool, inventory_is_full: bool) -> String {
         let hit = PropHit {
@@ -695,6 +720,29 @@ mod tests {
             ),
             "Standing lamp (6 kg)\n[E] Switch off"
         );
+        let kit = PropHit {
+            kind: PropKind::Upgrade(Upgrade::Armour),
+            ..engine
+        };
+        let mut upgrades = Upgrades::default();
+        let look = |upgrades| {
+            let hands = Hands {
+                upgrades,
+                ..default()
+            };
+            describe(
+                Target::Usable(kit, Use::PutOn),
+                hands,
+                &Settings::default(),
+                None,
+            )
+        };
+        assert_eq!(
+            look(upgrades),
+            "Armour (12 kg)\nA quarter less damage\n[E] Put it on"
+        );
+        upgrades.add(Upgrade::Armour);
+        assert!(look(upgrades).ends_with(WORN));
         let nothing = describe(
             Target::Nothing,
             Hands::default(),

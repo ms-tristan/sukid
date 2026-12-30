@@ -60,7 +60,7 @@ use sukid_shared::explosions::EventChannel;
 use sukid_shared::gate::Site;
 use sukid_shared::life::Life;
 use sukid_shared::obstacles;
-use sukid_shared::player::{self, PlayerMovementSystems, STRENGTH};
+use sukid_shared::player::{self, PlayerMovementSystems};
 use sukid_shared::props::{Grabbed, PropKind};
 use sukid_shared::protocol::{
     FramePosition, Heading, HorizontalVelocity, Orientation, PlayerId, Position, Stance, Traversal,
@@ -832,7 +832,7 @@ fn run_trains(
             is_pumped |= has_pump;
             for (id, frame, _) in aboard.filter(|_| has_pump) {
                 let way = held_by(id.0, &holders)
-                    .and_then(|(eye, aim)| pump::pushes(place, frame.feet, eye, aim));
+                    .and_then(|(eye, aim, _)| pump::pushes(place, frame.feet, eye, aim));
                 if let Some(way) = way {
                     pushed[usize::from(way > 0.0)] = Some(way);
                     pumping.0.push(id.0);
@@ -851,8 +851,8 @@ fn run_trains(
             let walker = riders
                 .iter()
                 .find(|(id, frame, _)| id.0 == grabbed.by && frame.car.is_none());
-            let Some(((eye, direction), (.., walking))) = held_by(grabbed.by, &holders)
-                .filter(|(eye, _)| eye.distance(point) <= SLIP_DISTANCE)
+            let Some(((eye, direction, strength), (.., walking))) = held_by(grabbed.by, &holders)
+                .filter(|(eye, ..)| eye.distance(point) <= SLIP_DISTANCE)
                 .zip(walker)
             else {
                 commands.entity(entity).try_remove::<Grabbed>();
@@ -861,7 +861,7 @@ fn run_trains(
             let along = place.rotation() * Vec3::X;
             let offset = (eye + direction * grabbed.distance - point).dot(along);
             let pace = walking.0.dot(Vec2::new(along.x, along.z));
-            force += hand_force(mass, offset, block.run.speed, pace);
+            force += hand_force(mass, offset, block.run.speed, pace, strength);
         }
         let still = Run {
             speed: 0.0,
@@ -1215,15 +1215,15 @@ fn leading(places: &[CarPlace], speed: f32) -> Option<Vec3> {
 /// How hard, along the track, a player pulls a train of `mass` kilograms going at `speed`, holding
 /// it `offset` meters behind where it wants it, itself going at `pace` along the track: at its own
 /// pace, plus what brings the train to where it holds it braking in time not to go past it, within
-/// its strength. A train is too heavy to follow a hand at once as a prop does: it would swing to
+/// its `strength`. A train is too heavy to follow a hand at once as a prop does: it would swing to
 /// and fro around it.
-fn hand_force(mass: f32, offset: f32, speed: f32, pace: f32) -> f32 {
-    let brake = STRENGTH / mass;
+fn hand_force(mass: f32, offset: f32, speed: f32, pace: f32, strength: f32) -> f32 {
+    let brake = strength / mass;
     let closing = (2.0 * brake * offset.abs())
         .sqrt()
         .min(SETTLE_RATE * offset.abs());
     let wanted = pace + closing.copysign(offset);
-    ((wanted - speed) * mass / GRIP_RESPONSE).clamp(-STRENGTH, STRENGTH)
+    ((wanted - speed) * mass / GRIP_RESPONSE).clamp(-strength, strength)
 }
 
 /// Slides every car's doors towards where they go, unless a living body is in the doorway of
@@ -1274,6 +1274,7 @@ fn slide_doors(
 mod tests {
     use super::*;
     use sukid_shared::city::tunnel::Stretch;
+    use sukid_shared::player::STRENGTH;
 
     /// Where a car held `offset` meters short of where its holder wants it, rolling at `speed`,
     /// ends up after `seconds` of the holder going at `pace`: its offset and speed then.
@@ -1281,7 +1282,7 @@ mod tests {
         let mass = motion::CAR_MASS;
         let dt = 1.0 / 64.0;
         for _ in 0..(seconds / dt) as usize {
-            speed += hand_force(mass, offset, speed, pace) / mass * dt;
+            speed += hand_force(mass, offset, speed, pace, STRENGTH) / mass * dt;
             offset += (pace - speed) * dt;
         }
         (offset, speed)
@@ -1344,7 +1345,7 @@ mod tests {
             (speed - 1.0).abs() < 0.01 && offset.abs() < 0.05,
             "{offset} {speed}"
         );
-        assert!(hand_force(motion::CAR_MASS, 100.0, 0.0, 9.0) <= STRENGTH);
+        assert!(hand_force(motion::CAR_MASS, 100.0, 0.0, 9.0, STRENGTH) <= STRENGTH);
     }
 
     #[test]

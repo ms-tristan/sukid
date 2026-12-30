@@ -70,7 +70,7 @@ pub(super) fn plugin(app: &mut App) {
 
 /// The model of a body.
 #[derive(Component)]
-struct CorpseModel(Corpse);
+pub(super) struct CorpseModel(pub(super) Corpse);
 
 /// Marks the pelvis whose body has a model.
 #[derive(Component)]

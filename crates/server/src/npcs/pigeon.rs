@@ -219,6 +219,7 @@ mod tests {
             low: false,
             spared: false,
             flat: false,
+            quiet: false,
         }
     }
 

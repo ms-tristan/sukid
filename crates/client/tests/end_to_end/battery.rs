@@ -527,7 +527,7 @@ fn nobody_runs_down_where_nothing_charges() {
 }
 
 /// How much something drains at once, as the server counts it every second.
-fn drained(h: &mut Harness, what: &str, left: impl Fn(&mut Harness) -> f32) -> f32 {
+pub(crate) fn drained(h: &mut Harness, what: &str, left: impl Fn(&mut Harness) -> f32) -> f32 {
     let mut before = left(h);
     // The first one may have begun before what is measured did.
     for _ in 0..2 {

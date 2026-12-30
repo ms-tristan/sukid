@@ -21,6 +21,7 @@ use sukid_shared::props::{Grabbed, PropKind};
 use sukid_shared::protocol::{HorizontalVelocity, Orientation, PlayerId, Position, Traversal};
 use sukid_shared::train::motion::{FULL_SPEED, mass};
 use sukid_shared::train::{Car, CarPlace, Lever, is_seated};
+use sukid_shared::upgrades::Upgrades;
 use sukid_shared::uses::{SwitchedOff, Usage};
 
 /// How often batteries drain, in seconds.
@@ -154,7 +155,7 @@ pub(super) fn drain(
     // Carried off its mount, a charger is unplugged at once.
     mut chargers: Query<(&Position, &mut Charger, Has<Grabbed>)>,
     engines: Query<(Entity, &PropKind, &Position, &Lever), Without<Grabbed>>,
-    mut players: Query<(&PlayerId, &Life, &HorizontalVelocity, &mut Power)>,
+    mut players: Query<(&PlayerId, &Life, &HorizontalVelocity, &Upgrades, &mut Power)>,
     arena: Res<Arena>,
     mut commands: Commands,
 ) {
@@ -162,13 +163,14 @@ pub(super) fn drain(
     let is_played = players.iter().any(|(_, life, ..)| life.is_alive());
     // Nor where there is no car at all, nor will be, thus no charger.
     if !cars.is_empty() || arena.introduction().is_some() {
-        for (id, _, pace, mut power) in (players.iter_mut()).filter(|(_, life, ..)| life.is_alive())
+        for (id, _, pace, upgrades, mut power) in
+            (players.iter_mut()).filter(|(_, life, ..)| life.is_alive())
         {
             let effort = match pace.0.length() > RUNNING_SPEED || pumping.0.contains(&id.0) {
                 true => EFFORT,
                 false => 1.0,
             };
-            power.0 = (power.0 - effort * EVERY / ROBOT).max(0.0);
+            power.0 = (power.0 - effort * EVERY / (ROBOT * upgrades.capacity())).max(0.0);
         }
     }
     let mut reborn = core::mem::take(&mut drawn.0);

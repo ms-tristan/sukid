@@ -63,6 +63,7 @@ pub mod sky;
 pub mod slide;
 pub mod terrain;
 pub mod train;
+pub mod upgrades;
 pub mod uses;
 pub mod vehicles;
 pub mod voice;

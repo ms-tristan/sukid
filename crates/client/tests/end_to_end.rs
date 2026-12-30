@@ -66,5 +66,7 @@ mod terrain;
 mod train;
 #[path = "end_to_end/tunnels.rs"]
 mod tunnels;
+#[path = "end_to_end/upgrades.rs"]
+mod upgrades;
 #[path = "end_to_end/wrecks.rs"]
 mod wrecks;

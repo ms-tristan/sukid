@@ -14,9 +14,12 @@ use bevy::prelude::*;
 use sukid_shared::arena::Arena;
 use sukid_shared::protocol::{FramePosition, Position, Stance, Traversal, VerticalVelocity};
 use sukid_shared::terrain::Surface;
+use sukid_shared::upgrades::Upgrades;
 
 /// Crouching players step quietly.
 const CROUCHED_STEP_VOLUME: f32 = 0.45;
+/// And so do felt soles.
+const FELT_STEP_VOLUME: f32 = 0.5;
 /// Successive footsteps cycle through these playback speeds, so that they don't sound identical.
 const FOOTSTEP_SPEEDS: [f32; 4] = [1.0, 0.93, 1.06, 0.97];
 
@@ -93,7 +96,7 @@ fn play_movement_sounds(
             &Traversal,
             &Motion,
             Option<&Rig>,
-            (&Position, &FramePosition),
+            (&Position, &FramePosition, &Upgrades),
             &mut MovementSounds,
         ),
         LocalPlayer,
@@ -105,8 +108,15 @@ fn play_movement_sounds(
     clips: Res<Assets<AnimationClip>>,
     mut commands: Commands,
 ) {
-    for (vertical_velocity, stance, traversal, motion, rig, (position, frame), mut sounds) in
-        &mut players
+    for (
+        vertical_velocity,
+        stance,
+        traversal,
+        motion,
+        rig,
+        (position, frame, upgrades),
+        mut sounds,
+    ) in &mut players
     {
         // Players also walk on top of props: they're only in the air while rising or falling.
         let airborne = vertical_velocity.0 != 0.0;
@@ -161,6 +171,8 @@ fn play_movement_sounds(
         for _ in 0..steps.min(1) {
             let volume = if clip == Clip::CrouchWalk {
                 CROUCHED_STEP_VOLUME
+            } else if upgrades.quiet_feet {
+                FELT_STEP_VOLUME
             } else {
                 1.0
             };

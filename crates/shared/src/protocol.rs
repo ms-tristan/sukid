@@ -179,6 +179,7 @@ impl Plugin for ProtocolPlugin {
         app.component::<crate::battery::Charger>().replicate();
         app.component::<crate::battery::Supply>().replicate();
         app.component::<crate::battery::Power>().replicate();
+        app.component::<crate::upgrades::Upgrades>().replicate();
         app.component::<crate::battery::Giving>().replicate();
         app.component::<crate::battery::Stranded>().replicate();
         // Which way the junctions' switches are set: one component for all of them.

@@ -123,8 +123,8 @@ cats and zombies live in the city.
   back, which drain. Without power, a train is dark, drives nowhere and nobody comes back: players look for another
   battery in the stations. A teammate can give some of its own. See [Batteries](#batteries).
 - **Parts, and the merchant.** Zombies are stripped for parts, which pay a government automaton: called from a station's
-  telephone, it pumps its old tram up to the platform, bells ringing, and hands over what is bought from its windows. See
-  [Robots' parts and the merchant](#robots-parts-and-the-merchant).
+  telephone, it pumps its old tram up to the platform, bells ringing, and hands over what is bought from its windows,
+  [kits that improve a robot for good](#upgrades) among it. See [Robots' parts and the merchant](#robots-parts-and-the-merchant).
 - **Noise.** Shots, broken glass, blasts, trains, what falls and who talks draw the dead: hands and bats
   are quiet. In Kedrovy, something hears better than them. See [Noise and surprises](#noise-and-surprises).
 - **The introduction.** On a network, who never played wakes without a train, under an old depot, and leaves it
@@ -416,7 +416,7 @@ Everything runs on batteries (`shared/battery.rs`, `server/trains/battery.rs`), 
   its front says what is left, and so does looking at the charger. From half a battery down (all those of its cars together), its
   lamps falter: now and then, then more and more often, all the time on the last of it, under three flashes a second
   (`client/game/carried_lamps.rs`, from the `Supply` of each car).
-- **The robot's** lasts 12 minutes, twice less running or pumping (`battery::EFFORT`), shown in cells under the health bar, outlined
+- **The robot's** lasts 12 minutes (16 with a [bigger battery](#upgrades)), twice less running or pumping (`battery::EFFORT`), shown in cells under the health bar, outlined
   while they fill (the charger, or a teammate's gift). It charges by standing against the **charger**, its harness coming down
   on its shoulders and its hands on the bar, one robot at a time: 20 seconds from flat to full, for 6 % of a battery, walking
   off whenever it wants. Coils turn and glow behind it, and arcs run round it (`client/game/charger.rs`). Flat,
@@ -453,7 +453,7 @@ that the government runs on the line, in an old street tram made over into a sho
   the track from the dark, one headlamp lit and its bells ringing, pumping its tram along by a lever, to the end of the players' train that stands there, or to the middle of the
   platform. A busy line is one it can't come by: it is out already, or its way is taken.
 - **It sells what is behind its windows**, each thing with its price on a ticket (`stall::price`): ammunition, first aid, spray cans, a hammer, guns on its
-  shelves; one time in two a battery, dear, and always a pump, an engine or a piece for the train in its bay. Aim at one and press the pick-up button. It takes it off its shelf,
+  shelves; one time in two a battery, dear, always a pump, an engine or a piece for the train in its bay, and two of the four [upgrades](#upgrades). Aim at one and press the pick-up button. It takes it off its shelf,
   stamps the sale, and puts it down in the tray under its counter; what is heavy is rolled out onto the platform, once nobody stands
   there. It only sells, one thing at a time, and honks at who can't pay. Nobody gets in.
 - **It leaves** when nobody has been near it for half a minute, when the players' train goes, or after seven minutes, and answers again a minute later.
@@ -461,6 +461,21 @@ that the government runs on the line, in an old street tram made over into a sho
   the line is busy for five minutes. The one that comes then isn't quite the same: repaired, or another.
 
 A new game knows no merchant; a save remembers which one it is, and how long its line is busy.
+
+### Upgrades
+
+Kits that a robot puts on for good (`shared/upgrades.rs`): bought, one comes out in the tray as anything does, and the pick-up press puts it on
+whoever aims at it (`Usage::PutOn`). Each player has its own, one of each sort: a kit whose like is worn already stays there for a teammate.
+
+| Upgrade | Parts | What it does | On the robot |
+| --- | --- | --- | --- |
+| **Quiet feet** | 8 | Running wakes sleepers from half as far, and the Listener hears it from half as far | Overshoes, soled with felt |
+| **Strong arms** | 10 | Pulls and pushes half as hard again: what is heavy comes faster, trains too, and more can be lifted | Rams along the forearms |
+| **Bigger battery** | 12 | Its battery lasts 16 minutes instead of 12, for the same charge | A second pack at the waist, its gauge lit |
+| **Armour** | 15 | A quarter less damage, whatever does it; what kills at once still does | A breastplate and shoulders |
+
+They stay on whoever dies or leaves, and are saved with it; a game over takes them, as it does everything. Everybody sees who wears what, bodies
+included: their pieces (`tools/blender/fixtures/models/kits.py`) hang on the robot's bones (`client/game/upgrades.rs`).
 
 ## Noise and surprises
 
@@ -1016,7 +1031,7 @@ A server runs the game of one team, and saves all of it (`server/saves.rs`): som
 the `--save` folder, `map.sukmap` is the map it is played on, written once as the game starts, and `world.ron` what players changed
 of it: the trains and their doors, every prop and what is left in it, the paint, the map's doors, broken panes and
 switches, the creatures (where they are, how hurt, and whether they are after somebody), which merchant is on the line and how long it is busy, the hour
-and the weather, and each player, there or away.
+and the weather, and each player, there or away, with its upgrades.
 
 - **It saves itself**, every 10 s if something changed, and as the server stops. The server started again goes on from
   there: it only looks at `--map` and `--seed` for a new game. The bodies of the dead aren't saved.
@@ -1507,6 +1522,7 @@ crates/
 │   ├── paint.rs      spray cans' colours, splats (an entity each, on what they're painted on),
 │   │                 paint in the eyes
 │   ├── uses.rs       what props do when used: levers, switches
+│   ├── upgrades.rs   the kits robots are improved with, and what each does
 │   ├── vehicles.rs   kinds of vehicles (size, mass, what they take), wrecks
 │   ├── train/        the trains' cars: their frames, their kinds and layouts (`trains/*.ron`), their doors,
 │   │                 how they collide and stop shots; `rail.rs` where a car stands on the track,
@@ -1639,7 +1655,7 @@ crates/
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
     │                 creatures, thumbnails of them
     ├── game/         the main menu's scene (title) and the light that passes it (beam), city (and the fixtures' materials), doors, their handles, rain and snow, the spray of
-    │                 waterfalls, glass, what it reflects (reflections), mirrors, swings, vehicles, trains, what drives them (driving), their couplings and gears, the crew's charger, the air, the light and the moon of a hall (hall), its breaker and trolleys (store), the merchant and its telephones, the sealed gate and what its fuses light (gate), the flashlight, the blackout, the streets' surprises, the map of the lines (line_map), players, creatures
+    │                 waterfalls, glass, what it reflects (reflections), mirrors, swings, vehicles, trains, what drives them (driving), their couplings and gears, the crew's charger, the air, the light and the moon of a hall (hall), its breaker and trolleys (store), the merchant and its telephones, what robots are improved with (upgrades), the sealed gate and what its fuses light (gate), the flashlight, the blackout, the streets' surprises, the map of the lines (line_map), players, creatures
     │                 (npcs/: looks, posed parts, zombies, what their kin show, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
     │                 wounds, hitmarker, effects (gunfire, explosions, pieces of glass), marks (bullet holes, blood and oil on walls), flames, blows (melee), decals, paint (splats,
@@ -1853,6 +1869,8 @@ Before going to production:
 - **What the merchant sells:** a price in `stall::price`, and its place in what it brings (`stock`, `server/trains/merchant.rs`). Its car is
   `tools/blender/fixtures/models/merchant.py`, what moves in it `automata.py`: a new figure is a `Part` of `game/merchant.rs`, with its
   model's name in `FIGURES`.
+- **New upgrades:** an `Upgrade` and its field in `Upgrades` (`upgrades.rs`, saved: `#[serde(default)]`), its price, what it does where the server
+  decides it, its pieces in `kits.py`, drawn on the robot with its arms out, and the bones they hang on (`worn`, `client/game/upgrades.rs`).
 - **New creatures:** add an `NpcKind` and its `NpcDefinition` in `npc.rs` (and a skeleton in
   `ragdoll/` if none fits), implement `Behavior` for its state of mind in the server's `npcs/` and
   register it with `add_behavior`, then give it a look on the client: shapes in

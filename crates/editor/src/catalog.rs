@@ -426,6 +426,9 @@ impl Entry {
             Self::Prop(PropKind::GateLeaf) => {
                 "A leaf of the sealed gate, which only a network's raises: this one shuts a way for good."
             }
+            Self::Prop(PropKind::Upgrade(_)) => {
+                "A kit, which whoever has none of its sort puts on for good."
+            }
             Self::Prop(_) => "A physical object: players push, drag and climb it.",
             Self::Creature(_) => {
                 "A creature standing here when the server starts. Q and E turn it as you place it."

@@ -74,6 +74,7 @@ mod switches;
 mod textures;
 mod title;
 mod trains;
+mod upgrades;
 mod vehicles;
 mod voice;
 mod world;
@@ -183,6 +184,7 @@ pub(crate) fn plugin(app: &mut App) {
         (
             trains::plugin,
             handcar::plugin,
+            upgrades::plugin,
             store::plugin,
             gate::plugin,
             merchant::plugin,

@@ -24,6 +24,8 @@ pub enum Usage {
     Throw,
     /// A government telephone, which the merchant answers (see [`crate::train::stall`]).
     Call,
+    /// A kit, put on for good by who has none of its sort (see [`crate::upgrades`]).
+    PutOn,
 }
 
 /// On a prop its switch turned off: one without it is on, as every new one. On a train's car too, whose
@@ -43,6 +45,7 @@ impl PropKind {
             Self::Decoration(DecorationKind::StandingLamp) => Some(Usage::Switch),
             Self::Telephone => Some(Usage::Call),
             Self::Breaker => Some(Usage::Throw),
+            Self::Upgrade(_) => Some(Usage::PutOn),
             _ => None,
         }
     }

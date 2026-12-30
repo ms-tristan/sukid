@@ -35,8 +35,9 @@ def frame(at, along, up=(0.0, 1.0, 0.0)):
 class Shapes:
     """A model by material, each piece with its own texture coordinates."""
 
-    def __init__(self, name):
+    def __init__(self, name, **metres):
         self.name = name
+        self.metres = {**METRES, **metres}
         self.parts = {}
         self.dice = random.Random(name)
 
@@ -49,7 +50,7 @@ class Shapes:
             into.loops.layers.uv.new("UVMap")
         layer = into.loops.layers.uv.active
         cut = (self.dice.random(), self.dice.random())
-        metres = METRES.get(mat, 1.5)
+        metres = self.metres.get(mat, 1.5)
         bmesh.ops.recalc_face_normals(piece, faces=piece.faces)
         points = {vert: into.verts.new(matrix @ vert.co) for vert in piece.verts}
         across = [axis for axis in range(3) if axis != grain]

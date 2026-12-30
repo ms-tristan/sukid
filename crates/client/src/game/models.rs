@@ -533,6 +533,7 @@ fn parts(kind: PropKind) -> Vec<Part> {
         | PropKind::Fuse
         | PropKind::FuseBoard
         | PropKind::GateLeaf
+        | PropKind::Upgrade(_)
         | PropKind::Charger => Vec::new(),
         // Upright, its nozzle facing `-Z`: where it sprays from is `held_items::NOZZLE`.
         PropKind::Item(ItemKind::Spray(paint)) => {
@@ -1172,7 +1173,9 @@ mod tests {
             PropKind::FuseBoard,
             PropKind::GateLeaf,
         ];
-        for kind in PropKind::all().filter(|kind| !elsewhere.contains(kind)) {
+        let is_elsewhere =
+            |kind: &PropKind| elsewhere.contains(kind) || matches!(kind, PropKind::Upgrade(_));
+        for kind in PropKind::all().filter(|kind| !is_elsewhere(kind)) {
             let drawn = parts(kind).is_empty();
             assert_eq!(drawn, modelled(kind).is_some(), "{kind:?}");
         }

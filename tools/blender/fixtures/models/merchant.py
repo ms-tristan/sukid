@@ -53,8 +53,7 @@ APRON = 2.4
 SHELVES = ((2.75, 0.45), (2.17, 0.72), (1.64, 0.98))
 STANDS = [(-3.85, FLOOR + 0.06, 0.35), (-2.6, FLOOR + 0.06, 0.35),
           (2.45, *SHELVES[0]), (3.7, *SHELVES[0]),
-          *((CABINET + dx, *SHELVES[1]) for dx in (-0.82, 0.0, 0.82)),
-          *((CABINET + dx, *SHELVES[2]) for dx in (-0.82, 0.0, 0.82))]
+          *((CABINET + dx, *shelf) for shelf in SHELVES[1:] for dx in (-0.96, -0.32, 0.32, 0.96))]
 # The merchant, for who shoots at it.
 KEEPER = ((0.0, 2.7, 0.3), (0.6, 1.1, 0.5))
 
@@ -547,14 +546,14 @@ def cabinet(s):
         s.box("lacquer", (3.1 + 0.14 * math.cos(turn), 3.2 + 0.14 * math.sin(turn), 0.181), (0.04, 0.014, 0.004), 0.0,
               along=(math.cos(turn), math.sin(turn), 0), up=(-math.sin(turn), math.cos(turn), 0))
     # Two jars: an eye that was somebody's, and a hand.
-    for x in (2.69, 3.51):
+    for x in (2.46, 3.74):
         s.lathe("rosewood", (x, middle, 0.62), (0, 1, 0), [(0.0, 0.085), (0.02, 0.085), (0.028, 0.07)], sides=12, stands=True)
         s.lathe("glass_clear", (x, middle + 0.028, 0.62), (0, 1, 0), [(0.0, 0.068), (0.17, 0.068), (0.21, 0.045), (0.225, 0.0)], sides=12, stands=True)
         s.ball("brass", (x, middle + 0.265, 0.62), (0.014, 0.014, 0.014), 6, 4)
-    s.rod("worn_steel", [(3.51, middle + 0.03, 0.62), (3.51, middle + 0.09, 0.62)], 0.014, sides=6)
-    s.box("worn_steel", (3.51, middle + 0.115, 0.62), (0.05, 0.05, 0.022), 0.006)
+    s.rod("worn_steel", [(3.74, middle + 0.03, 0.62), (3.74, middle + 0.09, 0.62)], 0.014, sides=6)
+    s.box("worn_steel", (3.74, middle + 0.115, 0.62), (0.05, 0.05, 0.022), 0.006)
     for k in range(4):
-        x = 3.489 + 0.014 * k
+        x = 3.719 + 0.014 * k
         s.rod("worn_steel", [(x, middle + 0.135, 0.62), (x + 0.003 * (k - 1), middle + 0.17, 0.622), (x + 0.004 * (k - 1), middle + 0.19, 0.636)], 0.006, sides=4)
     shade(s, (CABINET, 3.4, 0.95))
 

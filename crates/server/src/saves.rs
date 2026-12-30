@@ -50,6 +50,7 @@ use sukid_shared::props::{PropKind, PropScale};
 use sukid_shared::protocol::{FramePosition, Heading, Health, Orientation, PlayerId, Position};
 use sukid_shared::sky::Weather;
 use sukid_shared::train::{Bolted, Car, CarControls, CarDoors, Lever};
+use sukid_shared::upgrades::Upgrades;
 use sukid_shared::uses::SwitchedOff;
 use sukid_shared::vehicles::Wrecked;
 
@@ -259,6 +260,8 @@ pub(crate) struct Record {
     health: f32,
     /// None in older saves, of players who had no train yet.
     power: Option<f32>,
+    #[serde(default)]
+    pub(crate) upgrades: Upgrades,
     /// What it carried, slot by slot, and its rounds.
     slots: Vec<Option<Carried>>,
     rounds: Vec<(AmmoKind, u16)>,
@@ -316,7 +319,7 @@ struct Records<'w, 's> {
             &'static PlayerName,
             (&'static Position, &'static FramePosition),
             (&'static Life, &'static Health, &'static Power),
-            &'static Inventory,
+            (&'static Inventory, &'static Upgrades),
         ),
         With<PlayerId>,
     >,
@@ -326,7 +329,7 @@ struct Records<'w, 's> {
 
 impl Records<'_, '_> {
     fn of(&self, player: Entity) -> Option<(PlayerName, Record)> {
-        let (name, (feet, frame), (life, health, power), inventory) =
+        let (name, (feet, frame), (life, health, power), (inventory, upgrades)) =
             self.players.get(player).ok()?;
         let death = match life {
             Life::Alive => None,
@@ -341,6 +344,7 @@ impl Records<'_, '_> {
             train: self.berths.train(),
             health: health.current(),
             power: Some(power.0),
+            upgrades: *upgrades,
             slots: HotbarSlot::all()
                 .map(|slot| inventory.carried(slot))
                 .collect(),
@@ -982,6 +986,7 @@ mod tests {
             slots: vec![Some(Carried::from(ItemKind::Bat)); 50],
             rounds: vec![(AmmoKind::Pistol, u16::MAX)],
             death: None,
+            upgrades: Upgrades::default(),
         };
         assert_eq!(record.power(), Power(1.0));
         let rounds = record.inventory().ammunition().rounds(AmmoKind::Pistol);

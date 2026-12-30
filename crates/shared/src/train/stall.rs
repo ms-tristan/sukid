@@ -10,6 +10,7 @@ use crate::arena::Arena;
 use crate::items::ItemKind;
 use crate::player;
 use crate::props::PropKind;
+use crate::upgrades::Upgrade;
 use avian3d::prelude::Collider;
 use bevy::prelude::*;
 use core::f32::consts::FRAC_PI_2;
@@ -204,6 +205,10 @@ pub const fn price(kind: PropKind) -> Option<u16> {
         PropKind::Battery => 24,
         PropKind::Item(ItemKind::Rifle) => 15,
         PropKind::Engine => 30,
+        PropKind::Upgrade(Upgrade::QuietFeet) => 8,
+        PropKind::Upgrade(Upgrade::StrongArms) => 10,
+        PropKind::Upgrade(Upgrade::BigBattery) => 12,
+        PropKind::Upgrade(Upgrade::Armour) => 15,
         _ => return None,
     })
 }

@@ -16,6 +16,7 @@ use crate::player;
 use crate::protocol::{Orientation, Position};
 use crate::ragdoll::BodyPart;
 use crate::train::{self, CarDoors, CarPlace};
+use crate::upgrades::Upgrade;
 use crate::vehicles::VehicleKind;
 use avian3d::collision::collider::contact_query;
 use avian3d::prelude::Collider;
@@ -171,6 +172,8 @@ pub enum PropKind {
     Vehicle(VehicleKind),
     /// What a train is decorated with (see [`crate::decorations`]).
     Decoration(DecorationKind),
+    /// What a robot is improved with, in its straps (see [`crate::upgrades`]).
+    Upgrade(Upgrade),
 }
 
 /// The physical properties of a prop.
@@ -262,6 +265,7 @@ impl PropKind {
             .chain(PickupKind::ALL.into_iter().map(Self::Pickup))
             .chain(VehicleKind::ALL.into_iter().map(Self::Vehicle))
             .chain(DecorationKind::ALL.into_iter().map(Self::Decoration))
+            .chain(Upgrade::ALL.into_iter().map(Self::Upgrade))
     }
 
     /// The vehicle it is, if it's one.
@@ -563,6 +567,7 @@ impl PropKind {
             Self::Pickup(pickup) => pickup.definition(),
             Self::Body(part) => part.definition(),
             Self::Vehicle(vehicle) => vehicle.definition(),
+            Self::Upgrade(upgrade) => upgrade.definition(),
             Self::Decoration(decoration) => decoration.definition(),
         }
     }

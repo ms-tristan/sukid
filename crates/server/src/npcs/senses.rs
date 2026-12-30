@@ -17,6 +17,7 @@ use sukid_shared::player;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{PlayerId, Position, Stance};
 use sukid_shared::train::{self, CarDoors, CarPlace, Side};
+use sukid_shared::upgrades::Upgrades;
 
 /// A prop moving faster than this is something to watch out for, in meters per second: thrown,
 /// kicked or falling.
@@ -63,6 +64,8 @@ pub(crate) struct Creature {
     pub spared: bool,
     /// Whether a Leech has nothing to take from it: it leaves the last [`LOW`] of a battery.
     pub flat: bool,
+    /// Whether its steps are heard half as far (see [`Upgrades::quiet_feet`]).
+    pub quiet: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +79,11 @@ pub(crate) enum What {
 impl Creature {
     pub fn is_running(&self) -> bool {
         self.velocity.xz().length() > RUNNING_SPEED
+    }
+
+    /// How far its steps are heard, those of others being `reach` meters away.
+    pub fn heard_within(&self, reach: f32) -> f32 {
+        if self.quiet { reach / 2.0 } else { reach }
     }
 }
 
@@ -200,7 +208,13 @@ pub(super) fn sense(
     mut noises: MessageReader<Noise>,
     mut screams: MessageReader<Scream>,
     mut flashes: MessageReader<Flash>,
-    players: Query<(Entity, &Position, &Motion, &Stance, &Life, &Vitals, &Power), With<PlayerId>>,
+    players: Query<
+        (
+            (Entity, &Position, &Motion, &Stance),
+            (&Life, &Vitals, &Power, &Upgrades),
+        ),
+        With<PlayerId>,
+    >,
     creatures: Query<(Entity, &Npc, &Position, &Motion, &Life)>,
     props: Query<(Entity, &Position, &LinearVelocity), With<PropKind>>,
     cars: Query<(Entity, &CarPlace, &CarDoors)>,
@@ -226,14 +240,15 @@ pub(super) fn sense(
         low: false,
         spared: false,
         flat: charger.left() <= LOW,
+        quiet: false,
     }));
     crowd.creatures.clear();
     let players = players
         .iter()
         // Who wakes can't defend itself yet.
-        .filter(|(.., life, vitals, _)| life.is_alive() && !vitals.is_dazed())
+        .filter(|(_, (life, vitals, ..))| life.is_alive() && !vitals.is_dazed())
         .map(
-            |(entity, feet, motion, stance, _, vitals, power)| Creature {
+            |((entity, feet, motion, stance), (_, vitals, power, upgrades))| Creature {
                 entity,
                 feet: feet.0,
                 velocity: motion.velocity,
@@ -241,6 +256,7 @@ pub(super) fn sense(
                 low: *stance != Stance::Standing,
                 spared: vitals.is_spared(),
                 flat: power.0 <= LOW,
+                quiet: upgrades.quiet_feet,
             },
         );
     let creatures = creatures.iter().filter(|(.., life)| life.is_alive()).map(
@@ -252,6 +268,7 @@ pub(super) fn sense(
             low: false,
             spared: false,
             flat: true,
+            quiet: false,
         },
     );
     // Props at rest sleep, and aren't worth a look.
@@ -266,6 +283,7 @@ pub(super) fn sense(
             low: false,
             spared: false,
             flat: true,
+            quiet: false,
         });
     let everyone = players.chain(creatures).chain(props);
     crowd.creatures.extend(everyone);
@@ -273,6 +291,11 @@ pub(super) fn sense(
 
 #[cfg(test)]
 impl Crowd {
+    /// Puts everyone on felt soles.
+    pub fn muffle(&mut self) {
+        self.creatures.iter_mut().for_each(|one| one.quiet = true);
+    }
+
     pub fn of(creatures: impl IntoIterator<Item = Creature>) -> Self {
         Self {
             creatures: creatures.into_iter().collect(),
