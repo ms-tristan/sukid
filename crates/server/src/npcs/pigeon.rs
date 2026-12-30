@@ -207,15 +207,7 @@ mod tests {
     use crate::npcs::senses::Creature;
 
     fn me(feet: Vec3) -> Me<'static> {
-        Me {
-            arena: crate::town_square(),
-            entity: Entity::from_raw_u32(1).unwrap(),
-            feet,
-            home: feet,
-            blocked: false,
-            petted: false,
-            dt: 1.0 / 64.0,
-        }
+        Me::at(crate::town_square(), feet)
     }
 
     fn player_at(feet: Vec3) -> Creature {
@@ -224,6 +216,7 @@ mod tests {
             feet,
             velocity: Vec3::ZERO,
             what: What::Player,
+            low: false,
         }
     }
 

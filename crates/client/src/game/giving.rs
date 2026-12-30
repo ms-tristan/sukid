@@ -24,6 +24,7 @@ const GLARE: Glare = Glare {
     range: 4.0,
     burns: 0.05,
     dies: 0.15,
+    white: false,
 };
 
 /// On a player whose arms show a gift: where the hands it holds out reach, in the world, or being given.

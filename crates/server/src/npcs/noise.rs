@@ -13,8 +13,9 @@ use sukid_shared::arena::Arena;
 use sukid_shared::glass::BrokenPanes;
 use sukid_shared::items::{LastUse, UseKind, UseStyle};
 use sukid_shared::npc::Activity;
+use sukid_shared::player;
 use sukid_shared::props::PropKind;
-use sukid_shared::protocol::Position;
+use sukid_shared::protocol::{Position, Stance};
 use sukid_shared::train::{CarPlace, Crash};
 
 /// How far each noise is heard, in meters.
@@ -26,8 +27,11 @@ const GLASS: f32 = 30.0;
 const TRAIN: f32 = 30.0;
 const FALL: f32 = 16.0;
 const FISTS: f32 = 16.0;
+const TROLLEY: f32 = 15.0;
 /// A train rolling slower than this, in meters per second, is as good as silent: pushed by hand.
 const ROLLING: f32 = 2.0;
+/// A trolley pushed slower than this, in meters per second, doesn't rattle.
+const RATTLES: f32 = 1.6;
 /// A prop losing this much of its speed within a tick hit something, in meters per second.
 const KNOCK: f32 = 3.0;
 
@@ -43,9 +47,18 @@ pub(crate) struct Noise {
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub(super) struct Scream(pub Vec3);
 
+/// A camera's flash, from the eyes of who holds it, the way they aim: what sees it is dazzled (see
+/// [`Crowd::dazzles`](super::senses::Crowd::dazzles)).
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub(super) struct Flash {
+    pub eye: Vec3,
+    pub ahead: Vec3,
+}
+
 pub(super) fn plugin(app: &mut App) {
     app.add_message::<Noise>();
     app.add_message::<Scream>();
+    app.add_message::<Flash>();
     app.add_systems(
         FixedUpdate,
         (uses, breaks, trains, falls, fists)
@@ -54,19 +67,29 @@ pub(super) fn plugin(app: &mut App) {
     );
 }
 
-/// Shots, and a throat's screams.
+/// Shots, a throat's screams, and a camera's flash, which nobody hears.
 fn uses(
     uses: Query<(&LastUse, &Position), Changed<LastUse>>,
     mut noises: MessageWriter<Noise>,
     mut screams: MessageWriter<Scream>,
+    mut flashes: MessageWriter<Flash>,
 ) {
     for (last, at) in &uses {
-        let used = last.0.filter(|last| last.kind != UseKind::Reload);
-        let reach = match used.map(|used| used.usage().style) {
-            Some(UseStyle::Shot) => SHOT,
-            Some(UseStyle::Scream) => {
+        let Some(used) = last.0.filter(|last| last.kind != UseKind::Reload) else {
+            continue;
+        };
+        let reach = match used.usage().style {
+            UseStyle::Shot => SHOT,
+            UseStyle::Scream => {
                 screams.write(Scream(at.0));
                 SCREAM
+            }
+            UseStyle::Flash => {
+                flashes.write(Flash {
+                    eye: player::eye_position(at.0, Stance::Standing),
+                    ahead: used.aim.direction(),
+                });
+                continue;
             }
             _ => continue,
         };
@@ -138,7 +161,7 @@ fn fists(
     }));
 }
 
-/// What falls, or is thrown at something. Bodies fall softly.
+/// What falls, or is thrown at something, bodies softly; a trolley rattles all along.
 fn falls(
     props: Query<(Entity, &PropKind, &Position, &LinearVelocity)>,
     mut speeds: Local<HashMap<Entity, f32>>,
@@ -151,6 +174,12 @@ fn falls(
             noises.write(Noise {
                 at: at.0,
                 reach: FALL,
+            });
+        }
+        if *kind == PropKind::Trolley && speed > RATTLES {
+            noises.write(Noise {
+                at: at.0,
+                reach: TROLLEY,
             });
         }
         (speed > KNOCK && !matches!(kind, PropKind::Body(_))).then_some((prop, speed))

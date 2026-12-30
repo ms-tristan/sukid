@@ -36,6 +36,7 @@ pub mod doors;
 pub mod emotes;
 pub mod explosions;
 pub mod glass;
+pub mod hall;
 pub mod hits;
 pub mod introduction;
 pub mod inventory;

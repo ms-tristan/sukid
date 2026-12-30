@@ -74,6 +74,7 @@ const GLARE: Glare = Glare {
     range: 3.5,
     burns: 0.03,
     dies: 0.12,
+    white: false,
 };
 
 /// When, in seconds from the start, one that wakes in a charger twitches as its power comes back, lifts its head in

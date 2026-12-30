@@ -30,15 +30,17 @@ cargo run --release -p sukid_client           # judge FPS only on a release buil
 cargo run --release -p sukid_client -- --diagnostics  # frame times and a census of what the world holds
 cargo run -p sukid_editor                     # map editor; `-- <map>` opens a .sukmap or .ron map
 cargo run -p sukid_server -- --map crates/shared/maps/kedrovy.sukmap   # the winter map
+cargo run -p sukid_server -- --map crates/shared/maps/mall.sukmap      # the department store
 cargo run -p sukid_server -- --map crates/shared/maps/outpost.ron      # a station under a snowfield
 cargo run -p sukid_client --example photo -- <map> <shots.ron> <dir>  # look at a map, no input
-cargo run -p sukid_client --example play -- <scene.ron> <dir>  # play a scene off screen, pictures of it
+cargo run -p sukid_client --example play -- <scene.ron> <dir>  # play a scene off screen, pictures of it (`inhabited: true` keeps the map's creatures)
 cargo run -p sukid_shared --example break_apart -- <map> [kinds]      # fixtures into parts
 cargo run -p sukid_shared --example refit -- <map> <Kind> <x> <z> old.ron [--write]  # a rebuilt fixture, in parts
+cargo run -p sukid_shared --example mall              # writes the department store's map, after building its fixture (univermag)
 cargo run -p sukid_shared --example tunnel_modules [-- map]  # lays out the tunnel modules, maps/tunnels.ron
 cargo run -p sukid_shared --example tunnel_modules -- introduction  # rebuilds the introduction's level
 cargo run -p sukid_shared --example tunnel_network -- <seed> <dir>  # a network from a seed: SVG + map
-cargo run -p sukid_server -- --seed 3 --save /tmp/sukid      # a new game's network, Kedrovy over a station (`--map` saves nothing without `--save`)
+cargo run -p sukid_server -- --seed 3 --save /tmp/sukid      # a new game's network, Kedrovy and the store over two stations (`--map` saves nothing without `--save`)
 blender -b --factory-startup --python tools/blender/fixtures/build.py [-- names]  # fixtures, doors, handles, train_car
 cargo test --workspace                        # unit + end-to-end (real sockets on localhost)
 cargo test -p sukid_client --test end_to_end  # end-to-end only
@@ -151,10 +153,12 @@ README).
   where it overlaps nothing and leaves room for a dead end at each exit. `network/tests.rs` pins
   three seeds' fingerprints: a changed module or rule changes them; look at the networks
   (`--example tunnel_network`) before writing the new ones. Towns (maps made around one station
-  with stairs, Kedrovy) are laid over its stations after it grows (`network/towns.rs`), never in
+  with stairs: Kedrovy, the store) are laid over its stations after it grows (`network/towns.rs`), never in
   its growth: their terrains are `Map::patches` (`relief.rs`), which everything reading the ground
   goes through (`Map::relief`, `Arena`), not `Map::terrain` alone. A patch keeps its town's sky,
 which clients see and hear while their camera is in it (`SkyClock`): the server's stays the map's.
+  A new game has both (`main.rs`, `TOWNS`): few networks have room for the two, so up to `towns::TRIES` are grown; another town
+  makes it fewer (measure it).
   The last `relief::FOG` meters of its ground are fog, which stops whoever walks into it from either side
   (`Arena::slowed_by_fog`) and closes the view: nothing to reach lies there, and a town is left by its station alone.
 - **What blocks a journey is cleared from the players' side** (`city/tunnel/network/journey.rs`): a rockfall
@@ -239,6 +243,17 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
 - **Zombies climb what stops them** (`npcs/locomotion.rs`, `shamble`), by players' own `climb::find`, up to
   `CLIMBED`, never towards what is well under them: they would end up on the wall round a station's stairs. What
   must keep them out is higher than that, and nothing else climbs.
+- **A hall is a place of its own above the ground** (`shared/src/hall.rs`: the box of a `PartShape::Interior`, `Arena::hall`): its
+  air, echo and inks (`game/hall.rs`, `print::HALL_DARK` and `HALL_LIT`), its lamps, which wait for its breaker (`needs_power`: not
+  signals, lanterns nor flames, which are all one sees by until then), and its creatures, which sleep until it has power (`Me::asleep`).
+  Its power is the server's (`server/store.rs`), read off its breaker's `SwitchedOff`, never kept elsewhere. Rain and snow fall
+  only through its `gap`. The population appears in none: who is there is the map's.
+- **Creatures walk straight, but in a hall** (`npcs/paths.rs`): there, each keeps a `Route` over the points of its floors, worked out from
+  the arena as the map loads. Nothing of it is authored: what a body can't step onto is no way, and a test walks fourteen of them.
+- **Grandfather Frost sleeps until there is power** (`npcs/frost.rs`), and is walked past before: nothing else may wake him but a blow. He is slower than who runs. His
+  blow's times (`FROST_BLOW`, `FROST_LANDS`) are shared: the client raises his staff by them (`game/npcs/frost.rs`).
+- **A flash is seen, not heard** (`noise::Flash`, `Crowd::dazzles`): `Behavior::DAZZLED` says how long it dazzles a kind, 0 for who has no eyes
+  (the Listener). `combat.rs` multiplies shots by `DAZZLED_HURT` meanwhile. A flash of the store or of the camera is one burst, never repeated within a third of a second.
 - **Noise is a message** (`npcs/noise.rs`): what is loud writes a `Noise` (where, how far it carries), which
   creatures hear through `Crowd::heard`, on their side of the ground. It gives a place, never a player: a zombie
   that goes and looks isn't a `hunter`. A new loud thing writes one. The Listener (`npcs/listener.rs`) knows of
@@ -374,7 +389,7 @@ and sound" in the README.
   clouds, fur, feathers, lit windows, effects' sprites) and loaded through `TextureLibrary`. The city's are projected by position: its models need no UVs.
   What is seen from a step away brings its own (`tools/blender/fixtures/shapes.py`): each board or iron cut from
   another place of its photograph, edges broken, looked at in the game before it is done.
-- **Models are low-poly:** 3,000 to 5,000 triangles for a character, a few thousand for a building, twelve
+- **Models are low-poly:** 3,000 to 5,000 triangles for a character (7,000 for Grandfather Frost, who is alone), a few thousand for a building, twelve
   for the train's car, where players live, and twenty-four for the merchant's, which stands alone and is looked at closely.
   Lighten heavy models with a script in `tools/blender/`, not by hand.
 - **The picture is 448 lines** (`screen.rs`), world and interface alike, stretched smoothly with
@@ -481,6 +496,8 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   the stairwell, the way into the shelter, every door used from both sides, the river taking who
   wades in before the map's edge, the metro station's stairs up to the street and back), and
   `tests/stations.rs` its station with the outpost's: run them after editing the map.
+- `crates/shared/examples/mall.rs`: writes the store's map (`maps/mall.sukmap`), its source with `tools/blender/fixtures/models/univermag.py` (the
+  building) and `store.py` (what its shops sell): never the editor. Run it after either. `tests/mall.rs` checks what lies in it, `tests/stations.rs` its stairs.
 - `tools/generate_textures.py` also writes Kedrovy's ground textures (`maps/kedrovy_assets/`).
 - `tools/blender/lowpoly_character.py`: lightens the character (`blender -b --python ...`).
 - `tools/blender/crouch_clips.py`: adds the crouching clips to the character (run it after the
@@ -491,11 +508,12 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   script, whose helpers it imports).
 - `tools/blender/listener.py`: builds the Listener (`listener.glb`) on the character's skeleton (run it
   after the character's scripts).
+- `tools/blender/frost.py`: builds Grandfather Frost (`frost.glb`) the same way.
 - `tools/blender/robot.py`: builds the players' robot (`robot.glb`) on the character's skeleton
   (run it after the character's scripts), `tools/blender/zombie.py` the zombies (`zombie.glb`), `bodies.py` what
   the three share. Their materials are zones, coloured in `client/src/game/outfits.rs`: the character itself
   (`character.glb`) is only the source of the clips.
-- `tools/blender/items.py`: builds the weapons, the supplies, the engine, the battery and the horn (`models/items/*.glb`; what moves
+- `tools/blender/items.py`: builds the weapons, the supplies, the camera, the engine, the battery and the horn (`models/items/*.glb`; what moves
   on one is a model of its own, a `Piece` of `models.rs`), each at the size of its
   collider, its zones listed in `client/src/game/models.rs` (`modelled`), where hands go in `held_items.rs`.
 - `crates/server/Dockerfile`: packages a prebuilt `server` binary (CI passes it as the context).

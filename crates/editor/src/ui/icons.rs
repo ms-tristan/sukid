@@ -360,6 +360,11 @@ fn part(pen: &Pen<'_>, card: PartCard) {
                 pen.line([(0.32, y), (0.68, y)], STONE.gamma_multiply(0.6), 2.0);
             }
         }
+        PartCard::Interior => {
+            opening(pen, STONE.gamma_multiply(0.7));
+            pen.line([(0.5, 0.2), (0.5, 0.4)], DARK, 2.0);
+            pen.circle(0.5, 0.45, 0.08, GLOW);
+        }
     }
 }
 

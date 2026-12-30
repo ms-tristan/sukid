@@ -42,6 +42,8 @@ const ROBOT_MODEL: &str = "models/characters/robot.glb";
 const ZOMBIE_MODEL: &str = "models/characters/zombie.glb";
 /// The Listener, on it too (`tools/blender/listener.py`).
 const LISTENER_MODEL: &str = "models/characters/listener.glb";
+/// Grandfather Frost, on it too (`tools/blender/frost.py`).
+const FROST_MODEL: &str = "models/characters/frost.glb";
 /// The bones of the character's right arm, from the shoulder to the hand that holds items.
 const ARM_BONES: [&str; 4] = [
     "mixamorig:RightShoulder",
@@ -342,6 +344,7 @@ pub(super) struct CharacterAssets {
     /// The players' robot.
     robot: Handle<WorldAsset>,
     listener: Handle<WorldAsset>,
+    frost: Handle<WorldAsset>,
     /// The character, for the clips every model plays.
     gltf: Handle<Gltf>,
     graph: Handle<AnimationGraph>,
@@ -357,6 +360,7 @@ impl CharacterAssets {
             Outfit::Player(_) => self.robot.clone(),
             Outfit::Zombie(_) => self.zombie.clone(),
             Outfit::Listener => self.listener.clone(),
+            Outfit::Frost => self.frost.clone(),
         }
     }
 
@@ -376,6 +380,7 @@ fn load_character(mut commands: Commands, assets: Res<AssetServer>) {
         zombie: assets.load(GltfAssetLabel::Scene(0).from_asset(ZOMBIE_MODEL)),
         robot: assets.load(GltfAssetLabel::Scene(0).from_asset(ROBOT_MODEL)),
         listener: assets.load(GltfAssetLabel::Scene(0).from_asset(LISTENER_MODEL)),
+        frost: assets.load(GltfAssetLabel::Scene(0).from_asset(FROST_MODEL)),
         gltf: assets.load(CHARACTER_MODEL),
         graph: default(),
         nodes: Vec::new(),

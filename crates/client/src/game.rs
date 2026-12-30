@@ -29,6 +29,7 @@ mod gestures;
 mod giving;
 mod glass;
 mod grips;
+pub(crate) mod hall;
 mod handcar;
 mod handles;
 mod held_items;
@@ -64,6 +65,7 @@ mod render;
 mod rumble;
 pub mod scene;
 mod spray;
+mod store;
 mod surprises;
 mod swings;
 mod switches;
@@ -179,6 +181,7 @@ pub(crate) fn plugin(app: &mut App) {
         (
             trains::plugin,
             handcar::plugin,
+            store::plugin,
             merchant::plugin,
             coupling::plugin,
             gears::plugin,
@@ -190,6 +193,7 @@ pub(crate) fn plugin(app: &mut App) {
         line_map::plugin,
         introduction::plugin,
         blackout::plugin,
+        hall::plugin,
     ))
     .add_plugins((
         name_tags::plugin,

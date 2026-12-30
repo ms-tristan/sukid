@@ -118,7 +118,7 @@ impl Blow {
             Some(ItemKind::Bat) => Self::Slash { back: odd },
             Some(ItemKind::Hammer) => Self::Smash,
             Some(ItemKind::Pistol | ItemKind::Rifle) => Self::Butt,
-            Some(ItemKind::Spray(_) | ItemKind::Throat | ItemKind::Part) => {
+            Some(ItemKind::Spray(_) | ItemKind::Throat | ItemKind::Part | ItemKind::Camera) => {
                 Self::Punch { left: false }
             }
             None => Self::Punch { left: odd },

@@ -52,6 +52,8 @@ mod sky;
 mod social;
 #[path = "end_to_end/stations.rs"]
 mod stations;
+#[path = "end_to_end/store.rs"]
+mod store;
 #[path = "end_to_end/surprises.rs"]
 mod surprises;
 #[path = "end_to_end/terrain.rs"]

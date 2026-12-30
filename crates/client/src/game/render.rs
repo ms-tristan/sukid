@@ -12,8 +12,10 @@
 use super::atmosphere::{Atmosphere, Depth, lamp_color};
 use super::beam::{self, Beam};
 use super::camera::Viewer;
+use super::hall::{HallLight, closed};
 use super::item_icons::STUDIO;
 use super::lamp_shadows;
+use super::materials::material_look;
 use super::print::Zone;
 use super::reflections::{self, Reflections};
 use super::textures::Texture;
@@ -33,6 +35,7 @@ use bevy::shader::ShaderRef;
 use bevy::transform::TransformSystems;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::{self, Canvas, LampKind};
+use sukid_shared::hall::needs_power;
 use sukid_shared::map::Map;
 
 const SHADER: &str = "shaders/retro.wesl";
@@ -46,6 +49,7 @@ pub(super) fn plugin(app: &mut App) {
         .init_resource::<Atmosphere>()
         .init_resource::<Depth>()
         .insert_resource(DirectionalLightShadowMap { size: 2048 })
+        .init_resource::<HallLight>()
         .add_plugins(MaterialPlugin::<RetroMaterial>::default())
         .init_resource::<RetroWorld>()
         .init_resource::<CarriedLamps>()
@@ -246,6 +250,10 @@ pub(super) struct Lamp {
     pub flicker: bool,
     /// In a tunnel: lit whatever the time of day.
     pub underground: bool,
+    /// In a great hall: lit by its breaker, whatever the time of day (see [`super::hall`]).
+    pub in_a_hall: bool,
+    /// Its colour is its neon's, whatever the zone.
+    pub neon: bool,
     /// By something that moves (a train's car): it has no shadow map, and its own power.
     pub carried: bool,
 }
@@ -262,6 +270,8 @@ impl Lamp {
             color: rgb(lamp_color(kind)),
             flicker: false,
             underground: false,
+            in_a_hall: false,
+            neon: false,
             carried: false,
         }
     }
@@ -293,7 +303,12 @@ impl Lamp {
     fn data(&self, tile: Option<usize>) -> [Vec4; LAMP] {
         let (heart, edge) = Self::cone(self.kind);
         let seed = self.flicker_seed().unwrap_or(0) as f32;
-        let hours = if self.underground { 0.0 } else { 1.0 };
+        let hours = match (self.underground, self.in_a_hall) {
+            (true, _) => 0.0,
+            (false, true) if needs_power(self.kind) => 2.0,
+            (false, true) => 0.0,
+            (false, false) => 1.0,
+        };
         [
             self.position.extend(self.range),
             (self.color * self.brightness).extend(seed),
@@ -347,7 +362,7 @@ pub(super) fn falters(seed: u32, often: u32, time: f32) -> bool {
 #[derive(Default)]
 struct LampCanvas {
     lamps: Vec<Lamp>,
-    glows: Vec<Vec3>,
+    glows: Vec<(Vec3, city::Material)>,
     underground: bool,
 }
 
@@ -373,8 +388,8 @@ impl Canvas for LampCanvas {
         });
     }
 
-    fn glow(&mut self, at: Vec3) {
-        self.glows.push(at);
+    fn glow(&mut self, at: Vec3, of: city::Material) {
+        self.glows.push((at, of));
     }
 
     fn underground(&mut self, below: bool) {
@@ -404,15 +419,30 @@ const GLOW_REACH: f32 = 2.0;
 /// How far from the middle of its bulb a lamp's light comes from, in meters: just out of it.
 const OUT_OF_THE_BULB: f32 = 0.08;
 
+/// What a lamp of this neon throws, whatever lamp it is: its own colour, deeper than its tube.
+fn neon(material: city::Material) -> Option<Vec3> {
+    use city::Material::{NeonCyan, NeonGold, NeonGreen, NeonPink};
+    let (tube, ..) = matches!(material, NeonCyan | NeonGold | NeonGreen | NeonPink)
+        .then(|| material_look(material.name()))
+        .flatten()?;
+    Some(rgb(tube.to_linear()) * 1.5)
+}
+
 /// The lamps of the city of `map` (where they are depends on nothing else).
 pub(super) fn city_lamps(map: &Map) -> Vec<Lamp> {
+    let halls = city::halls(map);
     let mut canvas = LampCanvas::default();
     city::build(map, &mut canvas);
     for lamp in &mut canvas.lamps {
         let distance = |glow: &Vec3| glow.distance_squared(lamp.position);
-        lamp.glow = (canvas.glows.iter().copied())
-            .filter(|glow| distance(glow) < GLOW_REACH * GLOW_REACH)
-            .min_by(|a, b| distance(a).total_cmp(&distance(b)));
+        let bulb = (canvas.glows.iter())
+            .filter(|(glow, _)| distance(glow) < GLOW_REACH * GLOW_REACH)
+            .min_by(|(a, _), (b, _)| distance(a).total_cmp(&distance(b)));
+        lamp.glow = bulb.map(|(glow, _)| *glow);
+        if let Some(color) = bulb.and_then(|(_, of)| neon(*of)) {
+            lamp.color = color;
+            lamp.neon = true;
+        }
         // One whose light comes from its very bulb hangs.
         let forward = lamp.glow.map(|glow| lamp.position - glow);
         lamp.aim = forward
@@ -422,6 +452,7 @@ pub(super) fn city_lamps(map: &Map) -> Vec<Lamp> {
         if let Some(glow) = lamp.glow {
             lamp.position = glow + lamp.aim * glow.distance(lamp.position).min(OUT_OF_THE_BULB);
         }
+        lamp.in_a_hall = halls.iter().any(|hall| hall.contains(lamp.position));
     }
     canvas.lamps
 }
@@ -436,8 +467,10 @@ const GLOWING: usize = 16;
 const LAMPS_PER_CELL: usize = 12;
 /// How many `vec4`s a lamp takes.
 const LAMP: usize = 4;
-/// The side of a cell of the ground, which has its list of lamps, in meters.
+/// The side of a cell of the ground, which has its list of lamps, in meters, and how high it is: a store's floors
+/// have each their own.
 const CELL: f32 = 6.0;
+const STOREY: f32 = 5.5;
 /// How far the glow of a lamp is seen, in meters.
 const GLOW_DISTANCE: f32 = 70.0;
 /// What the sun and the sky without it are worth to the film: strong light, deep shade.
@@ -479,12 +512,18 @@ impl FromWorld for RetroWorld {
         let empty = world_data(
             &Atmosphere::default(),
             Depth::default(),
+            &HallLight::default(),
             &Zone::default(),
             1.0,
             &[],
             &[],
             &[],
-            &told(&Reflections::default(), Vec3::ZERO, None),
+            &told(
+                &Reflections::default(),
+                Vec3::ZERO,
+                None,
+                &HallLight::default(),
+            ),
         );
         let buffer = buffers.add(ShaderBuffer::new(empty, usage));
         // No map yet before joining a game: no lamps.
@@ -523,7 +562,8 @@ fn light_the_map(
         warn!("{known} lamps: only the first {} light", lamp_shadows::MOST);
         world.lamps.truncate(lamp_shadows::MOST);
     }
-    for lamp in world.lamps.iter_mut().filter(|lamp| lamp.underground) {
+    let zoned = |lamp: &&mut Lamp| (lamp.underground || lamp.in_a_hall) && !lamp.neon;
+    for lamp in world.lamps.iter_mut().filter(zoned) {
         let there = Zone::at(&map, &arena, lamp.position);
         lamp.color = there.0.gel(lamp.kind).unwrap_or(lamp.color);
     }
@@ -564,6 +604,7 @@ fn light_the_moment(
     zone: Res<Zone>,
     carried: Res<CarriedLamps>,
     (power, reflections, beam): (Res<LampPower>, Res<Reflections>, Option<Res<Beam>>),
+    hall: Res<HallLight>,
     settings: Option<Res<Settings>>,
     eye: Option<Single<&GlobalTransform, With<Viewer>>>,
     standing: Query<(&Stands, &GlobalTransform)>,
@@ -606,12 +647,13 @@ fn light_the_moment(
     let data = world_data(
         &air.atmosphere(&now),
         *depth,
+        &hall,
         &zone,
         power.0,
         &bodies,
         &moving,
         &glowing,
-        &told(&reflections, eye, beam.as_deref()),
+        &told(&reflections, eye, beam.as_deref(), &hall),
     );
     if let Some(mut buffer) = buffers.get_mut(&world.buffer) {
         *buffer = ShaderBuffer::new(data, RenderAssetUsages::RENDER_WORLD);
@@ -653,9 +695,10 @@ impl RetroWorld {
 }
 
 /// The last members of retro.wesl's `World`, for a camera at `eye`.
-fn told(reflections: &Reflections, eye: Vec3, beam: Option<&Beam>) -> Vec<Vec4> {
+fn told(reflections: &Reflections, eye: Vec3, beam: Option<&Beam>, hall: &HallLight) -> Vec<Vec4> {
     let mut data = reflections.data(eye);
     data.extend(beam::data(beam));
+    data.extend(hall.gap());
     data
 }
 
@@ -664,6 +707,7 @@ fn told(reflections: &Reflections, eye: Vec3, beam: Option<&Beam>) -> Vec<Vec4> 
 fn world_data(
     atmosphere: &Atmosphere,
     depth: Depth,
+    hall: &HallLight,
     zone: &Zone,
     power: f32,
     bodies: &[[Vec4; 2]],
@@ -672,7 +716,9 @@ fn world_data(
     reflections: &[Vec4],
 ) -> Vec<[f32; 4]> {
     let mood = &zone.0;
-    let below = depth.0;
+    // In a hall, the light and the air are its own too, but the moon comes in.
+    let below = closed(depth, hall);
+    let power_there = hall.power();
     // The darkest night still shows where the walls are.
     let ambient = (rgb(atmosphere.ambient) * AMBIENT_GAIN).max(NIGHT);
     // The sky lights from above, what it lights throws some of it back up, warmer.
@@ -684,11 +730,11 @@ fn world_data(
     let count = |n: usize| n as f32;
     let mut data = vec![
         atmosphere.sun_direction().extend(atmosphere.rain),
-        (rgb(atmosphere.sun) * SUN_GAIN * (1.0 - below)).extend(1.0 - below),
-        sky.extend(0.0),
-        ground.extend(0.0),
-        mood.sky.extend(0.0),
-        mood.ground.extend(0.0),
+        (rgb(atmosphere.sun) * SUN_GAIN * (1.0 - depth.0)).extend(1.0 - below),
+        sky.extend(power_there.x),
+        ground.extend(power_there.y),
+        mood.sky.extend(power_there.z),
+        mood.ground.extend(power_there.w),
         fog.extend(atmosphere.snow_cover),
         haze.extend(mood.haze.y),
         Vec4::new(
@@ -751,23 +797,44 @@ fn map_data(lamps: &[Lamp]) -> Vec<[u32; 4]> {
         ((east - west) / CELL).ceil().as_uvec2()
     };
     let west = if lamps.is_empty() { Vec2::ZERO } else { west };
-    let mut lists = vec![Vec::<(f32, u32)>::new(); (cells.x * cells.y) as usize];
+    let height = |f: fn(f32, f32) -> f32, side: f32, start: f32| {
+        lamps.iter().fold(start, |edge, lamp| {
+            f(edge, lamp.position.y + side * lamp.range)
+        })
+    };
+    let (bottom, top) = match lamps {
+        [] => (0.0, 0.0),
+        _ => (
+            height(f32::min, -1.0, f32::MAX),
+            height(f32::max, 1.0, f32::MIN),
+        ),
+    };
+    let storeys = ((top - bottom) / STOREY).ceil().max(1.0) as u32;
+    let mut lists = vec![Vec::<(f32, u32)>::new(); (cells.x * cells.y * storeys) as usize];
     for (index, lamp) in lamps.iter().enumerate() {
         let near = ((lamp.position.xz() - lamp.range - west) / CELL).as_uvec2();
         let far = ((lamp.position.xz() + lamp.range - west) / CELL).as_uvec2();
-        for z in near.y..=far.y.min(cells.y - 1) {
-            for x in near.x..=far.x.min(cells.x - 1) {
-                let middle = west + (Vec2::new(x as f32, z as f32) + 0.5) * CELL;
-                let away = middle.distance(lamp.position.xz()) / lamp.range;
-                let weight = lamp.brightness * (1.5 - away).max(0.0);
-                lists[(z * cells.x + x) as usize].push((weight, index as u32 + 1));
+        for storey in 0..storeys {
+            let middle = bottom + (storey as f32 + 0.5) * STOREY;
+            let above = ((lamp.position.y - middle).abs() - STOREY / 2.0).max(0.0);
+            if above >= lamp.range {
+                continue;
+            }
+            for z in near.y..=far.y.min(cells.y - 1) {
+                for x in near.x..=far.x.min(cells.x - 1) {
+                    let middle = west + (Vec2::new(x as f32, z as f32) + 0.5) * CELL;
+                    let away = middle.distance(lamp.position.xz()).hypot(above) / lamp.range;
+                    let weight = lamp.brightness * (1.5 - away).max(0.0);
+                    let cell = (storey * cells.y + z) * cells.x + x;
+                    lists[cell as usize].push((weight, index as u32 + 1));
+                }
             }
         }
     }
     let bits = |v: Vec4| v.to_array().map(f32::to_bits);
     let mut data = vec![
         bits(west.extend(CELL).extend(cells.x as f32)),
-        bits(Vec4::new(cells.y as f32, 0.0, 0.0, 0.0)),
+        bits(Vec4::new(cells.y as f32, bottom, STOREY, storeys as f32)),
     ];
     for (tile, lamp) in lamps.iter().enumerate() {
         data.extend(lamp.data(Some(tile)).map(bits));
@@ -850,13 +917,26 @@ mod tests {
             color: Vec3::ONE,
             flicker: false,
             underground: false,
+            in_a_hall: false,
+            neon: false,
             carried: false,
         }
     }
 
     fn sky_data(depth: f32, atmosphere: &Atmosphere) -> Vec<[f32; 4]> {
         let zone = Zone::default();
-        world_data(atmosphere, Depth(depth), &zone, 1.0, &[], &[], &[], &[])
+        let hall = HallLight::default();
+        world_data(
+            atmosphere,
+            Depth(depth),
+            &hall,
+            &zone,
+            1.0,
+            &[],
+            &[],
+            &[],
+            &[],
+        )
     }
 
     #[test]
@@ -976,11 +1056,13 @@ mod tests {
             (format!("{kind:?}"), map)
         });
         let kedrovy = MapPack::load(&maps.join("kedrovy.sukmap")).unwrap().map;
+        let mall = MapPack::load(&maps.join("mall.sukmap")).unwrap().map;
         let outpost = Map::load(&maps.join("outpost.ron")).unwrap();
         fixtures
             .chain(modules)
             .chain([
                 ("kedrovy".to_owned(), kedrovy),
+                ("mall".to_owned(), mall),
                 ("outpost".to_owned(), outpost),
                 ("town square".to_owned(), Map::town_square()),
             ])
@@ -1006,6 +1088,10 @@ mod tests {
     fn what_shines_in_the_models_of_parts_is_known() {
         let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/models/fixtures");
         for &kind in FixtureKind::ALL {
+            // Its signs, its garlands and its tree shine without lighting anything: its lamps have bulbs of their own.
+            if kind == FixtureKind::Univermag {
+                continue;
+            }
             let Ok(file) = std::fs::read(models.join(format!("{}.parts.glb", kind.name()))) else {
                 continue;
             };

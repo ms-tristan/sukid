@@ -36,6 +36,7 @@ mod samovar;
 mod saves;
 mod settings;
 mod sky;
+mod store;
 mod surprises;
 mod trains;
 mod uses;
@@ -98,7 +99,7 @@ impl Plugin for ServerPlugin {
             voice::plugin,
             trains::plugin,
             saves::plugin,
-            uses::plugin,
+            (uses::plugin, store::plugin),
             mission::plugin,
             introduction::plugin,
             samovar::plugin,

@@ -545,6 +545,7 @@ fn grind(
                     range: 8.0,
                     burns: 0.02,
                     dies: 0.08,
+                    white: false,
                 };
                 effects.light(at, glare, None);
             }

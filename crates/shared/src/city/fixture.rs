@@ -100,6 +100,8 @@ fixtures! {
         "\"Produkty\": a glass front under red neon, counters, the back store; its roof is reached from the dumpster.";
     MilitiaPost: "militia_post", Building, "Militia post",
         "The traffic militia's glazed post, the barrier across the road (south of it) and the closed road.";
+    Univermag: "univermag", Building, "Department store",
+        "The \"Zarya\": three floors of shops round a nave under a glass vault, a metro station's stairs in its floor.";
     Substation: "substation", Building, "Substation",
         "A humming brick transformer box, its doors locked.";
     Tunnel: "tunnel", Building, "Tunnel",

@@ -260,7 +260,7 @@ fn throw_items(
                 orientation: input.0.aim().heading().to_quat(),
                 velocity: motion.velocity + direction * THROW_SPEED,
                 angular_velocity: input.0.aim().heading().to_quat() * Vec3::NEG_X * THROW_SPIN,
-                ..item_spawn(&arena, carried, from)
+                ..prop_spawn(&arena, PropKind::Item(carried.item), from)
             }
             .bundle(),
             Loaded(carried.loaded),
@@ -296,7 +296,7 @@ pub(crate) fn scatter_items(
         commands.spawn((
             PropSpawn {
                 velocity: outwards * SCATTER_SPEED,
-                ..item_spawn(arena, carried, from)
+                ..prop_spawn(arena, PropKind::Item(carried.item), from)
             }
             .bundle(),
             Loaded(carried.loaded),
@@ -304,9 +304,8 @@ pub(crate) fn scatter_items(
     }
 }
 
-/// An item appearing around `position`, inside the city and above the ground.
-fn item_spawn(arena: &Arena, carried: Carried, position: Vec3) -> PropSpawn {
-    let kind = PropKind::Item(carried.item);
+/// A prop appearing around `position`, inside the city and above the ground.
+pub(crate) fn prop_spawn(arena: &Arena, kind: PropKind, position: Vec3) -> PropSpawn {
     let radius = kind.definition().shape.bounding_radius();
     let limit = arena.half_extent() - Vec2::splat(radius);
     let position = Vec3::new(
@@ -339,7 +338,7 @@ mod tests {
     fn items_appear_inside_the_city() {
         for item in ItemKind::ALL {
             let arena = crate::town_square();
-            let spawn = item_spawn(arena, item.into(), Vec3::new(1e3, -5.0, -1e3));
+            let spawn = prop_spawn(arena, PropKind::Item(item), Vec3::new(1e3, -5.0, -1e3));
             let radius = spawn.kind.definition().shape.bounding_radius();
             assert!(spawn.position.x + radius <= arena.half_extent().x);
             assert!(spawn.position.z - radius >= -arena.half_extent().y);

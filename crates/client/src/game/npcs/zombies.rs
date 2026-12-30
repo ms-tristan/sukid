@@ -1,20 +1,26 @@
 //! How zombies move: the character's clips, slowed to a shamble, with the arms reaching forward,
 //! the head lolling, and a lunge when they strike. On the windows of a train, their fists beat in turn, and
 //! are heard as they land. Up a ledge, their arms leave off reaching to pull them up. The Listener walks and runs with the same clips,
-//! its arms hanging but to strike, an ear always turned up.
+//! its arms hanging but to strike, an ear always turned up. Grandfather Frost strides, its staff in hand (see
+//! [`super::frost`]).
+//!
+//! Whoever sleeps, in a store without power, stands as the mannequins do, its eyes out; whoever a flash dazzles
+//! throws its arms before them, out too.
 
 use super::super::camera::PlayerCamera;
 use super::super::grips;
 use super::super::held_items::{Arm, ArmPoseSystems};
+use super::super::outfits::{Outfit, Wardrobe};
 use super::super::players::{ArmBones, CharacterAssets, Clip, GestureBones, Rig};
 use super::NpcVisuals;
+use super::frost;
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect, distance_volume};
 use bevy::app::AnimationSystems;
 use bevy::math::ops;
 use bevy::prelude::*;
 use core::time::Duration;
-use sukid_shared::npc::{Activity, Npc, NpcKind};
+use sukid_shared::npc::{Activity, FROST_BLOW, Npc, NpcKind};
 use sukid_shared::player;
 
 /// Below this speed, in meters per second, a zombie stands.
@@ -59,14 +65,28 @@ const POUND_LEAN: f32 = 0.14;
 const POUND_LEAD: f32 = 0.09;
 const POUND_APART: f32 = 0.14;
 
+/// How fast one falls asleep or wakes, and how fast its arms come up before its eyes and down again, per second.
+const WAKING: f32 = 2.5;
+const DAZZLING: f32 = 9.0;
+/// How far the head hangs asleep, and is thrown back dazzled, in radians.
+const NODDED: f32 = -0.55;
+const FLINCH: f32 = 0.35;
+
+/// Where whoever is dressed as a character is posed, over its clip.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct ShamblePoses;
+
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        (play_clips, pound).run_if(in_state(AppState::InGame)),
+        (play_clips, pound, close_eyes)
+            .chain()
+            .run_if(in_state(AppState::InGame)),
     );
     app.add_systems(
         PostUpdate,
         reach_out
+            .in_set(ShamblePoses)
             .after(AnimationSystems)
             .before(ArmPoseSystems)
             .run_if(in_state(AppState::InGame)),
@@ -98,18 +118,61 @@ impl Pounding {
 }
 
 /// How a zombie is shown moving.
-#[derive(Component, Debug, Default)]
-struct Shamble {
+#[derive(Component, Debug)]
+pub(super) struct Shamble {
+    kind: NpcKind,
     last: Option<Vec3>,
     speed: f32,
     /// How long the strike shown has lasted, in seconds.
-    strike: Option<f32>,
+    pub strike: Option<f32>,
     striking: bool,
-    /// Whether its arms reach forward (a zombie's do, always) or hang until it strikes.
-    reaches: bool,
     running: bool,
     /// How much its arms do as the climb's clip says, from 0 to 1.
     climbing: f32,
+    /// How much it sleeps, and is dazzled, from 0 to 1.
+    pub asleep: f32,
+    pub dazzled: f32,
+    /// Whether its eyes were last shown shining.
+    lit: bool,
+}
+
+impl Shamble {
+    fn new(kind: NpcKind, activity: Activity) -> Self {
+        Self {
+            kind,
+            last: None,
+            speed: 0.0,
+            strike: None,
+            striking: false,
+            running: false,
+            climbing: 0.0,
+            asleep: if activity == Activity::Sleep {
+                1.0
+            } else {
+                0.0
+            },
+            dazzled: 0.0,
+            lit: true,
+        }
+    }
+
+    /// Whether its arms reach forward (a zombie's do, always) or hang until it strikes.
+    fn reaches(&self) -> bool {
+        self.kind == NpcKind::Zombie
+    }
+
+    /// How long its strikes are shown, in seconds.
+    fn strike_time(&self) -> f32 {
+        match self.kind {
+            NpcKind::Frost => FROST_BLOW,
+            _ => STRIKE_TIME,
+        }
+    }
+
+    /// Whether what shines on it does.
+    pub fn is_lit(&self) -> bool {
+        self.asleep < 0.5 && self.dazzled < 0.5
+    }
 }
 
 /// Walks, or stands, with the character's clips.
@@ -136,16 +199,16 @@ fn play_clips(
         return;
     }
     for (entity, npc, activity, transform, &Rig(rig), shamble) in &mut zombies {
-        let zombie = match npc.kind {
-            NpcKind::Zombie => true,
-            NpcKind::Listener => false,
+        let size = match npc.kind {
+            NpcKind::Zombie | NpcKind::Listener => 1.0,
+            // Its strides are as long as it is tall.
+            NpcKind::Frost => npc.kind.definition().size,
             NpcKind::Pigeon | NpcKind::Cat => continue,
         };
         let Some(mut shamble) = shamble else {
-            commands.entity(entity).insert(Shamble {
-                reaches: zombie,
-                ..default()
-            });
+            commands
+                .entity(entity)
+                .insert(Shamble::new(npc.kind, *activity));
             continue;
         };
         let position = transform.translation;
@@ -160,22 +223,28 @@ fn play_clips(
             shamble.strike = Some(0.0);
         }
         shamble.striking = striking;
+        let time_shown = shamble.strike_time();
         if let Some(elapsed) = &mut shamble.strike {
             *elapsed += dt;
-            if *elapsed > STRIKE_TIME {
+            if *elapsed > time_shown {
                 shamble.strike = None;
             }
         }
 
         shamble.running = *activity == Activity::Run;
         let climbs = *activity == Activity::Climb;
-        let wanted = if climbs { 1.0 } else { 0.0 };
-        shamble.climbing += (wanted - shamble.climbing) * (1.0 - ops::exp(-POUND_BLEND * dt));
+        let blend = |weight: &mut f32, shown: Activity, pace: f32| {
+            let wanted = if *activity == shown { 1.0 } else { 0.0 };
+            *weight += (wanted - *weight) * (1.0 - ops::exp(-pace * dt));
+        };
+        blend(&mut shamble.climbing, Activity::Climb, POUND_BLEND);
+        blend(&mut shamble.asleep, Activity::Sleep, WAKING);
+        blend(&mut shamble.dazzled, Activity::Dazzled, DAZZLING);
         let clip = if climbs {
             Clip::Climb
         } else if shamble.speed <= STANDING {
             Clip::Idle
-        } else if *activity == Activity::Run {
+        } else if *activity == Activity::Run && npc.kind != NpcKind::Frost {
             Clip::Run
         } else {
             Clip::Walk
@@ -201,13 +270,42 @@ fn play_clips(
                     .repeat();
             }
         }
+        if clip == Clip::Idle
+            && let Some(active) = animation_player.animation_mut(node)
+        {
+            // Nothing of a machine without power moves.
+            let still = *activity == Activity::Sleep;
+            if active.is_paused() != still {
+                match still {
+                    true => active.pause(),
+                    false => active.resume(),
+                };
+            }
+        }
         if clip == Clip::Walk
             && let Some(active) = animation_player.animation_mut(node)
         {
-            let speed = (shamble.speed / player::WALK_SPEED * SHUFFLE).clamp(MIN_CLIP_SPEED, 1.0);
+            let speed =
+                (shamble.speed / size / player::WALK_SPEED * SHUFFLE).clamp(MIN_CLIP_SPEED, 1.2);
             if (active.speed() - speed).abs() > 0.02 {
                 active.set_speed(speed);
             }
+        }
+    }
+}
+
+/// Puts out what shines on whoever sleeps or is dazzled, and lights it again.
+fn close_eyes(
+    mut creatures: Query<(Entity, &Npc, &mut Shamble)>,
+    mut wardrobe: Wardrobe,
+    mut commands: Commands,
+) {
+    for (entity, npc, mut shamble) in &mut creatures {
+        let lit = shamble.is_lit();
+        if lit != shamble.lit
+            && wardrobe.light(entity, Outfit::of_creature(*npc), lit, &mut commands)
+        {
+            shamble.lit = lit;
         }
     }
 }
@@ -273,11 +371,14 @@ fn reach_out(
         let mut arm = Arm {
             transforms: &mut transforms,
         };
-        let (stoop, neck) = if shamble.reaches || shamble.running {
-            (STOOP, NECK)
-        } else {
-            (LISTENER_STOOP, LISTENER_NECK)
+        let (stoop, neck, loll) = match shamble.kind {
+            NpcKind::Frost => (frost::stoop(shamble.strike), 0.0, 0.0),
+            NpcKind::Listener if !shamble.running => (LISTENER_STOOP, LISTENER_NECK, LOLL),
+            _ => (STOOP, NECK, LOLL),
         };
+        let flinch = FLINCH * shamble.dazzled;
+        let stoop = stoop * (1.0 - shamble.asleep) - flinch;
+        let neck = neck.lerp(NODDED, shamble.asleep) + flinch;
         // Thrown at the glass by each blow.
         let stoop = pounding.map_or(stoop, |pounding| {
             let thrown = [1.0, -1.0].map(|side| thrown(pounding.phase(side)));
@@ -288,18 +389,29 @@ fn reach_out(
             arm.turn(&parent, bones.spine.bone, |current| stoop * current, 1.0);
         }
         if let Some(parent) = arm.compose(&bones.neck.parents) {
-            let loll = Quat::from_rotation_z(LOLL) * Quat::from_rotation_x(neck);
+            let loll = Quat::from_rotation_z(loll) * Quat::from_rotation_x(neck);
             arm.turn(&parent, bones.neck.bone, |current| loll * current, 1.0);
         }
-        if !shamble.reaches && shamble.strike.is_none() {
+        if shamble.kind == NpcKind::Frost {
+            continue;
+        }
+        let dazzled = shamble.dazzled;
+        let poses = shamble.reaches() || shamble.strike.is_some();
+        if !poses && dazzled < 0.01 {
             continue;
         }
         for (bones, side) in [(right_arm, 1.0), (&bones.left_arm, -1.0)] {
             let (upper, forearm) = arm_directions(side, shamble.strike);
+            let shielding = shielding(side);
+            let upper = upper.lerp(shielding.0, dazzled).normalize();
+            let forearm = forearm.lerp(shielding.1, dazzled).normalize();
             let Some(shoulder) = arm.compose(&bones.chain) else {
                 continue;
             };
-            let reaching = 1.0 - shamble.climbing;
+            let reaching = match poses {
+                true => (1.0 - shamble.climbing) * (1.0 - shamble.asleep),
+                false => dazzled,
+            };
             if let Some(elbow) = arm.point(&shoulder, bones.upper_arm, upper, reaching) {
                 arm.point(&elbow, bones.forearm, forearm, reaching);
             }
@@ -340,6 +452,14 @@ fn thrown(phase: f32) -> f32 {
     } else {
         1.0 - (phase - BEAT_LANDS) / (1.0 - BEAT_LANDS)
     }
+}
+
+/// Where an arm thrown before dazzled eyes points, in its space.
+pub(super) fn shielding(side: f32) -> (Vec3, Vec3) {
+    (
+        Vec3::new(0.35 * side, 0.25, -0.9).normalize(),
+        Vec3::new(-0.75 * side, 0.8, 0.0).normalize(),
+    )
 }
 
 /// Where a zombie's arm points, in its space (facing `-Z`, its right towards `+X`): reaching

@@ -71,6 +71,10 @@ impl PropShape {
                 radius: radius * scale,
                 length: length * scale,
             },
+            Self::Basket { size, floor } => Self::Basket {
+                size: Vec3::new(size.x * scale, size.y * scale, size.z * scale),
+                floor: floor * scale,
+            },
         }
     }
 }
@@ -144,6 +148,12 @@ pub enum PropKind {
     /// Where robots wake, charge and come back to, wherever it is carried: it holds the batteries that feed them,
     /// and the train it is set on (see [`crate::battery::Charger`]).
     Charger,
+    /// What gives a great hall its power, once it is thrown (see [`crate::hall`]): once, for good.
+    Breaker,
+    /// The steel shutter of a strongroom, which goes up once its hall has power (see [`crate::hall`]).
+    Shutter,
+    /// A shopping trolley: what is laid in its basket goes where it is pushed.
+    Trolley,
     /// An item lying in the world.
     Item(ItemKind),
     /// Supplies lying in the world.
@@ -187,6 +197,11 @@ pub enum PropShape {
         radius: f32,
         length: f32,
     },
+    /// A box open at the top, its bottom `floor` over the feet of the whole: what is laid in it stays.
+    Basket {
+        size: Vec3,
+        floor: f32,
+    },
 }
 
 /// How a prop and the body of a player affect each other.
@@ -203,7 +218,7 @@ pub enum PlayerContact {
 
 impl PropKind {
     /// Every kind of prop, besides the items and the bodies.
-    pub const BASIC: [Self; 19] = [
+    pub const BASIC: [Self; 22] = [
         Self::Crate,
         Self::Barrel,
         Self::Ball,
@@ -223,6 +238,9 @@ impl PropKind {
         Self::Side,
         Self::Charger,
         Self::Telephone,
+        Self::Breaker,
+        Self::Shutter,
+        Self::Trolley,
     ];
 
     /// Every kind of prop the level places: all of them but the bodies, which only dead players
@@ -256,7 +274,10 @@ impl PropKind {
 
     /// Whether nothing moves it: no hand, no blow, no train.
     pub const fn is_fixed(self) -> bool {
-        matches!(self, Self::Rockfall | Self::Telephone)
+        matches!(
+            self,
+            Self::Rockfall | Self::Telephone | Self::Breaker | Self::Shutter
+        )
     }
 
     /// The item players get by picking the prop up, if it's one.
@@ -453,6 +474,36 @@ impl PropKind {
                 friction: 0.6,
                 restitution: 0.0,
             },
+            // On a wall, as high as who throws it.
+            Self::Breaker => PropDefinition {
+                label: "Main breaker",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(1.1, 1.5, 0.3),
+                },
+                mass: 200.0,
+                friction: 0.6,
+                restitution: 0.0,
+            },
+            // As wide and as high as the way in it shuts.
+            Self::Shutter => PropDefinition {
+                label: "Steel shutter",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(3.44, 3.36, 0.1),
+                },
+                mass: 400.0,
+                friction: 0.6,
+                restitution: 0.0,
+            },
+            Self::Trolley => PropDefinition {
+                label: "Shopping trolley",
+                shape: PropShape::Basket {
+                    size: Vec3::new(1.1, 1.0, 0.66),
+                    floor: 0.48,
+                },
+                mass: 24.0,
+                friction: 0.08,
+                restitution: 0.05,
+            },
             // As wide and as high as a tunnel inside.
             Self::Rockfall => PropDefinition {
                 label: "Rockfall",
@@ -492,13 +543,14 @@ impl PropShape {
             Self::Sphere { radius } => Collider::sphere(radius),
             Self::Cylinder { radius, height } => Collider::cylinder(radius, height),
             Self::Capsule { radius, length } => Collider::capsule(radius, length),
+            Self::Basket { size, floor } => basket(size, floor),
         }
     }
 
     /// The size of the box around the shape, in meters.
     pub fn size(self) -> Vec3 {
         match self {
-            Self::Cuboid { size } => size,
+            Self::Cuboid { size } | Self::Basket { size, .. } => size,
             Self::Sphere { radius } => Vec3::splat(2.0 * radius),
             Self::Cylinder { radius, height } => Vec3::new(2.0 * radius, height, 2.0 * radius),
             Self::Capsule { radius, length } => {
@@ -510,7 +562,7 @@ impl PropShape {
     /// In cubic meters.
     pub fn volume(self) -> f32 {
         match self {
-            Self::Cuboid { size } => size.element_product(),
+            Self::Cuboid { size } | Self::Basket { size, .. } => size.element_product(),
             Self::Sphere { radius } => 4.0 / 3.0 * PI * radius.powi(3),
             Self::Cylinder { radius, height } => PI * radius.powi(2) * height,
             Self::Capsule { radius, length } => {
@@ -522,12 +574,36 @@ impl PropShape {
     /// The radius of the smallest sphere containing the shape, whatever its orientation.
     pub fn bounding_radius(self) -> f32 {
         match self {
-            Self::Cuboid { size } => size.length() / 2.0,
+            Self::Cuboid { size } | Self::Basket { size, .. } => size.length() / 2.0,
             Self::Sphere { radius } => radius,
             Self::Cylinder { radius, height } => Vec2::new(radius, height / 2.0).length(),
             Self::Capsule { radius, length } => length / 2.0 + radius,
         }
     }
+}
+
+/// How thick the sides of a basket are, in meters: a box falls through what is thinner in one step.
+const WICKER: f32 = 0.05;
+
+/// A basket on its frame: its four sides and its bottom, and under it one block as low as its wheels, narrower than
+/// it, for it to tip on what it runs into and not to catch.
+fn basket(size: Vec3, floor: f32) -> Collider {
+    let (half, sides) = (size / 2.0, size.y - floor);
+    let middle = floor + sides / 2.0 - half.y;
+    let side =
+        |at: Vec3, size: Vec3| (at, Quat::IDENTITY, Collider::cuboid(size.x, size.y, size.z));
+    let along = Vec3::new(size.x, sides, WICKER);
+    let across = Vec3::new(WICKER, sides, size.z);
+    Collider::compound(vec![
+        side(Vec3::new(0.0, middle, half.z - WICKER / 2.0), along),
+        side(Vec3::new(0.0, middle, WICKER / 2.0 - half.z), along),
+        side(Vec3::new(half.x - WICKER / 2.0, middle, 0.0), across),
+        side(Vec3::new(WICKER / 2.0 - half.x, middle, 0.0), across),
+        side(
+            Vec3::new(0.0, floor / 2.0 - half.y, 0.0),
+            Vec3::new(size.x * 0.86, floor, size.z * 0.86),
+        ),
+    ])
 }
 
 /// Marks a prop (or a train's car) that a player holds at a distance, pulling the point it grabbed
@@ -726,7 +802,7 @@ mod tests {
             for direction in [Vec3::X, Vec3::Y, Vec3::Z, Vec3::ONE.normalize()] {
                 let start = direction * 10.0;
                 let hit =
-                    collider.cast_ray(Vec3::ZERO, Quat::IDENTITY, start, -direction, 10.0, true);
+                    collider.cast_ray(Vec3::ZERO, Quat::IDENTITY, start, -direction, 20.0, true);
                 let (distance, _) = hit.unwrap();
                 assert!(10.0 - distance <= shape.bounding_radius() + 1e-3);
             }

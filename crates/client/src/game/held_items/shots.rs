@@ -28,6 +28,7 @@ const GLARE: Glare = Glare {
     range: 8.0,
     burns: 0.12,
     dies: 0.12,
+    white: false,
 };
 
 /// Shows the shots of the last frame.

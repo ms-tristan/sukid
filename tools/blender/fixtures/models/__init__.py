@@ -1,9 +1,9 @@
 """Every fixture, by the name of its files. Each module builds a few of them."""
 
-from . import (automata, charger, coupling, doors, furniture, garages, gears, handcar, industry, merchant, metro, nature, panel, public, street, train,
-               upgrades, vehicles, yard)
+from . import (automata, charger, coupling, doors, furniture, garages, gears, handcar, industry, merchant, metro, nature, panel, public, store, street, train,
+               univermag, upgrades, vehicles, yard)
 
 REGISTRY = {}
-for module in (automata, charger, coupling, doors, furniture, garages, gears, handcar, industry, merchant, metro, nature, panel, public, street, train,
-               upgrades, vehicles, yard):
+for module in (automata, charger, coupling, doors, furniture, garages, gears, handcar, industry, merchant, metro, nature, panel, public, store, street, train,
+               univermag, upgrades, vehicles, yard):
     REGISTRY.update(module.FIXTURES)

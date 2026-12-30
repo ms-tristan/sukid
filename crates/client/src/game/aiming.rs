@@ -90,6 +90,8 @@ pub(super) enum Use {
     TakeOut,
     SwitchOn,
     SwitchOff,
+    /// A breaker, once.
+    Throw,
     /// A telephone on its hook.
     Call,
     /// One off it.
@@ -322,6 +324,7 @@ impl Aiming<'_, '_> {
             }
             Usage::Switch if is_off => Some(Use::SwitchOn),
             Usage::Switch => Some(Use::SwitchOff),
+            Usage::Throw => is_off.then_some(Use::Throw),
             Usage::Call if self.tones.contains(prop.entity) => Some(Use::Listen),
             Usage::Call => Some(Use::Call),
         }

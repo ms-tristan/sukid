@@ -126,6 +126,7 @@ fn describe(cause: DeathCause) -> String {
             Some(ItemKind::Spray(_)) => "Beaten down with a can".into(),
             Some(ItemKind::Throat) => "Beaten down with a throat".into(),
             Some(ItemKind::Part) => "Beaten down with a robot's part".into(),
+            Some(ItemKind::Camera) => "Beaten down with a camera".into(),
         },
         DeathCause::Exploded => "Blown to pieces".into(),
         DeathCause::Drowned => "Swept away by the river".into(),
@@ -133,6 +134,7 @@ fn describe(cause: DeathCause) -> String {
         DeathCause::Drained => "Out of battery".into(),
         DeathCause::Attacked(NpcKind::Zombie) => "Mauled by a zombie".into(),
         DeathCause::Attacked(NpcKind::Listener) => "The Listener heard you".into(),
+        DeathCause::Attacked(NpcKind::Frost) => "Grandfather Frost gave you your present".into(),
         DeathCause::Attacked(kind) => {
             format!("Attacked by a {}", kind.definition().label.to_lowercase())
         }

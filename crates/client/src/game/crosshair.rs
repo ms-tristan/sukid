@@ -453,10 +453,13 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
     let definition = hit.kind.definition();
     if hit.kind.is_fixed() {
         let mut text = definition.label.to_owned();
-        if usage == Some(Use::Call) {
-            let press = settings.bindings.label(Action::PickUp, device);
-            text += &format!("\n[{press}] Call the merchant");
-        }
+        let what = match usage {
+            Some(Use::Call) => "Call the merchant",
+            Some(Use::Throw) => "Throw it",
+            _ => return text,
+        };
+        let press = settings.bindings.label(Action::PickUp, device);
+        text += &format!("\n[{press}] {what}");
         return text;
     }
     let mut lines = vec![format!("{} ({} kg)", definition.label, definition.mass)];
@@ -472,7 +475,7 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
             Use::SwitchOn => format!("[{press}] Switch on"),
             Use::SwitchOff => format!("[{press}] Switch off"),
             // Told above.
-            Use::Call | Use::Listen => String::new(),
+            Use::Call | Use::Listen | Use::Throw => String::new(),
         });
     }
     let pick_up = || {

@@ -1,4 +1,4 @@
-//! The creatures of the city: pigeons, cats, zombies and the Listener.
+//! The creatures of the city: pigeons, cats, zombies, the Listener and Grandfather Frost.
 //!
 //! Only the server decides what they do (`sukid_server::npcs`); clients see them interpolated,
 //! like the props. What both sides must agree on is here: what each kind is ([`NpcDefinition`]),
@@ -13,7 +13,7 @@ use crate::items::ItemKind;
 use crate::life::Life;
 use crate::obstacles;
 use crate::player;
-use crate::props::PropHit;
+use crate::props::{PropHit, PropKind};
 use crate::protocol::Position;
 use crate::ragdoll::{CAT_SCALE, Skeleton};
 use avian3d::prelude::Collider;
@@ -28,6 +28,14 @@ const TARGETING_TOLERANCE: f32 = 0.15;
 
 /// How much taller than a player the Listener stands: it still goes through a door.
 const LISTENER_SIZE: f32 = 1.3;
+/// The same of Grandfather Frost, whose hat brushes the lintels.
+const FROST_SIZE: f32 = 1.5;
+/// How long Grandfather Frost's blow takes, and when its staff lands, in seconds: raised as clients show it, it hits
+/// when the server says so.
+pub const FROST_BLOW: f32 = 1.7;
+pub const FROST_LANDS: f32 = 0.95;
+/// How many times more shots and blows hurt a dazzled creature (see [`Activity::Dazzled`]).
+pub const DAZZLED_HURT: f32 = 3.0;
 
 /// What a creature is.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Reflect)]
@@ -37,6 +45,8 @@ pub enum NpcKind {
     Zombie,
     /// Blind, it hunts by ear.
     Listener,
+    /// A department store's Grandfather Frost: an automaton that wakes with the store's power.
+    Frost,
 }
 
 /// What every creature of a kind has in common.
@@ -61,7 +71,7 @@ pub struct NpcDefinition {
     /// How many live in the city, unless the server says otherwise.
     pub population: usize,
     /// What it leaves when it dies, besides its body.
-    pub drops: Option<ItemKind>,
+    pub drops: Option<PropKind>,
 }
 
 /// A body standing on its feet, as an upright capsule.
@@ -83,7 +93,13 @@ impl BodyShape {
 }
 
 impl NpcKind {
-    pub const ALL: [Self; 4] = [Self::Pigeon, Self::Cat, Self::Zombie, Self::Listener];
+    pub const ALL: [Self; 5] = [
+        Self::Pigeon,
+        Self::Cat,
+        Self::Zombie,
+        Self::Listener,
+        Self::Frost,
+    ];
 
     pub const fn definition(self) -> NpcDefinition {
         match self {
@@ -147,7 +163,23 @@ impl NpcKind {
                 pettable: false,
                 // One of a kind: only where a map puts it.
                 population: 0,
-                drops: Some(ItemKind::Throat),
+                drops: Some(PropKind::Item(ItemKind::Throat)),
+            },
+            Self::Frost => NpcDefinition {
+                label: "Grandfather Frost",
+                skeleton: Skeleton::Human,
+                size: FROST_SIZE,
+                body: BodyShape {
+                    radius: player::RADIUS * FROST_SIZE,
+                    height: player::HEIGHT * FROST_SIZE,
+                },
+                health: 100.0,
+                toughness: 12.0,
+                variants: 1,
+                pettable: false,
+                population: 0,
+                // What it ran on, all these years.
+                drops: Some(PropKind::Battery),
             },
         }
     }
@@ -159,6 +191,7 @@ impl NpcKind {
             Self::Cat => "cat",
             Self::Zombie => "zombie",
             Self::Listener => "listener",
+            Self::Frost => "frost",
         }
     }
 
@@ -219,6 +252,8 @@ pub enum Activity {
     Pound,
     /// Pulling itself up onto a ledge (see [`crate::climb`]).
     Climb,
+    /// Dazzled by a camera's flash: it sees nothing, and stands there.
+    Dazzled,
 }
 
 impl Activity {
@@ -305,7 +340,6 @@ pub fn petted(creature: Option<NpcHit>, prop: Option<PropHit>) -> Option<NpcHit>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::props::PropKind;
     use crate::ragdoll::BodyPart;
 
     #[test]
