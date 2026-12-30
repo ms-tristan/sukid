@@ -142,14 +142,14 @@ fn spawn(mut commands: Commands) {
     ));
 }
 
-/// What the counter shows of a gun, or of a throat's breath.
+/// What the counter shows of a gun, or of a throat's breath, or of a flash's charge.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Reading {
     loaded: u16,
     capacity: u16,
     carried: u16,
-    /// Whether it fills up by itself: a breath, not rounds.
-    breath: bool,
+    /// What it tells of what fills up by itself: a breath or a charge, not rounds.
+    recovers: Option<&'static str>,
     /// How far a reload went, if one is going on.
     reloading: Option<f32>,
 }
@@ -157,8 +157,8 @@ struct Reading {
 impl Reading {
     /// What the player should be told.
     fn warning(&self, reload_key: &str) -> Option<String> {
-        if self.breath {
-            return (self.loaded < self.capacity).then(|| "CATCHING BREATH".to_owned());
+        if let Some(recovers) = self.recovers {
+            return (self.loaded < self.capacity).then(|| recovers.to_owned());
         }
         match (self.reloading, self.loaded, self.carried) {
             (Some(_), ..) => Some("RELOADING".to_owned()),
@@ -202,12 +202,15 @@ fn update(
         .and_then(|(inventory, selected, last_use)| {
             let gun = inventory.carried(selected.0)?;
             let capacity = gun.item.capacity();
-            if gun.item == ItemKind::Throat {
+            if gun.item.recovers() {
                 let reading = Reading {
                     loaded: gun.loaded,
                     capacity,
                     carried: capacity,
-                    breath: true,
+                    recovers: Some(match gun.item {
+                        ItemKind::Camera => "CHARGING",
+                        _ => "CATCHING BREATH",
+                    }),
                     reloading: None,
                 };
                 return Some((*selected, gun.item, reading));
@@ -228,7 +231,7 @@ fn update(
                     loaded: gun.loaded,
                     capacity,
                     carried: inventory.ammunition().rounds(magazine.ammo),
-                    breath: false,
+                    recovers: None,
                     reloading,
                 },
             ))
@@ -341,7 +344,7 @@ mod tests {
             loaded,
             capacity: 12,
             carried,
-            breath: false,
+            recovers: None,
             reloading,
         }
     }
@@ -357,7 +360,7 @@ mod tests {
         let reloading = reading(0, 20, Some(0.3)).warning("R");
         assert_eq!(reloading.as_deref(), Some("RELOADING"));
         let breath = |loaded| Reading {
-            breath: true,
+            recovers: Some("CATCHING BREATH"),
             ..reading(loaded, 12, None)
         };
         assert!(

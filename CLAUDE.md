@@ -30,15 +30,17 @@ cargo run --release -p sukid_client           # judge FPS only on a release buil
 cargo run --release -p sukid_client -- --diagnostics  # frame times and a census of what the world holds
 cargo run -p sukid_editor                     # map editor; `-- <map>` opens a .sukmap or .ron map
 cargo run -p sukid_server -- --map crates/shared/maps/kedrovy.sukmap   # the winter map
+cargo run -p sukid_server -- --map crates/shared/maps/mall.sukmap      # the department store
 cargo run -p sukid_server -- --map crates/shared/maps/outpost.ron      # a station under a snowfield
 cargo run -p sukid_client --example photo -- <map> <shots.ron> <dir>  # look at a map, no input
-cargo run -p sukid_client --example play -- <scene.ron> <dir>  # play a scene off screen, pictures of it
+cargo run -p sukid_client --example play -- <scene.ron> <dir>  # play a scene off screen, pictures of it (`inhabited: true` keeps the map's creatures)
 cargo run -p sukid_shared --example break_apart -- <map> [kinds]      # fixtures into parts
 cargo run -p sukid_shared --example refit -- <map> <Kind> <x> <z> old.ron [--write]  # a rebuilt fixture, in parts
+cargo run -p sukid_shared --example mall              # writes the department store's map, after building its fixture (univermag)
 cargo run -p sukid_shared --example tunnel_modules [-- map]  # lays out the tunnel modules, maps/tunnels.ron
 cargo run -p sukid_shared --example tunnel_modules -- introduction  # rebuilds the introduction's level
 cargo run -p sukid_shared --example tunnel_network -- <seed> <dir>  # a network from a seed: SVG + map
-cargo run -p sukid_server -- --seed 3 --save /tmp/sukid      # a new game's network, Kedrovy over a station (`--map` saves nothing without `--save`)
+cargo run -p sukid_server -- --seed 3 --save /tmp/sukid      # a new game's network, Kedrovy and the store over two stations (`--map` saves nothing without `--save`)
 blender -b --factory-startup --python tools/blender/fixtures/build.py [-- names]  # fixtures, doors, handles, train_car
 cargo test --workspace                        # unit + end-to-end (real sockets on localhost)
 cargo test -p sukid_client --test end_to_end  # end-to-end only
@@ -151,10 +153,12 @@ README).
   where it overlaps nothing and leaves room for a dead end at each exit. `network/tests.rs` pins
   three seeds' fingerprints: a changed module or rule changes them; look at the networks
   (`--example tunnel_network`) before writing the new ones. Towns (maps made around one station
-  with stairs, Kedrovy) are laid over its stations after it grows (`network/towns.rs`), never in
+  with stairs: Kedrovy, the store) are laid over its stations after it grows (`network/towns.rs`), never in
   its growth: their terrains are `Map::patches` (`relief.rs`), which everything reading the ground
   goes through (`Map::relief`, `Arena`), not `Map::terrain` alone. A patch keeps its town's sky,
 which clients see and hear while their camera is in it (`SkyClock`): the server's stays the map's.
+  A new game has both (`main.rs`, `TOWNS`): few networks have room for the two, so up to `towns::TRIES` are grown; another town
+  makes it fewer (measure it).
   The last `relief::FOG` meters of its ground are fog, which stops whoever walks into it from either side
   (`Arena::slowed_by_fog`) and closes the view: nothing to reach lies there, and a town is left by its station alone.
 - **What blocks a journey is cleared from the players' side** (`city/tunnel/network/journey.rs`): a rockfall
@@ -190,10 +194,11 @@ both sides, done by `trains/controls.rs` to the whole block and shown by `game/d
 prop only beside the line (`PropHit::in_front`). At a junction, the
 way on is its switch's (`train/switch.rs`), set by a lever by the track: the server moves trains
 on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are all straight on.
-- **Players make their first train** (`server/trains/handcar.rs`): two axles, props held on the rails there, a pallet let go
-  over them, which are despawned for a car of the kind `Handcar`, and a pump, a prop on its mount as an engine is, whose
-  handles push it the way who holds one faces (`shared/src/train/pump.rs`). It has no walls (`CarKind::is_closed`): nothing
-  shelters on it. The introduction has no car before that, and its hung pallet is the only bridge to the hoist's lever.
+- **Players' first train is a bare handcar** (`CarKind::Handcar`), which stands ready in the introduction (`Site::handcar`, the last of
+  `Arena::trains`): nobody makes it (the user's choice). What is set on it by hand is the charger and a pump, a prop on its mount as an
+  engine is, whose handles push it the way who holds one faces (`shared/src/train/pump.rs`). It has no walls
+  (`CarKind::is_closed`): nothing shelters on it. The hoist beside it (`server/trains/hoist.rs`) lifts whatever is under its hooks, for
+  the fun of it: nothing on the way may need it. `PropKind::Axle` and `Pallet` are props like any other.
   A pump goes on a metro car's engine mount too: no car has an engine by itself. The gears from there to an axle are the car's,
   drawn only (`game/gears.rs`): a gear moved is moved in its chain, whose test meshes them.
 - **What a crew finds for its train is a prop on a mount** (`train::seats`: a car may have several of a kind, each held
@@ -214,24 +219,42 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   The server alone writes `Charge`, `Charger`, and `Power` (a player's own: it has one
   from its first step, which drains wherever the map has a car, thus a charger). A flat train is `SwitchedOff` on its cars: whatever a
   car does with power asks that. What its cars have left (`Supply`) is told by their lamps faltering, never by a figure on
-  the HUD; the station's lamps falter for the horde. `Stranded` keeps its dead dead, and all of them stranded is the end of the game. Every
+  the HUD. `Stranded` keeps its dead dead, and all of them stranded is the end of the game. Every
   other station along the track has a battery to be found, in its technical room (`dressing::emptied`): never at random, a full one
   (`battery::DRIVE`) must drive a train to the next, which a test of `network/journey.rs` checks. What drains stops while nobody is alive. Nothing about
   power holds a player in place: it charges, gives and is given (`server/giving.rs`) as it walks.
-- **The horde finds a train that stays** (`server/npcs/horde.rs`): its waves are timed by `HordeClock` alone
-  (a test sets it, rather than wait), and players only know what `Horde` says, by lamps
-  (`render::LampPower`) and groans: never show them a timer. It comes from the
-  surface, never from the tunnels, by the way out nearest the train (`Arena::exit_near`): at a station
-  without one, the clock doesn't run. A zombie down on a track climbs up the platform's edge, or if a train
+- **No horde comes for a train that stays** (the user's choice: it was removed). Players take their time at a station.
+- **Robots' parts are the money** (`ItemKind::Part`, `server/salvage.rs`): one a body, taken by hand, from zombies alone. They
+  stack without a limit (`Loaded` says how many a prop is), stay with the dead, and the merchant takes them only from who buys: nothing buys
+  them back, so what gives more of them changes every price (`stall::price`).
+- **The merchant is a car of its own** (`server/trains/merchant.rs`; what both sides agree on, `train/stall.rs`): no `Block` holds it, nothing couples
+  to it, nobody gets in. It is there only while called (a `Telephone`, a fixed prop of every other station's `dressing`), and only its
+  `Merchant` is saved: which one it is, how long the line is busy. What is bought becomes a prop once it is handed over
+  (`HANDOVER`), and what is heavy waits for who stands where it goes (`Stall::is_waiting`, asked by both sides, whose clocks stop
+  alike). Clients play it from its `Stall` (`game/merchant.rs`: one `Show`, whose `place` says where each `Part` is at any time, which a
+  test runs through): it hands over nothing the server hasn't sold. Its tune is the game's own (`WALTZ` in `generate_sounds.py`), whose
+  `TEMPO` its figures keep. It tells of itself by what it does and by its tickets: no menu. It is a clerk in an old street tram, not
+  a circus's (the user's choice): varnished wood, two paints, thin lines.
+- **Zombies notice who comes near** (`npcs/zombie.rs`), and only packs
+  (`Zombie::hunter`) know where players are. One down on a track climbs up the platform's edge, or if a train
   is in the way, goes up by the stairs it finds in the arena: a new station needs stairs from its track (a test
-  walks them all).
-- **Zombies notice who comes near** (`npcs/zombie.rs`), and only packs and the horde
-  (`Zombie::hunter`) know where players are. Over a network, creatures live in its towns. Whose prey is shut in
+  walks them all). Over a network, creatures live in its towns. Whose prey is shut in
   a train beats on its windows (`npcs/siege.rs`, `Activity::Pound`), which never breaks them, and climbs in by a
   broken one.
 - **Zombies climb what stops them** (`npcs/locomotion.rs`, `shamble`), by players' own `climb::find`, up to
   `CLIMBED`, never towards what is well under them: they would end up on the wall round a station's stairs. What
   must keep them out is higher than that, and nothing else climbs.
+- **A hall is a place of its own above the ground** (`shared/src/hall.rs`: the box of a `PartShape::Interior`, `Arena::hall`): its
+  air, echo and inks (`game/hall.rs`, `print::HALL_DARK` and `HALL_LIT`), its lamps, which wait for its breaker (`needs_power`: not
+  signals, lanterns nor flames, which are all one sees by until then), and its creatures, which sleep until it has power (`Me::asleep`).
+  Its power is the server's (`server/store.rs`), read off its breaker's `SwitchedOff`, never kept elsewhere. Rain and snow fall
+  only through its `gap`. The population appears in none: who is there is the map's.
+- **Creatures walk straight, but in a hall** (`npcs/paths.rs`): there, each keeps a `Route` over the points of its floors, worked out from
+  the arena as the map loads. Nothing of it is authored: what a body can't step onto is no way, and a test walks fourteen of them.
+- **Grandfather Frost sleeps until there is power** (`npcs/frost.rs`), and is walked past before: nothing else may wake him but a blow. He is slower than who runs. His
+  blow's times (`FROST_BLOW`, `FROST_LANDS`) are shared: the client raises his staff by them (`game/npcs/frost.rs`).
+- **A flash is seen, not heard** (`noise::Flash`, `Crowd::dazzles`): `Behavior::DAZZLED` says how long it dazzles a kind, 0 for who has no eyes
+  (the Listener). `combat.rs` multiplies shots by `DAZZLED_HURT` meanwhile. A flash of the store or of the camera is one burst, never repeated within a third of a second.
 - **Noise is a message** (`npcs/noise.rs`): what is loud writes a `Noise` (where, how far it carries), which
   creatures hear through `Crowd::heard`, on their side of the ground. It gives a place, never a player: a zombie
   that goes and looks isn't a `hunter`. A new loud thing writes one. The Listener (`npcs/listener.rs`) knows of
@@ -243,12 +266,13 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   `crates/shared/tests/introduction.rs` walking it, by what players can do alone. What is only seen, and the lamps, are
   in `introduction/dressing.rs`: a lamp over each step of the way (look at it with `play` after a change); its solid
   boxes alone throw shadows. A map with an
-  `Introduction` module wakes its players there, trainless, until a first one rides out on the handcar they make, which is their
+  `Introduction` module wakes its players there, trainless, until a first one rides out on its handcar, which is their
   train from then on: that is why `maps/tunnels.ron` has none.
 - **Surprises are quiet without zombies** (`server/surprises.rs`): tests run with `Population::none()`, so
-  whatever happens by itself in the streets is gated on zombies, as the horde is. The blackout is `Horde::dark`.
+  whatever happens by itself in the streets is gated on zombies. The blackout is `Blackout`, one entity.
 - **The console is the server's terminal** (`server/console.rs`), never the network: a command goes through
   what the game has (combat's messages, `GameOver`), and `console::run` takes a line for tests to call.
+  `godmode` is a movement (`Traversal::Flying`, through everything, predicted as the others are): `combat::spare` keeps who flies whole.
   `reset` ends the game, as a game over does (`saves::GameOver`).
 - **One server, one team, one save** (`server/saves.rs`). The whole game is saved, its map with it, and laid over that
   map's again when the server starts. New state that lasts, of the world, a prop, a car, a creature or a player, goes in
@@ -366,8 +390,8 @@ and sound" in the README.
   clouds, fur, feathers, lit windows, effects' sprites) and loaded through `TextureLibrary`. The city's are projected by position: its models need no UVs.
   What is seen from a step away brings its own (`tools/blender/fixtures/shapes.py`): each board or iron cut from
   another place of its photograph, edges broken, looked at in the game before it is done.
-- **Models are low-poly:** 3,000 to 5,000 triangles for a character, a few thousand for a building, twelve
-  for the train's car, where players live.
+- **Models are low-poly:** 3,000 to 5,000 triangles for a character (7,000 for Grandfather Frost, who is alone), a few thousand for a building, twelve
+  for the train's car, where players live, and twenty-four for the merchant's, which stands alone and is looked at closely.
   Lighten heavy models with a script in `tools/blender/`, not by hand.
 - **The picture is 448 lines** (`screen.rs`), world and interface alike, stretched smoothly with
   an optional composite filter. Keep the authentic resolution the default.
@@ -461,9 +485,10 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
 - `tools/generate_button_font.py`: regenerates `SukidButtons.ttf`, the gamepad symbols. Text that
   names gamepad buttons is written through `ui::GlyphText`.
 - `tools/blender/fixtures/shapes.py`: bevelled boards, castings, rods and bolts with texture coordinates of their own, for
-  what is seen from a step away (`models/handcar.py`, `models/upgrades.py`, `models/charger.py`, `models/coupling.py`, `models/gears.py`).
+  what is seen from a step away (`models/handcar.py`, `models/upgrades.py`, `models/charger.py`, `models/coupling.py`, `models/gears.py`,
+  `models/merchant.py`, `models/automata.py`).
 - `tools/blender/fixtures/`: builds the fixtures, the doors' leaves and their handles (see the rule above), the trains' cars,
-  the handcar's parts and the charger.
+  the handcar's parts, the charger, the merchant's car and its automata.
 - `crates/shared/examples/tunnel_modules.rs`: laid the tunnel modules out once (the editor is their
   source since, but the introduction's, which it still builds) and writes `maps/tunnels.ron`, which `crates/shared/tests/tunnels.rs` walks.
 - `crates/shared/examples/kedrovy.rs`: laid Kedrovy out once, before it was broken apart and its
@@ -472,6 +497,8 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   the stairwell, the way into the shelter, every door used from both sides, the river taking who
   wades in before the map's edge, the metro station's stairs up to the street and back), and
   `tests/stations.rs` its station with the outpost's: run them after editing the map.
+- `crates/shared/examples/mall.rs`: writes the store's map (`maps/mall.sukmap`), its source with `tools/blender/fixtures/models/univermag.py` (the
+  building) and `store.py` (what its shops sell): never the editor. Run it after either. `tests/mall.rs` checks what lies in it, `tests/stations.rs` its stairs.
 - `tools/generate_textures.py` also writes Kedrovy's ground textures (`maps/kedrovy_assets/`).
 - `tools/blender/lowpoly_character.py`: lightens the character (`blender -b --python ...`).
 - `tools/blender/crouch_clips.py`: adds the crouching clips to the character (run it after the
@@ -482,11 +509,12 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   script, whose helpers it imports).
 - `tools/blender/listener.py`: builds the Listener (`listener.glb`) on the character's skeleton (run it
   after the character's scripts).
+- `tools/blender/frost.py`: builds Grandfather Frost (`frost.glb`) the same way.
 - `tools/blender/robot.py`: builds the players' robot (`robot.glb`) on the character's skeleton
   (run it after the character's scripts), `tools/blender/zombie.py` the zombies (`zombie.glb`), `bodies.py` what
   the three share. Their materials are zones, coloured in `client/src/game/outfits.rs`: the character itself
   (`character.glb`) is only the source of the clips.
-- `tools/blender/items.py`: builds the weapons, the supplies, the engine, the battery and the horn (`models/items/*.glb`; what moves
+- `tools/blender/items.py`: builds the weapons, the supplies, the camera, the engine, the battery and the horn (`models/items/*.glb`; what moves
   on one is a model of its own, a `Piece` of `models.rs`), each at the size of its
   collider, its zones listed in `client/src/game/models.rs` (`modelled`), where hands go in `held_items.rs`.
 - `crates/server/Dockerfile`: packages a prebuilt `server` binary (CI passes it as the context).

@@ -1,14 +1,17 @@
-//! The server's console: who runs the server kills, heals, arms and moves players, changes the sky,
+//! The server's console: who runs the server kills, heals, arms and moves players, lets them fly, changes the sky,
 //! and has everyone start over, in a new game.
 
 use bevy::prelude::*;
+use core::time::Duration;
 use sukid_client::connection::LeaveServer;
 use sukid_server::{NEW_GAME, console};
+use sukid_shared::battery::Power;
 use sukid_shared::items::ItemKind;
 use sukid_shared::life::Life;
 use sukid_shared::map::Map;
+use sukid_shared::player;
 use sukid_shared::props::PropKind;
-use sukid_shared::protocol::FramePosition;
+use sukid_shared::protocol::{Actions, FramePosition, Health, PlayerInput};
 use sukid_shared::sky::Weather;
 
 use crate::harness::{Harness, folder};
@@ -70,6 +73,70 @@ fn the_console_rules_over_players() {
         let skies = h.skies(a);
         skies.len() > told && skies.last().unwrap().weather == Weather::Fog
     });
+}
+
+#[test]
+fn who_flies_goes_through_walls_and_nothing_hurts_it() {
+    let mut harness = Harness::new();
+    let (a, ada) = harness.join_as("Ada");
+    let feet = |h: &mut Harness, client| h.player::<FramePosition>(client, ada).unwrap().feet;
+    // Before a wall of the city, which stops who walks.
+    let (from, way) = {
+        let arena = harness.arena();
+        let eye = |step: usize| Vec3::new(step as f32 - 30.0, 1.0, 0.5);
+        let ways = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z];
+        let walls = (0..60).flat_map(|step| ways.map(|way| (eye(step), way)));
+        let mut near = walls.filter_map(|(eye, way)| {
+            let wall = arena.raycast(eye, way, 60.0).filter(|wall| *wall > 2.0)?;
+            let feet = (eye + way * (wall - 1.5)).with_y(0.0);
+            let beyond = feet + way * 3.0;
+            let is_open = arena.has_room(feet, player::HEIGHT);
+            (is_open && !arena.has_room(beyond, player::HEIGHT)).then_some((feet, way))
+        });
+        near.next().expect("a wall")
+    };
+    harness.teleport(a, ada, from);
+    let aim = harness.aiming_at(a, ada, from + way * 20.0 + Vec3::Y);
+    let ahead = PlayerInput::new(way.xz(), Actions::NONE).with_aim(aim.aim());
+    harness.send(a, ahead);
+    harness.run_for(Duration::from_secs(2));
+    assert!(feet(&mut harness, None).distance(from) < 2.0);
+
+    let answer = order(&mut harness, "godmode ada");
+    assert!(answer.contains("flies"), "{answer}");
+    harness.run_until("A to be through the wall, as it sees itself", |h| {
+        [None, Some(a)]
+            .into_iter()
+            .all(|world| (feet(h, world) - from).dot(way) > 4.0)
+    });
+    // Up, and it stays there.
+    harness.send(a, PlayerInput::new(Vec2::ZERO, Actions::JUMP));
+    harness.run_until("A to be high up", |h| feet(h, None).y > 15.0);
+    harness.send(a, PlayerInput::default());
+    harness.run_for(Duration::from_millis(300));
+    let high = feet(&mut harness, None).y;
+    harness.run_for(Duration::from_millis(500));
+    assert_eq!(feet(&mut harness, None).y, high);
+    // What would kill anyone: the ground from there, a battery gone flat.
+    let (entity, _) = harness.server_player(ada).unwrap();
+    let world = harness.server.world_mut();
+    world.entity_mut(entity).insert(Power(0.0));
+    world.get_mut::<Health>(entity).unwrap().damage(70.0);
+    harness.run_for(Duration::from_millis(300));
+    let health = harness.player::<Health>(None, ada).unwrap();
+    assert_eq!(health, Health::full());
+
+    // Back to itself, it falls, and the console still kills who flies.
+    order(&mut harness, "godmod ada");
+    harness.run_until("A to fall", |h| feet(h, Some(a)).y < high - 3.0);
+    order(&mut harness, "godmode ada");
+    harness.run_for(Duration::from_millis(100));
+    order(&mut harness, "kill ada");
+    harness.run_until("A to die", |h| {
+        h.player::<Life>(Some(a), ada)
+            .is_some_and(|life| life.death().is_some())
+    });
+    assert!(order(&mut harness, "godmode ada").contains("dead"));
 }
 
 #[test]

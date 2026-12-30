@@ -264,12 +264,15 @@ mod tests {
 
     #[test]
     fn a_whole_journey_is_on_the_sheet_the_right_way_round() {
-        let kedrovy = include_bytes!("../../../shared/maps/kedrovy.sukmap");
-        let kedrovy = MapPack::from_bytes(kedrovy).unwrap();
-        let (_, under_a_town) = generate_under(1, &NetworkParams::JOURNEY, &[kedrovy]);
-        assert!(!under_a_town.map.patches.is_empty(), "no town");
+        let towns: [&[u8]; 2] = [
+            include_bytes!("../../../shared/maps/kedrovy.sukmap"),
+            include_bytes!("../../../shared/maps/mall.sukmap"),
+        ];
+        let towns = towns.map(|town| MapPack::from_bytes(town).unwrap());
+        let (_, under_towns) = generate_under(1, &NetworkParams::JOURNEY, &towns);
+        assert_eq!(under_towns.map.patches.len(), 2, "no towns");
         let journeys = (0..12).map(|seed| generate(seed, &NetworkParams::JOURNEY).map());
-        for (seed, map) in core::iter::once(under_a_town.map)
+        for (seed, map) in core::iter::once(under_towns.map)
             .chain(journeys)
             .enumerate()
         {

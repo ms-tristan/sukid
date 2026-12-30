@@ -1,10 +1,12 @@
 //! Zombies: they wander until they notice a player, then shamble towards the closest one (down to a
 //! station and back up), and hit it once they reach it, or beat on the windows of the train it is shut
 //! in, and climb in by a broken one. They go and see what makes a noise. A pack's know where the
-//! players are, however far.
+//! players are, however far. In a store without power (see [`sukid_shared::hall`]), they stand among its mannequins,
+//! until somebody comes too near, or a noise, or the light.
 
 use super::hunting::{Assault, Detour, Style};
 use super::locomotion::{Locomotion, ground_near};
+use super::paths::Route;
 use super::senses::{Creature, Crowd, What};
 use super::siege::{Siege, way_in};
 use super::{Behavior, Goal, Intent, Me};
@@ -38,6 +40,9 @@ const IDLE_TIME: (f32, f32) = (2.0, 6.0);
 /// must go to be lost, in meters.
 const NOTICED: f32 = 28.0;
 const LOST: f32 = 60.0;
+/// The same for one that stands in the dark, without power.
+const BRUSHED: f32 = 3.0;
+const SHAKEN_OFF: f32 = 16.0;
 /// How close it gets to where it heard something, in meters, and how long it tries, in seconds.
 const INVESTIGATED: f32 = 3.0;
 const CURIOSITY: f32 = 30.0;
@@ -66,6 +71,7 @@ pub(crate) struct Zombie {
     trail: Vec<Vec3>,
     assault: Assault,
     detour: Detour,
+    route: Route,
     siege: Siege,
     /// Where it heard something, and for how long it still goes there, in seconds.
     heard: Option<(Vec3, f32)>,
@@ -78,6 +84,7 @@ pub(crate) struct Zombie {
 
 impl Behavior for Zombie {
     const KIND: NpcKind = NpcKind::Zombie;
+    const DAZZLED: f32 = 4.0;
 
     fn locomotion(feet: Vec3) -> Locomotion {
         Locomotion::legs(feet)
@@ -93,6 +100,10 @@ impl Behavior for Zombie {
         } else {
             Vec3::new(along, 0.0, across)
         }
+    }
+
+    fn startle(&mut self) {
+        self.assault = Assault::default();
     }
 
     fn think(&mut self, me: &Me<'_>, crowd: &Crowd, rng: &mut Rng) -> Intent {
@@ -143,11 +154,15 @@ impl Zombie {
     /// Whether it goes for a player at `prey`, or keeps going.
     fn notices(&self, me: &Me, prey: Vec3) -> bool {
         let within = |reach: f32| me.feet.distance_squared(prey) < reach * reach;
+        let (noticed, lost) = match me.asleep {
+            true => (BRUSHED, SHAKEN_OFF),
+            false => (NOTICED, LOST),
+        };
         self.hunter
             || if self.chasing {
-                within(LOST)
+                within(lost)
             } else {
-                within(NOTICED) && me.arena.is_underground(me.feet) == me.arena.is_underground(prey)
+                within(noticed) && me.arena.is_underground(me.feet) == me.arena.is_underground(prey)
             }
     }
 
@@ -173,8 +188,9 @@ impl Zombie {
             self.trail = up_from_the_track(me.arena, crowd, from).unwrap_or_default();
             self.trail.reverse();
         }
+        let next = self.route.towards(me, target);
         Goal::Walk {
-            to: self.detour.towards(me, target, rng),
+            to: self.detour.towards(me, next, rng),
             speed: SPEED,
         }
     }
@@ -212,6 +228,9 @@ impl Zombie {
             }
             self.heard = None;
             self.wander = None;
+        }
+        if me.asleep {
+            return Intent::new(Activity::Sleep, Goal::Stay);
         }
         self.wander(me, rng)
     }
@@ -322,15 +341,7 @@ mod tests {
     const AVENUE: Vec3 = Vec3::new(2.0, 0.0, 110.0);
 
     fn me(feet: Vec3) -> Me<'static> {
-        Me {
-            arena: crate::town_square(),
-            entity: Entity::from_raw_u32(1).unwrap(),
-            feet,
-            home: feet,
-            blocked: false,
-            petted: false,
-            dt: 1.0 / 64.0,
-        }
+        Me::at(crate::town_square(), feet)
     }
 
     fn player(entity: u32, feet: Vec3) -> Creature {
@@ -339,6 +350,7 @@ mod tests {
             feet,
             velocity: Vec3::ZERO,
             what: What::Player,
+            low: false,
         }
     }
 

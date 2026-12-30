@@ -133,13 +133,8 @@ mod tests {
 
     fn me(feet: Vec3) -> Me<'static> {
         Me {
-            arena: crate::town_square(),
-            entity: Entity::from_raw_u32(1).unwrap(),
-            feet,
             home: HOME,
-            blocked: false,
-            petted: false,
-            dt: 1.0 / 64.0,
+            ..Me::at(crate::town_square(), feet)
         }
     }
 
@@ -149,6 +144,7 @@ mod tests {
             feet: HOME + Vec3::X * away,
             velocity: Vec3::X * speed,
             what: What::Player,
+            low: false,
         }])
     }
 

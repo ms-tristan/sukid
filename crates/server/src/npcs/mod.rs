@@ -1,4 +1,4 @@
-//! The creatures of the city: pigeons, cats, zombies and the Listener. The server alone decides what they do;
+//! The creatures of the city: pigeons, cats, zombies, the Listener and Grandfather Frost. The server alone decides what they do;
 //! clients see them interpolated, like props.
 //!
 //! Every tick goes through the same steps, whatever the kind:
@@ -18,11 +18,12 @@
 //! and the combat are shared.
 
 mod cat;
-mod horde;
+mod frost;
 mod hunting;
 mod listener;
 mod locomotion;
 mod noise;
+mod paths;
 mod petting;
 mod pigeon;
 mod population;
@@ -30,19 +31,20 @@ mod senses;
 mod siege;
 mod zombie;
 
-pub use horde::HordeClock;
 pub(crate) use noise::Noise;
-pub(crate) use population::{OfTheHorde, Pack, Placed, somewhere_open};
+pub(crate) use population::{Pack, Placed, somewhere_open};
 pub use population::{Population, PopulationError};
 pub(crate) use zombie::Zombie;
 
 use crate::combat::{PoseHistory, Strike, Vitals};
 use crate::players::{Motion, PlayerActionSystems};
+use crate::store::Power;
 use bevy::ecs::component::Mutable;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use lightyear::prelude::*;
 use locomotion::{Footing, Locomotion};
+use paths::Paths;
 use senses::Crowd;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::rng::Rng;
@@ -82,18 +84,22 @@ pub(crate) fn plugin(app: &mut App) {
         noise::plugin,
         locomotion::plugin,
         population::plugin,
-        horde::plugin,
         petting::plugin,
+        paths::plugin,
+        frost::plugin,
     ));
     app.add_behavior::<pigeon::Pigeon>()
         .add_behavior::<cat::Cat>()
         .add_behavior::<zombie::Zombie>()
-        .add_behavior::<listener::Listener>();
+        .add_behavior::<listener::Listener>()
+        .add_behavior::<frost::Frost>();
 }
 
 /// How a kind of creature behaves: its state of mind, a component of each one.
 pub(crate) trait Behavior: Component<Mutability = Mutable> + Default {
     const KIND: NpcKind;
+    /// How long a camera's flash dazzles it, in seconds: 0 for who has no eyes.
+    const DAZZLED: f32 = 0.0;
 
     /// How it moves, starting at `feet`.
     fn locomotion(feet: Vec3) -> Locomotion;
@@ -101,6 +107,9 @@ pub(crate) trait Behavior: Component<Mutability = Mutable> + Default {
     /// Somewhere it could appear: the population checks the place is free and out of players'
     /// sight before spawning it there.
     fn habitat(arena: &Arena, rng: &mut Rng) -> Vec3;
+
+    /// Dazzled, it loses what it was doing.
+    fn startle(&mut self) {}
 
     /// What it does during this tick, given what it perceives.
     fn think(&mut self, me: &Me<'_>, crowd: &Crowd, rng: &mut Rng) -> Intent;
@@ -111,16 +120,45 @@ pub(crate) trait Behavior: Component<Mutability = Mutable> + Default {
 pub(crate) struct Me<'a> {
     /// The world it lives in.
     pub arena: &'a Arena,
+    /// The ways on foot inside its halls.
+    pub paths: &'a Paths,
     pub entity: Entity,
     pub feet: Vec3,
+    /// Which way it faces.
+    pub facing: Vec3,
     /// Where it appeared: it doesn't stray far from there.
     pub home: Vec3,
     /// Whether it couldn't go where it wanted on the last tick.
     pub blocked: bool,
     /// Whether a player petted it since the last tick.
     pub petted: bool,
+    /// Whether it is in a hall without power: machines stand there and wait.
+    pub asleep: bool,
+    /// Whether somebody hurt it.
+    pub hurt: bool,
     /// The duration of the tick, in seconds.
     pub dt: f32,
+}
+
+#[cfg(test)]
+impl<'a> Me<'a> {
+    /// A creature standing at `feet`, where it appeared, that nothing has happened to.
+    pub fn at(arena: &'a Arena, feet: Vec3) -> Self {
+        static NONE: std::sync::LazyLock<Paths> = std::sync::LazyLock::new(Paths::default);
+        Self {
+            arena,
+            paths: &NONE,
+            entity: Entity::from_raw_u32(1).unwrap_or(Entity::PLACEHOLDER),
+            feet,
+            facing: Vec3::NEG_Z,
+            home: feet,
+            blocked: false,
+            petted: false,
+            asleep: false,
+            hurt: false,
+            dt: 1.0 / 64.0,
+        }
+    }
 }
 
 /// What a creature wants to do during a tick.
@@ -171,6 +209,8 @@ pub(crate) struct Blow {
 struct Mind {
     rng: Rng,
     home: Vec3,
+    /// How long it is still dazzled, in seconds.
+    dazzled: f32,
 }
 
 /// How to give each kind of creature its behavior, as registered.
@@ -208,14 +248,14 @@ impl AddBehavior for App {
 /// Lets the creatures of a kind decide what they do. The dead do nothing: they're a body now.
 fn think<B: Behavior>(
     time: Res<Time<Fixed>>,
-    arena: Res<Arena>,
+    (arena, paths, power): (Res<Arena>, Res<Paths>, Res<Power>),
     crowd: Res<Crowd>,
     mut creatures: Query<(
         Entity,
         &mut B,
         &mut Mind,
-        &Position,
-        &Life,
+        (&Position, &Heading),
+        (&Life, &Health),
         &Footing,
         Option<Ref<Pats>>,
         &mut Intent,
@@ -223,8 +263,17 @@ fn think<B: Behavior>(
     )>,
     mut strikes: MessageWriter<Strike>,
 ) {
-    for (entity, mut behavior, mut mind, feet, life, footing, pats, mut intent, mut activity) in
-        &mut creatures
+    for (
+        entity,
+        mut behavior,
+        mut mind,
+        (feet, heading),
+        (life, health),
+        footing,
+        pats,
+        mut intent,
+        mut activity,
+    ) in &mut creatures
     {
         if !life.is_alive() {
             intent.set_if_neq(Intent::default());
@@ -232,14 +281,27 @@ fn think<B: Behavior>(
         }
         let me = Me {
             arena: &arena,
+            paths: &paths,
             entity,
             feet: feet.0,
+            facing: heading.to_quat() * Vec3::NEG_Z,
             home: mind.home,
             blocked: footing.blocked,
             petted: pats.is_some_and(|pats| pats.is_changed() && !pats.is_added()),
+            asleep: power.at(&arena, feet.0) == Some(false),
+            hurt: health.current() < B::KIND.definition().health,
             dt: time.delta_secs(),
         };
-        let next = behavior.think(&me, &crowd, &mut mind.rng);
+        if B::DAZZLED > 0.0 && crowd.dazzles(&me, B::KIND) {
+            mind.dazzled = B::DAZZLED;
+            behavior.startle();
+        }
+        mind.dazzled -= me.dt;
+        let next = if mind.dazzled > 0.0 {
+            Intent::new(Activity::Dazzled, Goal::Stay)
+        } else {
+            behavior.think(&me, &crowd, &mut mind.rng)
+        };
         if let Some(blow) = next.blow {
             strikes.write(Strike {
                 attacker: entity,
@@ -292,6 +354,7 @@ impl NpcSpawn {
                 Mind {
                     rng: Rng::new(self.seed),
                     home: self.feet,
+                    dazzled: 0.0,
                 },
                 Intent::default(),
                 Footing::default(),

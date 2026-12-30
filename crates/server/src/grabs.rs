@@ -10,7 +10,7 @@
 //! [`crate::trains`], which pulls it along the track).
 
 use crate::players::{JustPressed, PlayerActionSystems};
-use crate::trains::{Hung, has_pump};
+use crate::trains::has_pump;
 use avian3d::prelude::{
     Collider, ComputedAngularInertia, ComputedMass, Forces, ReadRigidBodyForces,
     WriteRigidBodyForces,
@@ -70,7 +70,7 @@ fn start_grabs(
     creatures: NpcCaster,
     props: Query<(&Position, &Orientation, &Collider, Has<Grabbed>), With<PropKind>>,
     parts: Query<(&PropKind, &Position)>,
-    held: Query<(), Or<(With<Hung>, With<Bolted>)>>,
+    held: Query<(), With<Bolted>>,
     cars: Query<(Entity, &CarPlace, &CarDoors, Has<Grabbed>)>,
     rides: Query<(&Car, &CarPlace)>,
     mut commands: Commands,
@@ -98,8 +98,8 @@ fn start_grabs(
             .car
             .is_none()
             .then(|| {
-                let near = cars
-                    .iter()
+                let near = (cars.iter())
+                    .filter(|(_, place, ..)| place.kind.is_pulled())
                     .map(|(entity, place, doors, _)| (entity, place, doors));
                 train::nearest(near, eye, direction, REACH)
             })

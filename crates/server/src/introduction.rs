@@ -3,8 +3,8 @@
 //! nobody climbs all of it again, nor waits below, then at that charger (see [`crate::trains::Berths`]). The car
 //! that leaves with one of them is their train from then on (see [`crate::trains::Home`]).
 //!
-//! Its levers are pulled for good (see [`crate::items`]): one opens the way up, the other sets the
-//! car down, whose landing brings down the door of those who were shut in there.
+//! Its first lever opens the way up; the other works the hoist (see [`crate::trains`]). As the handcar first
+//! rolls, its wheels bring down the door of those who were shut in there.
 
 use bevy::prelude::*;
 use lightyear::prelude::*;
@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use sukid_shared::arena::Arena;
 use sukid_shared::doors::Door;
 use sukid_shared::introduction::{
-    CAMP, CAMPS, CAR, CRADLES, CROSS, FIRST_ROBOT, LAIR, Levers, Site,
+    CAMP, CAMPS, CRADLES, CROSS, DOORS, FIRST_ROBOT, Hooks, LAIR, Levers, Site,
 };
 use sukid_shared::life::Life;
 use sukid_shared::npc::{Npc, NpcKind};
@@ -20,16 +20,20 @@ use sukid_shared::paint::{Canvas, Paint, Splat};
 use sukid_shared::player::PlayerMovementSystems;
 use sukid_shared::protocol::{Heading, PlayerId, Position, Traversal};
 use sukid_shared::ragdoll::{Corpse, Remains};
+use sukid_shared::train::{CarKind, CarPlace, Crash};
 
 use crate::doors::Opening;
 use crate::npcs::{Brains, Noise, NpcSpawn, Placed};
 use crate::paint::stretch_canvas;
 use crate::ragdolls::Fallen;
 use crate::settings::ServerSettings;
-use crate::trains::{Berth, Home, Landed};
+use crate::trains::{Berth, Home, Load};
 
-/// How far the door coming down is heard, in meters: by those behind it, who come to the car.
+/// How far the wheels' first screech is heard, in meters: by those behind the door, who come to it.
 const RACKET: f32 = 50.0;
+/// How fast the handcar rolls to make it, in meters per second, and how hard the door comes down.
+const SCREECHES: f32 = 0.3;
+const BANG: f32 = 2.5;
 
 /// How far the introduction went.
 #[derive(Resource, Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -93,6 +97,8 @@ fn set_up(
     commands.spawn((
         Name::new("Levers"),
         Levers::default(),
+        Hooks::default(),
+        Load::default(),
         Replicate::to_clients(NetworkTarget::All),
     ));
     Fallen {
@@ -180,43 +186,63 @@ fn open_the_way(
     }
 }
 
-/// The car lands, a door comes down: whoever was shut in comes out, one more for each teammate.
+/// The handcar rolls for the first time, a door comes down: whoever was shut in comes out, one more for each
+/// teammate.
+#[allow(clippy::too_many_arguments)]
 fn let_them_out(
     arena: Res<Arena>,
     settings: Res<ServerSettings>,
     brains: Res<Brains>,
-    mut landed: MessageReader<Landed>,
+    cars: Query<&CarPlace>,
     players: Query<(), With<PlayerId>>,
     mut doors: Query<(&Door, &mut Opening)>,
     mut noises: MessageWriter<Noise>,
+    mut crashes: MessageWriter<Crash>,
     mut commands: Commands,
 ) {
     let Some(site) = arena.introduction() else {
         return;
     };
-    for _ in landed.read() {
-        swing(&arena, site, 1, site.at(LAIR[0]), &mut doors);
-        noises.write(Noise {
-            at: site.at(Vec3::X * CAR),
-            reach: RACKET,
-        });
-        if settings.npcs.of(NpcKind::Zombie) == 0 {
-            continue;
-        }
-        let looks = NpcKind::Zombie.definition().variants.max(1);
-        for (index, &at) in LAIR.iter().take(1 + players.iter().count()).enumerate() {
-            let zombie = NpcSpawn {
-                npc: Npc {
-                    kind: NpcKind::Zombie,
-                    variant: rand::random::<u8>() % looks,
-                },
-                feet: site.at(at),
-                heading: Heading::new(site.yaw(core::f32::consts::FRAC_PI_2)),
-                seed: index as u64 + 1,
-            };
-            if let Some(zombie) = zombie.spawn(&brains, &mut commands) {
-                commands.entity(zombie).insert(Placed);
-            }
+    let rolls = |place: &&CarPlace| {
+        place.kind == CarKind::Handcar
+            && place.speed.abs() > SCREECHES
+            && site.contains(place.position)
+    };
+    let Some(handcar) = cars.iter().find(rolls) else {
+        return;
+    };
+    let lair = site.door(&arena, 1);
+    let is_shut = |(door, opening): (&Door, &Opening)| {
+        Some(usize::from(door.0)) == lair && opening.target == 0.0
+    };
+    if !doors.iter().any(is_shut) {
+        return;
+    }
+    swing(&arena, site, 1, site.at(LAIR[0]), &mut doors);
+    crashes.write(Crash {
+        position: site.at(DOORS[1] + Vec3::Y),
+        speed: BANG,
+    });
+    noises.write(Noise {
+        at: handcar.position,
+        reach: RACKET,
+    });
+    if settings.npcs.of(NpcKind::Zombie) == 0 {
+        return;
+    }
+    let looks = NpcKind::Zombie.definition().variants.max(1);
+    for (index, &at) in LAIR.iter().take(1 + players.iter().count()).enumerate() {
+        let zombie = NpcSpawn {
+            npc: Npc {
+                kind: NpcKind::Zombie,
+                variant: rand::random::<u8>() % looks,
+            },
+            feet: site.at(at),
+            heading: Heading::new(site.yaw(core::f32::consts::FRAC_PI_2)),
+            seed: index as u64 + 1,
+        };
+        if let Some(zombie) = zombie.spawn(&brains, &mut commands) {
+            commands.entity(zombie).insert(Placed);
         }
     }
 }

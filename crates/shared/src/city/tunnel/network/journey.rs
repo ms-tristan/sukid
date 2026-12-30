@@ -291,10 +291,10 @@ mod tests {
             // The metro car isn't the first thing met.
             let far = network.distances()[left[2].0];
             assert!(far > 200.0, "seed {seed}: {far} m");
-            // Whole on the rails, each where it was meant to be, and apart.
+            // Whole on the rails, each where it was meant to be, and apart; and the introduction's handcar.
             let arena = Arena::new(&map);
             let trains = arena.trains();
-            assert_eq!(trains.len(), left.len(), "seed {seed}");
+            assert_eq!(trains.len(), left.len() + 1, "seed {seed}");
             for (train, (_, parked)) in trains.iter().zip(&left) {
                 assert!(train.dead && train.kind == parked.kind);
                 let half = train.kind.length() / 2.0;
@@ -309,19 +309,24 @@ mod tests {
     }
 
     #[test]
-    fn nothing_blocks_the_way_to_the_town() {
-        let kedrovy = include_bytes!("../../../../maps/kedrovy.sukmap");
-        let kedrovy = MapPack::from_bytes(kedrovy).unwrap();
-        let (network, pack) = generate_under(3, &NetworkParams::JOURNEY, &[kedrovy]);
-        assert!(!pack.map.patches.is_empty(), "no town: this tests nothing");
+    fn nothing_blocks_the_way_to_the_towns() {
+        let towns: [&[u8]; 2] = [
+            include_bytes!("../../../../maps/kedrovy.sukmap"),
+            include_bytes!("../../../../maps/mall.sukmap"),
+        ];
+        let towns = towns.map(|town| MapPack::from_bytes(town).unwrap());
+        let (network, pack) = generate_under(3, &NetworkParams::JOURNEY, &towns);
+        assert_eq!(pack.map.patches.len(), 2, "no towns: this tests nothing");
         let arena = Arena::new(&pack.map);
         let reached = within_reach(&network, &rockfalls(&network, &pack.map));
-        let is_reached = (network.stations.iter()).any(|station| {
+        let of_a_town = (network.stations.iter()).filter(|station| {
             let middle = network.modules[station.module].portals();
             let middle = (middle[0].at + middle[1].at) / 2.0;
-            arena.is_in_a_town(middle) && reached.contains(&station.module)
+            arena.is_in_a_town(middle) && station.surface
         });
-        assert!(is_reached);
+        let of_a_town: Vec<_> = of_a_town.map(|station| station.module).collect();
+        assert_eq!(of_a_town.len(), 2);
+        assert!(of_a_town.iter().all(|station| reached.contains(station)));
     }
 
     #[test]

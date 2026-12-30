@@ -11,6 +11,7 @@
 use crate::city::{self, Solid, turn_by};
 use crate::doors::Doorway;
 use crate::glass::{self, BrokenPanes, Pane, Window};
+use crate::hall::Hall;
 use crate::introduction::Site;
 use crate::map::Map;
 use crate::obstacles::{CONTACT_MARGIN, PIERCED};
@@ -317,6 +318,7 @@ pub struct Arena {
     modules: Vec<city::Module>,
     /// Where the ground is open, over the modules' stairs (see [`city::openings`]).
     holes: Vec<Hole>,
+    halls: Vec<Hall>,
 }
 
 // A thousand obstacles say nothing: what tells arenas apart.
@@ -372,9 +374,17 @@ impl Arena {
             .chain(glazing)
             .chain(clips.iter().map(|&s| s.into()))
             .collect();
-        // A train far from any rail stands nowhere (the editor says so).
-        let trains = trains
+        let modules: Vec<city::Module> = map
+            .elements
             .iter()
+            .filter_map(|element| match element {
+                city::Element::Module(module) => Some(*module),
+                _ => None,
+            })
+            .collect();
+        // A train far from any rail stands nowhere (the editor says so).
+        let handcar = Site::among(modules.iter().copied()).map(|site| site.handcar());
+        let trains = (trains.iter().chain(&handcar))
             .filter_map(|train| {
                 Some(city::StandingTrain {
                     middle: rail::snap(&rails, train.point(), rail::REACH)?,
@@ -387,14 +397,6 @@ impl Arena {
         let stops = stops
             .iter()
             .filter_map(|&at| rail::snap(&rails, at, rail::REACH))
-            .collect();
-        let modules: Vec<city::Module> = map
-            .elements
-            .iter()
-            .filter_map(|element| match element {
-                city::Element::Module(module) => Some(*module),
-                _ => None,
-            })
             .collect();
         let holes = city::openings(map);
         // The flat ground props fall on at worst is under all of it.
@@ -429,7 +431,18 @@ impl Arena {
             stops,
             modules,
             holes,
+            halls: city::halls(map),
         }
+    }
+
+    /// The great room above the ground `p` is in, if it is in one.
+    pub fn hall(&self, p: Vec3) -> Option<&Hall> {
+        self.halls.iter().find(|hall| hall.contains(p))
+    }
+
+    /// The map's great rooms above the ground.
+    pub fn halls(&self) -> &[Hall] {
+        &self.halls
     }
 
     /// The paths trains follow, in the order of the map (see [`city::tunnel`]), every switch
@@ -438,7 +451,7 @@ impl Arena {
         &self.rails
     }
 
-    /// The trains the map stands on its rails, in its order (see [`rail::train_places`]).
+    /// The trains the map stands on its rails, in its order, the introduction's handcar last (see [`rail::train_places`]).
     pub fn trains(&self) -> &[city::StandingTrain] {
         &self.trains
     }

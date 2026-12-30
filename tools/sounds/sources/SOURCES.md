@@ -90,3 +90,22 @@ the microphone he used; those that don't aren't clearly his.
 | `train_horn.wav` | [renfe 310 horn](https://freesound.org/people/Fercraft64/sounds/684652/) | Fercraft64 | 0.04 s, 2.05 s |
 | `train_air.wav` | [Train air release between cars - hit.wav](https://freesound.org/people/Singular_Estudio/sounds/136462/) | Singular_Estudio | 0.1 s, 1.6 s |
 | `door_unlatch.wav` | [Door_Unlatch_1](https://freesound.org/people/SignatureSoundsOrg/sounds/872999/) | SignatureSoundsOrg | 0.08 s, 0.36 s |
+| `harmonium_low.wav` | [Harmonium Samples - All Keys and Drones](https://freesound.org/people/donyaquick/sounds/330410/) | donyaquick | 89.9 s, 2 s |
+| `harmonium_high.wav` | [Harmonium Samples - All Keys and Drones](https://freesound.org/people/donyaquick/sounds/330410/) | donyaquick | 201.5 s, 6 s |
+| `counter_bell.wav` | [reception bell1.mp3](https://freesound.org/people/kleinhirn2000/sounds/96521/) | kleinhirn2000 | 0.05 s, 1.7 s |
+| `telephone_bell.wav` | [Ringtone: 1960s office phone](https://freesound.org/people/knufds/sounds/345805/) | knufds | 0.4 s, 2.9 s |
+| `busy_line.wav` | [busy signal.wav](https://freesound.org/people/Osiruswaltz/sounds/432418/) | Osiruswaltz | 0.85 s, 4.5 s |
+| `shutter_roll.wav` | [Electric shutters opening - close up](https://freesound.org/people/khenshom/sounds/557377/) | khenshom | 1 s, 2.6 s |
+| `gibberish.wav` | [cartoon gibberish](https://freesound.org/people/riippumattog/sounds/869776/) | riippumattog | 0.2 s, 3.4 s |
+| `office_stamp.wav` | [traditional stamp.wav](https://freesound.org/people/I.fekry/sounds/470710/) | I.fekry | 0.45 s, 0.6 s |
+| `handset.wav` | [Phone pick up / hang up](https://freesound.org/people/deraj/sounds/218083/) | deraj | 3.2 s, 0.7 s |
+| `bulb_horn.wav` | [Honk! (Vintage Bicycle Horn)](https://freesound.org/people/Breviceps/sounds/468441/) | Breviceps | 0.03 s, 1.1 s |
+| `tram_bell.wav` | [Bell.](https://freesound.org/people/SamsterBirdies/sounds/486088/) | SamsterBirdies | 0.04 s, 2.4 s |
+| `contactor.wav` | [Contactor/motor overload relay noises](https://freesound.org/people/tt_runscript/sounds/807384/) | tt_runscript | 77.36 s, 0.7 s |
+| `power_switch.wav` | [Switch.Big.Power.wav](https://freesound.org/people/jessepash/sounds/139970/) | jessepash | 1.3 s, 0.7 s |
+| `camera_flash.wav` | [camera with flash.wav](https://freesound.org/people/skynproduction/sounds/91480/) | skynproduction | 0.6 s, 2.4 s |
+| `music_box.wav` | [Music box note](https://freesound.org/people/thomasjaunism/sounds/218459/) | thomasjaunism | 0 s, 1.6 s |
+| `trolley_rattle.wav` | [shopping cart metal rattle push ext.flac](https://freesound.org/people/kyles/sounds/453553/) | kyles | 10 s, 8.5 s |
+| `santa_laugh.wav` | [santa - ho ho ho #1.wav](https://freesound.org/people/canucklovingbrit/sounds/110641/) | canucklovingbrit | 0 s, 2.1 s |
+| `lake_ice.wav` | [ski_04.wav](https://freesound.org/people/blaukreuz/sounds/52151/) | blaukreuz | 0 s, 0.9 s |
+| `sleigh_bells.wav` | [Jingle-Bell.wav](https://freesound.org/people/romulofs/sounds/127553/) | romulofs | 0.9 s, 1.6 s |

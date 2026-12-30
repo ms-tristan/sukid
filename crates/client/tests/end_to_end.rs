@@ -24,12 +24,12 @@ mod downed;
 mod driving;
 #[path = "end_to_end/handcar.rs"]
 mod handcar;
-#[path = "end_to_end/horde.rs"]
-mod horde;
 #[path = "end_to_end/introduction.rs"]
 mod introduction;
 #[path = "end_to_end/items.rs"]
 mod items;
+#[path = "end_to_end/merchant.rs"]
+mod merchant;
 #[path = "end_to_end/mission.rs"]
 mod mission;
 #[path = "end_to_end/movement.rs"]
@@ -38,6 +38,8 @@ mod movement;
 mod network;
 #[path = "end_to_end/paint.rs"]
 mod paint;
+#[path = "end_to_end/parts.rs"]
+mod parts;
 #[path = "end_to_end/props.rs"]
 mod props;
 #[path = "end_to_end/rockfalls.rs"]
@@ -50,6 +52,8 @@ mod sky;
 mod social;
 #[path = "end_to_end/stations.rs"]
 mod stations;
+#[path = "end_to_end/store.rs"]
+mod store;
 #[path = "end_to_end/surprises.rs"]
 mod surprises;
 #[path = "end_to_end/terrain.rs"]

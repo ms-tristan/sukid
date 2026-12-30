@@ -150,9 +150,11 @@ fn pose(item: ItemKind) -> Quat {
             Quat::from_rotation_z(-FRAC_PI_4) * Quat::from_rotation_y(0.5)
         }
         // From the side, pointing to the left, seen a little from above.
-        ItemKind::Pistol | ItemKind::Rifle | ItemKind::Throat => {
+        ItemKind::Pistol | ItemKind::Rifle | ItemKind::Throat | ItemKind::Camera => {
             Quat::from_rotation_x(0.35) * Quat::from_rotation_y(FRAC_PI_2 - 0.35)
         }
+        // Its wheels to the front, seen from over them.
+        ItemKind::Part => Quat::from_rotation_x(0.45) * Quat::from_rotation_y(2.5),
         // Upright, its nozzle to the left, seen a little from above.
         ItemKind::Spray(_) => Quat::from_rotation_x(0.3) * Quat::from_rotation_y(-FRAC_PI_4),
     }

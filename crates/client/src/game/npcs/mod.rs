@@ -5,12 +5,13 @@
 //! - Animals (pigeons, cats) are low-poly models cut along their skeleton ([`looks`]), posed by
 //!   code from what they do ([`motion`]): their body, once dead, is made of the same parts.
 //! - Zombies are worn-out robots on the players' skeleton, shambling with its clips, and the Listener
-//!   is another one ([`zombies`]).
+//!   is another one ([`zombies`]). So is Grandfather Frost, with a staff ([`frost`]).
 //! - They call, take off, hiss and groan ([`sounds`]), and cats squish when petted ([`petting`]).
 //!
 //! Adding a kind is giving it a look here: shapes in [`looks`] and a posture in [`motion`] for
 //! an animal, or an outfit for a character.
 
+mod frost;
 mod looks;
 mod motion;
 mod petting;
@@ -43,6 +44,7 @@ pub(super) fn plugin(app: &mut App) {
     app.add_plugins((
         motion::plugin,
         zombies::plugin,
+        frost::plugin,
         sounds::plugin,
         petting::plugin,
     ));

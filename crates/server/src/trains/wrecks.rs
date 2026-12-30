@@ -4,13 +4,11 @@
 
 use crate::npcs::Noise;
 use crate::props::PropSpawn;
+use crate::salvage::Toil;
 use bevy::prelude::*;
-use lightyear::prelude::input::native::ActionState;
 use sukid_shared::battery::{Charge, Supply};
-use sukid_shared::life::Life;
-use sukid_shared::player;
-use sukid_shared::props::{PropCaster, PropKind};
-use sukid_shared::protocol::{Actions, PlayerId, PlayerInput, Position, Stance};
+use sukid_shared::props::PropKind;
+use sukid_shared::protocol::Position;
 use sukid_shared::train::rail::{self, RailPlace, Track};
 use sukid_shared::train::{self, Bolted, Car, CarDoors, CarKind, CarPlace};
 use sukid_shared::uses::SwitchedOff;
@@ -36,7 +34,7 @@ pub(super) fn doors(kind: CarKind) -> CarDoors {
             broken: BROKEN,
             ..CarDoors::sides([FORCED, 0.0])
         },
-        CarKind::Handcar | CarKind::Flat => CarDoors::default(),
+        CarKind::Handcar | CarKind::Flat | CarKind::Merchant => CarDoors::default(),
     }
 }
 
@@ -51,8 +49,8 @@ pub(super) fn dress(commands: &mut Commands, rails: &Track, middle: RailPlace, p
     };
     let seats = |kind| train::seats(place.kind, kind);
     match place.kind {
-        // Dead: nothing is left in it.
-        CarKind::Metro => {}
+        // Dead: nothing is left in it. And nobody finds the merchant's.
+        CarKind::Metro | CarKind::Merchant => {}
         // Another crew's: its battery is gone, and its pump with it.
         CarKind::Handcar => {
             for kind in [PropKind::Side, PropKind::Horn] {
@@ -79,21 +77,13 @@ pub(super) fn dress(commands: &mut Commands, rails: &Track, middle: RailPlace, p
 /// Players holding the pick-up button on a bolted piece loosen it, together all the faster.
 pub(super) fn unbolt(
     time: Res<Time<Fixed>>,
-    caster: PropCaster,
-    players: Query<(&ActionState<PlayerInput>, &Position, &Stance, &Life), With<PlayerId>>,
+    toil: Toil,
     mut pieces: Query<(&Position, &mut Bolted)>,
     mut noises: MessageWriter<Noise>,
     mut commands: Commands,
 ) {
-    for (input, feet, stance, life) in &players {
-        if !life.is_alive() || !input.0.actions().contains(Actions::PICK_UP) {
-            continue;
-        }
-        let eye = player::eye_position(feet.0, *stance);
-        let Some(hit) = caster.target(eye, input.0.aim()) else {
-            continue;
-        };
-        let Ok((at, mut bolted)) = pieces.get_mut(hit.entity) else {
+    for piece in toil.props() {
+        let Ok((at, mut bolted)) = pieces.get_mut(piece) else {
             continue;
         };
         let before = bolted.0;
@@ -105,7 +95,7 @@ pub(super) fn unbolt(
             });
         }
         if bolted.0 >= 1.0 {
-            commands.entity(hit.entity).try_remove::<Bolted>();
+            commands.entity(piece).try_remove::<Bolted>();
         }
     }
 }

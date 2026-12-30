@@ -29,10 +29,11 @@
 
 mod battery;
 mod controls;
-mod handcar;
+mod hoist;
+pub(crate) mod merchant;
 mod wrecks;
 
-pub(crate) use handcar::Hung;
+pub(crate) use hoist::Load;
 
 use crate::grabs::{Holders, SLIP_DISTANCE, held_by};
 use crate::items::pick_up_items;
@@ -56,7 +57,6 @@ use sukid_shared::battery::{Charger, is_at_charger, stands_at};
 use sukid_shared::city::StandingTrain;
 use sukid_shared::city::tunnel::car;
 use sukid_shared::explosions::EventChannel;
-use sukid_shared::introduction::{HOIST, HUNG, Levers};
 use sukid_shared::life::Life;
 use sukid_shared::obstacles;
 use sukid_shared::player::{self, PlayerMovementSystems, STRENGTH};
@@ -80,45 +80,26 @@ pub(crate) struct Line(Track);
 pub(crate) struct Switches<'w, 's> {
     line: ResMut<'w, Line>,
     blocks: Query<'w, 's, &'static Block>,
+    visits: Query<'w, 's, &'static merchant::Visit>,
 }
 
 impl Switches<'_, '_> {
     /// Sets the `index`th switch the other way: not under a train, whose bogies would part.
     pub(crate) fn throw(&mut self, index: usize) {
-        let held = self.blocks.iter().any(|block| {
-            let under = self.line.switches_under(block.run.middle, block.half());
-            under.iter().any(|&(switch, _)| switch == index)
-        });
+        let merchant = CarKind::Merchant.length() / 2.0;
+        let held = (self.blocks.iter())
+            .map(|block| (block.run.middle, block.half()))
+            .chain(self.visits.iter().map(|visit| (visit.middle, merchant)))
+            .any(|(middle, half)| {
+                let under = self.line.switches_under(middle, half);
+                under.iter().any(|&(switch, _)| switch == index)
+            });
         if !held {
             let branch = !self.line.is_set(index);
             self.line.set(index, branch);
         }
     }
 }
-
-/// The players' train, for the horde that finds it.
-#[derive(SystemParam)]
-pub(crate) struct PlayersTrain<'w, 's> {
-    line: Res<'w, Line>,
-    home: Res<'w, Home>,
-    blocks: Query<'w, 's, &'static Block>,
-}
-
-impl PlayersTrain<'_, '_> {
-    /// Its middle on the track, and how many cars it has, if there is one.
-    pub(crate) fn place(&self) -> Option<(RailPlace, u8)> {
-        let block = self.blocks.iter().find(|block| block.has(*self.home))?;
-        Some((block.run.middle, block.cars()))
-    }
-
-    pub(crate) fn rails(&self) -> &Track {
-        &self.line
-    }
-}
-
-/// The introduction's car stands on the track.
-#[derive(Message, Clone, Copy, Debug)]
-pub(crate) struct Landed;
 
 /// The car the players live in, that of their charger, once there is one. Their train is the block it is in.
 #[derive(Resource, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
@@ -149,11 +130,23 @@ struct Train {
 pub(crate) struct Block {
     trains: Vec<Train>,
     run: Run,
-    /// How high over the track it hangs: the introduction's car, until it is set down.
+    /// How high over the track the introduction's hoist holds it.
     hung: f32,
 }
 
 impl Block {
+    /// A train of the map, as it stands there.
+    pub(crate) fn parked(id: u16, train: &StandingTrain) -> Self {
+        let &StandingTrain {
+            middle, cars, kind, ..
+        } = train;
+        Self {
+            trains: vec![Train { id, cars, kind }],
+            run: Run { middle, speed: 0.0 },
+            hung: 0.0,
+        }
+    }
+
     fn cars(&self) -> u8 {
         self.trains
             .iter()
@@ -179,20 +172,16 @@ impl Block {
         on_track && self.cars() > 0 && rail::fits(rails, self.run.middle, self.half())
     }
 
-    /// The same where it is, at a standstill: nobody may be aboard any more.
+    /// The same where it is, on the track at a standstill: nobody may be aboard any more.
     pub(crate) fn standing(&self) -> Self {
         let mut block = self.clone();
         block.run.speed = 0.0;
-        block.hung = if block.hung > 0.0 {
-            HUNG.min(block.hung)
-        } else {
-            0.0
-        };
+        block.hung = 0.0;
         block
     }
 
     /// Whether it is the players' train.
-    fn has(&self, home: Home) -> bool {
+    pub(crate) fn has(&self, home: Home) -> bool {
         home.0.is_some_and(|car| self.index_of(car).is_some())
     }
 
@@ -236,10 +225,6 @@ const SEATED: f32 = 0.01;
 const CRASH: f32 = 0.5;
 /// How fast a train rams what is on the track, in meters per second: faster than pushed by hand.
 const FAST: f32 = 2.0;
-/// How far around the car being set down nobody may stand, in meters.
-const UNDER: f32 = 0.4;
-/// How hard it lands, as a train that hits something this fast, in meters per second.
-const LANDING: f32 = 2.5;
 /// How near its end what it rams is, in meters: more than a body's radius and a tick's way.
 const BUMPER: f32 = 0.7;
 /// How many trains a block holds at most.
@@ -250,8 +235,8 @@ pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<Home>();
     app.init_resource::<Drawn>();
     app.add_message::<Crash>();
-    app.add_message::<Landed>();
     app.add_message::<Worked>();
+    app.add_plugins(merchant::plugin);
     app.add_observer(battery::let_go);
     app.add_systems(
         PreUpdate,
@@ -266,14 +251,13 @@ pub(crate) fn plugin(app: &mut App) {
         (
             (
                 drop_riders,
-                (set_down, run_trains, ram_props, open_gangways, seat_props)
-                    .chain()
-                    .run_if(resource_exists::<Arena>),
                 (
-                    handcar::hang,
-                    handcar::lower,
-                    handcar::roll,
-                    handcar::assemble,
+                    hoist::work,
+                    run_trains,
+                    merchant::run,
+                    ram_props,
+                    open_gangways,
+                    seat_props,
                 )
                     .chain()
                     .run_if(resource_exists::<Arena>),
@@ -330,17 +314,9 @@ fn park_trains(
     }
     let mut park = |id: u16, train: StandingTrain| {
         let StandingTrain {
-            middle,
-            cars,
-            kind,
-            dead,
+            middle, kind, dead, ..
         } = train;
-        let block = Block {
-            trains: vec![Train { id, cars, kind }],
-            run: Run { middle, speed: 0.0 },
-            hung: 0.0,
-        };
-        let cars = spawn_block(&mut commands, &line, block);
+        let cars = spawn_block(&mut commands, &line, Block::parked(id, &train));
         if let Some(&(_, first, place)) = cars.first() {
             match dead {
                 true => {
@@ -348,7 +324,9 @@ fn park_trains(
                     commands.entity(first).insert(left);
                     wrecks::dress(&mut commands, &line, middle, place);
                 }
-                false => power_up(&mut commands, place),
+                // A handcar gets its charger by hand.
+                false if kind.is_closed() => power_up(&mut commands, place),
+                false => {}
             }
         }
     };
@@ -362,7 +340,7 @@ fn park_trains(
     let Some(car) = players_car(&arena) else {
         return;
     };
-    // In the introduction, they make theirs (see [`handcar`]).
+    // In the introduction, theirs is the handcar, once they leave on it.
     if arena.introduction().is_none()
         && let Some(middle) = wake_place(&arena, &line)
     {
@@ -377,50 +355,13 @@ fn park_trains(
     }
 }
 
-/// The car the players start with, named after the map's trains.
-fn players_car(arena: &Arena) -> Option<Car> {
+/// The car the players start with, named after the map's trains, of which the introduction's handcar is the last.
+pub(crate) fn players_car(arena: &Arena) -> Option<Car> {
+    let trains = arena.trains().len() - usize::from(arena.introduction().is_some());
     Some(Car {
-        train: u16::try_from(arena.trains().len()).ok()?,
+        train: u16::try_from(trains).ok()?,
         index: 0,
     })
-}
-
-/// Sets the introduction's car down once its lever is pulled, not on whoever is under it.
-fn set_down(
-    time: Res<Time<Fixed>>,
-    line: Res<Line>,
-    levers: Query<&Levers>,
-    mut blocks: Query<&mut Block>,
-    players: Query<(&Position, &Life), With<PlayerId>>,
-    mut landed: MessageWriter<Landed>,
-    mut crashes: MessageWriter<Crash>,
-) {
-    if !levers.iter().any(|levers| levers.is_pulled(1)) {
-        return;
-    }
-    for mut block in blocks.iter_mut().filter(|block| block.hung > 0.0) {
-        let Some(kind) = block.trains.first().map(|train| train.kind) else {
-            continue;
-        };
-        let place = rail::car_place(&line, block.run.middle, kind);
-        let is_under = |feet: Vec3| {
-            let at = place.to_local(feet);
-            at.y < block.hung
-                && at.x.abs() < kind.length() / 2.0 + UNDER
-                && at.z.abs() < car::WIDTH / 2.0 + UNDER
-        };
-        if (players.iter()).any(|(feet, life)| life.is_alive() && is_under(feet.0)) {
-            continue;
-        }
-        block.hung = (block.hung - HOIST * time.delta_secs()).max(0.0);
-        if block.hung == 0.0 {
-            landed.write(Landed);
-            crashes.write(Crash {
-                position: place.position,
-                speed: LANDING,
-            });
-        }
-    }
 }
 
 /// `block` on the track, its doors shut: one entity for it, and one per car, returned with where it is,
@@ -433,23 +374,28 @@ pub(crate) fn spawn_block(
     let cars = block
         .places(rails)
         .map(|(car, place)| {
-            let entity = commands.spawn((
-                Name::new("Car"),
-                car,
-                place,
-                doors(place.kind, CarDoors::default()),
-                CarControls::default(),
-                Replicate::to_clients(NetworkTarget::All),
-                InterpolationTarget::to_clients(NetworkTarget::All),
-                RigidBody::Kinematic,
-                BodyPosition(place.position),
-                BodyRotation(place.rotation()),
-            ));
+            let entity = commands.spawn(vehicle(car, place, CarDoors::default()));
             (car, entity.id(), place)
         })
         .collect();
     commands.spawn((Name::new("Train"), block));
     cars
+}
+
+/// A `car` standing at `place`, its doors `open` or shut, staying so.
+fn vehicle(car: Car, place: CarPlace, open: CarDoors) -> impl Bundle {
+    (
+        Name::new("Car"),
+        car,
+        place,
+        doors(place.kind, open),
+        CarControls::default(),
+        Replicate::to_clients(NetworkTarget::All),
+        InterpolationTarget::to_clients(NetworkTarget::All),
+        RigidBody::Kinematic,
+        BodyPosition(place.position),
+        BodyRotation(place.rotation()),
+    )
 }
 
 /// The doors of a car of a `kind` open or shut as `doors` says, staying so.
@@ -831,6 +777,7 @@ fn run_trains(
     mut line: ResMut<Line>,
     home: Res<Home>,
     mut blocks: Query<(Entity, &mut Block)>,
+    mut visits: Query<&mut merchant::Visit>,
     mut cars: Query<(
         (Entity, &Car),
         &mut CarPlace,
@@ -971,6 +918,10 @@ fn run_trains(
                 speed: struck,
             }));
         }
+        if met == Some(merchant::CAR.train) {
+            // Nothing couples to it: it makes way.
+            visits.iter_mut().for_each(|mut visit| visit.pushed = true);
+        }
         meetings.extend(met.map(|met| (entity, met, behind)));
         block.run = run;
         // Out of a way its switch isn't set to, it pushes it over.
@@ -998,14 +949,14 @@ fn run_trains(
             if controls.brake != braked {
                 controls.brake = braked;
             }
-            // From where it is to where it goes, over the tick; a turn the shortest way round.
-            position.0 = place.position;
-            rotation.0 = place.rotation();
-            linear.0 = (next.position - place.position) / dt;
-            let turn = (next.yaw - place.yaw + core::f32::consts::PI)
-                .rem_euclid(core::f32::consts::TAU)
-                - core::f32::consts::PI;
-            angular.0 = Vec3::Y * turn / dt;
+            roll(
+                (*place, next),
+                dt,
+                &mut position,
+                &mut rotation,
+                &mut linear,
+                &mut angular,
+            );
             place.set_if_neq(CarPlace {
                 speed: run.speed,
                 ..next
@@ -1028,6 +979,24 @@ fn run_trains(
             break;
         }
     }
+}
+
+/// Moves a car's body from where it is to where it goes over a tick of `dt` seconds, by its velocity, a turn the
+/// shortest way round.
+fn roll(
+    (from, to): (CarPlace, CarPlace),
+    dt: f32,
+    position: &mut BodyPosition,
+    rotation: &mut BodyRotation,
+    linear: &mut LinearVelocity,
+    angular: &mut AngularVelocity,
+) {
+    position.0 = from.position;
+    *rotation = from.rotation().into();
+    linear.0 = (to.position - from.position) / dt;
+    let turn = (to.yaw - from.yaw + core::f32::consts::PI).rem_euclid(core::f32::consts::TAU)
+        - core::f32::consts::PI;
+    angular.0 = Vec3::Y * turn / dt;
 }
 
 /// Shows clients the switches as they are set.

@@ -1,8 +1,8 @@
 """Builds what players hold and take, and what drives a train: crates/client/assets/models/items/<name>.glb.
 
 What is left in the tunnels of an army's stores and a depot's tools: an assault rifle with a wooden
-stock and its bakelite magazine, an officer's pistol, a bat wound in barbed wire, a gang's sledgehammer,
-a tin of cartridges, a first aid case. And what a train is fitted with: a workshop's diesel and its generator on
+stock and its bakelite magazine, an officer's pistol, a bat wound in barbed wire, a gang's sledgehammer, a department
+store's reflex and its flash, a tin of cartridges, a first aid case. And what a train is fitted with: a workshop's diesel and its generator on
 a skid, a battery, a pair of air horns. What moves of them is a model of its own, around its pivot: the flywheel and the
 lever of the engine, the bells of the horns.
 
@@ -213,6 +213,98 @@ def hammer(item):
         h = -0.43 + k * 0.026
         tape += [(h, 0.0195), (h + 0.004, 0.0238), (h + 0.025, 0.0215)]
     item.turned("cloth", tape, sides=10, wide=1.22)
+
+
+def cog(teeth, radius, depth, at=(0.0, 0.0), turn=0.0):
+    """The outline of a toothed wheel, seen from the side."""
+    line = []
+    for k in range(teeth):
+        for along, out in ((-0.3, 0.0), (-0.16, 1.0), (0.16, 1.0), (0.3, 0.0)):
+            t, r = (k + along) / teeth * math.tau + turn, radius - depth * (1.0 - out)
+            line.append((at[0] + math.cos(t) * r, at[1] + math.sin(t) * r))
+    return line
+
+
+def part(item):
+    """What moved a robot's neck, torn out with its wires: a clock's works, between two plates."""
+    # The plates, cut away where nothing needs them, and the pillars that hold them apart.
+    plate = [(-0.07, -0.05), (-0.078, -0.036), (-0.078, 0.012), (-0.05, 0.048), (0.006, 0.05), (0.02, 0.03), (0.052, 0.03), (0.062, 0.02), (0.062, -0.04), (0.05, -0.05), (0.014, -0.05), (0.004, -0.038), (-0.02, -0.038), (-0.032, -0.05)]
+    for x, zone, tone in ((-0.042, "steel", 1.0), (0.03, "steel", 0.9)):
+        item.slab(zone, plate, 0.0055, x=x, bevel=0.0012, tone=tone)
+    for z, y in ((-0.066, -0.04), (-0.052, 0.036), (0.052, 0.02), (0.052, -0.04)):
+        item.rod("bright", (-0.05, y, z), (0.038, y, z), 0.0042, sides=5)
+        for x in (-0.0475, 0.0355):
+            item.rod("bright", (x - 0.0025, y, z), (x + 0.0025, y, z), 0.0078, sides=6)
+    # The train of wheels: a great one outside, what it drives inside, on their arbors.
+    great, second, third = (-0.022, 0.004), (0.024, -0.012), (-0.046, -0.012)
+    item.slab("brass", cog(22, 0.052, 0.0085, great), 0.0075, x=0.0465, bevel=0.0)
+    item.slab("brass", cog(8, 0.0165, 0.0065, great, 0.2), 0.015, x=0.057, bevel=0.0, tone=0.85)
+    item.slab("brass", cog(18, 0.034, 0.0065, second, 0.1), 0.006, x=0.012, bevel=0.0, tone=0.9)
+    item.slab("brass", cog(18, 0.034, 0.0065, second, 0.3), 0.006, x=-0.02, bevel=0.0, tone=0.8)
+    item.slab("steel", cog(9, 0.0165, 0.006, third), 0.036, x=-0.006, bevel=0.0)
+    for (z, y), radius, reach in ((great, 0.0062, 0.069), (second, 0.005, 0.042), (third, 0.0045, 0.04)):
+        item.rod("bright", (-0.054, y, z), (reach, y, z), radius, sides=8, bevel=0.0012)
+    # The holes that lighten the great wheel are dark pits, its hub a boss.
+    for k in range(5):
+        t = k / 5 * math.tau
+        z, y = great[0] + math.cos(t) * 0.0305, great[1] + math.sin(t) * 0.0305
+        item.rod("rubber", (0.0495, y, z), (0.0507, y, z), 0.0068, sides=8)
+    # The magnet that pulled it: a coil of copper between two cheeks, its core through them.
+    at = lambda z: (-0.006, 0.0, z)
+    turns = [(0.0, 0.026)]
+    for k in range(6):
+        turns += [(k / 6, 0.0235), ((k + 0.5) / 6, 0.027)]
+    item.spun("copper", at(0.062), at(0.09), turns + [(1.0, 0.026)], sides=10)
+    for z in (0.061, 0.0905):
+        item.rod("rubber", at(z - 0.0025), at(z + 0.0025), 0.0315, sides=12, bevel=0.0012)
+    item.rod("bright", at(0.09), at(0.0985), 0.0095, sides=8, bevel=0.0015)
+    # Its wires, torn: two over the plates, one hanging from the coil.
+    item.wire("red", [(-0.02, 0.024, 0.066), (-0.026, 0.052, 0.05), (-0.03, 0.062, 0.02), (-0.018, 0.06, -0.012), (-0.03, 0.066, -0.034)], 0.0034, sides=5)
+    item.wire("rubber", [(0.006, 0.026, 0.064), (0.014, 0.05, 0.044), (0.006, 0.058, 0.014), (0.016, 0.064, -0.006)], 0.0034, sides=5)
+    item.wire("red", [(-0.03, -0.012, 0.08), (-0.046, -0.034, 0.078), (-0.054, -0.054, 0.062), (-0.066, -0.058, 0.044)], 0.0034, sides=5)
+    for a, b in (((-0.03, 0.066, -0.034), (-0.034, 0.0685, -0.045)), ((0.016, 0.064, -0.006), (0.02, 0.068, -0.016)), ((-0.066, -0.058, 0.044), (-0.073, -0.06, 0.036))):
+        item.rod("copper", a, b, 0.0018, sides=4)
+
+
+def camera(item):
+    """A photographer's reflex of the seventies: a chromed body skinned in black, its lens, a prism, and in the shoe over
+    it a flash as big as itself, wired to the front. Whoever wore it round the neck left its strap."""
+    axis = -0.046
+    # The body: a skin between two chromed plates, its corners cut.
+    for zone, y, high, grow, bevel in (("leather", axis, 0.052, 0.0, 0.004), ("bright", axis + 0.033, 0.018, 0.002, 0.005), ("bright", axis - 0.032, 0.014, 0.001, 0.004)):
+        item.box(zone, (0, y, 0.024), (0.138 + grow, high, 0.036 + grow), bevel=bevel)
+    # The mount, the lens and its rings, the glass at the bottom of it.
+    at = lambda z: (0, axis, z)
+    item.rod("bright", at(0.008), at(-0.003), 0.032, sides=16, bevel=0.0015)
+    item.spun("steel", at(0.0), at(-0.05), [(0, 0.0275), (0.3, 0.0275), (0.32, 0.029), (0.62, 0.029), (0.66, 0.026), (0.96, 0.026), (1, 0.0245)], sides=16, caps=(False, False))
+    for k in range(16):
+        t = k / 16 * math.tau
+        item.box("steel", (math.cos(t) * 0.029, axis + math.sin(t) * 0.029, -0.0235), (0.004, 0.004, 0.013), bevel=0.001, turn=Matrix.Rotation(t, 3, "Y"), tone=0.8)
+    item.spun("bright", at(-0.05), at(-0.052), [(0, 0.0245), (1, 0.0225)], sides=16, caps=(False, False))
+    item.spun("bore", at(-0.052), at(-0.036), [(0, 0.0225), (1, 0.017)], sides=16, caps=(False, False))
+    item.spun("glass", at(-0.036), at(-0.042), [(0, 0.017), (0.7, 0.011), (1, 0.003)], sides=12, caps=(False, True))
+    # The prism, what it is wound, fired and set with, the shoe.
+    item.slab("bright", [(-0.004, -0.008), (0.0, 0.012), (0.012, 0.019), (0.032, 0.019), (0.044, 0.004), (0.044, -0.008)], 0.05, bevel=0.005)
+    item.box("bore", (0, 0.001, 0.0445), (0.018, 0.011, 0.003), bevel=0.001)
+    for x, r, high in ((0.052, 0.0125, 0.01), (0.032, 0.007, 0.008), (-0.05, 0.0125, 0.012)):
+        item.rod("bright", (x, -0.004, 0.024), (x, -0.004 + high, 0.024), r, sides=12, bevel=0.0012)
+    item.slab("steel", [(0.02, 0.005), (0.02, 0.0085), (0.046, 0.0085), (0.05, 0.005)], 0.009, x=0.058, bevel=0.001)
+    item.box("steel", (0, 0.0215, 0.022), (0.022, 0.006, 0.022), bevel=0.001)
+    # The flash: its case, the white of its face in a mirror's frame, the lens over it, the maker's stripe.
+    item.box("leather", (0, 0.062, 0.018), (0.096, 0.072, 0.052), bevel=0.006, tone=1.25)
+    item.box("bright", (0, 0.066, -0.01), (0.09, 0.052, 0.008), bevel=0.002)
+    item.box("lamp", (0, 0.066, -0.0145), (0.08, 0.042, 0.004), bevel=0.001)
+    for k in range(7):
+        item.box("bright", (-0.036 + 0.012 * k, 0.066, -0.0168), (0.0012, 0.042, 0.0012), bevel=0)
+    item.box("red", (0.0, 0.0335, -0.0085), (0.09, 0.005, 0.003), bevel=0.0008)
+    item.box("steel", (0, 0.062, 0.0455), (0.07, 0.046, 0.004), bevel=0.001)
+    item.rod("red", (0.022, 0.05, 0.047), (0.022, 0.05, 0.0505), 0.005, sides=8, bevel=0.001)
+    # Its cable, down to the front of the body.
+    item.wire("leather", [(-0.046, 0.045, 0.004), (-0.066, 0.036, -0.012), (-0.07, 0.004, -0.018), (-0.056, -0.018, -0.01), (-0.05, -0.02, 0.006)], 0.0026, sides=5)
+    # The strap, fallen round the back.
+    for s in (-1, 1):
+        item.rod("bright", (s * 0.069, axis + 0.03, 0.024), (s * 0.075, axis + 0.03, 0.024), 0.004, sides=6)
+    item.wire("cloth", [(-0.074, axis + 0.03, 0.024), (-0.08, axis - 0.01, 0.034), (-0.05, axis - 0.045, 0.054), (0.0, axis - 0.051, 0.06), (0.05, axis - 0.045, 0.054), (0.08, axis - 0.01, 0.034), (0.074, axis + 0.03, 0.024)], 0.007, 0.0016, across=Vector((0, 0, 1)))
 
 
 def ammo(item):
@@ -489,6 +581,8 @@ ITEMS = {
     "pistol": (pistol, ["steel", "bright", "bore", "bakelite"]),
     "bat": (bat, ["wood", "cloth", "steel", "bright"]),
     "hammer": (hammer, ["wood", "paint", "bright", "steel", "cloth"]),
+    "part": (part, ["steel", "bright", "brass", "copper", "red", "rubber"]),
+    "camera": (camera, ["bright", "steel", "leather", "bore", "glass", "lamp", "red", "cloth"]),
     "ammo": (ammo, ["tin", "band", "steel", "brass", "copper", "cloth"]),
     "first_aid": (first_aid, ["enamel", "steel", "cross", "cloth"]),
     "engine": (engine, ["paint", "cast", "steel", "bright", "red", "brass", "copper", "rust", "rubber", "dial", "bore"]),

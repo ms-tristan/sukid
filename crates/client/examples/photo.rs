@@ -22,7 +22,8 @@ use serde::Deserialize;
 use std::path::PathBuf;
 use sukid_client::assets;
 use sukid_client::scene::{
-    Air, CityBuilt, Depth, Looks, ScenePlugin, ShowMarks, SkyPreview, Viewer, Zone, press,
+    Air, CityBuilt, Depth, HallLight, Looks, ScenePlugin, ShowMarks, SkyPreview, Viewer, Zone,
+    press,
 };
 use sukid_shared::arena::Arena;
 use sukid_shared::city::tunnel::dressing;
@@ -39,6 +40,9 @@ struct Shot {
     /// The vertical field of view, in degrees.
     #[serde(default = "field_of_view")]
     fov: f32,
+    /// Before a great room's breaker is thrown.
+    #[serde(default)]
+    dark: bool,
 }
 
 fn field_of_view() -> f32 {
@@ -173,7 +177,7 @@ fn take_pictures(
     mut tour: ResMut<Tour>,
     mut camera: Single<(&mut Transform, &mut Projection), With<Viewer>>,
     (map, arena): (Res<Map>, Res<Arena>),
-    (mut depth, mut zone): (ResMut<Depth>, ResMut<Zone>),
+    (mut depth, mut zone, mut light): (ResMut<Depth>, ResMut<Zone>, ResMut<HallLight>),
     mut commands: Commands,
     developing: Query<(), With<Screenshot>>,
     mut exit: MessageWriter<AppExit>,
@@ -191,7 +195,9 @@ fn take_pictures(
     **transform = Transform::from_translation(shot.eye).looking_at(shot.at, Vec3::Y);
     // Down in a tunnel, the air is the tunnels' (as the game measures it, without the easing).
     depth.set_if_neq(Depth::at(&arena, shot.eye));
-    zone.set_if_neq(Zone::at(&map, &arena, shot.eye));
+    let lit = HallLight::default().seen_from(&arena, shot.eye);
+    light.set_if_neq(if shot.dark { lit.unlit() } else { lit });
+    zone.set_if_neq(Zone::at(&map, &arena, shot.eye).powered(&light, shot.eye));
     if let Projection::Perspective(perspective) = projection.as_mut() {
         perspective.fov = shot.fov.to_radians();
     }

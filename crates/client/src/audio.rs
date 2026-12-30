@@ -18,6 +18,7 @@
 use crate::AppState;
 use crate::game::atmosphere::{Depth, SkyClock};
 use crate::game::city::AmbientEmitter;
+use crate::game::hall::{HallLight, closed};
 use crate::settings::{AudioSettings, Settings};
 use bevy::audio::{SpatialScale, Volume};
 use bevy::prelude::*;
@@ -45,6 +46,11 @@ pub(crate) const SPATIAL_SCALE: f32 = 0.02;
 const AMBIENCES: [&str; 2] = ["sounds/ambience_city.wav", "sounds/ambience_winter.wav"];
 /// What loops in the background down in the tunnels.
 const UNDERGROUND: &str = "sounds/ambience_tunnel.wav";
+/// Those of a great hall, and what its loudspeakers play once it has power (see `game/hall.rs`).
+const HALL: &str = "sounds/ambience_hall.wav";
+const MUZAK: &str = "sounds/ambience_muzak.wav";
+/// A trolley's wheels.
+pub(crate) const TROLLEY: &str = "sounds/trolley.wav";
 const RAIN: &str = "sounds/rain.wav";
 /// What the main menu's scene sounds like, all around.
 pub(crate) const TITLE_AMBIENCE: &str = "sounds/ambience_title.wav";
@@ -57,6 +63,8 @@ pub(crate) const TRAIN_MOTOR: &str = "sounds/train_motor.wav";
 pub(crate) const POWER_HUM: &str = "sounds/ambient_hum.wav";
 /// The introduction's hoist as it sets the car down: a loop.
 pub(crate) const HOIST: &str = "sounds/hoist.wav";
+/// The tune of the merchant's organ: a loop.
+pub(crate) const MERCHANT_ORGAN: &str = "sounds/merchant_organ.wav";
 /// A prop dragged over the ground: a loop whose volume and pitch follow how fast it slides.
 pub(crate) const PROP_SCRAPE: &str = "sounds/prop_scrape.wav";
 
@@ -189,8 +197,6 @@ pub(crate) enum SoundEffect {
     CouplerChain,
     /// A car's wheels went over a joint of the rails.
     RailClack,
-    /// The horde stirs, down the tunnel.
-    Horde,
     /// A car's side doors started opening: a hiss of air.
     TrainDoorOpen,
     /// A car's side doors shut.
@@ -203,10 +209,46 @@ pub(crate) enum SoundEffect {
     Spray,
     /// A can of paint taken in hand: its ball rattles.
     SprayRattle,
+    /// The merchant calls out, out of its horn.
+    MerchantSpeaks,
+    /// It honks at who can't pay.
+    MerchantRefuses,
+    /// It stamps a sale.
+    MerchantStamps,
+    /// The bell on its counter, as it is paid.
+    MerchantRings,
+    /// The bell of the merchant's tram, struck twice.
+    MerchantBell,
+    /// Its sash wound up, its lever pumped.
+    MerchantRatchet,
+    /// An automaton's jaw claps shut.
+    JawClacks,
+    /// Its car's shutters roll.
+    Shutter,
+    /// In a telephone: it rings at the other end.
+    PhoneRings,
+    /// In a telephone: somebody picks it up.
+    PhoneAnswers,
+    /// In a telephone: the line is busy.
+    PhoneBusy,
+    /// A telephone is hung up.
+    PhoneClicks,
+    /// A main breaker is thrown: its blades, then what it feeds starting to hum.
+    PowerUp,
+    /// A bank of a great room's lamps comes on: its relay drops home.
+    Relay,
+    /// A camera's flash goes off.
+    Flash,
+    /// Grandfather Frost takes a step: the bells of its coat.
+    FrostBells,
+    /// Its staff comes down.
+    FrostStrike,
+    /// What is left of its laugh.
+    FrostLaugh,
 }
 
 impl SoundEffect {
-    const ALL: [Self; 63] = [
+    const ALL: [Self; 80] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -263,13 +305,30 @@ impl SoundEffect {
         Self::CouplerLatch,
         Self::CouplerChain,
         Self::RailClack,
-        Self::Horde,
         Self::TrainDoorOpen,
         Self::TrainDoorClose,
         Self::TrainAir,
         Self::TrainHorn,
         Self::Spray,
         Self::SprayRattle,
+        Self::MerchantSpeaks,
+        Self::MerchantRefuses,
+        Self::MerchantStamps,
+        Self::MerchantRings,
+        Self::MerchantBell,
+        Self::MerchantRatchet,
+        Self::JawClacks,
+        Self::Shutter,
+        Self::PhoneRings,
+        Self::PhoneAnswers,
+        Self::PhoneBusy,
+        Self::PhoneClicks,
+        Self::PowerUp,
+        Self::Relay,
+        Self::Flash,
+        Self::FrostBells,
+        Self::FrostStrike,
+        Self::FrostLaugh,
     ];
 
     /// The sound file, relative to the `assets` folder.
@@ -331,13 +390,30 @@ impl SoundEffect {
             Self::CouplerLatch => "sounds/train_latch.wav",
             Self::CouplerChain => "sounds/train_chain.wav",
             Self::RailClack => "sounds/rail_clack.wav",
-            Self::Horde => "sounds/horde.wav",
             Self::TrainDoorOpen => "sounds/train_door_open.wav",
             Self::TrainDoorClose => "sounds/train_door_close.wav",
             Self::TrainAir => "sounds/train_air.wav",
             Self::TrainHorn => "sounds/train_horn.wav",
             Self::Spray => "sounds/spray.wav",
             Self::SprayRattle => "sounds/spray_rattle.wav",
+            Self::MerchantSpeaks => "sounds/merchant_speaks.wav",
+            Self::MerchantRefuses => "sounds/merchant_refuses.wav",
+            Self::MerchantStamps => "sounds/merchant_stamps.wav",
+            Self::MerchantRings => "sounds/merchant_rings.wav",
+            Self::MerchantBell => "sounds/merchant_bell.wav",
+            Self::MerchantRatchet => "sounds/merchant_ratchet.wav",
+            Self::JawClacks => "sounds/jaw_clacks.wav",
+            Self::Shutter => "sounds/shutter.wav",
+            Self::PhoneRings => "sounds/phone_rings.wav",
+            Self::PhoneAnswers => "sounds/phone_answers.wav",
+            Self::PhoneBusy => "sounds/phone_busy.wav",
+            Self::PhoneClicks => "sounds/phone_clicks.wav",
+            Self::PowerUp => "sounds/power_up.wav",
+            Self::Relay => "sounds/relay.wav",
+            Self::Flash => "sounds/camera_flash.wav",
+            Self::FrostBells => "sounds/frost_bells.wav",
+            Self::FrostStrike => "sounds/frost_strike.wav",
+            Self::FrostLaugh => "sounds/frost_laugh.wav",
         }
     }
 
@@ -406,11 +482,28 @@ impl SoundEffect {
             | Self::CouplerLatch
             | Self::CouplerChain
             | Self::RailClack
-            | Self::Horde
             | Self::TrainDoorOpen
             | Self::TrainDoorClose
             | Self::TrainAir
-            | Self::TrainHorn => SoundCategory::Effects,
+            | Self::TrainHorn
+            | Self::MerchantSpeaks
+            | Self::MerchantRefuses
+            | Self::MerchantStamps
+            | Self::MerchantRings
+            | Self::MerchantBell
+            | Self::MerchantRatchet
+            | Self::JawClacks
+            | Self::Shutter
+            | Self::PhoneRings
+            | Self::PhoneAnswers
+            | Self::PhoneBusy
+            | Self::PhoneClicks
+            | Self::PowerUp
+            | Self::Relay
+            | Self::Flash
+            | Self::FrostBells
+            | Self::FrostStrike
+            | Self::FrostLaugh => SoundCategory::Effects,
         }
     }
 }
@@ -480,8 +573,9 @@ struct SoundLibrary {
 }
 
 impl SoundLibrary {
-    fn get(&self, effect: SoundEffect, depth: Depth) -> Handle<AudioSource> {
-        let sounds = if depth.0 > 0.5 {
+    /// `closed` says how much of the open's air there isn't where it is heard: a hall echoes as a tunnel does.
+    fn get(&self, effect: SoundEffect, closed: f32) -> Handle<AudioSource> {
+        let sounds = if closed > 0.5 {
             &self.tunnel
         } else {
             &self.open
@@ -530,6 +624,9 @@ enum Ambience {
     /// The open air's: a snowy map's (`true`) or a town's.
     Open(bool),
     Underground,
+    Hall,
+    /// A hall's loudspeakers.
+    Muzak,
 }
 
 /// The sound of the rain, which loops all game and is as loud as it rains hard. Snow falls in silence.
@@ -548,6 +645,8 @@ fn start_ambience(assets: Res<AssetServer>, mut commands: Commands) {
         (Ambience::Open(false), "Ambience", AMBIENCES[0]),
         (Ambience::Open(true), "Winter ambience", AMBIENCES[1]),
         (Ambience::Underground, "Underground ambience", UNDERGROUND),
+        (Ambience::Hall, "Hall ambience", HALL),
+        (Ambience::Muzak, "Loudspeakers", MUZAK),
     ] {
         commands.spawn((
             Name::new(name),
@@ -675,7 +774,8 @@ fn update_ambience_volume(
     settings: Res<Settings>,
     global_volume: Res<GlobalVolume>,
     clock: Res<SkyClock>,
-    depth: Res<Depth>,
+    (depth, hall): (Res<Depth>, Res<HallLight>),
+    listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
     mut sinks: Query<
         (&mut AudioSink, Option<&RainSound>, Option<&Ambience>),
         Or<(With<Ambience>, With<RainSound>)>,
@@ -683,11 +783,15 @@ fn update_ambience_volume(
 ) {
     let volume =
         global_volume.volume.to_linear() * AudioSettings::gain(settings.audio.ambience_volume);
-    let open = volume * (1.0 - depth.0);
+    let open = volume * (1.0 - closed(*depth, &hall));
+    // The music comes in with the light.
+    let power = listener.map_or(0.0, |ears| hall.at(ears.translation()));
     for (mut sink, weather, ambience) in &mut sinks {
         let volume = match (weather, ambience) {
             (Some(RainSound), _) => open * clock.rain,
             (_, Some(Ambience::Underground)) => volume * depth.0,
+            (_, Some(Ambience::Hall)) => volume * hall.inside * (1.0 - 0.5 * power),
+            (_, Some(Ambience::Muzak)) => volume * hall.inside * power,
             (_, Some(Ambience::Open(winter))) => {
                 open * if *winter {
                     clock.winter()
@@ -710,7 +814,7 @@ fn play_sound(
     request: On<PlaySound>,
     library: Res<SoundLibrary>,
     settings: Res<Settings>,
-    depth: Res<Depth>,
+    (depth, hall): (Res<Depth>, Res<HallLight>),
     arena: Option<Res<Arena>>,
     global_volume: Res<GlobalVolume>,
     playing: Query<(), With<SoundEffectPlayback>>,
@@ -739,7 +843,7 @@ fn play_sound(
     }
     let mut sound = commands.spawn((
         Name::new(format!("Sound: {:?}", request.effect)),
-        AudioPlayer(library.get(request.effect, *depth)),
+        AudioPlayer(library.get(request.effect, closed(*depth, &hall))),
         playback,
         SoundEffectPlayback {
             spawned_at: time.elapsed(),
@@ -844,7 +948,11 @@ mod tests {
                     TRAIN_MOTOR,
                     TRAIN_SQUEAL,
                     HOIST,
+                    MERCHANT_ORGAN,
                     PROP_SCRAPE,
+                    TROLLEY,
+                    HALL,
+                    MUZAK,
                 ])
                 .chain(places),
         ) {

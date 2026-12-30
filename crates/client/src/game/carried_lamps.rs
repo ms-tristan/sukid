@@ -3,6 +3,7 @@
 
 use super::PresentationSystems;
 use super::coronas::Corona;
+use super::merchant;
 use super::models::Shining;
 use super::render::{CarriedLamps, Lamp, RetroMaterial, falters};
 use super::switches::play;
@@ -59,6 +60,9 @@ pub(super) fn of_prop(kind: PropKind) -> Option<Carries> {
                 LampKind::Sodium,
             )
         }]));
+    }
+    if kind == PropKind::Telephone {
+        return Some(Carries(vec![merchant::telephone_lamp()]));
     }
     let (at, intensity, range, lamp) = match kind {
         // Under its hood, over the head of who stands in it.
@@ -154,10 +158,11 @@ fn carry_coronas(
     let now = time.elapsed_secs_wrapped();
     for (entity, corona, mut glow) in &mut coronas {
         match carriers.get(corona.by) {
-            Ok((Carries(lamps), place, kind, power)) => glow.follow(
-                is_lit(place.rotation, kind, power, now)
-                    .then(|| place.transform_point(lamps[corona.lamp].position)),
-            ),
+            Ok((Carries(lamps), place, kind, power)) => {
+                let lamp = &lamps[corona.lamp];
+                let is_lit = lamp.brightness > 0.01 && is_lit(place.rotation, kind, power, now);
+                glow.follow(is_lit.then(|| place.transform_point(lamp.position)));
+            }
             Err(_) => commands.entity(entity).despawn(),
         }
     }

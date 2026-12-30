@@ -31,10 +31,12 @@ mod physics;
 mod players;
 mod props;
 mod ragdolls;
+mod salvage;
 mod samovar;
 mod saves;
 mod settings;
 mod sky;
+mod store;
 mod surprises;
 mod trains;
 mod uses;
@@ -42,7 +44,7 @@ mod voice;
 
 pub use discovery::DiscoveryAddr;
 pub use network::ServerListenAddr;
-pub use npcs::{HordeClock, Population, PopulationError};
+pub use npcs::{Population, PopulationError};
 pub use saves::{GameOver, NEW_GAME, Save};
 pub use settings::{PRIVATE_KEY_ENV, ServerSettings, SettingsError, parse_private_key};
 pub use surprises::Blackouts;
@@ -81,6 +83,7 @@ impl Plugin for ServerPlugin {
             combat::plugin,
             discovery::plugin,
             ragdolls::plugin,
+            salvage::plugin,
             npcs::plugin,
             netcode_log::plugin,
             explosions::plugin,
@@ -96,7 +99,7 @@ impl Plugin for ServerPlugin {
             voice::plugin,
             trains::plugin,
             saves::plugin,
-            uses::plugin,
+            (uses::plugin, store::plugin),
             mission::plugin,
             introduction::plugin,
             samovar::plugin,

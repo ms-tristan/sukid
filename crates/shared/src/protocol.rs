@@ -168,6 +168,10 @@ impl Plugin for ProtocolPlugin {
         // Where an engine's lever stands, what a driver worked and what a horn sounded, shown as it comes.
         app.component::<crate::train::Lever>().replicate();
         app.component::<crate::train::Bolted>().replicate();
+        app.component::<crate::train::stall::Stall>().replicate();
+        app.component::<crate::train::stall::Tone>().replicate();
+        app.component::<crate::items::Loaded>().replicate();
+        app.component::<crate::items::Salvage>().replicate();
         app.component::<crate::train::CarControls>().replicate();
         app.component::<crate::train::Blasts>().replicate();
         // What is left in the trains' batteries and the players' own, a second apart: only shown.
@@ -179,10 +183,11 @@ impl Plugin for ProtocolPlugin {
         app.component::<crate::battery::Stranded>().replicate();
         // Which way the junctions' switches are set: one component for all of them.
         app.component::<crate::train::Points>().replicate();
-        app.component::<crate::horde::Horde>().replicate();
+        app.component::<crate::blackout::Blackout>().replicate();
         // Which panes of glass are broken: one component for all of them, shown as it comes.
         app.component::<crate::glass::BrokenPanes>().replicate();
         app.component::<crate::introduction::Levers>().replicate();
+        app.component::<crate::introduction::Hooks>().replicate();
         // A vehicle that went off stays a wreck.
         app.component::<crate::vehicles::Wrecked>().replicate();
         app.component::<crate::vehicles::Alarm>().replicate();
@@ -662,6 +667,8 @@ pub enum Traversal {
     /// Coming to in a charger, standing, and pushing its harness up to get out: the ticks spent so far, until
     /// [`UNDOCK_TICKS`](crate::player::UNDOCK_TICKS).
     Undocking(u8),
+    /// Flying through everything, hurt by nothing, for as long as the server's console lets it.
+    Flying,
 }
 
 /// A climb onto a ledge: from where, to where, and how far along it the player is.
@@ -682,14 +689,14 @@ impl Traversal {
     pub fn waking(&self) -> Option<u8> {
         match self {
             Self::Waking(ticks) | Self::Undocking(ticks) => Some(*ticks),
-            Self::Free | Self::Climb(_) => None,
+            Self::Free | Self::Climb(_) | Self::Flying => None,
         }
     }
 
     /// Paths computed from positions that agree within their tolerance agree as well.
     fn should_rollback(confirmed: &Self, predicted: &Self) -> bool {
         match (confirmed, predicted) {
-            (Self::Free, Self::Free) => false,
+            (Self::Free, Self::Free) | (Self::Flying, Self::Flying) => false,
             (Self::Waking(a), Self::Waking(b)) | (Self::Undocking(a), Self::Undocking(b)) => a != b,
             (Self::Climb(a), Self::Climb(b)) => {
                 a.ticks != b.ticks

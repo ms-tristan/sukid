@@ -1,7 +1,7 @@
 //! What players carry: a hotbar of a few slots, one of which is in their hands, and the rounds
 //! for their guns.
 
-use crate::items::{AmmoKind, BREATH, ItemKind};
+use crate::items::{AmmoKind, ItemKind};
 use crate::protocol::PlayerInput;
 use bevy::prelude::*;
 use lightyear::prelude::input::native::ActionState;
@@ -82,8 +82,8 @@ pub struct Inventory {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Reflect)]
 pub struct Carried {
     pub item: ItemKind,
-    /// The rounds in its magazine, the paint left in a can, a throat's breath: always 0 for what
-    /// has none.
+    /// The rounds in its magazine, the paint left in a can, a throat's breath, how many are in a stack:
+    /// always 0 for what has none.
     pub loaded: u16,
 }
 
@@ -97,10 +97,10 @@ impl Carried {
     }
 }
 
-/// A new item: a gun comes with a full magazine, a can full of paint.
+/// A new item: a gun comes with a full magazine, a can full of paint, what stacks alone.
 impl From<ItemKind> for Carried {
     fn from(item: ItemKind) -> Self {
-        Self::new(item, u16::MAX)
+        Self::new(item, if item.stacks() { 1 } else { u16::MAX })
     }
 }
 
@@ -139,18 +139,56 @@ impl Inventory {
             .find(|slot| self.get(*slot).is_none())
     }
 
-    /// Adds an item (see [`Inventory::free_slot`]). Returns whether there was room for it.
+    /// Where one more `item` would go: on those it stacks with, or in a free slot (see
+    /// [`Inventory::free_slot`]).
+    pub fn slot_for(&self, item: ItemKind, selected: HotbarSlot) -> Option<HotbarSlot> {
+        let stack = || HotbarSlot::all().find(|slot| self.get(*slot) == Some(item));
+        (item.stacks().then(stack).flatten()).or_else(|| self.free_slot(selected))
+    }
+
+    /// Adds an item (see [`Inventory::slot_for`]). Returns whether there was room for it.
     pub fn insert(&mut self, item: impl Into<Carried>, selected: HotbarSlot) -> bool {
-        let Some(slot) = self.free_slot(selected) else {
+        let item = item.into();
+        let Some(slot) = self.slot_for(item.item, selected) else {
             return false;
         };
-        self.slots[slot.index()] = Some(item.into());
+        let slot = &mut self.slots[slot.index()];
+        *slot = Some(match *slot {
+            Some(stack) => Carried::new(item.item, stack.loaded.saturating_add(item.loaded)),
+            None => item,
+        });
         true
     }
 
-    /// Removes and returns the item of a slot, with its rounds.
-    pub fn take(&mut self, slot: HotbarSlot) -> Option<Carried> {
-        self.slots.get_mut(slot.index()).and_then(Option::take)
+    /// Removes and returns the item of a slot, with its rounds: of a stack, one of them, or `whole`, all.
+    pub fn take(&mut self, slot: HotbarSlot, whole: bool) -> Option<Carried> {
+        let slot = self.slots.get_mut(slot.index())?;
+        match slot {
+            Some(stack) if stack.item.stacks() && stack.loaded > 1 && !whole => {
+                stack.loaded -= 1;
+                Some(stack.item.into())
+            }
+            _ => slot.take(),
+        }
+    }
+
+    /// How many of an item that stacks are carried.
+    pub fn count(&self, item: ItemKind) -> u16 {
+        (self.items().find(|carried| carried.item == item)).map_or(0, |stack| stack.loaded)
+    }
+
+    /// Takes `count` of an item that stacks away, if there are as many. Returns whether there were.
+    pub fn pay(&mut self, item: ItemKind, count: u16) -> bool {
+        let slot = (self.slots.iter_mut()).find(|slot| {
+            slot.is_some_and(|carried| carried.item == item && carried.loaded >= count)
+        });
+        let Some(slot) = slot else {
+            return false;
+        };
+        *slot = (slot.take())
+            .map(|stack| Carried::new(item, stack.loaded - count))
+            .filter(|stack| stack.loaded > 0);
+        true
     }
 
     /// Every carried item.
@@ -176,15 +214,15 @@ impl Inventory {
         }
     }
 
-    /// Whether a throat in it hasn't all its breath.
+    /// Whether a throat in it hasn't all its breath, or a flash its charge.
     pub(crate) fn is_out_of_breath(&self) -> bool {
-        (self.items()).any(|carried| carried.item == ItemKind::Throat && carried.loaded < BREATH)
+        (self.items()).any(|Carried { item, loaded }| item.recovers() && loaded < item.capacity())
     }
 
-    /// Gives a point of breath to the throats in it.
+    /// Gives a point of breath to the throats in it, and of charge to the flashes.
     pub(crate) fn catch_breath(&mut self) {
         for carried in self.slots.iter_mut().flatten() {
-            if carried.item == ItemKind::Throat {
+            if carried.item.recovers() {
                 *carried = Carried::new(carried.item, carried.loaded + 1);
             }
         }
@@ -284,11 +322,36 @@ mod tests {
         let mut inventory = Inventory::default();
         inventory.insert(ItemKind::Bat, slot(1));
         assert_eq!(
-            inventory.take(slot(1)).map(|carried| carried.item),
+            inventory.take(slot(1), false).map(|carried| carried.item),
             Some(ItemKind::Bat)
         );
-        assert_eq!(inventory.take(slot(1)), None);
+        assert_eq!(inventory.take(slot(1), false), None);
         assert_eq!(inventory, Inventory::default());
+    }
+
+    #[test]
+    fn parts_are_one_stack_dropped_one_at_a_time_or_whole() {
+        let mut inventory = Inventory::default();
+        for item in [ItemKind::Bat; SLOT_COUNT - 1] {
+            assert!(inventory.insert(item, slot(0)));
+        }
+        let part = ItemKind::Part;
+        for _ in 0..3 {
+            assert!(inventory.insert(part, slot(0)));
+        }
+        // A full inventory takes more of what it has a stack of, and nothing else.
+        assert!(!inventory.insert(ItemKind::Bat, slot(0)));
+        assert!(inventory.insert(Carried::new(part, 300), slot(0)));
+        assert_eq!(inventory.count(part), 303);
+        assert!(!inventory.pay(part, 304));
+        assert!(inventory.pay(part, 300));
+        assert_eq!(inventory.take(slot(4), false), Some(part.into()));
+        assert_eq!(inventory.count(part), 2);
+        assert_eq!(inventory.take(slot(4), true), Some(Carried::new(part, 2)));
+        assert_eq!(inventory.get(slot(4)), None);
+        // Its last one spent, the slot is free again.
+        assert!(inventory.insert(part, slot(0)) && inventory.pay(part, 1));
+        assert_eq!(inventory.get(slot(4)), None);
     }
 
     #[test]

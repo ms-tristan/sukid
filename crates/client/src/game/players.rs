@@ -42,6 +42,8 @@ const ROBOT_MODEL: &str = "models/characters/robot.glb";
 const ZOMBIE_MODEL: &str = "models/characters/zombie.glb";
 /// The Listener, on it too (`tools/blender/listener.py`).
 const LISTENER_MODEL: &str = "models/characters/listener.glb";
+/// Grandfather Frost, on it too (`tools/blender/frost.py`).
+const FROST_MODEL: &str = "models/characters/frost.glb";
 /// The bones of the character's right arm, from the shoulder to the hand that holds items.
 const ARM_BONES: [&str; 4] = [
     "mixamorig:RightShoulder",
@@ -342,6 +344,7 @@ pub(super) struct CharacterAssets {
     /// The players' robot.
     robot: Handle<WorldAsset>,
     listener: Handle<WorldAsset>,
+    frost: Handle<WorldAsset>,
     /// The character, for the clips every model plays.
     gltf: Handle<Gltf>,
     graph: Handle<AnimationGraph>,
@@ -357,6 +360,7 @@ impl CharacterAssets {
             Outfit::Player(_) => self.robot.clone(),
             Outfit::Zombie(_) => self.zombie.clone(),
             Outfit::Listener => self.listener.clone(),
+            Outfit::Frost => self.frost.clone(),
         }
     }
 
@@ -376,6 +380,7 @@ fn load_character(mut commands: Commands, assets: Res<AssetServer>) {
         zombie: assets.load(GltfAssetLabel::Scene(0).from_asset(ZOMBIE_MODEL)),
         robot: assets.load(GltfAssetLabel::Scene(0).from_asset(ROBOT_MODEL)),
         listener: assets.load(GltfAssetLabel::Scene(0).from_asset(LISTENER_MODEL)),
+        frost: assets.load(GltfAssetLabel::Scene(0).from_asset(FROST_MODEL)),
         gltf: assets.load(CHARACTER_MODEL),
         graph: default(),
         nodes: Vec::new(),
@@ -552,21 +557,21 @@ fn animate(
         let speed = motion.observe(dt, moved);
 
         // Players also stand on props, which aren't part of the ground.
-        let on_ground =
-            vertical_velocity.0 == 0.0 || position.y <= arena.ground(position) + GROUND_MARGIN;
+        let on_ground = *traversal != Traversal::Flying
+            && (vertical_velocity.0 == 0.0 || position.y <= arena.ground(position) + GROUND_MARGIN);
         let Footing {
             grounded,
             jump_started,
         } = motion.footing(dt, on_ground, lifted);
         let climb = match traversal {
             Traversal::Climb(climb) => Some(*climb),
-            Traversal::Free | Traversal::Waking(_) | Traversal::Undocking(_) => None,
+            _ => None,
         };
         // On the floor, or in a charger: how it wakes, how long it has, and how long that takes, in ticks.
         let waking = match *traversal {
             Traversal::Waking(ticks) => Some((Clip::GetUp, ticks, GET_UP_TICKS)),
             Traversal::Undocking(ticks) => Some((Clip::Undock, ticks, UNDOCK_TICKS)),
-            Traversal::Free | Traversal::Climb(_) => None,
+            Traversal::Free | Traversal::Climb(_) | Traversal::Flying => None,
         };
         let clip = if climb.is_some() {
             Clip::Climb

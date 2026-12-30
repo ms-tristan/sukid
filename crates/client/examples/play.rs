@@ -18,6 +18,8 @@
 //! After `Aboard`, places are those of the car the player is in, `x` towards its front: to look at what is
 //! in a train, wherever the server stood it.
 //!
+//! With `inhabited: true`, the map's own creatures are there, where it places them, instead of the scene's.
+//!
 //! With `menu: true`, nobody joins: the steps play in the main menu. `window: (1592, 896)` plays in a
 //! window of that size (16:10 otherwise), and `Bare` takes the interface away for the pictures that
 //! follow.
@@ -79,6 +81,9 @@ struct Scene {
     /// Creatures the server spawns by itself: none, unless it says so.
     #[serde(default)]
     population: Option<String>,
+    /// Whether the map's creatures are there: the scene places its own otherwise.
+    #[serde(default)]
+    inhabited: bool,
     /// Whether it stays in the main menu.
     #[serde(default)]
     menu: bool,
@@ -124,6 +129,8 @@ enum Step {
     Wakes(String, f32),
     /// That other player holds the pick-up press on a point, or lets it go.
     Tend(String, Option<Vec3>),
+    /// Types a command in the server's console.
+    Console(String),
     /// Takes the interface away, for good.
     Bare,
     Picture(String),
@@ -218,7 +225,9 @@ fn main() {
         Step::Creature(kind, _) => Some(*kind),
         _ => None,
     });
-    add_creatures(&mut pack.map, creatures);
+    if !scene.inhabited {
+        add_creatures(&mut pack.map, creatures);
+    }
     let population = match &scene.population {
         Some(text) => text.parse().expect("a population"),
         None => Population::none(),
@@ -498,6 +507,12 @@ fn go_on(
                 host.player(PLAYER, |player| {
                     player.insert(Health::new(left * MAX_HEALTH));
                 });
+            }),
+            Step::Console(line) => server.order(move |host| {
+                println!(
+                    "{}",
+                    sukid_server::console::run(host.server.world_mut(), &line)
+                );
             }),
             Step::Creature(kind, at) => server.order(move |host| {
                 let world = host.server.world_mut();

@@ -12,7 +12,7 @@ use bevy::prelude::*;
 use lightyear::prelude::LocalTimeline;
 use sukid_shared::battery::{self, Charge, Charger, Giving, Power};
 use sukid_shared::inventory::{Inventory, SelectedSlot};
-use sukid_shared::items::AmmoKind;
+use sukid_shared::items::{AmmoKind, ItemKind, Loaded};
 use sukid_shared::life::Life;
 use sukid_shared::names::PlayerName;
 use sukid_shared::pickups::Supply;
@@ -20,6 +20,7 @@ use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Health, Orientation, PlayerId, Traversal};
 use sukid_shared::ragdoll::Corpse;
 use sukid_shared::samovar::is_upright;
+use sukid_shared::train::stall::Good;
 
 const SIZE: f32 = 3.0;
 const BORDER: f32 = 1.5;
@@ -103,7 +104,15 @@ fn update(
     me: Query<(&PlayerId, &Life, &Giving, &Traversal), LocalPlayer>,
     players: Query<(&PlayerId, &PlayerName, &Life, Option<&Power>)>,
     bodies: Query<&Corpse>,
-    props: Query<(&Orientation, Option<&Charge>, Option<&Charger>), With<PropKind>>,
+    props: Query<
+        (
+            &Orientation,
+            Option<&Charge>,
+            Option<&Charger>,
+            Option<&Loaded>,
+        ),
+        With<PropKind>,
+    >,
     timeline: Res<LocalTimeline>,
     mut crosshair: Single<(&mut BorderColor, &mut Node), With<Crosshair>>,
     mut prompt: Single<(&mut ui::GlyphText, &mut Visibility), With<Prompt>>,
@@ -119,13 +128,16 @@ fn update(
         | Target::Pump
         | Target::Coupler
         | Target::Bolted(..)
+        | Target::Strip(..)
+        | Target::Good(_)
         | Target::HornButton(_)
         | Target::Usable(..)
         | Target::Teammate(_)
         | Target::Grabbing => palette::ACCENT,
     };
     let is_usable = match *target {
-        Target::Usable(_, usage) => usage != Use::Unpowered,
+        Target::Usable(_, usage) => !matches!(usage, Use::Unpowered | Use::Listen),
+        Target::Good(good) => hands.parts >= good.price,
         Target::Switch(_) | Target::Lever | Target::Brake(_) | Target::HornButton(true) => true,
         Target::Pump => hands.are_empty,
         Target::Coupler => true,
@@ -174,10 +186,10 @@ fn update(
             None => {
                 let mut text = describe(*target, hands, &settings, device.0);
                 if let Target::Prop(hit) | Target::Usable(hit, _) = *target
-                    && let Ok((turn, charge, charger)) = props.get(hit.entity)
+                    && let Ok((turn, charge, charger, loaded)) = props.get(hit.entity)
                     && let Some(purpose) = match charger {
                         Some(charger) => Some(holds(charger)),
-                        None => purpose(hit.kind, turn.0, charge),
+                        None => purpose(hit.kind, turn.0, charge, loaded),
                     }
                 {
                     text += &format!("\n{purpose}");
@@ -202,6 +214,8 @@ fn update(
 struct Hands {
     are_empty: bool,
     inventory_is_full: bool,
+    /// How many it has: one more goes with them, whatever else it carries.
+    parts: u16,
     /// Whether it can carry more rounds of some kind.
     has_room_for_rounds: bool,
     is_wounded: bool,
@@ -212,6 +226,7 @@ impl Hands {
         Self {
             are_empty: inventory.get(selected.0).is_none(),
             inventory_is_full: inventory.free_slot(selected.0).is_none(),
+            parts: inventory.count(ItemKind::Part),
             has_room_for_rounds: AmmoKind::ALL
                 .into_iter()
                 .any(|kind| inventory.ammunition().room(kind) > 0),
@@ -280,9 +295,18 @@ fn holds(charger: &Charger) -> String {
     }
 }
 
-/// What a prop is good for, turned by `turn` or with `charge` left in it, if nothing else tells.
-fn purpose(kind: PropKind, turn: Quat, charge: Option<&Charge>) -> Option<String> {
+/// What a prop is good for, turned by `turn`, with `charge` left in it or `loaded`, if nothing else tells.
+fn purpose(
+    kind: PropKind,
+    turn: Quat,
+    charge: Option<&Charge>,
+    loaded: Option<&Loaded>,
+) -> Option<String> {
     match kind {
+        PropKind::Item(ItemKind::Part) => {
+            let count = loaded.map_or(1, |loaded| loaded.0);
+            (count > 1).then(|| format!("A pile of {count}"))
+        }
         PropKind::Samovar if is_upright(turn) => {
             Some("Warm: heals who stays by it, in a train too".to_owned())
         }
@@ -346,6 +370,32 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
                 _ => format!("{label}, {loosened}% unbolted\n[{hold}] Hold to unbolt"),
             };
         }
+        Target::Strip(kind, out) => {
+            let label = kind.definition().label;
+            let done = match out {
+                0 => String::new(),
+                _ => format!(", {out}% stripped"),
+            };
+            let hold = settings.bindings.label(Action::PickUp, device);
+            let mut text = format!("{label}{done}\n[{hold}] Hold to take a part out of it");
+            if hands.are_empty {
+                let drag = settings.bindings.label(Action::Use, device);
+                text += &format!("\n[{drag}] Hold to drag");
+            }
+            return text;
+        }
+        Target::Good(Good { kind, price }) => {
+            let label = kind.definition().label;
+            let cost = match price {
+                1 => "1 robot part".to_owned(),
+                _ => format!("{price} robot parts"),
+            };
+            let buy = match hands.parts >= price {
+                true => format!("[{}] Buy", settings.bindings.label(Action::PickUp, device)),
+                false => format!("You have {}", hands.parts),
+            };
+            return format!("{label}, {cost}\n{buy}");
+        }
         Target::Coupler => {
             let press = settings.bindings.label(Action::PickUp, device);
             return format!("Coupling\n[{press}] Uncouple");
@@ -402,7 +452,15 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
     };
     let definition = hit.kind.definition();
     if hit.kind.is_fixed() {
-        return definition.label.to_owned();
+        let mut text = definition.label.to_owned();
+        let what = match usage {
+            Some(Use::Call) => "Call the merchant",
+            Some(Use::Throw) => "Throw it",
+            _ => return text,
+        };
+        let press = settings.bindings.label(Action::PickUp, device);
+        text += &format!("\n[{press}] {what}");
+        return text;
     }
     let mut lines = vec![format!("{} ({} kg)", definition.label, definition.mass)];
     if let Some(usage) = usage {
@@ -416,6 +474,8 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
             Use::TakeOut => format!("[{press}] Take out a battery"),
             Use::SwitchOn => format!("[{press}] Switch on"),
             Use::SwitchOff => format!("[{press}] Switch off"),
+            // Told above.
+            Use::Call | Use::Listen | Use::Throw => String::new(),
         });
     }
     let pick_up = || {
@@ -431,12 +491,14 @@ fn describe(target: Target, hands: Hands, settings: &Settings, device: Option<Pa
             Supply::Health(_) => "Health full".to_owned(),
         });
     }
-    if hit.kind.item().is_some() {
-        lines.push(if hands.inventory_is_full {
-            "Inventory full".to_owned()
-        } else {
-            pick_up()
-        });
+    if let Some(item) = hit.kind.item() {
+        lines.push(
+            if hands.inventory_is_full && !(item.stacks() && hands.parts > 0) {
+                "Inventory full".to_owned()
+            } else {
+                pick_up()
+            },
+        );
     }
     if hands.are_empty {
         lines.push(format!(
@@ -596,7 +658,14 @@ mod tests {
             ),
             "Engine (100 kg)\nNo power: the train needs a charger, with a battery on it"
         );
-        let left = |charge| purpose(PropKind::Battery, Quat::IDENTITY, Some(&Charge(charge)));
+        let left = |charge| {
+            purpose(
+                PropKind::Battery,
+                Quat::IDENTITY,
+                Some(&Charge(charge)),
+                None,
+            )
+        };
         assert!(left(0.614).unwrap().starts_with("62% left"));
         // The last of it isn't none.
         assert!(left(0.001).unwrap().starts_with("1% left"));

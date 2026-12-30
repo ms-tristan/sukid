@@ -1,6 +1,6 @@
 //! The introduction (see `sukid_shared::introduction`), as a player goes through it: out of the
-//! shelter, up the well, to the lever, up to the depot, through the hung car to the hoist, down
-//! the tunnel to the engine.
+//! shelter, up the well, to the lever, up to the depot, up its stairs to the hoist, down the tunnel to the
+//! pump.
 
 use avian3d::prelude::Collider;
 use bevy::math::{Quat, Vec2, Vec3, Vec3Swizzles};
@@ -10,7 +10,7 @@ use sukid_shared::city::tunnel::ModuleKind;
 use sukid_shared::city::{Element, Module};
 use sukid_shared::glass::BrokenPanes;
 use sukid_shared::introduction::{
-    CAMPS, CAR, CRADLES, GALLERY, HUNG, LAIR, LEVERS, Levers, MACHINES, PLATFORM, PUMP, SHELTER,
+    CAMPS, CRADLES, GALLERY, HOIST_LEVER, LAIR, LEVERS, Levers, MACHINES, PLATFORM, PUMP, SHELTER,
     used_lever,
 };
 use sukid_shared::map::Map;
@@ -41,11 +41,6 @@ fn arena() -> Arena {
         ..Map::empty(Vec2::new(160.0, 40.0))
     };
     Arena::new(&map)
-}
-
-/// The pallet over its track, `height` over the rails.
-fn pallet(height: f32) -> (Collider, Vec3) {
-    crate_at(PropKind::Pallet, Vec3::new(CAR, 0.2 + height, 0.0))
 }
 
 struct Walker {
@@ -202,29 +197,46 @@ fn a_player_crawls_to_the_lever_which_no_one_reaches_from_outside() {
 }
 
 #[test]
-fn a_player_crosses_the_hung_pallet_to_the_hoist() {
+fn a_player_climbs_the_stairs_to_the_hoist_and_back() {
     let mut walker = Walker::at(CAMPS[2]);
-    walker.props = vec![pallet(HUNG)];
-    // Nothing else leads up there.
-    let below = std::panic::catch_unwind(|| {
-        Walker::at(Vec3::new(82.0, 0.0, 0.5)).leap(Vec2::new(83.0, 4.0), 4.0, GALLERY);
-    });
-    assert!(below.is_err(), "onto the gallery from the track");
-    walker.leap(Vec2::new(87.4, -5.2), 2.6, 1.2);
-    walker.leap(Vec2::new(84.6, -3.8), 2.6, 2.55);
-    walker.go(Vec2::new(84.0, -3.8), Actions::NONE);
-    walker.leap(Vec2::new(84.0, 0.0), 3.2, HUNG + 0.31);
-    walker.leap(Vec2::new(84.0, 3.6), 2.7, GALLERY);
-    walker.go(Vec2::new(85.6, 5.2), Actions::NONE);
+    walker.go(Vec2::new(73.6, -2.4), RUN);
+    walker.go(Vec2::new(73.6, 4.3), RUN);
+    walker.go(Vec2::new(81.0, 4.3), RUN);
+    assert!((walker.feet().y - GALLERY).abs() < 0.05);
+    walker.go(Vec2::new(85.6, 5.2), RUN);
     walker.go(Vec2::new(88.0, 5.0), Actions::NONE);
-    assert_eq!(walker.pulls(1), Some(1));
-    // Back out and down, the pallet on its axles.
-    walker.props = vec![pallet(0.99)];
+    assert_eq!(walker.pulls(HOIST_LEVER), Some(HOIST_LEVER));
+    // Pulled, that one goes back; the other stays.
+    let mut levers = Levers::default();
+    for (lever, stays) in [(0, true), (HOIST_LEVER, false)] {
+        levers.pull(lever);
+        assert!(levers.is_pulled(lever));
+        levers.pull(lever);
+        assert_eq!(levers.is_pulled(lever), stays);
+    }
     walker.go(Vec2::new(85.6, 5.2), Actions::NONE);
-    walker.go(Vec2::new(84.0, 3.6), Actions::NONE);
-    walker.go(Vec2::new(81.2, 3.3), Actions::NONE);
-    walker.go(Vec2::new(77.0, 3.4), Actions::NONE);
-    assert!(walker.feet().y < 1.0, "{}", walker.feet());
+    walker.go(Vec2::new(81.0, 4.3), Actions::NONE);
+    walker.go(Vec2::new(73.6, 4.3), Actions::NONE);
+    assert!(walker.feet().y < 0.05, "{}", walker.feet());
+}
+
+#[test]
+fn nothing_opens_on_the_sky_along_the_track() {
+    let arena = arena();
+    // Out of the tunnel, a look goes on past the walls of its widest room.
+    for step in 0..180 {
+        let x = 2.0 + 0.5 * step as f32;
+        for turn in 0..720 {
+            let turn = turn as f32 * PI / 360.0;
+            let (eye, way) = (
+                Vec3::new(x, 1.5, 0.0),
+                Vec3::new(turn.cos(), 0.0, turn.sin()),
+            );
+            let far = arena.raycast(eye, way, 200.0).unwrap_or(200.0);
+            let end = eye + way * far;
+            assert!((-9.2..8.6).contains(&end.z), "from {eye}, out at {end}");
+        }
+    }
 }
 
 #[test]

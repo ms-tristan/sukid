@@ -42,8 +42,10 @@ impl Build for Fixture {
             let t = Transform::from_translation(lamp.at);
             b.lamp(g, lamp.intensity, lamp.range, t, lamp.kind);
         }
-        for part in self.kind.pieces().parts.iter().filter(|part| part.shines()) {
-            b.glow(g, part.at);
+        for part in &self.kind.pieces().parts {
+            if let Some(material) = part.shines() {
+                b.glow(g, part.at, material);
+            }
         }
         for door in &layout.doors {
             b.door(g, door);

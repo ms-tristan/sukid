@@ -1,8 +1,8 @@
 //! The introduction: where new players wake, under a depot at the end of a network's first line
 //! (the module `tunnels/introduction.ron`, laid out by `examples/tunnel_modules/introduction.rs`).
-//! They climb out of a shelter, find axles on a track and a pallet hung over it, set one down on the
-//! others, load a charger like those they woke in, push that to a pump, and drive it through what bars the line to the first station. Nothing says
-//! so: what matters is lit.
+//! They climb out of a shelter, find a handcar on a track, load a charger like those they woke in, push that
+//! to a pump, and drive it through what bars the line to the first station. Nothing says so: what matters is lit.
+//! Over the track, a hoist still lifts what is left under it, for whoever climbs to its lever.
 //!
 //! What lies there or moves is here, in the module's coordinates (its track runs from the station
 //! at the origin along `+x`): the server spawns it, the example builds around it.
@@ -13,14 +13,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::arena::Arena;
 use crate::city::tunnel::ModuleKind;
-use crate::city::{Element, Module, turn_by};
+use crate::city::{Element, Module, ParkedTrain, turn_by};
 use crate::decorations::DecorationKind as Decor;
 use crate::items::ItemKind;
 use crate::map::{Map, Placement};
 use crate::paint::Paint;
 use crate::pickups::PickupKind;
 use crate::props::PropKind;
-use crate::train::{CarDoors, CarPlace, switch};
+use crate::train::{CarDoors, CarKind, CarPlace, switch};
 
 /// The floor of the shelter, that of the machine room halfway up, and the top of the depot's gallery.
 pub const SHELTER: f32 = -13.0;
@@ -55,25 +55,22 @@ pub const LEVERS: [(Vec3, f32); 2] = [
     (Vec3::new(102.5, MACHINES, -4.5), 0.0),
     (Vec3::new(88.6, GALLERY, 3.9), FRAC_PI_2),
 ];
-/// The hinges of the doors the levers open: the one up to the depot, and the one that gives way
-/// as the car lands.
+/// Which of them is the hoist's, the only one that goes back.
+pub const HOIST_LEVER: usize = 1;
+/// The hinges of two doors: the one the first lever opens, up to the depot, and the one that gives way as the
+/// handcar first rolls.
 pub const DOORS: [Vec3; 2] = [
     Vec3::new(109.5, MACHINES, -5.25),
     Vec3::new(98.25, 0.0, 3.4),
 ];
 
-/// How far along the track the middle of the pallet hangs, how high over the rails, in meters: a bridge
-/// from the containers to the hoist's gallery; and how fast
-/// the hoist sets it down, in meters per second.
-pub const CAR: f32 = 84.0;
-pub const HUNG: f32 = 3.0;
-pub const HOIST: f32 = 0.35;
-/// Where that is, in the air.
-pub const PALLET: Vec3 = Vec3::new(CAR, crate::city::tunnel::RAIL_TOP + HUNG, 0.0);
-/// How far along the track the axles stand, either side of it: to be rolled under it.
-pub const AXLES: [f32; 2] = [77.4, 89.6];
+/// How far along the track the middle of the handcar stands, and that of the hoist beside it.
+pub const HANDCAR: f32 = 77.0;
+pub const HOIST: f32 = 84.0;
 /// The underside of the beams it hangs from.
 pub const BEAMS: f32 = 6.5;
+/// How far under them its hooks stay, wound up, in meters.
+pub const WOUND: f32 = 0.8;
 
 /// The charger to be taken along, in the depot, by the track: its middle.
 pub const CHARGER: Vec3 = Vec3::new(80.2, 0.8, -4.9);
@@ -105,10 +102,10 @@ pub const CROSS: [(Vec3, Vec3); 5] = {
 };
 
 /// What lies there when the server starts: a kind, where its middle is, its yaw.
-const PROPS: [(PropKind, Vec3, f32); 52] = {
+const PROPS: [(PropKind, Vec3, f32); 50] = {
     use PropKind::{
-        Axle, Barrel, Battery, Charger, Crate, Decoration, HeavyCrate, Item, Pallet, Pickup, Plank,
-        Pump, SteelBlock,
+        Barrel, Battery, Charger, Crate, Decoration, HeavyCrate, Item, Pickup, Plank, Pump,
+        SteelBlock,
     };
     const fn at(x: f32, y: f32, z: f32) -> Vec3 {
         Vec3::new(x, y, z)
@@ -160,10 +157,8 @@ const PROPS: [(PropKind, Vec3, f32); 52] = {
         (Pickup(PickupKind::Ammo), at(91.6, GALLERY + 0.12, 7.0), 0.4),
         (Item(ItemKind::Bat), at(90.6, GALLERY + 0.95, 7.2), 1.4),
         (Decoration(Decor::Radio), at(92.0, GALLERY + 1.05, 7.2), PI),
-        // On its track and over it.
-        (Axle, at(AXLES[0], 0.62, 0.0), 0.0),
-        (Axle, at(AXLES[1], 0.62, 0.0), 0.0),
-        (Pallet, PALLET, 0.0),
+        // Left under the hoist, between the rails.
+        (HeavyCrate, at(HOIST, 0.56, 0.0), 0.0),
         // As those they woke in, empty: it faces the track.
         (Charger, CHARGER, -FRAC_PI_2),
         // What the first robot carried to the platform, for the handcar.
@@ -200,7 +195,7 @@ const PROPS: [(PropKind, Vec3, f32); 52] = {
     ]
 };
 
-/// Which levers of the introduction were pulled, one bit each: they stay so.
+/// Which levers of the introduction are pulled, one bit each: the first stays so.
 #[derive(
     Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect,
 )]
@@ -211,8 +206,31 @@ impl Levers {
         self.0 & (1 << lever) != 0
     }
 
+    /// Pulls a lever, or puts the hoist's back.
     pub const fn pull(&mut self, lever: usize) {
-        self.0 |= 1 << lever;
+        if lever == HOIST_LEVER {
+            self.0 ^= 1 << lever;
+        } else {
+            self.0 |= 1 << lever;
+        }
+    }
+}
+
+/// The hoist's four hooks, as the server moves them, in the introduction's frame: the middle between them, and
+/// how far apart they hold: each is at `at`, more or less one arm along the track, and one across it.
+#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Reflect)]
+pub struct Hooks {
+    pub at: Vec3,
+    pub arms: [Vec2; 2],
+}
+
+impl Default for Hooks {
+    /// Wound up, right under where their cables come from.
+    fn default() -> Self {
+        Self {
+            at: Vec3::new(HOIST, BEAMS - WOUND, 0.0),
+            arms: [Vec2::new(1.2, 0.0), Vec2::new(0.0, 1.26)],
+        }
     }
 }
 
@@ -262,6 +280,18 @@ impl Site {
         (arena.doors().iter()).position(|door| door.hinge.distance(hinge) < 0.05)
     }
 
+    /// The handcar that stands there when the server starts, bare.
+    pub(crate) fn handcar(&self) -> ParkedTrain {
+        let at = self.at(Vec3::X * HANDCAR);
+        ParkedTrain {
+            at: at.xz(),
+            height: at.y,
+            cars: 1,
+            kind: CarKind::Handcar,
+            dead: false,
+        }
+    }
+
     /// The feet of its levers' stands.
     pub fn stands(self) -> impl Iterator<Item = Transform> {
         LEVERS.into_iter().map(move |(at, yaw)| {
@@ -279,7 +309,7 @@ impl Site {
 }
 
 /// The lever of the introduction a player whose eyes are at `eye`, aiming along `direction`, pulls,
-/// as it would a switch's (see [`switch::used_switch`]), if it isn't pulled yet.
+/// as it would a switch's (see [`switch::used_switch`]), if it can be.
 pub fn used_lever<'a>(
     arena: &Arena,
     levers: Levers,
@@ -291,6 +321,6 @@ pub fn used_lever<'a>(
     let stands = arena.introduction()?.stands();
     let left = stands
         .enumerate()
-        .filter(|&(lever, _)| !levers.is_pulled(lever));
+        .filter(|&(lever, _)| lever == HOIST_LEVER || !levers.is_pulled(lever));
     switch::aimed_stand(arena, left, cars, eye, direction, other)
 }

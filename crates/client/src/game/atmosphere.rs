@@ -506,6 +506,8 @@ pub(crate) struct SkyClock {
     /// The sky of the town the camera is in, or was last in (see
     /// [`sukid_shared::relief::Patch::sky`]): its hour and weather instead of the server's there.
     town: Option<MapSky>,
+    /// How far that town is turned: its sun and its moon are too, for its light to fall where it was made to.
+    turned: f32,
     /// Whether the camera is in that town.
     in_town: bool,
     /// How much of the town's sky is seen, from 0 to 1, easing in and out.
@@ -579,9 +581,11 @@ impl SkyClock {
     fn atmosphere(&self) -> Atmosphere {
         let map = Atmosphere::at(self.sky.time);
         // shortcut: a town's hour stands still, as Kedrovy's does; run it if one's ever shouldn't.
-        let hour = self
-            .town
-            .map_or(map, |town| map.mix(&Atmosphere::at(town.time), self.inside));
+        let hour = self.town.map_or(map, |town| {
+            let mut there = Atmosphere::at(town.time);
+            there.sun_direction = Quat::from_rotation_y(self.turned) * there.sun_direction;
+            map.mix(&there, self.inside)
+        });
         hour.weathered(self.levels(), self.cover).in_fog(self.thick)
     }
 }
@@ -640,12 +644,13 @@ fn enter_towns(
         .patches
         .iter()
         .find(|patch| patch.covers(at))
-        .and_then(|patch| patch.sky);
+        .and_then(|patch| Some((patch.sky?, patch.yaw)));
     clock.in_town = town.is_some();
     // shortcut: entering a town while the last one's sky still fades out swaps it at once; fade
     // from one to the other if two towns ever lie that close.
-    if town.is_some() {
-        clock.town = town;
+    if let Some((sky, yaw)) = town {
+        clock.town = Some(sky);
+        clock.turned = yaw;
     }
 }
 

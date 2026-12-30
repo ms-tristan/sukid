@@ -40,10 +40,10 @@ pub const DISCOVERY_PORT: u16 = DEFAULT_PORT + 1;
 /// trains' batteries and the players' own, which they give each other; 39: rockfalls, the map of the lines, side
 /// branches and their camps; 40: what a train's lamps have left; 42: the fog round the towns; 43: cars of several
 /// kinds; 44: trains left on the rails, bolted pieces, headlamps; 45: the crew's charger, its batteries clipped on
-/// it, players waking in it).
+/// it, players waking in it; 46: the handcar standing ready, the hoist's hooks, players flying; 47: no horde, robots' parts, the merchant).
 /// The map travels with it, so changing [`crate::map::Map`] or what it lists (elements, props)
 /// changes the wire format too.
-const PROTOCOL_REVISION: u32 = 45;
+const PROTOCOL_REVISION: u32 = 48;
 
 /// Identifies this version of the network protocol.
 ///

@@ -102,10 +102,14 @@ pub(super) enum Texture {
     CastIron,
     /// Green paint on steel, chipped, rust running from it.
     ChippedPaint,
+    /// Old paint or gilding, crazed all over, neutral (tinted by what it is on).
+    Crackle,
+    /// The veneer of a fine piece of furniture, its grain along v.
+    Rosewood,
 }
 
 impl Texture {
-    const ALL: [Self; 55] = [
+    const ALL: [Self; 57] = [
         Self::Stone,
         Self::Plaster,
         Self::Wood,
@@ -161,6 +165,8 @@ impl Texture {
         Self::Boards,
         Self::CastIron,
         Self::ChippedPaint,
+        Self::Crackle,
+        Self::Rosewood,
     ];
 
     /// The file, relative to the `assets` folder.
@@ -221,6 +227,8 @@ impl Texture {
             Self::Boards => "textures/boards.png",
             Self::CastIron => "textures/cast_iron.png",
             Self::ChippedPaint => "textures/chipped_paint.png",
+            Self::Crackle => "textures/crackle.png",
+            Self::Rosewood => "textures/rosewood.png",
         }
     }
 
@@ -244,6 +252,8 @@ impl Texture {
             Self::Boards => (0.2, 1.6),
             Self::CastIron => (0.4, 1.0),
             Self::ChippedPaint => (0.45, 0.7),
+            Self::Crackle => (0.6, 0.8),
+            Self::Rosewood => (0.6, 0.3),
             Self::Wood | Self::Planks => (0.25, 0.9),
             Self::Snow => (0.4, 0.8),
             Self::Plaster | Self::Dirt | Self::Sand | Self::Bark | Self::Birch => (0.05, 1.2),
@@ -293,9 +303,13 @@ impl Texture {
             | Self::Coal
             | Self::Needles => 2.0,
             Self::Asphalt => 4.0,
-            Self::Boards | Self::CastIron | Self::ChippedPaint => 1.2,
+            Self::Boards | Self::CastIron | Self::ChippedPaint | Self::Rosewood => 1.2,
             Self::Corrugated | Self::Parquet | Self::Birch | Self::Curtain => 1.5,
-            Self::Wallpaper | Self::WallpaperAlt | Self::SmallTiles | Self::Fabric => 1.0,
+            Self::Wallpaper
+            | Self::WallpaperAlt
+            | Self::SmallTiles
+            | Self::Fabric
+            | Self::Crackle => 1.0,
         }
     }
 }

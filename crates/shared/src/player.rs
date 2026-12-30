@@ -30,6 +30,8 @@ pub const RUN_SPEED: f32 = 7.5;
 pub const CROUCH_SPEED: f32 = 2.25;
 /// Vertical speed at the start of a jump, in meters per second.
 pub const JUMP_SPEED: f32 = 8.0;
+/// How fast who flies goes (see [`Traversal::Flying`]), and running, in meters per second.
+const FLYING: [f32; 2] = [8.0, 25.0];
 /// Downward acceleration, in meters per second squared. With [`JUMP_SPEED`], a jump rises about
 /// 1.3 m and lasts about 0.67 s: snappier than real gravity, as usual in games.
 pub const GRAVITY: f32 = 24.0;
@@ -192,7 +194,8 @@ fn move_players(
         if life.is_some_and(|life| !life.is_alive()) {
             continue;
         }
-        let ride = match frame.car {
+        // Who flies goes through cars too.
+        let ride = match frame.car.filter(|_| *traversal != Traversal::Flying) {
             Some(car) => {
                 // Not seen yet, as a client hears of a passenger before its car: it waits for it.
                 // The server puts back in the world whoever rides a car gone.
@@ -463,6 +466,7 @@ pub fn step<'a>(
     match state.traversal {
         Traversal::Climb(climb) => return climbing(input, state, climb, dt),
         Traversal::Waking(_) | Traversal::Undocking(_) => return waking(input, state),
+        Traversal::Flying => return flying(input, state, arena, dt),
         Traversal::Free => {}
     }
     let actions = input.actions();
@@ -642,6 +646,27 @@ fn waking(input: PlayerInput, state: PlayerState) -> PlayerState {
         },
         momentum: Momentum::default(),
         ..state
+    }
+}
+
+/// A tick of a flight: where the player looks, up with Jump and down with Crouch, through anything, over the map.
+fn flying(input: PlayerInput, state: PlayerState, arena: &Arena, dt: f32) -> PlayerState {
+    let (actions, aim, wanted) = (input.actions(), input.aim(), input.direction());
+    let holds = |action| f32::from(u8::from(actions.contains(action)));
+    let ahead = (aim.heading().to_quat() * Vec3::NEG_Z).xz();
+    let forward = wanted.dot(ahead);
+    let aside = wanted - ahead * forward;
+    let up = holds(Actions::JUMP) - holds(Actions::CROUCH);
+    let way = aim.direction() * forward + Vec3::new(aside.x, up, aside.y);
+    let speed = FLYING[usize::from(actions.contains(Actions::RUN))];
+    let to = state.position.0 + way.clamp_length_max(1.0) * speed * dt;
+    let limit = arena.half_extent().extend(FLYING[1] * 10.0).xzy();
+    PlayerState {
+        position: Position(to.clamp(-limit, limit)),
+        heading: aim.heading(),
+        traversal: Traversal::Flying,
+        // It lands standing, however it flew.
+        ..waking(input, state)
     }
 }
 

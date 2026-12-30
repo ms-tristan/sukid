@@ -5,7 +5,7 @@
 //! its card to the drawer, as long as it is listed here.
 
 use bevy::math::Vec2;
-use bevy::math::Vec3;
+use bevy::math::{Vec3, Vec4};
 use sukid_shared::city::{
     Ambient, AmbientSound, Awning, Bench, Clip, CouncilPalace, DropTower, Element, Fixture,
     FixtureGroup, FixtureKind, Fountain, LampKind, Lantern, Material, Module, ParkedTrain, Part,
@@ -144,10 +144,12 @@ pub enum PartCard {
     Portal,
     /// Where a station's stairs come up through the ground.
     Opening,
+    /// A great room above the ground, with an air of its own.
+    Interior,
 }
 
 impl PartCard {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Block,
         Self::Collider,
         Self::Stairs,
@@ -159,6 +161,7 @@ impl PartCard {
         Self::Rail,
         Self::Portal,
         Self::Opening,
+        Self::Interior,
     ];
 
     /// The part, standing on flat ground at `at`, facing `yaw`.
@@ -235,6 +238,13 @@ impl PartCard {
                     size: Vec3::new(6.0, 6.0, 4.0),
                 },
                 0.0,
+            ),
+            Self::Interior => (
+                PartShape::Interior {
+                    size: Vec3::new(20.0, 10.0, 20.0),
+                    gap: Vec4::ZERO,
+                },
+                5.0,
             ),
         };
         Part {
@@ -355,6 +365,7 @@ impl Entry {
             Self::Part(PartCard::Rail) => "Rail".into(),
             Self::Part(PartCard::Portal) => "Tunnel portal".into(),
             Self::Part(PartCard::Opening) => "Opening in the ground".into(),
+            Self::Part(PartCard::Interior) => "Great room".into(),
             Self::Model(n) => format!("Model {}", n + 1),
             Self::Texture(n) => format!("Texture {}", n + 1),
         }
@@ -394,6 +405,16 @@ impl Entry {
             Self::Prop(PropKind::Rockfall) => {
                 "Fills a tunnel: nothing goes by until a barrel goes off beside it. Lift its middle 2.5 m \
                  over the tunnel's floor."
+            }
+            Self::Prop(PropKind::Telephone) => {
+                "Calls the merchant to the nearest station. Its back against a wall: nothing moves it."
+            }
+            Self::Prop(PropKind::Breaker) => {
+                "A store's main breaker, its back against a wall: whoever throws it gives power to the hall it is in \
+                 (an Interior part), for good. That lights its lamps, raises its shutters and wakes its creatures."
+            }
+            Self::Prop(PropKind::Shutter) => {
+                "Shuts a way 3.4 m wide and high: it rolls up once the hall it is in has power."
             }
             Self::Prop(_) => "A physical object: players push, drag and climb it.",
             Self::Creature(_) => {
@@ -442,6 +463,10 @@ impl Entry {
             Self::Part(PartCard::Rail) => {
                 "A rail: the path trains follow from where you click (between the rails), along \
                  its direction, its length and bend in the inspector. Nothing of it collides."
+            }
+            Self::Part(PartCard::Interior) => {
+                "The inside of a great building, its ground on the floor: another air and another light than the \
+                 street's, and lamps that wait for the breaker standing in it. Without one, they are lit."
             }
             Self::Part(PartCard::Portal) => {
                 "Where a tunnel module meets the next: on the floor in the middle of the opening, \

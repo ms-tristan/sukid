@@ -17,7 +17,8 @@ from kit import MODELS, Fixture, clear_scene, material
 
 # How many meters of a thing one repetition of its material's photograph covers.
 METRES = {"boards": 1.1, "boards_new": 1.1, "timber": 1.1, "sleeper": 0.9, "grip": 0.5, "cast_iron": 1.3,
-          "worn_steel": 0.8, "paint_chipped": 1.2, "stencil": 0.6}
+          "worn_steel": 0.8, "paint_chipped": 1.2, "stencil": 0.6, "porcelain": 0.34, "gilt": 0.4, "enamel_red": 0.5,
+          "enamel_green": 0.5, "enamel_cream": 0.5, "serge": 0.35, "rosewood": 1.3}
 
 
 def frame(at, along, up=(0.0, 1.0, 0.0)):
@@ -133,7 +134,8 @@ class Shapes:
         self.add(mat, piece, frame(at, axis), ByCorner(uv))
 
     def rod(self, mat, points, radius, sides=8):
-        """A round rod or a cable through `points`."""
+        """A round rod or a cable through `points`, of one `radius` or of each point's."""
+        radii = radius if isinstance(radius, (list, tuple)) else [radius] * len(points)
         points = [Vector(p) for p in points]
         piece, rings, gone = bmesh.new(), [], 0.0
         side = None
@@ -145,7 +147,7 @@ class Shapes:
             other = way.cross(side)
             gone += (point - points[i - 1]).length if i else 0.0
             ring = [piece.verts.new(point + (side * math.cos(math.tau * k / sides)
-                                             + other * math.sin(math.tau * k / sides)) * radius) for k in range(sides)]
+                                             + other * math.sin(math.tau * k / sides)) * radii[i]) for k in range(sides)]
             rings.append((ring, gone))
         uv = {}
         for (low, a), (high, b) in zip(rings, rings[1:]):
@@ -154,7 +156,7 @@ class Shapes:
                            (high[k], k, b)]
                 face = piece.faces.new([vert for vert, _, _ in corners])
                 for loop, (_, step, along) in zip(face.loops, corners):
-                    uv[(face, loop.vert)] = (radius * math.tau * step / sides, along)
+                    uv[(face, loop.vert)] = (max(radii) * math.tau * step / sides, along)
         for ring, _ in (rings[0], rings[-1]):
             face = piece.faces.new(ring)
             for loop in face.loops:
@@ -194,6 +196,28 @@ class Shapes:
         edges = list({edge for rim in rims for edge in rim.edges})
         bmesh.ops.bevel(piece, geom=edges, offset=bevel, segments=1, affect="EDGES", profile=0.5)
         self.add(mat, piece, Matrix.Translation(Vector(at)))
+
+    def ball(self, mat, center, radii, sides=10, rings=6, along=(1.0, 0.0, 0.0), up=(0.0, 1.0, 0.0)):
+        """An egg of these `radii`, along its own axes."""
+        piece = bmesh.new()
+        bmesh.ops.create_uvsphere(piece, u_segments=sides, v_segments=rings, radius=1.0,
+                                  matrix=Matrix.Diagonal((*radii, 1.0)) @ Matrix.Rotation(-math.pi / 2, 4, "X"))
+        self.add(mat, piece, frame(center, along, up))
+
+    def relief(self, mat, at, outline, thick, right=(1.0, 0.0, 0.0), up=(0.0, 1.0, 0.0)):
+        """What is cut out of a board and stuck on a wall at `at`: `outline`, [(right, up), ...] as who looks at it
+        sees it, standing `thick` out of the wall."""
+        piece = bmesh.new()
+        low, high = ([piece.verts.new((x, y, z)) for x, y in outline] for z in (0.0, thick))
+        for k in range(len(outline)):
+            after = (k + 1) % len(outline)
+            piece.faces.new((low[k], low[after], high[after], high[k]))
+        rims = [piece.faces.new(low), piece.faces.new(high)]
+        if len(outline) > 4:
+            # Hollow as a star is: cut here, where its sides are known.
+            piece.normal_update()
+            bmesh.ops.triangulate(piece, faces=rims)
+        self.add(mat, piece, frame(at, right, up))
 
     def copied(self, mat, points, faces):
         """Faces drawn elsewhere: a sculpted mesh, letters."""

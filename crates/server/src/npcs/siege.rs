@@ -159,13 +159,8 @@ mod tests {
 
     fn standing(arena: &Arena, feet: Vec3) -> Me<'_> {
         Me {
-            arena,
-            entity: Entity::from_raw_u32(1).unwrap(),
-            feet,
-            home: Vec3::ZERO,
-            blocked: false,
-            petted: false,
             dt: DT,
+            ..Me::at(arena, feet)
         }
     }
 
@@ -178,6 +173,7 @@ mod tests {
             feet: place.to_world(prey),
             velocity: Vec3::ZERO,
             what: What::Player,
+            low: false,
         };
         let crowd = Crowd::of([prey]).with_car(place, doors);
         let mut me = standing(&arena, place.to_world(from));
@@ -243,6 +239,7 @@ mod tests {
             feet: place.to_world(Vec3::Y * car::FLOOR),
             velocity: Vec3::ZERO,
             what: What::Player,
+            low: false,
         };
         // On the platform, before the window at the charger's end.
         let me = standing(&arena, place.to_world(Vec3::new(8.3, car::FLOOR, 2.5)));

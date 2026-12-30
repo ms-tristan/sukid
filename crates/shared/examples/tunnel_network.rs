@@ -32,10 +32,11 @@ fn main() {
 
     let params = NetworkParams::JOURNEY;
     let started = Instant::now();
-    let kedrovy =
-        MapPack::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("maps/kedrovy.sukmap"))
-            .expect("Kedrovy opens");
-    let (network, with_towns) = generate_under(seed, &params, &[kedrovy]);
+    let towns = ["kedrovy", "mall"].map(|town| {
+        let maps = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("maps");
+        MapPack::load(&maps.join(format!("{town}.sukmap"))).expect("a town opens")
+    });
+    let (network, with_towns) = generate_under(seed, &params, &towns);
     let took = started.elapsed();
     let map = network.map();
     let surface = network.stations.iter().filter(|s| s.surface).count();
@@ -154,7 +155,7 @@ fn main() {
         let color = match train.kind {
             CarKind::Flat => "#e0b020",
             CarKind::Handcar => "#8a5a30",
-            CarKind::Metro => "#2070e0",
+            CarKind::Metro | CarKind::Merchant => "#2070e0",
         };
         let _ = writeln!(
             svg,

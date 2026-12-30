@@ -25,13 +25,13 @@ mod downed;
 use crate::explosions::{self, Detonate, Wear, in_the_open};
 use crate::glass::{CarBreaks, SHATTERING};
 use crate::introduction::Introduction;
-use crate::items::{hit_impulse, scatter_items};
+use crate::items::{hit_impulse, prop_spawn, scatter_items};
 use crate::paint::{Painted, Sprayed};
 use crate::players::{Motion, PlayerActionSystems, spawn_point};
 use crate::ragdolls::Fallen;
-use crate::trains::{Berth, Berths, Drawn, rams};
+use crate::trains::{Berth, Berths, Drawn, merchant, rams};
 use avian3d::prelude::{
-    Collider, ComputedMass, Forces, LinearVelocity, Sleeping, WriteRigidBodyForces,
+    AngularVelocity, Collider, ComputedMass, Forces, LinearVelocity, Sleeping, WriteRigidBodyForces,
 };
 use bevy::ecs::query::QueryData;
 use bevy::prelude::*;
@@ -48,12 +48,12 @@ use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::explosions::{BLAST_IMPULSE, EventChannel, blast_damage, blast_falloff};
 use sukid_shared::glass::{BEHIND_SURFACE, BrokenPanes};
 use sukid_shared::hits::{HitConfirmed, Outcome};
-use sukid_shared::inventory::{HotbarSlot, Inventory};
+use sukid_shared::inventory::Inventory;
 use sukid_shared::items::{ItemKind, LastUse, UseKind, UseStyle};
 use sukid_shared::life::{
     BLEED_OUT, Death, DeathCause, Down, Life, fall_damage, impact_damage, smash_damage,
 };
-use sukid_shared::npc::{Npc, NpcKind};
+use sukid_shared::npc::{Activity, DAZZLED_HURT, Npc, NpcKind};
 use sukid_shared::obstacles::{self, BodyContact, Obstacle};
 use sukid_shared::player::{self, DAZED_TICKS, GRAVITY, STRENGTH};
 use sukid_shared::props::{Grabbed, PropCaster, PropKind, collider_radius};
@@ -62,7 +62,7 @@ use sukid_shared::protocol::{
     PlayerId, PlayerInput, Position, Stance, Traversal, VerticalVelocity,
 };
 use sukid_shared::ragdoll::{Corpse, Remains, Skeleton};
-use sukid_shared::train::{self, CarDoors, CarPlace, Crash};
+use sukid_shared::train::{self, CarDoors, CarPlace, Crash, stall};
 
 /// How far back the server looks for where a shooter saw its target, in ticks (250 ms). A client
 /// reports its own delay: this bounds what a modified one can claim.
@@ -95,6 +95,7 @@ pub(crate) fn plugin(app: &mut App) {
             hurt_by_props,
             drown,
             run_out,
+            spare,
             slay,
             kill,
             downed::tend,
@@ -222,11 +223,16 @@ impl Hitbox {
 
     /// How much a shot doing `damage` in the body hurts this body, with `health` left, where it
     /// lands. A shot in the head hurts a player more, and puts a creature down at once, but the
-    /// toughest.
-    fn shot_damage(self, damage: f32, health: f32, headshot: bool) -> f32 {
+    /// toughest. A creature is hurt more while it is `dazzled`.
+    fn shot_damage(self, damage: f32, health: f32, headshot: bool, dazzled: bool) -> f32 {
         let toughness = match self {
             Self::Player(_) => 1.0,
             Self::Npc(kind) => kind.definition().toughness,
+        };
+        let damage = if dazzled {
+            damage * DAZZLED_HURT
+        } else {
+            damage
         };
         match (headshot, self) {
             (false, _) => damage / toughness,
@@ -312,7 +318,7 @@ fn hit_with_items(
     )>,
     delays: Query<&InterpolationDelay>,
     targets: Query<(Entity, &PoseHistory, &Life)>,
-    mut victims: Query<(&mut Health, &mut Vitals)>,
+    mut victims: Query<(&mut Health, &mut Vitals, Option<&Activity>)>,
     caster: PropCaster,
     doors: Query<(Entity, &Door, &DoorSwing)>,
     cars: Query<(Entity, &CarPlace, &CarDoors)>,
@@ -321,7 +327,7 @@ fn hit_with_items(
     mut car_breaks: MessageWriter<CarBreaks>,
     mut wear: ResMut<Wear>,
     mut detonations: MessageWriter<Detonate>,
-    mut sprays: MessageWriter<Sprayed>,
+    (mut sprays, mut shots): (MessageWriter<Sprayed>, MessageWriter<merchant::Shot>),
     mut confirmations: Query<&mut MessageSender<HitConfirmed>, (With<ClientOf>, With<Connected>)>,
 ) {
     let now = timeline.tick();
@@ -336,8 +342,8 @@ fn hit_with_items(
             continue;
         }
         let usage = item_use.usage();
-        if usage.style == UseStyle::Scream {
-            continue; // Only heard: see `npcs::noise`.
+        if matches!(usage.style, UseStyle::Scream | UseStyle::Flash) {
+            continue; // Only heard, or seen: see `npcs::noise`.
         }
         let eye = player::eye_position(feet.0, *stance);
         let direction = item_use.aim.direction();
@@ -422,6 +428,11 @@ fn hit_with_items(
                 car_breaks.write(CarBreaks { car, panes });
             }
         }
+        let struck =
+            |place: &CarPlace| stall::hits_keeper(*place, eye, direction, hit.min(range)).is_some();
+        if shot && cars.iter().any(|(_, place, _)| struck(place)) {
+            shots.write(merchant::Shot(usage.damage));
+        }
         if let Ok(broken) = glazing.single() {
             let wall = wall.filter(|_| !door);
             let panes = crate::glass::along(&arena, broken, eye, direction, stop, wall);
@@ -431,8 +442,10 @@ fn hit_with_items(
             (Some((target, distance, hitbox, headshot, _)), prop)
                 if prop.is_none_or(|prop| distance <= prop.distance) =>
             {
-                if let Ok((mut health, mut vitals)) = victims.get_mut(target) {
-                    let damage = hitbox.shot_damage(usage.damage, health.current(), headshot);
+                if let Ok((mut health, mut vitals, activity)) = victims.get_mut(target) {
+                    let dazzled = activity == Some(&Activity::Dazzled);
+                    let damage =
+                        hitbox.shot_damage(usage.damage, health.current(), headshot, dazzled);
                     health.damage(damage);
                     vitals.last_hit = Some(Hit {
                         cause: DeathCause::Killed {
@@ -564,6 +577,18 @@ fn heal(mut heals: MessageReader<Heal>, mut bodies: Query<(&Life, &mut Health)>)
             && life.is_alive()
         {
             health.heal(heal.amount);
+        }
+    }
+}
+
+/// Nothing that happened hurts who flies (see [`Traversal::Flying`]), nor flattens its battery: the console alone
+/// can, after this.
+fn spare(mut players: Query<(&Traversal, &Life, &mut Health, &mut Power, &mut Vitals)>) {
+    for (traversal, life, mut health, mut power, mut vitals) in &mut players {
+        if *traversal == Traversal::Flying && life.is_alive() {
+            health.set_if_neq(Health::full());
+            power.set_if_neq(Power(1.0));
+            vitals.last_hit = None;
         }
     }
 }
@@ -709,7 +734,8 @@ const SWEPT: f32 = 25.0;
 /// Props coming at players and creatures too fast hurt them.
 ///
 /// Neither are rigid bodies: the physics doesn't stop a prop at them. This looks at the props
-/// touching each body and how fast they come towards it.
+/// touching each body and how fast they come towards it, over the ground and in the car it rides: the
+/// charger beside a passenger goes as fast as both, and comes at nobody.
 fn hurt_by_props(
     timeline: Res<LocalTimeline>,
     mut bodies: Query<(
@@ -735,6 +761,7 @@ fn hurt_by_props(
         // A prop at rest strikes no one: only those moving are checked against every body.
         Without<Sleeping>,
     >,
+    cars: Query<(&CarPlace, &LinearVelocity, &AngularVelocity)>,
 ) {
     let now = timeline.tick();
     for (id, feet, stance, npc, life, mut health, mut vitals) in &mut bodies {
@@ -767,7 +794,14 @@ fn hurt_by_props(
                 continue;
             };
             // The normal goes from the prop towards the body.
-            let speed = velocity.0.dot(contact.normal);
+            let ridden = cars.iter().find(|(place, ..)| {
+                place.is_near(feet.0) && train::carries(place.kind, place.to_local(feet.0))
+            });
+            let carried = ridden.map_or(Vec3::ZERO, |(place, linear, angular)| {
+                linear.0 + angular.0.cross(position.0 - place.position)
+            });
+            let over_ground = velocity.0.dot(contact.normal);
+            let speed = over_ground.min((velocity.0 - carried).dot(contact.normal));
             let damage = impact_damage(mass.value(), speed);
             if damage > 0.0 {
                 health.damage(damage);
@@ -839,9 +873,12 @@ fn kill(
             info!("{peer} went down: {:?}", hit.cause);
             continue;
         }
-        let mut left = inventory.map_or_else(default, |mut inventory| mem::take(&mut *inventory));
+        let left = inventory.map_or_else(default, |mut inventory| mem::take(&mut *inventory));
         if let Some(drop) = npc.and_then(|npc| npc.kind.definition().drops) {
-            left.insert(drop, HotbarSlot::default());
+            // Before it, out of its body.
+            let away = drop.definition().shape.bounding_radius() + player::RADIUS;
+            let at = arena.clamp(feet.0 + heading.to_quat() * Vec3::NEG_Z * away);
+            commands.spawn(prop_spawn(&arena, drop, at + Vec3::Y).bundle());
         }
         scatter_items(&mut commands, &arena, &left, feet.0);
         *life = Life::Dead(Death {
@@ -979,11 +1016,11 @@ mod tests {
     #[test]
     fn headshots_hurt_players_more_and_put_creatures_down() {
         let player = Hitbox::Player(Stance::Standing);
-        assert_eq!(player.shot_damage(20.0, 100.0, false), 20.0);
-        assert_eq!(player.shot_damage(20.0, 100.0, true), 50.0);
+        assert_eq!(player.shot_damage(20.0, 100.0, false, false), 20.0);
+        assert_eq!(player.shot_damage(20.0, 100.0, true, false), 50.0);
         let zombie = Hitbox::Npc(NpcKind::Zombie);
-        assert_eq!(zombie.shot_damage(20.0, 80.0, false), 20.0);
-        assert_eq!(zombie.shot_damage(20.0, 80.0, true), 80.0);
+        assert_eq!(zombie.shot_damage(20.0, 80.0, false, false), 20.0);
+        assert_eq!(zombie.shot_damage(20.0, 80.0, true, false), 80.0);
     }
 
     #[test]

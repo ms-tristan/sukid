@@ -234,7 +234,8 @@ fn fields(ui: &mut egui::Ui, part: &mut Part) {
         PartShape::Model { .. }
         | PartShape::Perch
         | PartShape::Portal
-        | PartShape::Opening { .. } => {}
+        | PartShape::Opening { .. }
+        | PartShape::Interior { .. } => {}
     }
 }
 

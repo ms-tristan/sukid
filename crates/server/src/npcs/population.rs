@@ -17,6 +17,7 @@ use sukid_shared::life::Life;
 use sukid_shared::map::Map;
 use sukid_shared::npc::{Npc, NpcKind};
 use sukid_shared::protocol::{Heading, PlayerId, Position};
+use sukid_shared::relief::Patch;
 
 /// How often the census is taken, in ticks (half a second).
 const CENSUS_EVERY: u32 = TICK_RATE_HZ as u32 / 2;
@@ -42,8 +43,6 @@ pub(super) fn plugin(app: &mut App) {
 pub(crate) struct Pack {
     pub around: Vec3,
     pub count: usize,
-    /// Whether they are the horde's, which the train loses (see [`super::horde`]).
-    pub horde: bool,
 }
 
 /// How near its place a pack appears, and how far, in meters.
@@ -60,10 +59,6 @@ fn ring(around: Vec3, side: f32, rng: &mut Rng) -> Vec3 {
 /// A creature that isn't of the population, which doesn't count it: placed by the map or a pack's.
 #[derive(Component)]
 pub(crate) struct Placed;
-
-/// A zombie of the horde.
-#[derive(Component)]
-pub(crate) struct OfTheHorde;
 
 /// Spawns the packs called, all from about the same side, on the surface: none on a server without
 /// zombies.
@@ -102,11 +97,7 @@ fn call_packs(
                 seed: rand::random(),
             };
             if let Some(entity) = spawn.spawn(&brains, &mut commands) {
-                let mut zombie = commands.entity(entity);
-                zombie.insert((Placed, Zombie::minding(true, false)));
-                if pack.horde {
-                    zombie.insert(OfTheHorde);
-                }
+                (commands.entity(entity)).insert((Placed, Zombie::minding(true, false)));
             }
         }
     }
@@ -115,7 +106,15 @@ fn call_packs(
 /// Puts the creatures of the map where it says, on free ground.
 fn spawn_placed(map: Res<Map>, arena: Res<Arena>, brains: Res<Brains>, mut commands: Commands) {
     for (index, creature) in map.creatures.iter().enumerate() {
-        let Some(feet) = free_ground(&arena, creature.at()) else {
+        // On the floor it is placed on, in a building of several.
+        let placed = creature.pose.position;
+        let upstairs = placed.with_y(arena.ground(placed + Vec3::Y * 0.1));
+        let feet = if upstairs.y > arena.floor(placed.xz()) + 0.05 {
+            Some(arena.clamp(upstairs)).filter(|feet| feet.distance(upstairs) < 1e-3)
+        } else {
+            free_ground(&arena, creature.at())
+        };
+        let Some(feet) = feet else {
             warn!(
                 "The map places a {:?} at {}, which is blocked: none spawned",
                 creature.kind,
@@ -198,7 +197,7 @@ impl FromStr for Population {
 pub enum PopulationError {
     #[error("expected `kind=count`, got `{0}`")]
     Syntax(String),
-    #[error("no creature is called `{0}` (pigeon, cat, zombie, listener)")]
+    #[error("no creature is called `{0}` (pigeon, cat, zombie, listener, frost)")]
     UnknownKind(String),
 }
 
@@ -309,7 +308,7 @@ fn place(
 
 /// Somewhere a kind of creature lives. Its habitat, laid out for the town square, may be off another
 /// map: anywhere in it then. Over a network, in one of its towns, clear of the fog round it, which it
-/// wouldn't come through: nothing lives in the snow between.
+/// wouldn't come through: nothing lives in the snow between, and a store has whoever its map puts there.
 fn home(arena: &Arena, habitat: impl Fn(&Arena, &mut Rng) -> Vec3, rng: &mut Rng) -> Vec3 {
     let within = |half: Vec2, rng: &mut Rng| {
         let inside = half * 0.95;
@@ -318,8 +317,13 @@ fn home(arena: &Arena, habitat: impl Fn(&Arena, &mut Rng) -> Vec3, rng: &mut Rng
             rng.range(-inside.y, inside.y),
         )
     };
-    if let towns @ [_, ..] = arena.towns() {
-        let town = &towns[rng.pick(towns.len())];
+    let streets = |town: &&Patch| {
+        let halls = arena.halls();
+        !(halls.iter()).any(|hall| town.covers(hall.room.center.xz()))
+    };
+    let towns: Vec<&Patch> = arena.towns().iter().filter(streets).collect();
+    if !towns.is_empty() {
+        let town = towns[rng.pick(towns.len())];
         let point = town.world(within(town.clear(), rng));
         return Vec3::new(point.x, 0.0, point.y);
     }

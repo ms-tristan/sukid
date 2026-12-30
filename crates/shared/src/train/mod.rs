@@ -30,6 +30,7 @@ mod layout;
 pub mod motion;
 pub mod pump;
 pub mod rail;
+pub mod stall;
 pub(crate) mod switch;
 
 pub use controls::{Blasts, CarControls, Control, used_control};

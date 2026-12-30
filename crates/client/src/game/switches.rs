@@ -228,7 +228,7 @@ fn heave(
         return;
     };
     for (index, stand) in site.stands().enumerate() {
-        if !levers.is_added() && levers.is_pulled(index) && !heard.is_pulled(index) {
+        if !levers.is_added() && levers.is_pulled(index) != heard.is_pulled(index) {
             let at = stand.translation + Vec3::Y * 0.5;
             play(&mut commands, &listener, SoundEffect::Lever, at, 1.0);
         }

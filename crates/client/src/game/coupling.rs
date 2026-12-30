@@ -72,6 +72,8 @@ pub(super) fn fit(on: &mut ChildSpawnerCommands, kind: CarKind, models: &TrainMo
         };
         match kind {
             CarKind::Handcar => part(Moves::Link(end), Piece::Chain, CHAIN),
+            // Nothing couples to it.
+            CarKind::Merchant => {}
             CarKind::Metro | CarKind::Flat => {
                 part(Moves::Lever(end), Piece::Uncoupler, LEVER);
                 part(Moves::Link(end), Piece::Hose, HOSE);

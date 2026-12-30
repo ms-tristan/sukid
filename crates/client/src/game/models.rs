@@ -79,6 +79,8 @@ const MACHINE: Look = Look::textured(Color::srgb(0.44, 0.62, 0.5), Texture::Pain
 const CAST: Look = Look::textured(Color::linear_rgb(1.5, 1.42, 1.3), Texture::Iron);
 const EXHAUST: Look = Look::textured(Color::linear_rgb(1.7, 0.95, 0.62), Texture::Iron);
 const RUBBER: Look = Look::flat(Color::srgb(0.12, 0.12, 0.125));
+/// A lens, coated: violet where it isn't black.
+const LENS: Look = Look::flat(Color::srgb(0.2, 0.14, 0.34));
 const DIAL: Look = Look::flat(Color::srgb(0.93, 0.9, 0.8));
 // What trains are decorated with: worn fabric, fur, clay, leaves, a lampshade lit from inside.
 const FABRIC: Look = Look::textured(Color::srgb(0.55, 0.22, 0.2), Texture::Canvas);
@@ -209,7 +211,7 @@ impl Part {
     /// The shape of the prop itself.
     fn whole(kind: PropKind, look: Look) -> Self {
         let shape = match kind.definition().shape {
-            PropShape::Cuboid { size } => PartShape::Cuboid(size),
+            PropShape::Cuboid { size } | PropShape::Basket { size, .. } => PartShape::Cuboid(size),
             PropShape::Sphere { radius } => PartShape::Sphere { radius },
             PropShape::Cylinder { radius, height } => PartShape::Cylinder { radius, height },
             PropShape::Capsule { radius, length } => PartShape::Cylinder {
@@ -376,6 +378,30 @@ fn modelled(kind: PropKind) -> Option<(&'static str, &'static [Zone])> {
             let zones = &[("wood", VARNISH), ("paint", LACQUER), BRIGHT, STEEL, CLOTH];
             ("hammer", zones)
         }
+        PropKind::Item(ItemKind::Part) => {
+            let zones = &[
+                STEEL,
+                BRIGHT,
+                zones::BRASS,
+                zones::COPPER,
+                zones::ENAMELLED,
+                ("rubber", RUBBER),
+            ];
+            ("part", zones)
+        }
+        PropKind::Item(ItemKind::Camera) => {
+            let zones = &[
+                BRIGHT,
+                STEEL,
+                ("leather", RUBBER),
+                BORE,
+                ("glass", LENS),
+                ("lamp", ENAMEL),
+                zones::ENAMELLED,
+                CLOTH,
+            ];
+            ("camera", zones)
+        }
         PropKind::Pickup(PickupKind::Ammo) => {
             let zones = &[
                 ("tin", TIN),
@@ -400,6 +426,8 @@ fn parts(kind: PropKind) -> Vec<Part> {
         // Bodies are drawn with the model of who they were (see `super::corpses` and
         // `super::npcs::looks`).
         PropKind::Body(_) => Vec::new(),
+        // Never drawn without its Blender model.
+        PropKind::Item(ItemKind::Camera) => Vec::new(),
         // Vehicles are Blender models (see `super::vehicles`): these boxes only stand in for one
         // in the editor's drawer, whose pictures are taken before the models are loaded.
         PropKind::Vehicle(vehicle) => vehicle_stand_in(vehicle),
@@ -463,17 +491,23 @@ fn parts(kind: PropKind) -> Vec<Part> {
         PropKind::Rockfall => rockfall(kind.definition().shape.size()),
         PropKind::Decoration(decoration) => decoration_parts(decoration),
         // Modelled (see `modelled`).
-        PropKind::Item(ItemKind::Bat | ItemKind::Hammer | ItemKind::Pistol | ItemKind::Rifle)
+        PropKind::Item(
+            ItemKind::Bat | ItemKind::Hammer | ItemKind::Pistol | ItemKind::Rifle | ItemKind::Part,
+        )
         | PropKind::Pickup(_)
         | PropKind::Engine
         | PropKind::Horn
         | PropKind::Battery => Vec::new(),
-        // Drawn as the trains are (see `handcar` and `charger`).
+        // Drawn as the trains are (see `handcar`, `charger` and `merchant`).
         PropKind::Axle
         | PropKind::Pallet
         | PropKind::Pump
         | PropKind::Headlamp
         | PropKind::Side
+        | PropKind::Telephone
+        | PropKind::Breaker
+        | PropKind::Shutter
+        | PropKind::Trolley
         | PropKind::Charger => Vec::new(),
         // Upright, its nozzle facing `-Z`: where it sprays from is `held_items::NOZZLE`.
         PropKind::Item(ItemKind::Spray(paint)) => {
@@ -1093,7 +1127,7 @@ mod tests {
 
     #[test]
     fn every_prop_has_a_model() {
-        // The handcar's are drawn as the trains are (see `handcar`).
+        // The handcar's and the store's are drawn as the trains are (see `handcar` and `store`).
         let elsewhere = [
             PropKind::Axle,
             PropKind::Pallet,
@@ -1101,6 +1135,10 @@ mod tests {
             PropKind::Headlamp,
             PropKind::Side,
             PropKind::Charger,
+            PropKind::Telephone,
+            PropKind::Breaker,
+            PropKind::Shutter,
+            PropKind::Trolley,
         ];
         for kind in PropKind::all().filter(|kind| !elsewhere.contains(kind)) {
             let drawn = parts(kind).is_empty();

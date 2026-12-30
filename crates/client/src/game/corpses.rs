@@ -12,16 +12,19 @@
 
 use super::PresentationSystems;
 use super::draw_distance::DrawDistance;
+use super::effects::Effects;
 use super::outfits::{Outfit, Wardrobe};
 use super::players::{CharacterAssets, LocalPlayer};
 use super::voice::Talking;
 use crate::AppState;
+use crate::audio::{PlaySound, SoundEffect, distance_volume};
 use bevy::math::{Affine3A, Isometry3d};
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 use core::f32::consts::PI;
 use std::collections::{HashMap, HashSet};
 use sukid_shared::aim::Aiming;
+use sukid_shared::items::Salvage;
 use sukid_shared::life::Life;
 use sukid_shared::player;
 use sukid_shared::props::PropKind;
@@ -56,7 +59,7 @@ fn bone(part: HumanPart) -> &'static str {
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        (spawn_models, despawn_models).run_if(in_state(AppState::InGame)),
+        (spawn_models, despawn_models, strip).run_if(in_state(AppState::InGame)),
     );
     app.add_systems(
         PostUpdate,
@@ -130,6 +133,40 @@ fn despawn_models(
         if !shown.contains(&corpse.id) {
             commands.entity(model).despawn();
         }
+    }
+}
+
+/// A body being stripped: its works tear out bit by bit, sparking, then the part they were after.
+fn strip(
+    bodies: Query<(Entity, &Salvage, &Position)>,
+    listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
+    mut last: Local<HashMap<Entity, (f32, Vec3)>>,
+    mut effects: Effects,
+    mut commands: Commands,
+) {
+    let mut heard = |at: Vec3, effect, speed, sparks| {
+        effects.sparks(at + Vec3::Y * 0.15, sparks);
+        let volume = (listener.as_ref()).map_or(0.0, |ear| distance_volume(ear.translation(), at));
+        let sound = PlaySound::new(effect).at(at).with_volume(volume);
+        commands.trigger(sound.with_speed(speed));
+    };
+    let pulled = |out: f32| (out * Salvage::PULLS).floor();
+    last.retain(|body, (was, at)| {
+        let Ok((_, now, position)) = bodies.get(*body) else {
+            // Out, unless the body went away.
+            if pulled(*was) == Salvage::PULLS - 1.0 {
+                heard(*at, SoundEffect::HitRobot, 0.8, 14);
+            }
+            return false;
+        };
+        if pulled(*was) < pulled(now.0) {
+            heard(*at, SoundEffect::Lever, 1.5, 5);
+        }
+        (*was, *at) = (now.0, position.0);
+        true
+    });
+    for (body, salvage, at) in &bodies {
+        last.entry(body).or_insert((salvage.0, at.0));
     }
 }
 

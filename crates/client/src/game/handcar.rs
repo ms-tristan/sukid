@@ -1,10 +1,11 @@
-//! The parts of the first train (see the server's `trains/handcar.rs`), and what its crew finds for it (its
-//! `trains/wrecks.rs`), drawn as they are found and once they are put together, and what moves of them: the axles turn as they roll, under blocks that stay
+//! The first train, a bare handcar, its pump, and what its crew finds for it (the server's
+//! `trains/wrecks.rs`), drawn as they are found and once they are on it, and what moves of them: the axles turn as they roll, under blocks that stay
 //! upright, and the pump rocks with the handcar's wheels, geared to them, whoever drives it (see
 //! `handcar.py` and `upgrades.py` in `tools/blender/fixtures/models/`), with the hands of who stands at it.
 
 use super::PresentationSystems;
 use super::players::PlayerVisuals;
+use super::store;
 use super::trains::{Dressed, TrainModels, draw_parts};
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect, distance_volume};
@@ -60,10 +61,15 @@ pub(super) enum Piece {
     Pinion,
     Drive,
     Hanger,
+    /// What works in a department store (see [`super::store`]).
+    Breaker,
+    Knife,
+    Slat,
+    Trolley,
 }
 
 impl Piece {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 25] = [
         Self::Pallet,
         Self::Axle,
         Self::Blocks,
@@ -85,6 +91,10 @@ impl Piece {
         Self::Pinion,
         Self::Drive,
         Self::Hanger,
+        Self::Breaker,
+        Self::Knife,
+        Self::Slat,
+        Self::Trolley,
     ];
 
     pub const fn file(self) -> &'static str {
@@ -110,6 +120,10 @@ impl Piece {
             Self::Pinion => "pinion",
             Self::Drive => "drive",
             Self::Hanger => "hanger",
+            Self::Breaker => "breaker",
+            Self::Knife => "knife",
+            Self::Slat => "slat",
+            Self::Trolley => "trolley",
         }
     }
 }
@@ -145,7 +159,12 @@ pub(super) fn plugin(app: &mut App) {
     );
 }
 
-fn piece(on: &mut ChildSpawnerCommands, models: &TrainModels, piece: Piece, at: Transform) {
+pub(super) fn piece(
+    on: &mut ChildSpawnerCommands,
+    models: &TrainModels,
+    piece: Piece,
+    at: Transform,
+) {
     on.spawn((at, Visibility::default()))
         .with_children(|on| draw_parts(on, models.piece(piece)));
 }
@@ -173,39 +192,48 @@ fn fit_props(
     if !models.are_ready() {
         return;
     }
-    for (prop, kind) in &props {
+    for (prop, &kind) in props.iter().filter(|(_, kind)| is_fitted(**kind)) {
         let mut prop = commands.entity(prop);
-        match kind {
-            PropKind::Pallet => {
-                prop.with_children(|on| piece(on, &models, Piece::Pallet, Transform::IDENTITY))
-            }
-            PropKind::Axle => prop.with_children(|on| {
-                piece(on, &models, Piece::Axle, Transform::from_rotation(lying()));
-                let blocks = (Moving::Blocks, Piece::Blocks);
-                moving(on, &models, blocks, Transform::from_rotation(lying()));
-            }),
-            PropKind::Pump => prop.with_children(|on| {
-                let foot = -Vec3::Y * kind.definition().shape.size().y / 2.0;
-                let at = Transform::from_translation;
-                piece(on, &models, Piece::Pump, at(foot));
-                let pivot = foot + Vec3::Y * PIVOT;
-                moving(on, &models, (Moving::Beam, Piece::Beam), at(pivot));
-                moving(on, &models, (Moving::Rod, Piece::Rod), at(pivot + ROD));
-            }),
-            // Its glass goes out with it: a child of its own (see `carried_lamps`).
-            PropKind::Headlamp => {
-                prop.with_children(|on| draw_parts(on, models.piece(Piece::Headlamp)))
-            }
-            PropKind::Side => {
-                prop.with_children(|on| piece(on, &models, Piece::Side, Transform::IDENTITY))
-            }
-            _ => continue,
-        };
-        prop.insert(Fitted);
+        prop.insert(Fitted)
+            .with_children(|on| draw_prop(on, &models, kind));
     }
 }
 
-/// The handcar as it is once put together: the pallet on its axles.
+/// Whether a prop of `kind` is drawn here, as the trains are (see [`draw_prop`]).
+pub(super) fn is_fitted(kind: PropKind) -> bool {
+    use PropKind::{Axle, Breaker, Headlamp, Pallet, Pump, Shutter, Side, Trolley};
+    matches!(
+        kind,
+        Pallet | Axle | Pump | Headlamp | Side | Breaker | Shutter | Trolley
+    )
+}
+
+/// Draws the prop `on` is given to, if it [`is_fitted`].
+pub(super) fn draw_prop(on: &mut ChildSpawnerCommands, models: &TrainModels, kind: PropKind) {
+    match kind {
+        PropKind::Pallet => piece(on, models, Piece::Pallet, Transform::IDENTITY),
+        PropKind::Axle => {
+            piece(on, models, Piece::Axle, Transform::from_rotation(lying()));
+            let blocks = (Moving::Blocks, Piece::Blocks);
+            moving(on, models, blocks, Transform::from_rotation(lying()));
+        }
+        PropKind::Pump => {
+            let foot = -Vec3::Y * kind.definition().shape.size().y / 2.0;
+            let at = Transform::from_translation;
+            piece(on, models, Piece::Pump, at(foot));
+            let pivot = foot + Vec3::Y * PIVOT;
+            moving(on, models, (Moving::Beam, Piece::Beam), at(pivot));
+            moving(on, models, (Moving::Rod, Piece::Rod), at(pivot + ROD));
+        }
+        // Its glass goes out with it: a child of its own (see `carried_lamps`).
+        PropKind::Headlamp => draw_parts(on, models.piece(Piece::Headlamp)),
+        PropKind::Side => piece(on, models, Piece::Side, Transform::IDENTITY),
+        PropKind::Breaker | PropKind::Shutter | PropKind::Trolley => store::draw(on, models, kind),
+        _ => {}
+    }
+}
+
+/// The bare handcar: the pallet on its axles.
 pub(super) fn fit_car(on: &mut ChildSpawnerCommands, models: &TrainModels) {
     let kind = CarKind::Handcar;
     let thick = PropKind::Pallet.definition().shape.size().y;
@@ -222,9 +250,17 @@ pub(super) fn fit_car(on: &mut ChildSpawnerCommands, models: &TrainModels) {
 /// A flat wagon, on the same axles.
 pub(super) fn fit_flat(on: &mut ChildSpawnerCommands, models: &TrainModels) {
     piece(on, models, Piece::Flat, Transform::IDENTITY);
-    for side in [-1.0, 1.0] {
-        let at = Vec3::new(side * CarKind::Flat.bogies() / 2.0, WHEEL, 0.0);
-        let at = Transform::from_translation(at);
+    axles(
+        on,
+        models,
+        &[-0.5, 0.5].map(|end| end * CarKind::Flat.bogies()),
+    );
+}
+
+/// The axles under a car, turning as it rolls, this far along it.
+pub(super) fn axles(on: &mut ChildSpawnerCommands, models: &TrainModels, along: &[f32]) {
+    for &x in along {
+        let at = Transform::from_xyz(x, WHEEL, 0.0);
         moving(on, models, (Moving::Axle, Piece::Axle), at);
     }
 }

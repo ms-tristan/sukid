@@ -21,7 +21,7 @@ use crate::battery::pose;
 use crate::handcar::{aboard, laid, lay, make, parts, place_of, power, pumping};
 use crate::harness::{Harness, HoldingButtons};
 
-/// The line with the parts of a handcar at the place returned, a car of a `kind` left for dead `ahead`
+/// The line with a handcar at the place returned and its pump further on, a car of a `kind` left for dead `ahead`
 /// meters further along, and an engine, a battery and a horn between them.
 fn left(kind: CarKind, ahead: f32) -> (Harness, Vec3) {
     let (mut map, at) = parts();
@@ -131,11 +131,14 @@ fn a_headlamp_is_unbolted_from_a_wagon_and_shines_on_a_handcar_that_has_power() 
 
 #[test]
 fn what_is_bolted_on_another_crews_handcar_stays_each_on_its_mount() {
-    let (mut harness, _) = left(CarKind::Handcar, 16.0);
+    let (mut harness, at) = left(CarKind::Handcar, 16.0);
     harness.run_for(Duration::from_secs(2));
     let world = harness.server.world_mut();
     let mut cars = world.query::<&CarPlace>();
-    let place = *cars.single(world).expect("one car");
+    let there = at + Vec3::X * 16.0;
+    let mut cars = cars.iter(world);
+    let place = cars.find(|place| place.position.distance(there) < 1.0);
+    let place = *place.expect("theirs");
     let mut pieces = world.query::<(&PropKind, &Position, &Orientation, &Bolted)>();
     let sides: Vec<_> = (pieces.iter(world))
         .filter(|(kind, ..)| **kind == PropKind::Side)
@@ -162,12 +165,14 @@ fn a_dead_car_met_comes_back_to_life_coupled_to_a_handcar_that_has_power() {
     });
     let car = make(&mut harness, at);
     power(&mut harness, car);
-    pumping(&mut harness, (a, ada), car, 1.0);
+    let (dead, _) = metro(&mut harness, None).unwrap();
+    let ahead = place_of(&mut harness, None, dead).position;
+    let way = place_of(&mut harness, None, car).to_local(ahead).x.signum();
+    pumping(&mut harness, (a, ada), car, way);
     // Run into, it couples, and has its power from the handcar's charger.
     harness.run_until_within(Duration::from_secs(30), "it to light up", |h| {
         metro(h, Some(a)).is_some_and(|(_, off)| !off)
     });
-    let (dead, _) = metro(&mut harness, None).unwrap();
     let was = place_of(&mut harness, None, dead).position;
     harness.run_until_within(Duration::from_secs(20), "it to be pushed along", |h| {
         place_of(h, None, dead).position.distance(was) > 1.0

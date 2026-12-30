@@ -69,16 +69,19 @@ fn sound_horns(
     }
 }
 
+/// A switch turns off and on; a breaker thrown stays so.
 fn flip_switches(
     mut uses: MessageReader<Used>,
     off: Query<Has<SwitchedOff>>,
     mut commands: Commands,
 ) {
-    for used in uses.read().filter(|used| used.usage == Usage::Switch) {
-        match off.get(used.prop) {
-            Ok(true) => commands.entity(used.prop).remove::<SwitchedOff>(),
-            Ok(false) => commands.entity(used.prop).insert(SwitchedOff),
-            Err(_) => continue,
+    for used in uses.read() {
+        match off.get(used.prop).map(|off| (used.usage, off)) {
+            Ok((Usage::Switch | Usage::Throw, true)) => {
+                commands.entity(used.prop).remove::<SwitchedOff>()
+            }
+            Ok((Usage::Switch, false)) => commands.entity(used.prop).insert(SwitchedOff),
+            _ => continue,
         };
     }
 }

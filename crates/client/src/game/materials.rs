@@ -57,6 +57,8 @@ const MATERIALS: &[(&str, [f32; 3], Option<Texture>, Lighting)] = &[
     ("coal", [1.0, 1.0, 1.0], Some(Texture::Coal), Lighting::Still),
     ("soot", [0.18, 0.17, 0.17], Some(Texture::Concrete), Lighting::Still),
     ("marble", [0.92, 0.9, 0.88], Some(Texture::Marble), Lighting::Still),
+    ("marble_dark", [0.3, 0.32, 0.34], Some(Texture::Marble), Lighting::Still),
+    ("marble_red", [0.62, 0.27, 0.23], Some(Texture::Marble), Lighting::Still),
     ("rock", [0.6, 0.6, 0.63], Some(Texture::Stone), Lighting::Still),
     ("needles", [1.0, 1.0, 1.0], Some(Texture::Needles), Lighting::Still),
     ("birch", [1.0, 1.0, 1.0], Some(Texture::Birch), Lighting::Still),
@@ -71,11 +73,25 @@ const MATERIALS: &[(&str, [f32; 3], Option<Texture>, Lighting)] = &[
     ("red_light", [1.0, 0.16, 0.1], None, Lighting::Fullbright),
     ("flame", [1.0, 0.62, 0.2], None, Lighting::Fullbright),
     ("neon_red", [1.0, 0.24, 0.2], None, Lighting::Fullbright),
+    ("neon_pink", [1.0, 0.42, 0.68], None, Lighting::Fullbright),
+    ("neon_cyan", [0.36, 0.9, 1.0], None, Lighting::Fullbright),
+    ("neon_green", [0.42, 1.0, 0.56], None, Lighting::Fullbright),
+    ("neon_gold", [1.0, 0.76, 0.3], None, Lighting::Fullbright),
     ("screen", [0.58, 0.72, 0.92], None, Lighting::Fullbright),
     // A mirror's edges: its face shows the world (see `mirrors`).
     ("mirror", [0.5, 0.56, 0.6], None, Lighting::Still),
     ("leather", [0.44, 0.2, 0.17], Some(Texture::Fabric), Lighting::Still),
     ("brass", [0.86, 0.68, 0.3], Some(Texture::Paint), Lighting::Still),
+    // The merchant's: old paint, gilding and fine woods.
+    ("porcelain", [1.0, 0.92, 0.78], Some(Texture::Crackle), Lighting::Still),
+    ("gilt", [1.0, 0.72, 0.26], Some(Texture::Crackle), Lighting::Still),
+    ("enamel_red", [0.72, 0.13, 0.1], Some(Texture::Crackle), Lighting::Still),
+    ("enamel_green", [0.2, 0.52, 0.34], Some(Texture::Crackle), Lighting::Still),
+    ("enamel_cream", [1.0, 0.91, 0.7], Some(Texture::Crackle), Lighting::Still),
+    ("rosewood", [1.0, 1.0, 1.0], Some(Texture::Rosewood), Lighting::Still),
+    ("bear", [0.4, 0.27, 0.18], Some(Texture::Fabric), Lighting::Still),
+    ("serge", [0.2, 0.25, 0.36], Some(Texture::Fabric), Lighting::Still),
+    ("lacquer", [0.1, 0.09, 0.1], Some(Texture::Paint), Lighting::Still),
 ];
 
 /// How a material of the fixtures looks: its tint, its texture and how it is lit; `None` for a
