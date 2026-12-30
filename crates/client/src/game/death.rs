@@ -127,6 +127,7 @@ fn describe(cause: DeathCause) -> String {
             Some(ItemKind::Throat) => "Beaten down with a throat".into(),
             Some(ItemKind::Part) => "Beaten down with a robot's part".into(),
             Some(ItemKind::Camera) => "Beaten down with a camera".into(),
+            Some(ItemKind::Flashlight) => "Beaten down with a flashlight".into(),
         },
         DeathCause::Exploded => "Blown to pieces".into(),
         DeathCause::Drowned => "Swept away by the river".into(),

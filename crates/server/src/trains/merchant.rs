@@ -8,7 +8,7 @@
 //! Shot, it breaks: its shutters fall, its car leaves by itself with all that was in it, and nobody answers the
 //! telephone until another is ready.
 
-use super::{Block, Home, Line, bumps, in_car, is_in_rockfall, leading, vehicle};
+use super::{Block, Home, Line, bumps, in_car, is_shut, leading, vehicle};
 use crate::combat::Blast;
 use crate::items::pick_up_items;
 use crate::players::{JustPressed, PlayerActionSystems};
@@ -253,7 +253,8 @@ fn ring(
         let train = blocks.iter().find(|block| block.has(*home));
         let train = train.map(|block| (block.run.middle, block.half()));
         let is_blocked = |point: Vec3| {
-            cars.iter().any(|place| in_car(place, point)) || is_rock(point, rocks.iter())
+            cars.iter().any(|place| in_car(place, point))
+                || rocks.iter().any(|rock| is_shut(point, rock, arena.gate()))
         };
         let way = berth(&line, arena.stops(), train, at.0, is_blocked)
             .filter(|_| visits.is_empty() && merchant.busy == 0.0);
@@ -297,13 +298,6 @@ fn ring(
     }
 }
 
-fn is_rock<'a>(
-    point: Vec3,
-    mut props: impl Iterator<Item = (&'a PropKind, &'a Position, &'a Orientation)>,
-) -> bool {
-    props.any(|(kind, at, turn)| *kind == PropKind::Rockfall && is_in_rockfall(point, at.0, turn.0))
-}
-
 impl Visit {
     /// Where its car stands on the track.
     fn place(&self, rails: &Track) -> CarPlace {
@@ -324,7 +318,7 @@ impl Visit {
 /// it came from, where it is gone.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub(super) fn run(
-    time: Res<Time<Fixed>>,
+    (time, arena): (Res<Time<Fixed>>, Res<Arena>),
     mut line: ResMut<Line>,
     home: Res<Home>,
     mut merchant: ResMut<Merchant>,
@@ -413,7 +407,9 @@ pub(super) fn run(
         let coupler = leading(&[next], next.speed);
         let is_stopped = by != 0.0
             && (bumps(&[next], next.speed, others).is_some()
-                || coupler.is_some_and(|coupler| is_rock(coupler, rocks.iter()))
+                || coupler.is_some_and(|coupler| {
+                    (rocks.iter()).any(|rock| is_shut(coupler, rock, arena.gate()))
+                })
                 || ahead.middle == visit.middle);
         let is_gone = by > 0.0 && (visit.left >= visit.far || is_stopped && !is_near(NEAR));
         if is_gone {

@@ -7,9 +7,11 @@
 //! back wall, in what room the module leaves there: three meters and more stay free along the
 //! track. Most furniture is Kedrovy's, taken out of its fixtures.
 //!
-//! The dead ends are dressed too: whoever came this far camped there (see [`camp`]).
+//! The dead ends are dressed too: whoever came this far camped there (see [`camp`]), and so is the sealed gate (see
+//! [`mod@gate`]).
 
 mod camp;
+mod gate;
 mod hall;
 
 use super::{Course, ModuleKind, PLATFORM_HEIGHT};
@@ -63,6 +65,7 @@ pub fn parts(map: &Map) -> Vec<Part> {
                 .into_iter()
                 .map(move |part| part.placed(station.pivot(), station.yaw))
         })
+        .chain(crate::gate::Site::of(map).iter().flat_map(gate::festoon))
         .collect()
 }
 
@@ -92,6 +95,11 @@ pub fn finds(map: &Map) -> Vec<Placement> {
         })
         .filter(|find| !(taken && find.kind == PropKind::Engine))
         .chain(introduction)
+        .chain(
+            crate::gate::Site::of(map)
+                .iter()
+                .flat_map(|site| site.props()),
+        )
         .collect()
 }
 
@@ -103,7 +111,7 @@ pub struct Left {
     pub slumped: bool,
 }
 
-/// The zombies left in the stations of `map`, but those under its towns, which have their own.
+/// The zombies left in the stations of `map`, but those under its towns, which have their own, and those at its gate.
 pub fn left(map: &Map) -> Vec<Left> {
     // A town by itself is a surface with no other in it.
     let is_a_town = map.terrain.is_some() && map.patches.is_empty();
@@ -121,6 +129,11 @@ pub fn left(map: &Map) -> Vec<Left> {
                 }
             })
         })
+        .chain(
+            crate::gate::Site::of(map)
+                .into_iter()
+                .flat_map(|site| site.slumped().map(|at| Left { at, slumped: true })),
+        )
         .collect()
 }
 
@@ -135,8 +148,11 @@ fn dressed(map: &Map) -> impl Iterator<Item = (Module, Dressing)> {
         }
         (station, dressing)
     });
-    let dead_ends = modules(map, Course::DeadEnd);
-    stations.chain(dead_ends.map(move |end| (end, Dressing::of_a_dead_end(seed(&end)))))
+    let gates = crate::gate::Site::of(map).map(|site| site.camp());
+    let dead_ends = modules(map, Course::DeadEnd)
+        .map(move |end| (end, Dressing::of_a_dead_end(seed(&end), gates == Some(end))));
+    let gate = modules(map, Course::Gate).map(move |gate| (gate, Dressing::of_a_gate(seed(&gate))));
+    stations.chain(dead_ends).chain(gate)
 }
 
 fn stations(map: &Map) -> impl Iterator<Item = Module> {

@@ -24,6 +24,8 @@ mod effects;
 mod emotes;
 mod first_person;
 mod flames;
+mod flashlight;
+pub(crate) mod gate;
 mod gears;
 mod gestures;
 mod giving;
@@ -158,7 +160,7 @@ pub(crate) fn plugin(app: &mut App) {
         first_person::plugin,
     ))
     .add_plugins((
-        (coronas::plugin, carried_lamps::plugin),
+        (coronas::plugin, carried_lamps::plugin, flashlight::plugin),
         rain::plugin,
         (decals::plugin, marks::plugin),
         effects::plugin,
@@ -182,6 +184,7 @@ pub(crate) fn plugin(app: &mut App) {
             trains::plugin,
             handcar::plugin,
             store::plugin,
+            gate::plugin,
             merchant::plugin,
             coupling::plugin,
             gears::plugin,

@@ -510,6 +510,7 @@ def main():
     )
     merchant()
     store()
+    gate()
 
 
 # The merchant's waltz, the game's own: each bar's tune (semitones from the A above middle C, beats; None is
@@ -692,6 +693,40 @@ def store():
     write_one("trolley.wav", seamless(rattle, len(rattle)), peak=0.6)
     write_one("ambience_muzak.wav", muzak(), peak=0.32)
     write_one("ambience_hall.wav", hall(26.0), peak=0.4)
+
+
+def gate():
+    """The sealed gate: a fuse as heavy as a sack of coal going home between its jaws, and torn out of them; tons of
+    steel leaving the ground, or coming to their stops; its siren, a motor's, at full speed. And a flashlight's switch."""
+    slam = recorded("metal_slam")[int(0.28 * SAMPLE_RATE):]
+    hum = normalize(resampled(recorded("transformer"), 0.8), 0.32)
+    blow = normalize(faded(resampled(slam, 0.95)[: int(0.7 * SAMPLE_RATE)], 0.0, 0.3), 0.8)
+    knives = normalize(resampled(recorded("contactor"), 0.6), 0.75)
+    spark = normalize(resampled(recorded("power_switch"), 1.2), 0.5)
+    home = mix(blow, knives, spark, faded(hum[: int(1.9 * SAMPLE_RATE)], 0.3, 1.2), offsets=[0.0, 0.07, 0.1, 0.15])
+    write("fuse_in.wav", reverb(home, 0.2), peak=0.75)
+    # The hum runs down as what it fed does.
+    torn = mix(
+        spark,
+        normalize(faded(resampled(recorded("metal_clang"), 0.55), 0.0, 0.3), 0.7),
+        faded(resampled(hum, 0.6)[: int(1.1 * SAMPLE_RATE)], 0.0, 1.0),
+        scaled(knives, 0.7),
+        offsets=[0.0, 0.03, 0.0, 0.12],
+    )
+    write("fuse_out.wav", reverb(torn, 0.2), peak=0.7)
+    heavy = mix(
+        normalize(resampled(slam, 0.42), 0.9),
+        normalize(lowpass(resampled(recorded("explosion"), 0.5), 0.9), 0.7),
+        normalize(faded(resampled(recorded("chains"), 0.7)[: int(1.4 * SAMPLE_RATE)], 0.02, 0.9), 0.3),
+        offsets=[0.0, 0.0, 0.12],
+    )
+    write("gate_slam.wav", reverb(faded(heavy, 0.0, 0.8), 0.28, seconds=1.4, size=2), peak=0.9)
+    # From a horn, down a tunnel: its walls are in it, for a loop to have no end to them.
+    wail = highpass(recorded("siren"), 0.97)
+    wail = mix(scaled(wail, 0.8), lowpass(reverb(wail, 0.6, seconds=0.1, size=2, longer=0.08, dark=0.4), 0.55))
+    count = len(recorded("siren"))
+    write_one("siren.wav", seamless(wail[int(0.6 * SAMPLE_RATE):count], count - int(0.6 * SAMPLE_RATE), fade_seconds=0.6), peak=0.6)
+    write("torch_click.wav", reverb(faded(recorded("torch_switch"), 0.0, 0.03), 0.05, seconds=0.2), peak=0.4)
 
 
 def hall(duration):

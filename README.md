@@ -48,6 +48,9 @@ cats and zombies live in the city.
   and climb heavy ones. Strength is limited: the steel block can't be moved by hand.
 - **Items and inventory.** A five-slot hotbar, items to pick up, throw and use, with predicted
   cooldowns and animations.
+- **A flashlight each**, on the bench of the introduction's first room, one of them left on. In hand, it is held out where one looks and the
+  use button turns it on and off, with a click; with something else in hand, it stays on the shoulder and still lights the way. Everyone sees
+  whose is on, and one put down stays as it was. It has no battery to change (`client/game/flashlight.rs`).
 - **Spray paint.** One of each colour lies on the town square, and others turn up in stations' bins. Held down, it sprays a mist and paints whatever it reaches within 2.5 m, half a meter
   at a time, onto the very surfaces drawn there, round their corners: the city, the ground, a
   train's car (the paint rides it), props, players and zombies (on the limb it hit, which it
@@ -676,11 +679,11 @@ it as any map.
 
 #### A journey's lines
 
-A new game's network (`NetworkParams::JOURNEY`: longer than the default, six junctions, and a kilometre between stations, a quarter more
+A new game's network (`NetworkParams::JOURNEY`: longer than the default, seven junctions, and a kilometre between stations, a quarter more
 or less: over a minute by train, nearly four on foot) has more to it than
 its lines and stations (`network/journey.rs`). Another network only has the camps:
 
-- **Side branches.** Three of its junctions have a **spur** on their second way: a module or two, no station, a dead
+- **Side branches.** Four of its junctions have a **spur** on their second way: a module or two, no station, a dead
   end. Every dead end is a **camp** (`dressing/camp.rs`): a bunk, crates, a lantern left on, a box of rounds or a first aid
   kit, and one find: a barrel, a gun, or something for the train.
 - **Rockfalls.** Two at most (`PropKind::Rockfall`), each in a straight module on the way to a station. It is a prop that
@@ -689,6 +692,15 @@ its lines and stations (`network/journey.rs`). Another network only has the camp
   station's technical room has a barrel, and each rockfall has a station of its own right before it, so what clears it
   is always on the players' side; none is on the way to the town, whose guns set barrels off, nor to the map. A
   test plays sixty journeys through to check it.
+- **The sealed gate.** Once a journey, right after its second station, two leaves of steel shut the only way on (`shared/gate.rs`,
+  `server/gate.rs`, `client/game/gate.rs`): all that lies further is behind them, and trains stop there. Beside them, three boards wait for
+  a **fuse** each (25 kg, dragged by hand or brought by train). There are three in the world, and each already feeds something: the keeper's hut
+  by the gate, whose light on the roof shows it; the camp down the junction before it, at the end of a string of bulbs; and the station before that. Nothing says
+  so. In that stretch the line is dead, so wherever there is light, there is a fuse that makes it, on the same board under the same
+  lamp, humming. Pulled off, what it fed goes out, lamp after lamp, back to whoever holds it; the station's stops every machine at once,
+  which wakes whoever sleeps there. With the third, a siren runs up, two red beacons turn, and the gate rises in fifteen
+  seconds, for good, on light and on the legs of what waited behind. Its fuses can be taken back then. A test plays two hundred journeys to
+  check that all it needs is on the players' side, and that nothing else is in their way there.
 - **The map of the lines** (`DecorationKind::LineMap`) stands on a platform of the nearest station without a town over it.
   It is a decoration, to drag aboard: a client draws on its sheet (`client/game/line_map.rs`) the tracks, the
   stations in their line's colour (a white dot where stairs lead up), the towns, a red cross on every rockfall still
@@ -1468,6 +1480,7 @@ crates/
 │   │                 door a player uses
 │   ├── blackout.rs   whether the power is cut
 │   ├── hall.rs       great rooms above the ground, with their own air and power: the Zarya
+│   ├── gate.rs       the sealed gate: its places, its fuses and boards, what each feeds, how it rises
 │   ├── introduction.rs  the introduction's places (old chargers, camps, levers, props, marks) and its levers
 │   ├── samovar.rs    how far a samovar warms, and when
 │   ├── battery.rs    the crew's charger, its batteries and the robots' own: how long they last, charging
@@ -1520,7 +1533,8 @@ crates/
 │                     fixtures into parts; refit.rs, which brings a rebuilt fixture to a map where
 │                     it was broken apart; tunnel_modules.rs, which laid the tunnel modules out, and
 │                     still builds the introduction (`tunnel_modules/introduction.rs`: its
-│                     rooms, and `introduction/dressing.rs`: its lamps and what it is dressed with)
+│                     rooms, and `introduction/dressing.rs`: its lamps and what it is dressed with) and the gate's
+│                     chamber (`tunnel_modules/gate.rs`)
 ├── server/     headless, authoritative server
 │   ├── network.rs    netcode server, token endpoint, links, graceful shutdown
 │   ├── netcode_log.rs  why connections fail, reported at a bounded rate
@@ -1556,6 +1570,7 @@ crates/
 │   ├── level.rs      spawns the props the map lists, and what lies in its stations (`dressing::finds`)
 │   ├── mission.rs    the engine to find in the town, and the pack it draws midway
 │   ├── surprises.rs  car alarms, a radio calling, blackouts, what a strongbox keeps
+│   ├── gate.rs       the sealed gate: the fuses its boards hold, its rise
 │   ├── introduction.rs  the introduction: its camps, its levers, what the handcar's first roll wakes
 │   ├── samovar.rs    the samovars' warmth
 │   ├── store.rs      which halls have power, and the shutters which roll up once they do
@@ -1605,7 +1620,7 @@ crates/
     ├── game/scene.rs what the editor borrows: the game's drawing of a map, models of props and
     │                 creatures, thumbnails of them
     ├── game/         the main menu's scene (title) and the light that passes it (beam), city (and the fixtures' materials), doors, their handles, rain and snow, the spray of
-    │                 waterfalls, glass, what it reflects (reflections), mirrors, swings, vehicles, trains, what drives them (driving), their couplings and gears, the crew's charger, the air, the light and the moon of a hall (hall), its breaker and trolleys (store), the merchant and its telephones, the blackout, the streets' surprises, the map of the lines (line_map), players, creatures
+    │                 waterfalls, glass, what it reflects (reflections), mirrors, swings, vehicles, trains, what drives them (driving), their couplings and gears, the crew's charger, the air, the light and the moon of a hall (hall), its breaker and trolleys (store), the merchant and its telephones, the sealed gate and what its fuses light (gate), the flashlight, the blackout, the streets' surprises, the map of the lines (line_map), players, creatures
     │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
     │                 wounds, hitmarker, effects (gunfire, explosions, pieces of glass), marks (bullet holes, blood and oil on walls), flames, blows (melee), decals, paint (splats,
@@ -1627,7 +1642,7 @@ crates/
         │               climb clips by tools/blender/traversal_clips.py, its waking clips by
         │               tools/blender/wake_clips.py; the players' robot, on its skeleton, by
         │               tools/blender/robot.py, zombies by tools/blender/zombie.py, the Listener by
-        │               tools/blender/listener.py, and Grandfather Frost by tools/blender/frost.py; weapons, supplies, the engine, the battery and the horn, in items/, by tools/blender/items.py)
+        │               tools/blender/listener.py, and Grandfather Frost by tools/blender/frost.py; weapons, supplies, the flashlight, the engine, the battery and the horn, in items/, by tools/blender/items.py)
         ├── shaders/    the world's material (retro.wesl) and the screen pass (screen.wesl)
         └── fonts/      the interface's fonts (SIL Open Font License, see the OFL files), and the
                         gamepad symbols, made by tools/generate_button_font.py
@@ -1850,8 +1865,8 @@ Before going to production:
   its portals, its track, its openings, every joint and a train's room; add it to the `CHAIN` of
   `examples/tunnel_modules.rs` and rewrite `maps/tunnels.ron` (`-- map`) so the walk-through
   covers it. Its files travel in the binaries: a changed module changes the wire format. A
-  station with stairs to the surface follows [the steps of its own](#stations). The introduction is built by its
-  script alone (`--example tunnel_modules -- introduction`), and `tests/introduction.rs` walks it. A network picks
+  station with stairs to the surface follows [the steps of its own](#stations). The introduction and the gate's chamber are built by their
+  scripts alone (`--example tunnel_modules -- introduction`, `-- gate`), and `tests/introduction.rs` walks the first. A network picks
   it by its `Course` (one with stairs where it wants a way up); a changed module changes the networks too, so check a few
   with the `tunnel_network` example and update the pinned fingerprints of `network/tests.rs`.
 - **Maps:** a map is a RON file listing elements, spawn points, limits, props, creatures and an

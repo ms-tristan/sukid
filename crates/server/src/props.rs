@@ -309,7 +309,10 @@ mod tests {
                 prop.contains::<Sleeping>(),
                 "{kind:?} still moves at {position:?}"
             );
-            assert!(position.z > start.z, "{kind:?} didn't move");
+            assert!(
+                position.z > start.z,
+                "{kind:?} didn't move from {start}: {position:?}"
+            );
             assert!(is_inside(arena, position.0), "{kind:?} at {position:?}");
         }
     }

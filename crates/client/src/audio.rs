@@ -18,6 +18,7 @@
 use crate::AppState;
 use crate::game::atmosphere::{Depth, SkyClock};
 use crate::game::city::AmbientEmitter;
+use crate::game::gate::GateLight;
 use crate::game::hall::{HallLight, closed};
 use crate::settings::{AudioSettings, Settings};
 use bevy::audio::{SpatialScale, Volume};
@@ -63,6 +64,8 @@ pub(crate) const TRAIN_MOTOR: &str = "sounds/train_motor.wav";
 pub(crate) const POWER_HUM: &str = "sounds/ambient_hum.wav";
 /// The introduction's hoist as it sets the car down: a loop.
 pub(crate) const HOIST: &str = "sounds/hoist.wav";
+/// The sealed gate's siren, at full speed: a loop.
+pub(crate) const SIREN: &str = "sounds/siren.wav";
 /// The tune of the merchant's organ: a loop.
 pub(crate) const MERCHANT_ORGAN: &str = "sounds/merchant_organ.wav";
 /// A prop dragged over the ground: a loop whose volume and pitch follow how fast it slides.
@@ -237,6 +240,13 @@ pub(crate) enum SoundEffect {
     PowerUp,
     /// A bank of a great room's lamps comes on: its relay drops home.
     Relay,
+    /// A fuse of the sealed gate pushed into its jaws, and pulled out of them.
+    FuseIn,
+    FuseOut,
+    /// The gate leaves the ground, or comes to its stops.
+    GateSlam,
+    /// A flashlight's switch.
+    TorchClick,
     /// A camera's flash goes off.
     Flash,
     /// Grandfather Frost takes a step: the bells of its coat.
@@ -248,7 +258,7 @@ pub(crate) enum SoundEffect {
 }
 
 impl SoundEffect {
-    const ALL: [Self; 80] = [
+    const ALL: [Self; 84] = [
         Self::Focus,
         Self::Confirm,
         Self::Back,
@@ -325,6 +335,10 @@ impl SoundEffect {
         Self::PhoneClicks,
         Self::PowerUp,
         Self::Relay,
+        Self::FuseIn,
+        Self::FuseOut,
+        Self::GateSlam,
+        Self::TorchClick,
         Self::Flash,
         Self::FrostBells,
         Self::FrostStrike,
@@ -410,6 +424,10 @@ impl SoundEffect {
             Self::PhoneClicks => "sounds/phone_clicks.wav",
             Self::PowerUp => "sounds/power_up.wav",
             Self::Relay => "sounds/relay.wav",
+            Self::FuseIn => "sounds/fuse_in.wav",
+            Self::FuseOut => "sounds/fuse_out.wav",
+            Self::GateSlam => "sounds/gate_slam.wav",
+            Self::TorchClick => "sounds/torch_click.wav",
             Self::Flash => "sounds/camera_flash.wav",
             Self::FrostBells => "sounds/frost_bells.wav",
             Self::FrostStrike => "sounds/frost_strike.wav",
@@ -500,6 +518,10 @@ impl SoundEffect {
             | Self::PhoneClicks
             | Self::PowerUp
             | Self::Relay
+            | Self::FuseIn
+            | Self::FuseOut
+            | Self::GateSlam
+            | Self::TorchClick
             | Self::Flash
             | Self::FrostBells
             | Self::FrostStrike
@@ -751,6 +773,7 @@ fn update_emitter_volumes(
     settings: Res<Settings>,
     global_volume: Res<GlobalVolume>,
     listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
+    gate: Res<GateLight>,
     mut emitters: Query<(&AmbientEmitter, &GlobalTransform, &mut WorldLoop)>,
 ) {
     let Some(listener) = listener else {
@@ -763,7 +786,12 @@ fn update_emitter_volumes(
         // A samovar spilt is out: it doesn't simmer.
         let is_out = emitter.0 == AmbientSound::Samovar && !is_upright(at.rotation());
         let gain = if is_out { 0.0 } else { gain };
-        world_loop.set(gain * emitter_volume(emitter.0, distance), 1.0);
+        let mut volume = gain * emitter_volume(emitter.0, distance);
+        // What runs on power is silent without its fuse.
+        if volume > 0.0 && matches!(emitter.0, AmbientSound::Hum | AmbientSound::Radio) {
+            volume *= gate.at_place(at.translation());
+        }
+        world_loop.set(volume, 1.0);
     }
 }
 
@@ -948,6 +976,7 @@ mod tests {
                     TRAIN_MOTOR,
                     TRAIN_SQUEAL,
                     HOIST,
+                    SIREN,
                     MERCHANT_ORGAN,
                     PROP_SCRAPE,
                     TROLLEY,

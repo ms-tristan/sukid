@@ -15,9 +15,11 @@ use super::handcar;
 use super::models::{ModelStyle, Models};
 use super::players::PlayerVisuals;
 use super::render::{Lamp, falters};
-use super::trains::{Dressed, TrainModels, draw_parts};
+use super::trains::{Dressed, TrainModels, draw_parts, effects_gain};
 use crate::AppState;
 use crate::audio::{MERCHANT_ORGAN, PlaySound, SoundEffect, WorldLoop};
+use crate::settings::Settings;
+use bevy::audio::GlobalVolume;
 use bevy::prelude::*;
 use core::f32::consts::{PI, TAU};
 use sukid_shared::arena::Arena;
@@ -132,7 +134,7 @@ const STROKE: f32 = 0.3;
 const SEES: f32 = 12.0;
 /// How far from its middle its organ is heard, in meters, and how loud.
 const HEARD: f32 = 38.0;
-const ORGAN: f32 = 0.55;
+const ORGAN: f32 = 0.3;
 /// Where its bells are: on its pillars, either side of it.
 const BELLS: Vec3 = Vec3::new(0.0, 2.0, 1.5);
 /// Where its horn opens, which it speaks through.
@@ -782,6 +784,7 @@ struct Organ;
 #[allow(clippy::type_complexity)]
 fn play(
     time: Res<Time>,
+    (settings, global): (Res<Settings>, Res<GlobalVolume>),
     listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
     mut cars: Query<(
         &mut Show,
@@ -797,6 +800,7 @@ fn play(
     mut commands: Commands,
 ) {
     let dt = time.delta_secs();
+    let gain = effects_gain(&settings, &global);
     for (mut show, stall, place, doors, at, children) in &mut cars {
         let show = &mut *show;
         let alive = || {
@@ -891,7 +895,7 @@ fn play(
         for &child in children {
             if let Ok(mut organ) = organs.get_mut(child) {
                 // Behind its shutters, less; dying, lower and lower.
-                let volume = ORGAN * (0.45 + 0.55 * show.open[1]) * heard * heard;
+                let volume = gain * ORGAN * (0.45 + 0.55 * show.open[1]) * heard * heard;
                 organ.set(volume * show.pace.min(1.0), show.pace.max(0.25));
             }
         }

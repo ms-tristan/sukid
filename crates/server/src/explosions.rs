@@ -130,7 +130,7 @@ pub(crate) fn detonate(
             sender.send::<EventChannel>(Explosion { position: at });
         }
         for (prop, kind, position, turn) in &fixed {
-            let is_cleared = kind.is_fixed() && clears(at, position.0, turn.0);
+            let is_cleared = *kind == PropKind::Rockfall && clears(at, position.0, turn.0);
             if is_cleared && in_the_open(&arena, at, position.0) && gone.insert(prop) {
                 commands.entity(prop).despawn();
             }

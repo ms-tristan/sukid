@@ -16,6 +16,7 @@ use crate::city::rng::Rng;
 use crate::city::tunnel::dressing;
 use crate::city::{Element, Module, ParkedTrain};
 use crate::decorations::DecorationKind;
+use crate::gate;
 use crate::map::{Map, Placement};
 use crate::props::PropKind;
 use crate::train::CarKind;
@@ -28,6 +29,8 @@ const LEFT: [CarKind; 3] = [CarKind::Flat, CarKind::Handcar, CarKind::Metro];
 const FROM_THE_END: f32 = 0.4;
 /// How many modules a side branch has at most, from its junction to its end.
 const BRANCH: usize = 3;
+/// Which of the modules of the gate is the gate's own.
+const GATE: usize = 4;
 
 impl Network {
     /// Adds the rockfalls and the map to find to `map`, whose towns are over the modules `towns`, if the
@@ -47,10 +50,17 @@ impl Network {
             .iter()
             .filter(|(_, train)| train.kind != CarKind::Handcar);
         free.extend(near.map(|&(module, _)| module));
+        // One thing in the way at a time.
+        free.extend(self.gate().map(|first| first + GATE));
         (map.elements).extend(left.into_iter().map(|(_, train)| Element::Train(train)));
         for module in self.blocked(&free) {
             map.props.push(rockfall(&self.modules[module]));
         }
+    }
+
+    /// The first of the modules of its sealed gate, its station (see [`gate::COURSES`]).
+    fn gate(&self) -> Option<usize> {
+        gate::find(&self.modules)
     }
 
     /// How far each module's entry is from the first station's, along the track, in meters.
@@ -75,6 +85,8 @@ impl Network {
         let mut ends: Vec<usize> = (1..self.modules.len())
             .filter(|&module| course(module) == Course::DeadEnd && before[module].is_some())
             .filter(|&end| way(end).into_iter().take(BRANCH + 1).any(is_junction))
+            // The gate's camp has something else.
+            .filter(|&end| self.gate().is_none_or(|first| end != first + GATE + 1))
             .collect();
         ends.sort_by(|&a, &b| distances[a].total_cmp(&distances[b]));
         let standing = |module: usize, along: f32, kind: CarKind| {
@@ -275,6 +287,42 @@ mod tests {
                 let at = crate::train::rail::point(arena.rails(), train.middle);
                 assert!(at.distance(parked.point()) < 0.1, "seed {seed}: {at}");
             }
+        }
+    }
+
+    #[test]
+    fn a_journey_has_one_gate_all_it_needs_before_it_and_the_rest_of_the_world_behind() {
+        for seed in 0..200 {
+            let network = generate(seed, &NetworkParams::JOURNEY);
+            let gates = network
+                .modules
+                .iter()
+                .filter(|m| m.kind == ModuleKind::Gate);
+            assert_eq!(gates.count(), 1, "seed {seed}");
+            let first = network.gate().expect("a gate");
+            let before = within_reach(&network, &[first + GATE]);
+            for module in first..first + gate::COURSES.len() {
+                assert!(
+                    before.contains(&module) != (module == first + GATE),
+                    "seed {seed}"
+                );
+            }
+            // It is the second station of the journey, and none is reached without opening it.
+            let (near, far): (Vec<_>, Vec<_>) = (network.stations.iter())
+                .map(|station| station.module)
+                .partition(|station| before.contains(station));
+            assert_eq!(near, [0, first], "seed {seed}");
+            assert!(
+                far.len() >= 2,
+                "seed {seed}: {} stations behind it",
+                far.len()
+            );
+            // Nothing else is in the way there.
+            let blocked = rockfalls(&network, &network.map_with(&[]).map);
+            assert!(
+                blocked.iter().all(|module| !before.contains(module)),
+                "seed {seed}"
+            );
         }
     }
 

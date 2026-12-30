@@ -124,17 +124,24 @@ pub(super) fn lay_out() -> Kit {
 
 impl Kit {
     /// A solid box from its least corner to its greatest.
-    fn mass(&mut self, min: Vec3, max: Vec3, material: Material) {
+    pub(super) fn mass(&mut self, min: Vec3, max: Vec3, material: Material) {
         self.block((min + max) / 2.0, 0.0, max - min, material, true);
     }
 
     /// The same, only seen.
-    fn shown(&mut self, min: Vec3, max: Vec3, material: Material) {
+    pub(super) fn shown(&mut self, min: Vec3, max: Vec3, material: Material) {
         self.block((min + max) / 2.0, 0.0, max - min, material, false);
     }
 
     /// A box seen tipped by `tilt`, stopping nothing.
-    fn tipped(&mut self, at: Vec3, yaw: f32, tilt: Vec2, size: Vec3, material: Material) {
+    pub(super) fn tipped(
+        &mut self,
+        at: Vec3,
+        yaw: f32,
+        tilt: Vec2,
+        size: Vec3,
+        material: Material,
+    ) {
         self.part(
             at,
             yaw,
@@ -150,7 +157,7 @@ impl Kit {
 
     /// A wall or a floor from `min` to `max`, thin along `axis` (0 to 2), without its `holes`: from
     /// and to along `x` and `z` for a floor, along the wall and up for a wall.
-    fn pierced(
+    pub(super) fn pierced(
         &mut self,
         min: Vec3,
         max: Vec3,
@@ -293,7 +300,7 @@ impl Kit {
     }
 
     /// A bulb hanging from `from` down to `at`, bare, giving `intensity`.
-    fn bulb(&mut self, from: Vec3, at: Vec3, intensity: f32, range: f32) {
+    pub(super) fn bulb(&mut self, from: Vec3, at: Vec3, intensity: f32, range: f32) {
         self.shown(
             at.with_y(at.y + 0.1) - Vec3::new(0.012, 0.0, 0.012),
             from + Vec3::new(0.012, 0.0, 0.012),
@@ -313,7 +320,7 @@ impl Kit {
     }
 
     /// A steel conduit through `points`: it leads from a lever to what it moves.
-    fn conduit(&mut self, points: &[Vec3]) {
+    pub(super) fn conduit(&mut self, points: &[Vec3]) {
         for leg in points.windows(2) {
             let (min, max) = (leg[0].min(leg[1]), leg[0].max(leg[1]));
             let half = Vec3::splat(0.045);

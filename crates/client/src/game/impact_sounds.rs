@@ -125,7 +125,9 @@ pub(super) fn sound_of(kind: PropKind) -> (SoundEffect, f32) {
             (SoundEffect::ImpactMetal, 1.1)
         }
         PropKind::Item(ItemKind::Spray(_)) => (SoundEffect::ImpactMetal, 1.4),
-        PropKind::Item(ItemKind::Throat | ItemKind::Camera) => (SoundEffect::ImpactMetal, 1.2),
+        PropKind::Item(ItemKind::Throat | ItemKind::Camera | ItemKind::Flashlight) => {
+            (SoundEffect::ImpactMetal, 1.2)
+        }
         PropKind::Item(ItemKind::Part) => (SoundEffect::ImpactMetal, 1.45),
         PropKind::Pickup(PickupKind::Ammo) => (SoundEffect::ImpactMetal, 0.9),
         PropKind::Pickup(PickupKind::FirstAid) => (SoundEffect::ImpactSoft, 1.2),
@@ -133,16 +135,18 @@ pub(super) fn sound_of(kind: PropKind) -> (SoundEffect, f32) {
         PropKind::Engine | PropKind::Battery | PropKind::Pump | PropKind::Charger => {
             (SoundEffect::ImpactMetal, 0.85)
         }
-        PropKind::Axle | PropKind::Side => (SoundEffect::ImpactMetal, 0.7),
+        PropKind::Axle | PropKind::Side | PropKind::Fuse => (SoundEffect::ImpactMetal, 0.7),
         PropKind::Headlamp => (SoundEffect::ImpactMetal, 1.15),
         PropKind::Pallet => (SoundEffect::ImpactWood, 0.7),
         PropKind::Samovar | PropKind::Horn => (SoundEffect::ImpactMetal, 1.25),
         PropKind::Strongbox => (SoundEffect::ImpactMetal, 0.65),
         // They never move.
         PropKind::Rockfall => (SoundEffect::ImpactSoft, 0.7),
-        PropKind::Telephone | PropKind::Breaker | PropKind::Shutter => {
-            (SoundEffect::ImpactMetal, 1.0)
-        }
+        PropKind::Telephone
+        | PropKind::Breaker
+        | PropKind::Shutter
+        | PropKind::FuseBoard
+        | PropKind::GateLeaf => (SoundEffect::ImpactMetal, 1.0),
         PropKind::Trolley => (SoundEffect::ImpactMetal, 1.45),
         PropKind::Decoration(DecorationKind::Armchair | DecorationKind::TeddyBear) => {
             (SoundEffect::ImpactSoft, 1.0)

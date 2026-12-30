@@ -5,6 +5,7 @@
 use super::PresentationSystems;
 use super::atmosphere::{Atmosphere, lamp_color};
 use super::camera::Viewer;
+use super::gate::GateLight;
 use super::hall::HallLight;
 use super::render::{Lamp, LampPower, Lighting, RetroMaterial, RetroWorld, flicker};
 use super::textures::{Texture, TextureLibrary};
@@ -12,6 +13,7 @@ use crate::AppState;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use sukid_shared::city::LampKind;
+use sukid_shared::gate::Circuit;
 use sukid_shared::hall::needs_power;
 
 /// How far the sun's corona is: inside the sky dome, beyond the farthest scenery.
@@ -41,6 +43,8 @@ enum CoronaKind {
         powered: bool,
         /// A failing lamp's: it comes and goes with its light (see [`flicker`]).
         flicker: Option<u32>,
+        /// Fed by a fuse, this far (see [`super::gate`]).
+        circuit: Option<(Circuit, f32)>,
         is_out: bool,
     },
     Sun,
@@ -58,6 +62,7 @@ impl Corona {
                 in_a_hall: lamp.in_a_hall && needs_power(lamp.kind),
                 powered: !lamp.carried,
                 flicker: lamp.flicker_seed(),
+                circuit: lamp.circuit,
                 is_out: false,
             },
             // The air glows by itself around it (see retro.wesl): this is only its glint.
@@ -181,7 +186,7 @@ fn face_camera(
     camera: Option<Single<&Transform, (With<Viewer>, Without<Corona>)>>,
     atmosphere: Res<Atmosphere>,
     time: Res<Time>,
-    (power, hall): (Res<LampPower>, Res<HallLight>),
+    (power, hall, gate): (Res<LampPower>, Res<HallLight>, Res<GateLight>),
     mut coronas: Query<(&Corona, &mut Transform, &mut Visibility)>,
 ) {
     let Some(camera) = camera else {
@@ -197,6 +202,7 @@ fn face_camera(
                 in_a_hall,
                 powered,
                 flicker: seed,
+                circuit,
                 ..
             } => {
                 let distance = position.distance(eye);
@@ -209,6 +215,7 @@ fn face_camera(
                     (atmosphere.lamp_gain() - 0.2).clamp(0.0, 1.0)
                 };
                 let lit = if powered { lit * power.0 } else { lit };
+                let lit = lit * circuit.map_or(1.0, |(of, away)| gate.at(of, away));
                 // With the shaders' clock, as their light flickers.
                 let lit = lit * seed.map_or(1.0, |seed| flicker(seed, time.elapsed_secs_wrapped()));
                 (

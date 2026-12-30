@@ -38,7 +38,7 @@ cargo run -p sukid_shared --example break_apart -- <map> [kinds]      # fixtures
 cargo run -p sukid_shared --example refit -- <map> <Kind> <x> <z> old.ron [--write]  # a rebuilt fixture, in parts
 cargo run -p sukid_shared --example mall              # writes the department store's map, after building its fixture (univermag)
 cargo run -p sukid_shared --example tunnel_modules [-- map]  # lays out the tunnel modules, maps/tunnels.ron
-cargo run -p sukid_shared --example tunnel_modules -- introduction  # rebuilds the introduction's level
+cargo run -p sukid_shared --example tunnel_modules -- introduction  # rebuilds the introduction's level (`-- gate`: the sealed gate's chamber)
 cargo run -p sukid_shared --example tunnel_network -- <seed> <dir>  # a network from a seed: SVG + map
 cargo run -p sukid_server -- --seed 3 --save /tmp/sukid      # a new game's network, Kedrovy and the store over two stations (`--map` saves nothing without `--save`)
 blender -b --factory-startup --python tools/blender/fixtures/build.py [-- names]  # fixtures, doors, handles, train_car
@@ -167,6 +167,15 @@ which clients see and hear while their camera is in it (`SkyClock`): the server'
   a town (the guns are there) nor to the map of the lines. Only a network that begins with the introduction has any,
   with its spurs and its map (`NetworkParams::JOURNEY`): elsewhere, where players start isn't known. Its test plays
   sixty journeys through: anything new in the way needs the same.
+- **The sealed gate says one thing, by light alone** (`shared/src/gate.rs`: its places and what feeds what; `server/gate.rs`: fuses held, the
+  rise; `client/game/gate.rs`: what is lit): in the dead line before it, wherever there is light there is a fuse that makes it. So nothing there may
+  be lit but by a `Circuit`: a lamp added to one of its six modules gets its own by where it is (`Site::circuit`), scenery that shines the nearest
+  lamp's; what moves has its own battery. No text, no paint, no arrow (the user's choice), and all three fuses are needed. Its state is read off
+  where its props are (a board without its fuse is `SwitchedOff`), never kept elsewhere. The network lays its six modules at once
+  (`gate::COURSES`), as the only way past the second station: what it needs stays before it (a test plays two hundred). Its chamber is built by
+  `examples/tunnel_modules/gate.rs`, its machines by `tools/blender/fixtures/models/gate.py`, whose numbers `game/gate.rs` repeats.
+- **A flashlight is a lamp someone carries** (`client/game/flashlight.rs`, a `Lamp::beam`), on or off by its `Loaded`: it has no shadow map, so its beam
+  stops at the wall it is on, and it never lights the air, which is before the very eyes of who holds it.
 - **Trains are cars, each a reference frame** (`shared/src/train/`), of a kind (`CarKind`, in its `CarPlace`: ask
   `place.kind` for a layout, a length, a weight, never the metro's `tunnel::car` alone): a car's colliders, doors,
   lamps, couplers and mounts are laid out in its own frame (`CarPlace`) in `trains/car.ron`, which
@@ -487,12 +496,12 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
 - `tools/generate_button_font.py`: regenerates `SukidButtons.ttf`, the gamepad symbols. Text that
   names gamepad buttons is written through `ui::GlyphText`.
 - `tools/blender/fixtures/shapes.py`: bevelled boards, castings, rods and bolts with texture coordinates of their own, for
-  what is seen from a step away (`models/handcar.py`, `models/upgrades.py`, `models/charger.py`, `models/coupling.py`, `models/gears.py`,
+  what is seen from a step away (`models/handcar.py`, `models/upgrades.py`, `models/charger.py`, `models/coupling.py`, `models/gears.py`, `models/gate.py`,
   `models/merchant.py`, `models/automata.py`).
 - `tools/blender/fixtures/`: builds the fixtures, the doors' leaves and their handles (see the rule above), the trains' cars,
-  the handcar's parts, the charger, the merchant's car and its automata.
+  the handcar's parts, the charger, the merchant's car and its automata, the sealed gate's machines and its fuses.
 - `crates/shared/examples/tunnel_modules.rs`: laid the tunnel modules out once (the editor is their
-  source since, but the introduction's, which it still builds) and writes `maps/tunnels.ron`, which `crates/shared/tests/tunnels.rs` walks.
+  source since, but the introduction's and the gate's, which it still builds) and writes `maps/tunnels.ron`, which `crates/shared/tests/tunnels.rs` walks.
 - `crates/shared/examples/kedrovy.rs`: laid Kedrovy out once, before it was broken apart and its
   river, swings and vehicles were added; the editor is its source since.
   `crates/shared/tests/kedrovy.rs` checks it as players meet it (spawns, props, doors' swings,
@@ -516,7 +525,7 @@ change didn't cause it. Keep the existing tone, and don't duplicate the README h
   (run it after the character's scripts), `tools/blender/zombie.py` the zombies (`zombie.glb`), `bodies.py` what
   the three share. Their materials are zones, coloured in `client/src/game/outfits.rs`: the character itself
   (`character.glb`) is only the source of the clips.
-- `tools/blender/items.py`: builds the weapons, the supplies, the camera, the engine, the battery and the horn (`models/items/*.glb`; what moves
+- `tools/blender/items.py`: builds the weapons, the supplies, the camera, the flashlight, the engine, the battery and the horn (`models/items/*.glb`; what moves
   on one is a model of its own, a `Piece` of `models.rs`), each at the size of its
   collider, its zones listed in `client/src/game/models.rs` (`modelled`), where hands go in `held_items.rs`.
 - `crates/server/Dockerfile`: packages a prebuilt `server` binary (CI passes it as the context).

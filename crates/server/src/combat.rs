@@ -362,7 +362,11 @@ fn hit_with_items(
             continue;
         }
         let usage = item_use.usage();
-        if matches!(usage.style, UseStyle::Scream | UseStyle::Flash) {
+        let hits_nothing = matches!(
+            usage.style,
+            UseStyle::Scream | UseStyle::Flash | UseStyle::Switch
+        );
+        if hits_nothing {
             continue; // Only heard, or seen: see `npcs::noise`.
         }
         let eye = player::eye_position(feet.0, *stance);

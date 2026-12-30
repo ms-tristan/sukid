@@ -25,7 +25,8 @@ struct Retro {
 }
 
 // A lamp: (position, range), (color, flicker seed or 0), (the way it points, the cosine of its edge),
-// (the cosine of its heart, its tile in the shadow atlas or -1, 1 if the city's hours and power rule it or 2 if a hall's breaker does, 0).
+// (the cosine of its heart, its tile in the shadow atlas or -1, less how far it goes if a wall stops it, 1 if the city's hours and power
+// rule it or 2 if a hall's breaker does, 0 or, if a fuse feeds it, 1000 times one more than its circuit, and how far its fuse is).
 struct Lamp {
     at: vec4<f32>,
     color: vec4<f32>,
@@ -87,6 +88,10 @@ struct World {
     // Where a hall's roof is gone, and if the moon shows there; which way it is turned (cosine, sine), half its size.
     gap: vec4<f32>,
     gap_side: vec4<f32>,
+    // How far from its fuse each circuit's lamps are lit (see gate.rs); then how high the foot of the sealed gate is, and how open it
+    // is from 0 to 1; where the gate is, and which way it looks.
+    fed: array<vec4<f32>, 2>,
+    gate: vec4<f32>,
 }
 
 // The map's lamps and, for each cell of the ground, the few that light it: (west, north, the cells' size, how
@@ -95,7 +100,7 @@ struct World {
 struct Lamps {
     grid: vec4<f32>,
     size: vec4<f32>,
-    lamps: array<Lamp, 1024>,
+    lamps: array<Lamp, 1296>,
     cells: array<vec4<u32>>,
 }
 
@@ -111,7 +116,7 @@ struct Lamps {
 
 // The side of a lamp's tile in the shadow atlas (lamp_shadows.rs), and how many a row.
 const TILE: f32 = 48.0;
-const TILES: u32 = 32u;
+const TILES: u32 = 36u;
 const LAMPS_PER_CELL: u32 = 12u;
 
 struct Varyings {
@@ -183,7 +188,32 @@ fn cell_of(p: vec3<f32>) -> i32 {
     return ((storey * i32(map.size.x) + cell.y) * row + cell.x) * i32(LAMPS_PER_CELL / 4u);
 }
 
-// How lit a lamp is now, by its flicker, the hours and the city's power.
+// How much of its fuse's power a lamp has, whose last number says which it is and how far: they come on, and go out, one after the
+// other.
+fn fed(circuit: f32) -> f32 {
+    if circuit < 1000.0 {
+        return 1.0;
+    }
+    let which = u32(circuit / 1000.0) - 1u;
+    return clamp((world.fed[which / 4u][which % 4u] - circuit % 1000.0) / 2.0, 0.0, 1.0);
+}
+
+// How much of the light of a lamp behind the sealed gate comes to `p`: what passes under its foot, softer the further it goes.
+fn under_the_gate(lamp: Lamp, p: vec3<f32>) -> f32 {
+    if lamp.more.w < 5000.0 {
+        return 1.0;
+    }
+    let here = dot(p.xz - world.gate.xy, world.gate.zw);
+    let there = dot(lamp.at.xz - world.gate.xy, world.gate.zw);
+    if here >= 0.0 {
+        return 1.0;
+    }
+    let crossed = mix(lamp.at.y, p.y, there / (there - here));
+    let soft = 0.015 - 0.05 * here;
+    return 1.0 - smoothstep(world.fed[1].y - soft, world.fed[1].y + soft, crossed);
+}
+
+// How lit a lamp is now, by its flicker, the hours, its fuse and the city's power.
 fn power(lamp: Lamp) -> f32 {
     var lit = mix(1.0, world.counts.w, lamp.more.z);
     if lamp.more.z > 1.5 {
@@ -192,7 +222,7 @@ fn power(lamp: Lamp) -> f32 {
     if lamp.color.w > 0.0 {
         lit *= flicker(u32(lamp.color.w));
     }
-    return lit;
+    return lit * fed(lamp.more.w);
 }
 
 // Two axes across `n` (lamp_shadows.rs has the same).
@@ -227,7 +257,9 @@ var<private> face: vec3<f32>;
 // where the face itself would be there, and it never shades itself.
 fn unshadowed(lamp: Lamp, p: vec3<f32>) -> f32 {
     if lamp.more.y < 0.0 {
-        return 1.0;
+        // A flashlight's, up to the wall it is on.
+        let stops = -1.0 - lamp.more.y;
+        return select(1.0, 1.0 - smoothstep(stops - 0.4, stops, dot(p - lamp.at.xyz, lamp.aim.xyz)), stops > 0.0);
     }
     let tile = u32(lamp.more.y);
     let corner = vec2<f32>(f32(tile % TILES), f32(tile / TILES)) * TILE;
@@ -322,6 +354,27 @@ fn near_bodies(p: vec3<f32>, normal: vec3<f32>, itself: bool) -> f32 {
     return open;
 }
 
+// How much power what shines at `p` has, that no lamp seen near there tells: as much as the nearest one that lights it.
+fn fed_at(p: vec3<f32>) -> f32 {
+    let first = cell_of(p);
+    var nearest = 1e6;
+    var circuit = 0.0;
+    if first >= 0 {
+        for (var i = 0u; i < LAMPS_PER_CELL; i++) {
+            let index = map.cells[u32(first) + i / 4u][i % 4u];
+            if index == 0u {
+                break;
+            }
+            let away = distance(p, map.lamps[index - 1u].at.xyz);
+            if away < nearest {
+                nearest = away;
+                circuit = map.lamps[index - 1u].more.w;
+            }
+        }
+    }
+    return fed(circuit);
+}
+
 // What a light source at `p` gives: a lamp's bulb is as lit as its lamp, in its colour, too bright for the
 // film (it blooms); anything else is only itself.
 fn bulb(p: vec3<f32>, base: vec3<f32>, shelter: f32) -> vec3<f32> {
@@ -343,7 +396,9 @@ fn bulb(p: vec3<f32>, base: vec3<f32>, shelter: f32) -> vec3<f32> {
         return base * select(0.03 + 1.3 * on, 0.03 + on * dot(lit, vec3<f32>(0.33)) / near, near > 0.0);
     }
     if near == 0.0 {
-        return base * 1.3;
+        // A tunnel's own has its fuse: what moves (an eye, a flashlight) has its battery.
+        let on = select(1.0, fed_at(p), shelter > 1.75);
+        return base * (0.03 + 1.27 * on);
     }
     return base * lit / near;
 }
@@ -374,7 +429,7 @@ fn lamp_light(lamp: Lamp, p: vec3<f32>, normal: vec3<f32>, eye: vec3<f32>, itsel
     }
     let l = to_lamp / max(distance, 1e-3);
     let facing = max(dot(normal, l), 0.0);
-    let bright = reach(lamp, distance, dot(-l, lamp.aim.xyz)) * power(lamp);
+    let bright = reach(lamp, distance, dot(-l, lamp.aim.xyz)) * power(lamp) * under_the_gate(lamp, p);
     if bright < 0.002 {
         return lit;
     }
@@ -420,7 +475,9 @@ fn glow_of_the_air(eye: vec3<f32>, ray: vec3<f32>, reached: f32) -> vec3<f32> {
         let cosine = dot(nearest / max(length(nearest), 1e-3), lamp.aim.xyz);
         let cone = mix(0.12, 1.0, smoothstep(lamp.aim.w - 0.1, lamp.more.x, cosine));
         let fade = 1.0 - gap2 / reach2;
-        glow += lamp.color.rgb * (scattered * cone * fade * fade * power(lamp));
+        // None through the gate while it is shut.
+        let seen = select(1.0, world.fed[1].z, lamp.more.w >= 5000.0);
+        glow += lamp.color.rgb * (scattered * cone * fade * fade * power(lamp) * seen);
     }
     return glow * world.haze.w;
 }
@@ -580,7 +637,7 @@ fn lamp_in_the_air(lamp: Lamp, p: vec3<f32>) -> vec3<f32> {
         return vec3<f32>(0.0);
     }
     face = to_lamp / max(distance, 1e-3);
-    let bright = reach(lamp, distance, dot(-face, lamp.aim.xyz)) * power(lamp);
+    let bright = reach(lamp, distance, dot(-face, lamp.aim.xyz)) * power(lamp) * under_the_gate(lamp, p);
     if bright < 0.01 {
         return vec3<f32>(0.0);
     }

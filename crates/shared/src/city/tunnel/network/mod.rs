@@ -28,6 +28,7 @@ use core::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_4};
 use super::{Course, HALF_WIDTH, LINING, ModuleKind, Stretch};
 use crate::city::rng::Rng;
 use crate::city::{Element, Module, ParkedTrain};
+use crate::gate;
 use crate::map::Map;
 use crate::pose::Pose;
 use crate::terrain::{DEFAULT_CELL, Terrain};
@@ -52,7 +53,8 @@ pub struct NetworkParams {
     /// Nothing of the network is further than this from the origin, along `x` or `z`.
     pub half_extent: f32,
     /// Whether it begins with the introduction, behind the first station (see
-    /// [`crate::introduction`]).
+    /// [`crate::introduction`]). It has a sealed gate then, on the only way to all that is further than its second
+    /// station (see [`crate::gate`]), whose junction and whose camp's branch are among those counted above.
     pub introduction: bool,
 }
 
@@ -60,12 +62,12 @@ impl NetworkParams {
     /// Those of a journey, which begins with the introduction. Its stations are too far apart to go on foot: a
     /// minute and more by train, and there and back takes most of a robot's battery.
     pub const JOURNEY: Self = Self {
-        length: 4800.0,
-        junctions: 6,
-        spurs: 3,
+        length: 5600.0,
+        junctions: 7,
+        spurs: 4,
         station_spacing: 1000.0,
         surface_share: 0.5,
-        half_extent: 1200.0,
+        half_extent: 1300.0,
         introduction: true,
     };
 }
@@ -190,7 +192,10 @@ pub fn generate(seed: u64, params: &NetworkParams) -> Network {
         let network = Growth::new(seed, attempt, params).grow();
         let done = network.track >= 0.9 * params.length
             && network.junctions >= params.junctions
-            && network.stations.len() >= 2;
+            && network.stations.len() >= 2
+            // And somewhere to go beyond its gate.
+            && (!params.introduction
+                || (network.stations.len() >= 4 && gate::find(&network.modules).is_some()));
         if done {
             return network;
         }
@@ -283,7 +288,11 @@ fn measure(kind: ModuleKind) -> Shape {
     // whole box, in rows close enough that no gap between them is wider than a shell's radius.
     if matches!(
         kind.course(),
-        Course::Station | Course::JunctionLeft | Course::JunctionRight | Course::Introduction
+        Course::Station
+            | Course::JunctionLeft
+            | Course::JunctionRight
+            | Course::Gate
+            | Course::Introduction
     ) {
         let (min, max) = kind.extent();
         let across = (max.z - min.z - 2.0 * RADIUS).max(0.0);
@@ -331,6 +340,7 @@ fn track_to(rails: &[Stretch], from: Vec3, to: Vec3) -> Option<f32> {
 }
 
 /// An exit nothing is joined to yet.
+#[derive(Clone)]
 struct Open {
     at: Vec2,
     octant: u8,
@@ -348,7 +358,7 @@ struct Open {
 }
 
 /// The circles of everything placed and reserved, by cell of the ground, each with its owner.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Ground(BTreeMap<(i32, i32), Vec<(Vec2, u32)>>);
 
 impl Ground {
@@ -411,6 +421,7 @@ const ON: [(Course, u32); 5] = [
     (Course::BendRight, 1),
 ];
 
+#[derive(Clone)]
 struct Growth<'a> {
     params: &'a NetworkParams,
     rng: Rng,
@@ -487,6 +498,15 @@ impl<'a> Growth<'a> {
         if open.spur == Some(0) {
             return self.close(&open);
         }
+        let is_far = open.spur.is_none() && open.since_station >= open.next_station;
+        if is_far && self.awaits_gate() {
+            let before = self.clone();
+            if self.gate(&open).is_some() {
+                return;
+            }
+            // Further on, then.
+            *self = before;
+        }
         let (cap, cap_id) = open.cap;
         let cap_circles = self.circles(cap, open.at, open.octant);
         self.ground.remove(&cap_circles, cap_id);
@@ -500,14 +520,51 @@ impl<'a> Growth<'a> {
         self.close(&open);
     }
 
+    /// Whether it still has no gate, and needs one: until then, all that leaves its line are spurs, for nothing but
+    /// them to be reached without opening it.
+    fn awaits_gate(&self) -> bool {
+        let is_one = |module: &Module| module.kind == ModuleKind::Gate;
+        self.params.introduction && !self.network.modules.iter().any(is_one)
+    }
+
+    /// Lays the gate at `open`, with all that feeds it (see [`gate::COURSES`]), if all of it fits.
+    fn gate(&mut self, open: &Open) -> Option<()> {
+        let spurs = self.network.spurs;
+        self.join(ModuleKind::StationSide, open)?;
+        let out = self.open.pop()?;
+        self.join(ModuleKind::StraightLong, &out)?;
+        let out = self.open.pop()?;
+        self.join(ModuleKind::JunctionLeft, &out)?;
+        let (camp, out) = (self.open.pop()?, self.open.pop()?);
+        self.join(ModuleKind::StraightShort, &out)?;
+        let out = self.open.pop()?;
+        self.join(ModuleKind::Gate, &out)?;
+        self.join(ModuleKind::DeadEndBricked, &camp)?;
+        self.network.spurs = spurs + 1;
+        Some(())
+    }
+
+    /// Joins `kind` to `open`, in place of the dead end reserved for it.
+    fn join(&mut self, kind: ModuleKind, open: &Open) -> Option<u32> {
+        let (cap, id) = open.cap;
+        let circles = self.circles(cap, open.at, open.octant);
+        self.ground.remove(&circles, id);
+        self.place(kind, open)
+    }
+
     /// What to join to `open`, in order of preference.
     fn wishes(&mut self, open: &Open) -> Vec<Course> {
         let mut wishes = Vec::new();
         let is_a_line = open.spur.is_none();
-        if is_a_line && open.since_station >= open.next_station {
+        let awaits_gate = self.awaits_gate();
+        if is_a_line && open.since_station >= open.next_station && !awaits_gate {
             wishes.push(Course::Station);
         }
-        let left = self.params.junctions.saturating_sub(self.network.junctions);
+        let left = match awaits_gate {
+            // The last of its spurs is the gate's.
+            true => (self.params.spurs).saturating_sub(self.network.spurs + 1),
+            false => self.params.junctions.saturating_sub(self.network.junctions),
+        };
         // Within the first half of the length, so that one that doesn't fit has room to come later.
         let modules_left = ((self.params.length / 2.0 - self.network.track) / 40.0).max(1.0);
         if is_a_line && left > 0 && self.rng.chance(left as f32 / modules_left) {
@@ -652,7 +709,8 @@ impl<'a> Growth<'a> {
     fn spur(&mut self) -> Option<usize> {
         let left = self.params.spurs.saturating_sub(self.network.spurs);
         let junctions = self.params.junctions.saturating_sub(self.network.junctions);
-        if left == 0 || !self.rng.chance(left as f32 / junctions.max(1) as f32) {
+        let chance = left as f32 / junctions.max(1) as f32;
+        if left == 0 || !(self.awaits_gate() || self.rng.chance(chance)) {
             return None;
         }
         self.network.spurs += 1;

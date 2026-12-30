@@ -102,7 +102,7 @@ pub const CROSS: [(Vec3, Vec3); 5] = {
 };
 
 /// What lies there when the server starts: a kind, where its middle is, its yaw.
-const PROPS: [(PropKind, Vec3, f32); 50] = {
+const PROPS: [(PropKind, Vec3, f32); 54] = {
     use PropKind::{
         Barrel, Battery, Charger, Crate, Decoration, HeavyCrate, Item, Pickup, Plank, Pump,
         SteelBlock,
@@ -117,6 +117,19 @@ const PROPS: [(PropKind, Vec3, f32); 50] = {
         // Where the one who made them lived: a chair facing the cradles, what kept them company.
         (Item(ItemKind::Hammer), at(121.7, S + 1.0, -2.2), 0.5),
         (Pickup(PickupKind::FirstAid), at(121.6, S + 1.0, -3.6), 0.2),
+        // One each. The first was left on (see the server's `level.rs`), and shines along the bench.
+        (
+            Item(ItemKind::Flashlight),
+            at(121.62, S + 0.94, -3.12),
+            -2.2,
+        ),
+        (Item(ItemKind::Flashlight), at(121.3, S + 0.94, -2.96), 0.3),
+        (
+            Item(ItemKind::Flashlight),
+            at(121.32, S + 0.94, -2.66),
+            -0.2,
+        ),
+        (Item(ItemKind::Flashlight), at(121.75, S + 0.94, -1.62), 1.2),
         (
             Decoration(Decor::Armchair),
             at(127.6, S + 0.5, 0.0),

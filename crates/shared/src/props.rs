@@ -154,6 +154,13 @@ pub enum PropKind {
     Shutter,
     /// A shopping trolley: what is laid in its basket goes where it is pushed.
     Trolley,
+    /// What gives a place its light, standing on a [`Self::FuseBoard`] (see [`crate::gate`]): as heavy as a sack of
+    /// cement, one carries it in both hands.
+    Fuse,
+    /// Where a fuse stands: without one, what it feeds is dark.
+    FuseBoard,
+    /// One of the two leaves of the sealed gate.
+    GateLeaf,
     /// An item lying in the world.
     Item(ItemKind),
     /// Supplies lying in the world.
@@ -218,7 +225,7 @@ pub enum PlayerContact {
 
 impl PropKind {
     /// Every kind of prop, besides the items and the bodies.
-    pub const BASIC: [Self; 22] = [
+    pub const BASIC: [Self; 25] = [
         Self::Crate,
         Self::Barrel,
         Self::Ball,
@@ -241,6 +248,9 @@ impl PropKind {
         Self::Breaker,
         Self::Shutter,
         Self::Trolley,
+        Self::Fuse,
+        Self::FuseBoard,
+        Self::GateLeaf,
     ];
 
     /// Every kind of prop the level places: all of them but the bodies, which only dead players
@@ -276,7 +286,12 @@ impl PropKind {
     pub const fn is_fixed(self) -> bool {
         matches!(
             self,
-            Self::Rockfall | Self::Telephone | Self::Breaker | Self::Shutter
+            Self::Rockfall
+                | Self::Telephone
+                | Self::Breaker
+                | Self::Shutter
+                | Self::FuseBoard
+                | Self::GateLeaf
         )
     }
 
@@ -503,6 +518,36 @@ impl PropKind {
                 mass: 24.0,
                 friction: 0.08,
                 restitution: 0.05,
+            },
+            // Under what players walk into without moving it: it gives way before who carries it.
+            Self::Fuse => PropDefinition {
+                label: "Fuse",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(0.24, 0.74, 0.24),
+                },
+                mass: 25.0,
+                friction: 0.7,
+                restitution: 0.0,
+            },
+            // A slate on its iron stand, as high as one reaches.
+            Self::FuseBoard => PropDefinition {
+                label: "Fuse board",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(0.7, 2.0, 0.2),
+                },
+                mass: 200.0,
+                friction: 0.6,
+                restitution: 0.0,
+            },
+            // Wider than the way it shuts, and half as high: it turns its flat to who comes, along `x`.
+            Self::GateLeaf => PropDefinition {
+                label: "Gate leaf",
+                shape: PropShape::Cuboid {
+                    size: Vec3::new(0.2, 2.2, 5.0),
+                },
+                mass: 6_000.0,
+                friction: 0.6,
+                restitution: 0.0,
             },
             // As wide and as high as a tunnel inside.
             Self::Rockfall => PropDefinition {

@@ -196,7 +196,8 @@ fn gun(item: Option<ItemKind>) -> Option<Gun> {
         | ItemKind::Spray(_)
         | ItemKind::Throat
         | ItemKind::Part
-        | ItemKind::Camera => None,
+        | ItemKind::Camera
+        | ItemKind::Flashlight => None,
         ItemKind::Pistol => Some(Gun {
             muzzle: Vec3::new(0.0, 0.05, -0.125),
             support: Vec3::new(-0.06, -0.09, 0.09),
@@ -242,7 +243,8 @@ fn carry(item: Option<ItemKind>) -> Quat {
             | ItemKind::Spray(_)
             | ItemKind::Throat
             | ItemKind::Part
-            | ItemKind::Camera,
+            | ItemKind::Camera
+            | ItemKind::Flashlight,
         ) => Quat::from_mat3(&Mat3::from_cols(-Vec3::Z, Vec3::X, -Vec3::Y)),
         None => Quat::IDENTITY,
     }
@@ -259,7 +261,8 @@ fn pointing(item: Option<ItemKind>) -> Quat {
             | ItemKind::Spray(_)
             | ItemKind::Throat
             | ItemKind::Part
-            | ItemKind::Camera,
+            | ItemKind::Camera
+            | ItemKind::Flashlight,
         ) => Quat::IDENTITY,
         Some(ItemKind::Bat | ItemKind::Hammer) => Quat::from_rotation_x(-FRAC_PI_2),
         None => Quat::from_rotation_x(-FRAC_PI_2) * carry(None).inverse(),
@@ -278,6 +281,8 @@ fn handle(item: ItemKind) -> Vec3 {
         ItemKind::Part => Vec3::new(0.0, 0.0, -0.05),
         // By the right end of its body.
         ItemKind::Camera => Vec3::new(-0.05, 0.05, -0.05),
+        // Its barrel in the palm, behind its head.
+        ItemKind::Flashlight => Vec3::new(0.0, 0.01, -0.05),
     }
 }
 
@@ -386,6 +391,10 @@ pub(super) fn show_uses(
                 .map_or(eye, |hand| hand.transform_point(nozzle));
             effects.spray(from, direction, paint);
             play(&mut commands, PlaySound::new(SoundEffect::Spray));
+            continue;
+        }
+        // A thumb on a switch: its light says it, and its click (see `flashlight`).
+        if usage.style == UseStyle::Switch {
             continue;
         }
         let gun = item_use.item.zip(gun(item_use.item));
@@ -548,9 +557,14 @@ fn arm_target(shown: &ShownUse, item: Option<ItemKind>, aim: Option<Vec3>) -> Op
         Some(UseStyle::Swing) => Some(raised(READY + ops::asin(aim.y.clamp(-1.0, 1.0)) * 0.5)),
         // A gun, a can or a throat points where the player aims, a hand empty or with parts in it reaches out
         // for what it grabs.
-        Some(UseStyle::Shot | UseStyle::Spray | UseStyle::Scream | UseStyle::Flash) | None => {
-            Some(aim)
-        }
+        Some(
+            UseStyle::Shot
+            | UseStyle::Spray
+            | UseStyle::Scream
+            | UseStyle::Flash
+            | UseStyle::Switch,
+        )
+        | None => Some(aim),
     }
 }
 
@@ -652,12 +666,15 @@ fn pose_arms(
         &Aiming,
         Has<Controlled>,
         (Has<Grips>, Has<Harnessed>),
+        &Inventory,
     )>,
     items: Query<&ShownItem>,
     mut transforms: Query<&mut Transform>,
 ) {
     let dt = time.delta_secs();
-    for (player, hand, bones, gesture_bones, mut shown, aiming, is_local, holds) in &mut players {
+    for (player, hand, bones, gesture_bones, mut shown, aiming, is_local, holds, inventory) in
+        &mut players
+    {
         if let Some(animation) = &mut shown.animation {
             animation.elapsed += dt;
             if animation.progress().is_none() {
@@ -669,12 +686,14 @@ fn pose_arms(
             continue;
         };
         // Its hands are on the pump's handle, or the harness's (see `gestures`).
-        let aim = aiming
-            .0
+        // A flashlight that is on is held out ahead all the time.
+        let ahead = (item == Some(ItemKind::Flashlight) && inventory.is_lit())
+            .then_some(facing * Vec3::NEG_Z);
+        let aim = (aiming.0.map(|aim| aim.direction()).or(ahead))
             .filter(|_| holds == (false, false))
             .map(|aim| match &camera {
                 Some(camera) if is_local => camera.rotation() * Vec3::NEG_Z,
-                _ => aim.direction(),
+                _ => aim,
             });
         let aim = aim.map(|aim| facing.inverse() * aim);
         let blow = (shown.animation.as_ref())
@@ -942,7 +961,8 @@ mod tests {
                 | ItemKind::Spray(_)
                 | ItemKind::Throat
                 | ItemKind::Part
-                | ItemKind::Camera => (Vec3::NEG_Z, Vec3::Y),
+                | ItemKind::Camera
+                | ItemKind::Flashlight => (Vec3::NEG_Z, Vec3::Y),
                 ItemKind::Bat | ItemKind::Hammer => (Vec3::Y, Vec3::X),
             };
             assert!(

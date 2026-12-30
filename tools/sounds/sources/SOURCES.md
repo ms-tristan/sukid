@@ -106,6 +106,8 @@ the microphone he used; those that don't aren't clearly his.
 | `camera_flash.wav` | [camera with flash.wav](https://freesound.org/people/skynproduction/sounds/91480/) | skynproduction | 0.6 s, 2.4 s |
 | `music_box.wav` | [Music box note](https://freesound.org/people/thomasjaunism/sounds/218459/) | thomasjaunism | 0 s, 1.6 s |
 | `trolley_rattle.wav` | [shopping cart metal rattle push ext.flac](https://freesound.org/people/kyles/sounds/453553/) | kyles | 10 s, 8.5 s |
+| `siren.wav` | [Broadmoor Hospital Siren Test.mp3](https://freesound.org/people/hyderpotter/sounds/80460/) | hyderpotter | 140 s, 5.2 s |
+| `torch_switch.wav` | [Flashlight Switch Click](https://freesound.org/people/Ralph0o7/sounds/690300/) | Ralph0o7 | 0 s, 0.18 s |
 | `santa_laugh.wav` | [santa - ho ho ho #1.wav](https://freesound.org/people/canucklovingbrit/sounds/110641/) | canucklovingbrit | 0 s, 2.1 s |
 | `lake_ice.wav` | [ski_04.wav](https://freesound.org/people/blaukreuz/sounds/52151/) | blaukreuz | 0 s, 0.9 s |
 | `sleigh_bells.wav` | [Jingle-Bell.wav](https://freesound.org/people/romulofs/sounds/127553/) | romulofs | 0.9 s, 1.6 s |

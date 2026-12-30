@@ -2,7 +2,7 @@
 
 What is left in the tunnels of an army's stores and a depot's tools: an assault rifle with a wooden
 stock and its bakelite magazine, an officer's pistol, a bat wound in barbed wire, a gang's sledgehammer, a department
-store's reflex and its flash, a tin of cartridges, a first aid case. And what a train is fitted with: a workshop's diesel and its generator on
+store's reflex and its flash, a track inspector's torch, a tin of cartridges, a first aid case. And what a train is fitted with: a workshop's diesel and its generator on
 a skid, a battery, a pair of air horns. What moves of them is a model of its own, around its pivot: the flywheel and the
 lever of the engine, the bells of the horns.
 
@@ -307,6 +307,49 @@ def camera(item):
     item.wire("cloth", [(-0.074, axis + 0.03, 0.024), (-0.08, axis - 0.01, 0.034), (-0.05, axis - 0.045, 0.054), (0.0, axis - 0.051, 0.06), (0.05, axis - 0.045, 0.054), (0.08, axis - 0.01, 0.034), (0.074, axis + 0.03, 0.024)], 0.007, 0.0016, across=Vector((0, 0, 1)))
 
 
+def flashlight(item):
+    """A track inspector's torch: a head as wide as a saucer on an enamelled barrel, its switch under the thumb, the
+    chain of its cap, the strap it is hung on a coat by. It lies on its head's rim and on its cap: its barrel leans."""
+    # From the head's rim down to the cap: the barrel sinks behind the head.
+    axis = lambda z: -0.0225 * max(z + 0.03, 0.0) / 0.16
+    at = lambda z: (0, axis(z), z)
+    # The head: a cone of pressed steel, its bezel screwed on, a rubber ring against knocks.
+    item.spun("paint", at(-0.02), at(-0.104), [(0, 0.026), (0.12, 0.03), (0.55, 0.044), (0.85, 0.05), (1, 0.051)], sides=20, caps=(False, False))
+    item.spun("bright", at(-0.1), at(-0.128), [(0, 0.052), (0.08, 0.0545), (0.85, 0.0545), (1, 0.052)], sides=20, caps=(False, False))
+    for k in range(20):
+        t = k / 20 * math.tau
+        item.box("bright", (math.cos(t) * 0.0545, math.sin(t) * 0.0545, -0.1135), (0.003, 0.005, 0.016), bevel=0.0008, turn=Matrix.Rotation(t, 3, "Y"), tone=0.85)
+    item.spun("rubber", at(-0.092), at(-0.1), [(0, 0.05), (0.2, 0.0545), (0.8, 0.0545), (1, 0.051)], sides=20, caps=(False, False))
+    # In it, the reflector and the glass, a little sunk.
+    item.spun("bright", at(-0.128), at(-0.12), [(0, 0.052), (0.3, 0.049), (1, 0.047)], sides=20, caps=(False, False))
+    item.spun("lit", at(-0.12), at(-0.1245), [(0, 0.0475), (0.55, 0.034), (0.85, 0.018), (1, 0.004)], sides=20, caps=(False, True))
+    # The barrel, two batteries long, rolled at both ends, knurled where it is held.
+    item.spun("bright", at(-0.026), at(-0.012), [(0, 0.028), (0.2, 0.0295), (0.8, 0.0295), (1, 0.027)], sides=16, caps=(False, False))
+    item.spun("paint", at(-0.016), at(0.104), [(0, 0.0235), (1, 0.0235)], sides=16, caps=(False, False))
+    for k in range(7):
+        z = 0.03 + 0.0095 * k
+        item.spun("steel", at(z), at(z + 0.0055), [(0, 0.0236), (0.25, 0.0252), (0.75, 0.0252), (1, 0.0236)], sides=16, caps=(False, False))
+    item.spun("bright", at(0.1), at(0.13), [(0, 0.0245), (0.1, 0.0262), (0.72, 0.0262), (0.9, 0.022), (1, 0.014)], sides=16, caps=(False, True))
+    for k in range(12):
+        t = k / 12 * math.tau
+        x, y, z = at(0.112)
+        item.box("bright", (x + math.cos(t) * 0.0262, y + math.sin(t) * 0.0262, z), (0.0024, 0.004, 0.016), bevel=0.0006, turn=Matrix.Rotation(t, 3, "Y"), tone=0.8)
+    # The switch: a plate, its slot, the slide the thumb pushes, a button behind it.
+    top = lambda z, up: (0, axis(z) + 0.0235 + up, z)
+    item.box("steel", top(0.006, 0.0012), (0.017, 0.0035, 0.044), bevel=0.0012)
+    item.box("bore", top(0.004, 0.0032), (0.006, 0.0012, 0.024), bevel=0)
+    item.box("bright", top(-0.001, 0.0052), (0.0115, 0.005, 0.012), bevel=0.0014)
+    for k in range(3):
+        item.box("steel", top(-0.0045 + 0.0035 * k, 0.0081), (0.0115, 0.0012, 0.0012), bevel=0)
+    item.rod("bright", top(0.0215, 0.0025), top(0.0215, 0.0055), 0.0042, sides=10, bevel=0.0008)
+    # The clip along its side, the ring of the cap, the strap through both.
+    x = 0.0255
+    item.wire("steel", [(x, axis(0.02), 0.012), (x + 0.007, axis(0.02), 0.02), (x + 0.006, axis(0.06), 0.06), (x + 0.001, axis(0.085), 0.086), (x + 0.004, axis(0.09), 0.094)], 0.0055, 0.0012, across=Vector((0, 0, 1)))
+    y = axis(0.13)
+    item.wire("bright", [(0, y + 0.012, 0.126), (0, y + 0.014, 0.1295), (0, y + 0.004, 0.13), (0, y - 0.003, 0.1295), (0, y - 0.001, 0.126)], 0.0016, sides=5)
+    item.wire("cloth", [(-0.0255, axis(0.09), 0.09), (-0.036, axis(0.07) - 0.004, 0.066), (-0.041, -0.022, 0.03), (-0.039, -0.031, -0.006), (-0.031, -0.024, -0.016), (-0.026, -0.006, -0.0165)], 0.0065, 0.0012, across=Vector((0, 0, 1)))
+
+
 def ammo(item):
     # A tin: pressed panels, a lid that overhangs, a yellow band round it.
     item.box("tin", (0, -0.026, 0), (0.396, 0.166, 0.254), bevel=0.012)
@@ -583,6 +626,7 @@ ITEMS = {
     "hammer": (hammer, ["wood", "paint", "bright", "steel", "cloth"]),
     "part": (part, ["steel", "bright", "brass", "copper", "red", "rubber"]),
     "camera": (camera, ["bright", "steel", "leather", "bore", "glass", "lamp", "red", "cloth"]),
+    "flashlight": (flashlight, ["paint", "bright", "steel", "rubber", "bore", "cloth", "lit"]),
     "ammo": (ammo, ["tin", "band", "steel", "brass", "copper", "cloth"]),
     "first_aid": (first_aid, ["enamel", "steel", "cross", "cloth"]),
     "engine": (engine, ["paint", "cast", "steel", "bright", "red", "brass", "copper", "rust", "rubber", "dial", "bore"]),

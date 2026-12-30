@@ -82,7 +82,7 @@ fn the_network_is_the_same_on_every_machine() {
     // What a journey has in its tunnels as well.
     let journey = generate(1, &NetworkParams::JOURNEY).map_with(&[]).map;
     let text = journey.to_ron().expect("written");
-    assert_eq!(hash(&text), 526893069004197950);
+    assert_eq!(hash(&text), 6430932239680404685);
 }
 
 /// Points along the middle of every shell and rail of a module, in the world.
