@@ -109,6 +109,7 @@ fn main() {
         let mark = match module.kind.course() {
             Course::JunctionLeft | Course::JunctionRight => Some(("#2a9d4b", 7.0)),
             Course::DeadEnd => Some(("#d1453b", 6.0)),
+            Course::Gate => Some(("#111", 12.0)),
             _ => None,
         };
         if let Some((color, r)) = mark {

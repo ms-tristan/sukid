@@ -16,7 +16,7 @@ use sukid_shared::arena::Arena;
 
 /// The side of a tile, in texels, and how many tiles a row of the atlas has: retro.wesl's.
 const TILE: usize = 48;
-const TILES: usize = 32;
+const TILES: usize = 36;
 /// How many lamps the atlas has room for: the shader's list has as many.
 pub(super) const MOST: usize = TILES * TILES;
 

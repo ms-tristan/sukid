@@ -26,6 +26,8 @@ use sukid_shared::city::{
 use sukid_shared::map::Map;
 use sukid_shared::pose::Pose;
 
+#[path = "tunnel_modules/gate.rs"]
+mod gate;
 #[path = "tunnel_modules/introduction.rs"]
 mod introduction;
 
@@ -105,6 +107,7 @@ fn module(kind: ModuleKind) -> Kit {
         DeadEndBricked => dead_end(End::Bricked),
         StationSide => station(Style::TILED),
         StationAbandoned => station(Style::ABANDONED),
+        Gate => gate::lay_out(),
         Introduction => introduction::lay_out(),
         StationExit | StationExitEnd => unreachable!("made in the editor: `main` skips it"),
     };
@@ -962,6 +965,7 @@ const CHAIN: &[ModuleKind] = {
         GentleRight,
         StationSide,
         StraightWorn,
+        Gate,
         BendLeft,
         BendRight,
         JunctionLeft,

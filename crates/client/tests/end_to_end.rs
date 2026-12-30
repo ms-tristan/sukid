@@ -22,6 +22,8 @@ mod doors;
 mod downed;
 #[path = "end_to_end/driving.rs"]
 mod driving;
+#[path = "end_to_end/gate.rs"]
+mod gate;
 #[path = "end_to_end/handcar.rs"]
 mod handcar;
 #[path = "end_to_end/introduction.rs"]

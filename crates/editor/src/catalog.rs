@@ -416,6 +416,16 @@ impl Entry {
             Self::Prop(PropKind::Shutter) => {
                 "Shuts a way 3.4 m wide and high: it rolls up once the hall it is in has power."
             }
+            Self::Prop(PropKind::Fuse) => {
+                "A fuse, heavy: dragged, and let go of before a fuse board, which holds it."
+            }
+            Self::Prop(PropKind::FuseBoard) => {
+                "Holds a fuse, its back against a wall. A network's gate has its own, which feed what is around it: \
+                 this one lights its own lamp."
+            }
+            Self::Prop(PropKind::GateLeaf) => {
+                "A leaf of the sealed gate, which only a network's raises: this one shuts a way for good."
+            }
             Self::Prop(_) => "A physical object: players push, drag and climb it.",
             Self::Creature(_) => {
                 "A creature standing here when the server starts. Q and E turn it as you place it."

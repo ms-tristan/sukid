@@ -81,6 +81,8 @@ const EXHAUST: Look = Look::textured(Color::linear_rgb(1.7, 0.95, 0.62), Texture
 const RUBBER: Look = Look::flat(Color::srgb(0.12, 0.12, 0.125));
 /// A lens, coated: violet where it isn't black.
 const LENS: Look = Look::flat(Color::srgb(0.2, 0.14, 0.34));
+/// The glass of a lamp, which shines while it is on.
+const WARM_GLASS: Look = Look::flat(Color::srgb(1.0, 0.93, 0.76));
 const DIAL: Look = Look::flat(Color::srgb(0.93, 0.9, 0.8));
 // What trains are decorated with: worn fabric, fur, clay, leaves, a lampshade lit from inside.
 const FABRIC: Look = Look::textured(Color::srgb(0.55, 0.22, 0.2), Texture::Canvas);
@@ -273,6 +275,9 @@ fn band(width: f32, height: f32, y: f32, look: Look) -> Part {
     Part::cuboid(Vec3::new(width, height, width), Vec3::Y * y, look)
 }
 
+/// The zone of a Blender model that shines, if it has one.
+const LIT: &str = "lit";
+
 /// What a zone of a Blender model is made of, by the zone's name.
 type Zone = (&'static str, Look);
 
@@ -402,6 +407,18 @@ fn modelled(kind: PropKind) -> Option<(&'static str, &'static [Zone])> {
             ];
             ("camera", zones)
         }
+        PropKind::Item(ItemKind::Flashlight) => {
+            let zones = &[
+                zones::PAINT,
+                BRIGHT,
+                STEEL,
+                ("rubber", RUBBER),
+                BORE,
+                CLOTH,
+                (LIT, WARM_GLASS),
+            ];
+            ("flashlight", zones)
+        }
         PropKind::Pickup(PickupKind::Ammo) => {
             let zones = &[
                 ("tin", TIN),
@@ -492,7 +509,12 @@ fn parts(kind: PropKind) -> Vec<Part> {
         PropKind::Decoration(decoration) => decoration_parts(decoration),
         // Modelled (see `modelled`).
         PropKind::Item(
-            ItemKind::Bat | ItemKind::Hammer | ItemKind::Pistol | ItemKind::Rifle | ItemKind::Part,
+            ItemKind::Bat
+            | ItemKind::Hammer
+            | ItemKind::Pistol
+            | ItemKind::Rifle
+            | ItemKind::Part
+            | ItemKind::Flashlight,
         )
         | PropKind::Pickup(_)
         | PropKind::Engine
@@ -508,6 +530,9 @@ fn parts(kind: PropKind) -> Vec<Part> {
         | PropKind::Breaker
         | PropKind::Shutter
         | PropKind::Trolley
+        | PropKind::Fuse
+        | PropKind::FuseBoard
+        | PropKind::GateLeaf
         | PropKind::Charger => Vec::new(),
         // Upright, its nozzle facing `-Z`: where it sprays from is `held_items::NOZZLE`.
         PropKind::Item(ItemKind::Spray(paint)) => {
@@ -989,11 +1014,15 @@ pub(super) fn switch_blade() -> Vec<Part> {
 /// The meshes of a Blender model, one a zone, and their materials.
 fn load(name: &str, zones: &[Zone], world: &mut World) -> Vec<PartAssets> {
     (zones.iter().enumerate())
-        .map(|(primitive, &(_, look))| {
+        .map(|(primitive, &(zone, look))| {
             let mesh = GltfAssetLabel::Primitive { mesh: 0, primitive };
             let mesh = mesh.from_asset(format!("models/items/{name}.glb"));
             // Only its material is taken of it: the shape is the file's.
             let part = Part::new(PartShape::Cuboid(Vec3::ONE), Vec3::ZERO, look);
+            let part = part.finish(match zone {
+                LIT => Finish::Glowing,
+                _ => Finish::Matte,
+            });
             let mut assets = prepare(vec![part], world).remove(0);
             assets.mesh = world.resource::<AssetServer>().load(mesh);
             assets
@@ -1127,7 +1156,7 @@ mod tests {
 
     #[test]
     fn every_prop_has_a_model() {
-        // The handcar's and the store's are drawn as the trains are (see `handcar` and `store`).
+        // The handcar's, the store's and the gate's are drawn as the trains are (see `handcar`, `store` and `gate`).
         let elsewhere = [
             PropKind::Axle,
             PropKind::Pallet,
@@ -1139,6 +1168,9 @@ mod tests {
             PropKind::Breaker,
             PropKind::Shutter,
             PropKind::Trolley,
+            PropKind::Fuse,
+            PropKind::FuseBoard,
+            PropKind::GateLeaf,
         ];
         for kind in PropKind::all().filter(|kind| !elsewhere.contains(kind)) {
             let drawn = parts(kind).is_empty();

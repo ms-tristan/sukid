@@ -16,6 +16,7 @@ mod discovery;
 mod doors;
 mod emotes;
 mod explosions;
+mod gate;
 mod giving;
 mod glass;
 mod grabs;
@@ -99,7 +100,7 @@ impl Plugin for ServerPlugin {
             voice::plugin,
             trains::plugin,
             saves::plugin,
-            (uses::plugin, store::plugin),
+            (uses::plugin, store::plugin, gate::plugin),
             mission::plugin,
             introduction::plugin,
             samovar::plugin,

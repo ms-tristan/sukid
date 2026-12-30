@@ -207,11 +207,19 @@ impl Inventory {
         added
     }
 
-    /// Spends what a use of the item in a slot takes: a round, a splat, all of its breath.
+    /// Spends what a use of the item in a slot takes: a round, a splat, all of its breath. Or turns it on or off.
     pub(crate) fn fire(&mut self, slot: HotbarSlot) {
         if let Some(Some(carried)) = self.slots.get_mut(slot.index()) {
-            carried.loaded = carried.loaded.saturating_sub(carried.item.spends());
+            carried.loaded = match carried.item.toggles() {
+                true => 1 - carried.loaded.min(1),
+                false => carried.loaded.saturating_sub(carried.item.spends()),
+            };
         }
+    }
+
+    /// Whether a flashlight in it is on.
+    pub fn is_lit(&self) -> bool {
+        (self.items()).any(|Carried { item, loaded }| item.toggles() && loaded > 0)
     }
 
     /// Whether a throat in it hasn't all its breath, or a flash its charge.

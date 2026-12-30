@@ -3,15 +3,18 @@
 
 use super::PresentationSystems;
 use super::coronas::Corona;
+use super::flashlight;
 use super::merchant;
 use super::models::Shining;
 use super::render::{CarriedLamps, Lamp, RetroMaterial, falters};
 use super::switches::play;
 use crate::audio::SoundEffect;
 use bevy::prelude::*;
+use sukid_shared::arena::Arena;
 use sukid_shared::battery::Supply;
 use sukid_shared::city::LampKind;
 use sukid_shared::decorations::DecorationKind;
+use sukid_shared::items::{ItemKind, Loaded};
 use sukid_shared::props::PropKind;
 use sukid_shared::samovar::{WARMTH, is_upright};
 use sukid_shared::uses::SwitchedOff;
@@ -64,12 +67,17 @@ pub(super) fn of_prop(kind: PropKind) -> Option<Carries> {
     if kind == PropKind::Telephone {
         return Some(Carries(vec![merchant::telephone_lamp()]));
     }
+    if kind == PropKind::Item(ItemKind::Flashlight) {
+        return Some(Carries(vec![flashlight::lamp()]));
+    }
     let (at, intensity, range, lamp) = match kind {
         // Under its hood, over the head of who stands in it.
         PropKind::Charger => (Vec3::new(0.53, 0.7, 0.0), 90_000.0, 4.5, LampKind::Bulb),
         PropKind::Decoration(DecorationKind::StandingLamp) => {
             (Vec3::Y * 0.62, 220_000.0, 8.0, LampKind::Bulb)
         }
+        // Under its hood, on its fuse: whoever looks for one sees it from far down a dark line.
+        PropKind::FuseBoard => (Vec3::new(0.0, 0.8, 0.2), 75_000.0, 4.0, LampKind::Bulb),
         PropKind::Samovar => (Vec3::Y * -0.41, 110_000.0, WARMTH, LampKind::Flame),
         _ => return None,
     };
@@ -86,7 +94,11 @@ type Carrier = (
     &'static Carries,
     &'static Transform,
     Option<&'static PropKind>,
-    (Has<SwitchedOff>, Option<&'static Supply>),
+    (
+        Has<SwitchedOff>,
+        Option<&'static Supply>,
+        Option<&'static Loaded>,
+    ),
 );
 
 /// Whether what carries lamps is lit at `time` seconds: until its switch turns it off, a samovar while it
@@ -94,10 +106,12 @@ type Carrier = (
 fn is_lit(
     turn: Quat,
     kind: Option<&PropKind>,
-    (switched_off, supply): (bool, Option<&Supply>),
+    (switched_off, supply, loaded): (bool, Option<&Supply>, Option<&Loaded>),
     time: f32,
 ) -> bool {
     !switched_off
+        // A flashlight that was put down off.
+        && loaded != Some(&Loaded(0))
         && (kind != Some(&PropKind::Samovar) || is_upright(turn))
         && !supply.is_some_and(|supply| falters(0xba77, faltering(*supply), time))
 }
@@ -121,12 +135,14 @@ fn give_coronas(new: Query<(Entity, &Carries), Added<Carries>>, mut commands: Co
 }
 
 /// Every carried lamp where it is now, for the light every material reads.
-fn carry_lamps(
+pub(super) fn carry_lamps(
     time: Res<Time>,
+    arena: Option<Res<Arena>>,
     carriers: Query<(Entity, Carrier)>,
     mut carried: ResMut<CarriedLamps>,
 ) {
     let now = time.elapsed_secs_wrapped();
+    let arena = arena.as_deref();
     let mut carriers: Vec<_> = carriers.iter().collect();
     // In the same order on every frame.
     carriers.sort_unstable_by_key(|(entity, _)| *entity);
@@ -135,17 +151,36 @@ fn carry_lamps(
         .flat_map(|(_, (Carries(lamps), place, kind, power))| {
             // One that is out stays in the list: a list of another size binds every material again.
             let power = f32::from(u8::from(is_lit(place.rotation, kind, power, now)));
-            lamps.iter().map(move |lamp| Lamp {
-                position: place.transform_point(lamp.position),
-                aim: place.rotation * lamp.aim,
-                brightness: lamp.brightness * power,
-                ..*lamp
+            lamps.iter().map(move |lamp| {
+                let (position, aim) = (
+                    place.transform_point(lamp.position),
+                    place.rotation * lamp.aim,
+                );
+                Lamp {
+                    position,
+                    aim,
+                    brightness: lamp.brightness * power,
+                    beam: (lamp.beam).map(|far| match arena {
+                        Some(arena) if power > 0.0 => stopped(arena, position, aim, far),
+                        _ => far,
+                    }),
+                    ..*lamp
+                }
             })
         })
         .collect();
     if carried.0 != lamps {
         carried.0 = lamps;
     }
+}
+
+/// How far a beam of light from `at` along `aim` goes, up to `far`: past the furthest wall it is on, or it would
+/// light the other side of it, what moves having no shadow map.
+fn stopped(arena: &Arena, at: Vec3, aim: Vec3, far: f32) -> f32 {
+    let (right, up) = aim.any_orthonormal_pair();
+    let ways = [Vec3::ZERO, right, up, -right, -up].map(|aside| (aim + aside * 0.36).normalize());
+    let walls = ways.map(|way| arena.stops_shot(at, way, far).unwrap_or(far) * way.dot(aim));
+    walls.into_iter().fold(0.0, f32::max) + 0.7
 }
 
 /// Moves the glows of carried lamps with them, and puts out those of what is gone.
@@ -195,12 +230,14 @@ fn click(
     off: Query<Entity, Added<SwitchedOff>>,
     mut on: RemovedComponents<SwitchedOff>,
     // Not those of the props that come into sight.
-    props: Query<(&GlobalTransform, Ref<Carries>)>,
+    props: Query<(&GlobalTransform, Ref<Carries>, &PropKind)>,
     mut commands: Commands,
 ) {
     for prop in off.iter().chain(on.read()) {
-        if let Ok((at, lamps)) = props.get(prop)
+        if let Ok((at, lamps, kind)) = props.get(prop)
             && !lamps.is_added()
+            // Its fuse is heard instead.
+            && *kind != PropKind::FuseBoard
         {
             let at = at.translation();
             play(&mut commands, &listener, SoundEffect::Lever, at, 1.8);
@@ -257,7 +294,7 @@ mod tests {
     fn a_trains_lamps_falter_more_and_more_as_its_batteries_drain() {
         let dark = |left| {
             let out = |i: &u32| {
-                let power = (false, Some(&Supply(left)));
+                let power = (false, Some(&Supply(left)), None);
                 !is_lit(Quat::IDENTITY, None, power, *i as f32 / 60.0)
             };
             // Of ten minutes.

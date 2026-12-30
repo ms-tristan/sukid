@@ -57,6 +57,7 @@ use sukid_shared::battery::{Charger, is_at_charger, stands_at};
 use sukid_shared::city::StandingTrain;
 use sukid_shared::city::tunnel::car;
 use sukid_shared::explosions::EventChannel;
+use sukid_shared::gate::Site;
 use sukid_shared::life::Life;
 use sukid_shared::obstacles;
 use sukid_shared::player::{self, PlayerMovementSystems, STRENGTH};
@@ -801,6 +802,7 @@ fn run_trains(
     mut commands: Commands,
 ) {
     let dt = time.delta_secs();
+    let gate = arena.gate();
     let standing: Vec<_> = cars
         .iter()
         .map(|((_, car), place, ..)| (*car, *place))
@@ -899,7 +901,7 @@ fn run_trains(
             );
             motion::advanced(&line, &stops, &kinds, block.run, force, dt)
         };
-        // Running into another train or a rockfall, it stops short.
+        // Running into another train, a rockfall or the sealed gate, it stops short.
         let ahead = rail::train_places(&line, run.middle, &kinds);
         let others = standing
             .iter()
@@ -909,9 +911,7 @@ fn run_trains(
         // The way it goes now: a pull may have turned it round within the tick.
         let behind = run.speed > 0.0;
         let blocked = (leading(&ahead, run.speed)).is_some_and(|coupler| {
-            (props.iter())
-                .filter(|(kind, ..)| **kind == PropKind::Rockfall)
-                .any(|(_, at, turn, _)| is_in_rockfall(coupler, at.0, turn.0))
+            (props.iter()).any(|(kind, at, turn, _)| is_shut(coupler, (kind, at, turn), gate))
         });
         let run = if met.is_some() || blocked { still } else { run };
         if let Some(struck) = struck(block.run, run) {
@@ -1176,6 +1176,19 @@ fn bumps<'a>(
     others
         .find(|(_, other)| in_car(other, point))
         .map(|(train, _)| train)
+}
+
+/// Whether what is there, a rockfall or a leaf of the sealed `gate`, stops a coupler at `coupler`.
+fn is_shut(
+    coupler: Vec3,
+    (kind, at, turn): (&PropKind, &Position, &Orientation),
+    gate: Option<Site>,
+) -> bool {
+    match kind {
+        PropKind::Rockfall => is_in_rockfall(coupler, at.0, turn.0),
+        PropKind::GateLeaf => gate.is_some_and(|gate| gate.stops(coupler, at.0)),
+        _ => false,
+    }
 }
 
 /// Whether the coupler at `coupler` is in the rockfall whose middle is `at`, turned by `turn`.

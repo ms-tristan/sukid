@@ -35,6 +35,8 @@ pub enum Course {
     DeadEnd,
     /// Straight on, past a platform.
     Station,
+    /// Straight on, under a gate that has to be opened (see [`crate::gate`]).
+    Gate,
     /// Where a network begins: the track ends in a depot, whose players wake under it (see
     /// [`crate::introduction`]).
     Introduction,
@@ -44,7 +46,7 @@ impl Course {
     /// The yaws its exits face (out of the module), its entry facing `-x`, in no order.
     pub fn exits(self) -> &'static [f32] {
         match self {
-            Self::Straight | Self::Station => &[0.0],
+            Self::Straight | Self::Station | Self::Gate => &[0.0],
             Self::GentleLeft => &[FRAC_PI_4],
             Self::GentleRight => &[-FRAC_PI_4],
             Self::BendLeft => &[FRAC_PI_2],
@@ -66,6 +68,7 @@ impl Course {
             Self::JunctionRight => "Junction, right",
             Self::DeadEnd => "Dead end",
             Self::Station => "Station",
+            Self::Gate => "Gate",
             Self::Introduction => "Introduction",
         }
     }
@@ -141,6 +144,7 @@ modules! {
     StationAbandoned: "station_abandoned", Station, "Station, abandoned";
     StationExit: "station_exit", Station, "Station, stairs to the surface";
     StationExitEnd: "station_exit_end", Station, "Station, stairs at its east end, a canopy";
+    Gate: "gate", Gate, "Gate, a keeper's hut";
     Introduction: "introduction", Introduction, "Introduction, a depot over a shelter";
 }
 

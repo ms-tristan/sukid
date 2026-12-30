@@ -12,6 +12,7 @@
 use super::atmosphere::{Atmosphere, Depth, lamp_color};
 use super::beam::{self, Beam};
 use super::camera::Viewer;
+use super::gate::GateLight;
 use super::hall::{HallLight, closed};
 use super::item_icons::STUDIO;
 use super::lamp_shadows;
@@ -35,6 +36,7 @@ use bevy::shader::ShaderRef;
 use bevy::transform::TransformSystems;
 use sukid_shared::arena::Arena;
 use sukid_shared::city::{self, Canvas, LampKind};
+use sukid_shared::gate::{Circuit, Site};
 use sukid_shared::hall::needs_power;
 use sukid_shared::map::Map;
 
@@ -50,6 +52,7 @@ pub(super) fn plugin(app: &mut App) {
         .init_resource::<Depth>()
         .insert_resource(DirectionalLightShadowMap { size: 2048 })
         .init_resource::<HallLight>()
+        .init_resource::<GateLight>()
         .add_plugins(MaterialPlugin::<RetroMaterial>::default())
         .init_resource::<RetroWorld>()
         .init_resource::<CarriedLamps>()
@@ -256,6 +259,10 @@ pub(super) struct Lamp {
     pub neon: bool,
     /// By something that moves (a train's car): it has no shadow map, and its own power.
     pub carried: bool,
+    /// Fed by one of the fuses of the sealed gate, and how far from it (see [`super::gate`]).
+    pub circuit: Option<(Circuit, f32)>,
+    /// A flashlight's: a narrow cone, which stops this far ahead, at a wall.
+    pub beam: Option<f32>,
 }
 
 impl Lamp {
@@ -273,6 +280,8 @@ impl Lamp {
             in_a_hall: false,
             neon: false,
             carried: false,
+            circuit: None,
+            beam: None,
         }
     }
 
@@ -301,7 +310,10 @@ impl Lamp {
 
     /// It as retro.wesl's `Lamp`, its shadows in the `tile` of the atlas, if it has some.
     fn data(&self, tile: Option<usize>) -> [Vec4; LAMP] {
-        let (heart, edge) = Self::cone(self.kind);
+        let (heart, edge) = match self.beam {
+            Some(_) => BEAM,
+            None => Self::cone(self.kind),
+        };
         let seed = self.flicker_seed().unwrap_or(0) as f32;
         let hours = match (self.underground, self.in_a_hall) {
             (true, _) => 0.0,
@@ -315,13 +327,19 @@ impl Lamp {
             self.aim.extend(edge.to_radians().cos()),
             Vec4::new(
                 heart.to_radians().cos(),
-                tile.map_or(-1.0, |tile| tile as f32),
+                // Without shadows: how far it goes, if something stops it.
+                tile.map_or(-1.0 - self.beam.unwrap_or(0.0), |tile| tile as f32),
                 hours,
-                0.0,
+                (self.circuit).map_or(0.0, |(of, away)| CIRCUIT * (of as u32 + 1) as f32 + away),
             ),
         ]
     }
 }
+
+/// What a lamp's circuit is told by, times its number, before how far it is from its fuse (see retro.wesl).
+const CIRCUIT: f32 = 1000.0;
+/// The cone of a flashlight, as [`Lamp::cone`] gives those of the others.
+const BEAM: (f32, f32) = (4.0, 21.0);
 
 /// A hash of 32 bits (Chris Wellons' `lowbias32`), the same as retro.wesl's.
 pub(super) fn hash(n: u32) -> u32 {
@@ -431,6 +449,7 @@ fn neon(material: city::Material) -> Option<Vec3> {
 /// The lamps of the city of `map` (where they are depends on nothing else).
 pub(super) fn city_lamps(map: &Map) -> Vec<Lamp> {
     let halls = city::halls(map);
+    let gate = Site::of(map);
     let mut canvas = LampCanvas::default();
     city::build(map, &mut canvas);
     for lamp in &mut canvas.lamps {
@@ -453,6 +472,10 @@ pub(super) fn city_lamps(map: &Map) -> Vec<Lamp> {
             lamp.position = glow + lamp.aim * glow.distance(lamp.position).min(OUT_OF_THE_BULB);
         }
         lamp.in_a_hall = halls.iter().any(|hall| hall.contains(lamp.position));
+        lamp.circuit = gate.and_then(|site| {
+            let circuit = site.circuit(lamp.position, lamp.kind)?;
+            Some((circuit, site.source(circuit).distance(lamp.position)))
+        });
     }
     canvas.lamps
 }
@@ -523,6 +546,7 @@ impl FromWorld for RetroWorld {
                 Vec3::ZERO,
                 None,
                 &HallLight::default(),
+                &GateLight::default(),
             ),
         );
         let buffer = buffers.add(ShaderBuffer::new(empty, usage));
@@ -604,7 +628,7 @@ fn light_the_moment(
     zone: Res<Zone>,
     carried: Res<CarriedLamps>,
     (power, reflections, beam): (Res<LampPower>, Res<Reflections>, Option<Res<Beam>>),
-    hall: Res<HallLight>,
+    (hall, gate): (Res<HallLight>, Res<GateLight>),
     settings: Option<Res<Settings>>,
     eye: Option<Single<&GlobalTransform, With<Viewer>>>,
     standing: Query<(&Stands, &GlobalTransform)>,
@@ -636,10 +660,13 @@ fn light_the_moment(
     };
     moving.sort_by(|a, b| far(a).total_cmp(&far(b)));
     moving.truncate(MOVING);
+    // Not a flashlight's: before the very eyes, it would light all the air between them and what they see.
+    let lit_air = moving.iter().filter(|lamp| lamp.beam.is_none());
+    let lit_air: Vec<[Vec4; LAMP]> = lit_air.map(|lamp| lamp.data(None)).collect();
     let moving: Vec<[Vec4; LAMP]> = moving.into_iter().map(|l| l.data(None)).collect();
     let mut glowing: Vec<(f32, [Vec4; LAMP])> = (world.lamps.iter().enumerate())
         .map(|(tile, lamp)| (far(lamp), lamp.data(Some(tile))))
-        .chain((moving.iter()).map(|lamp| (lamp[0].truncate().distance(eye), *lamp)))
+        .chain((lit_air.iter()).map(|lamp| (lamp[0].truncate().distance(eye), *lamp)))
         .filter(|(distance, _)| *distance < GLOW_DISTANCE)
         .collect();
     glowing.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
@@ -653,7 +680,7 @@ fn light_the_moment(
         &bodies,
         &moving,
         &glowing,
-        &told(&reflections, eye, beam.as_deref(), &hall),
+        &told(&reflections, eye, beam.as_deref(), &hall, &gate),
     );
     if let Some(mut buffer) = buffers.get_mut(&world.buffer) {
         *buffer = ShaderBuffer::new(data, RenderAssetUsages::RENDER_WORLD);
@@ -661,6 +688,11 @@ fn light_the_moment(
 }
 
 impl RetroWorld {
+    /// The lamps of the map.
+    pub fn lamps(&self) -> &[Lamp] {
+        &self.lamps
+    }
+
     pub fn material(&self, tint: Color, lighting: Lighting) -> RetroMaterial {
         RetroMaterial {
             tint: tint.into(),
@@ -695,10 +727,17 @@ impl RetroWorld {
 }
 
 /// The last members of retro.wesl's `World`, for a camera at `eye`.
-fn told(reflections: &Reflections, eye: Vec3, beam: Option<&Beam>, hall: &HallLight) -> Vec<Vec4> {
+fn told(
+    reflections: &Reflections,
+    eye: Vec3,
+    beam: Option<&Beam>,
+    hall: &HallLight,
+    gate: &GateLight,
+) -> Vec<Vec4> {
     let mut data = reflections.data(eye);
     data.extend(beam::data(beam));
     data.extend(hall.gap());
+    data.extend(gate.data());
     data
 }
 
@@ -909,17 +948,14 @@ mod tests {
     fn lamp_at(position: Vec3) -> Lamp {
         Lamp {
             glow: None,
-            aim: Vec3::NEG_Y,
-            position,
-            range: 10.0,
             brightness: 1.0,
-            kind: LampKind::Lantern,
             color: Vec3::ONE,
-            flicker: false,
-            underground: false,
-            in_a_hall: false,
-            neon: false,
-            carried: false,
+            ..Lamp::new(
+                &Transform::from_translation(position),
+                0.0,
+                10.0,
+                LampKind::Lantern,
+            )
         }
     }
 

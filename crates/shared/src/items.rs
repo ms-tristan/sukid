@@ -59,6 +59,8 @@ pub enum ItemKind {
     Part,
     /// A photographer's, whose flash dazzles whoever has eyes.
     Camera,
+    /// Lights the way of who has one, in hand or hung on their chest (see [`Self::toggles`]).
+    Flashlight,
 }
 
 /// What is left in an item lying in the world: the rounds in a gun, the paint in a can, how many parts a pile is
@@ -127,6 +129,8 @@ pub enum UseStyle {
     Scream,
     /// Flashes: it touches nothing, but dazzles the creatures it is aimed at.
     Flash,
+    /// Turned on and off: it does nothing else.
+    Switch,
 }
 
 /// The magazine of a gun: what it's loaded with, how much it holds, how long it takes to reload.
@@ -160,7 +164,7 @@ impl AmmoKind {
 
 impl ItemKind {
     /// Every item.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Bat,
         Self::Hammer,
         Self::Pistol,
@@ -174,6 +178,7 @@ impl ItemKind {
         Self::Throat,
         Self::Part,
         Self::Camera,
+        Self::Flashlight,
     ];
 
     pub const fn definition(self) -> ItemDefinition {
@@ -359,6 +364,28 @@ impl ItemKind {
                     magazine: None,
                 },
             },
+            Self::Flashlight => ItemDefinition {
+                prop: PropDefinition {
+                    label: "Flashlight",
+                    shape: PropShape::Cuboid {
+                        size: Vec3::new(0.11, 0.11, 0.26),
+                    },
+                    mass: 0.9,
+                    friction: 0.6,
+                    restitution: 0.1,
+                },
+                usage: ItemUsage {
+                    style: UseStyle::Switch,
+                    // How far it lights.
+                    range: 24.0,
+                    radius: 0.0,
+                    impulse: 0.0,
+                    damage: 0.0,
+                    cooldown: 12,
+                    repeats: false,
+                    magazine: None,
+                },
+            },
         }
     }
 
@@ -378,6 +405,11 @@ impl ItemKind {
         matches!(self, Self::Throat | Self::Camera)
     }
 
+    /// Whether using it turns it on, then off again: [`crate::inventory::Carried::loaded`] is 1 while it is on.
+    pub const fn toggles(self) -> bool {
+        matches!(self, Self::Flashlight)
+    }
+
     /// How many rounds its magazine holds, splats a can, how much breath a throat, or how many a stack: 0
     /// for what never runs out.
     pub const fn capacity(self) -> u16 {
@@ -386,6 +418,8 @@ impl ItemKind {
             (Self::Throat, _) => BREATH,
             (Self::Camera, _) => FLASH,
             (Self::Part, _) => u16::MAX,
+            // A new one shines.
+            (Self::Flashlight, _) => 1,
             (_, Some(magazine)) => magazine.capacity as u16,
             (_, None) => 0,
         }
@@ -395,7 +429,7 @@ impl ItemKind {
     pub const fn spends(self) -> u16 {
         match (self, self.capacity()) {
             (Self::Throat | Self::Camera, capacity) => capacity,
-            (Self::Part, _) | (_, 0) => 0,
+            (Self::Part | Self::Flashlight, _) | (_, 0) => 0,
             _ => 1,
         }
     }
@@ -697,7 +731,11 @@ mod tests {
             assert!(usage.radius >= 0.0, "{}", prop.label);
             assert!(usage.cooldown > 0, "{}", prop.label);
             // Everything hits but paint, light and a voice.
-            let hits = !screams && !matches!(usage.style, UseStyle::Spray | UseStyle::Flash);
+            let hits = !screams
+                && !matches!(
+                    usage.style,
+                    UseStyle::Spray | UseStyle::Flash | UseStyle::Switch
+                );
             assert_eq!(usage.impulse > 0.0, hits, "{}", prop.label);
             assert_eq!(usage.damage > 0.0, hits, "{}", prop.label);
             // Guns, and only guns, take rounds.
@@ -842,6 +880,22 @@ mod tests {
         assert_eq!(loaded(&app), (PISTOL_CAPACITY, 26));
         let last = app.world().get::<LastUse>(player).unwrap().0.unwrap();
         assert_eq!(last.kind, UseKind::Strike);
+    }
+
+    #[test]
+    fn a_flashlight_shines_as_it_is_found_and_each_press_turns_it_off_or_on() {
+        let slot = HotbarSlot::default();
+        let mut inventory = Inventory::default();
+        assert!(inventory.insert(ItemKind::Flashlight, slot));
+        for on in [true, false, true, false] {
+            assert_eq!(inventory.is_lit(), on);
+            let carried = inventory.carried(slot).unwrap();
+            let (used, trigger) = (Actions::USE, Trigger::default());
+            let used = wanted_use(carried.item, carried.loaded, &inventory, used, trigger);
+            assert_eq!(used, Some(UseKind::Use), "off or on");
+            inventory.fire(slot);
+        }
+        assert!(!inventory.is_out_of_breath(), "it isn't a flash");
     }
 
     #[test]

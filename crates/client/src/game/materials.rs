@@ -82,6 +82,7 @@ const MATERIALS: &[(&str, [f32; 3], Option<Texture>, Lighting)] = &[
     ("mirror", [0.5, 0.56, 0.6], None, Lighting::Still),
     ("leather", [0.44, 0.2, 0.17], Some(Texture::Fabric), Lighting::Still),
     ("brass", [0.86, 0.68, 0.3], Some(Texture::Paint), Lighting::Still),
+    ("copper", [0.95, 0.5, 0.32], Some(Texture::Paint), Lighting::Still),
     // The merchant's: old paint, gilding and fine woods.
     ("porcelain", [1.0, 0.92, 0.78], Some(Texture::Crackle), Lighting::Still),
     ("gilt", [1.0, 0.72, 0.26], Some(Texture::Crackle), Lighting::Still),

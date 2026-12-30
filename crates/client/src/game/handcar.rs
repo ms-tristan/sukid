@@ -66,10 +66,18 @@ pub(super) enum Piece {
     Knife,
     Slat,
     Trolley,
+    /// The sealed gate, and what it wants (see [`super::gate`]).
+    Fuse,
+    FuseBoard,
+    GateLeaf,
+    GateFrame,
+    Winch,
+    Cable,
+    Beacon,
 }
 
 impl Piece {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 32] = [
         Self::Pallet,
         Self::Axle,
         Self::Blocks,
@@ -95,6 +103,13 @@ impl Piece {
         Self::Knife,
         Self::Slat,
         Self::Trolley,
+        Self::Fuse,
+        Self::FuseBoard,
+        Self::GateLeaf,
+        Self::GateFrame,
+        Self::Winch,
+        Self::Cable,
+        Self::Beacon,
     ];
 
     pub const fn file(self) -> &'static str {
@@ -124,6 +139,13 @@ impl Piece {
             Self::Knife => "knife",
             Self::Slat => "slat",
             Self::Trolley => "trolley",
+            Self::Fuse => "fuse",
+            Self::FuseBoard => "fuse_board",
+            Self::GateLeaf => "gate_leaf",
+            Self::GateFrame => "gate_frame",
+            Self::Winch => "winch",
+            Self::Cable => "cable",
+            Self::Beacon => "beacon",
         }
     }
 }
@@ -202,10 +224,11 @@ fn fit_props(
 /// Whether a prop of `kind` is drawn here, as the trains are (see [`draw_prop`]).
 pub(super) fn is_fitted(kind: PropKind) -> bool {
     use PropKind::{Axle, Breaker, Headlamp, Pallet, Pump, Shutter, Side, Trolley};
+    use PropKind::{Fuse, FuseBoard, GateLeaf};
     matches!(
         kind,
         Pallet | Axle | Pump | Headlamp | Side | Breaker | Shutter | Trolley
-    )
+    ) || matches!(kind, Fuse | FuseBoard | GateLeaf)
 }
 
 /// Draws the prop `on` is given to, if it [`is_fitted`].
@@ -228,6 +251,10 @@ pub(super) fn draw_prop(on: &mut ChildSpawnerCommands, models: &TrainModels, kin
         // Its glass goes out with it: a child of its own (see `carried_lamps`).
         PropKind::Headlamp => draw_parts(on, models.piece(Piece::Headlamp)),
         PropKind::Side => piece(on, models, Piece::Side, Transform::IDENTITY),
+        PropKind::Fuse => piece(on, models, Piece::Fuse, Transform::IDENTITY),
+        // The glass of its lamp goes out with it.
+        PropKind::FuseBoard => draw_parts(on, models.piece(Piece::FuseBoard)),
+        PropKind::GateLeaf => piece(on, models, Piece::GateLeaf, Transform::IDENTITY),
         PropKind::Breaker | PropKind::Shutter | PropKind::Trolley => store::draw(on, models, kind),
         _ => {}
     }

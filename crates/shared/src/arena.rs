@@ -10,6 +10,7 @@
 
 use crate::city::{self, Solid, turn_by};
 use crate::doors::Doorway;
+use crate::gate;
 use crate::glass::{self, BrokenPanes, Pane, Window};
 use crate::hall::Hall;
 use crate::introduction::Site;
@@ -464,6 +465,11 @@ impl Arena {
     /// The introduction, if the map has one.
     pub fn introduction(&self) -> Option<Site> {
         Site::among(self.modules.iter().copied())
+    }
+
+    /// The sealed gate, if the map has one.
+    pub fn gate(&self) -> Option<gate::Site> {
+        gate::Site::among(&self.modules)
     }
 
     /// Where the map's tunnel modules meet.
