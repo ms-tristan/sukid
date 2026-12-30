@@ -367,4 +367,5 @@ def main():
     export(body, armature, "zombie", angle=38, metres=0.5)
 
 
-main()
+if __name__ == "__main__":
+    main()

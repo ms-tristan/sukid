@@ -17,7 +17,7 @@ pub use cat::{CatPart, SCALE as CAT_SCALE};
 pub use human::HumanPart;
 pub use pigeon::PigeonPart;
 
-use crate::npc::Npc;
+use crate::npc::{Npc, NpcKind};
 use crate::props::PropDefinition;
 use bevy::math::Isometry3d;
 use bevy::prelude::*;
@@ -56,6 +56,36 @@ impl Remains {
         match self {
             Self::Player(_) => 1.0,
             Self::Npc(npc) => npc.kind.definition().size,
+        }
+    }
+
+    /// What its body is made of, the part holding the others first: a Crawler has no legs.
+    pub fn body(self) -> impl Iterator<Item = BodyPart> {
+        use HumanPart::{LeftShin, LeftThigh, RightShin, RightThigh};
+        let is_legless = matches!(self, Self::Npc(npc) if npc.kind == NpcKind::Crawler);
+        let is_a_leg = |part: &BodyPart| {
+            matches!(
+                part,
+                BodyPart::Human(LeftThigh | LeftShin | RightThigh | RightShin)
+            )
+        };
+        (self.skeleton().parts().iter().copied())
+            .filter(move |part| !(is_legless && is_a_leg(part)))
+    }
+
+    /// How many robots' parts players find in it.
+    pub const fn parts(self) -> u16 {
+        match self {
+            Self::Player(_) => 0,
+            Self::Npc(npc) => npc.kind.definition().parts,
+        }
+    }
+
+    /// See [`crate::npc::NpcKind::stance`].
+    pub fn stance(self) -> Isometry3d {
+        match self {
+            Self::Player(_) => Isometry3d::IDENTITY,
+            Self::Npc(npc) => npc.kind.stance(),
         }
     }
 }

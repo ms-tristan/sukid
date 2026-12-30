@@ -226,6 +226,52 @@ fn every_other_station_has_a_battery_the_first_to_begin_with() {
 }
 
 #[test]
+fn a_line_shows_its_zombies_one_kind_at_a_time_and_the_first_station_has_none_but_the_usual() {
+    let mut map = station(ModuleKind::StationSide, 1);
+    for along in 1..8 {
+        map.elements.push(Element::Module(Module {
+            kind: ModuleKind::StationSide,
+            at: Vec2::Y * along as f32 * 100.0,
+            height: 0.0,
+            yaw: 0.0,
+        }));
+    }
+    map.terrain = None;
+    let mut strange = [const { Vec::new() }; 8];
+    for left in left(&map) {
+        let position = left.at.position;
+        if left.kind == NpcKind::Zombie {
+            continue;
+        }
+        strange[(position.z / 100.0).round() as usize].push(left.kind);
+        // One without legs waits under where trains stop, the others among the usual ones.
+        let is_down = position.y < PLATFORM_HEIGHT / 2.0;
+        assert_eq!(is_down, left.kind == NpcKind::Crawler, "{left:?}");
+    }
+    use NpcKind::{Crawler, Leech, Porter};
+    assert_eq!(
+        strange[..4],
+        [vec![], vec![Crawler], vec![Leech], vec![Porter]]
+    );
+    for pair in &strange[4..] {
+        assert!(pair.len() == 2 && pair[0] != pair[1], "{pair:?}");
+    }
+}
+
+#[test]
+fn a_journey_lists_its_first_stations_as_a_crew_meets_them() {
+    use crate::city::tunnel::network::{NetworkParams, generate};
+    for seed in 0..6 {
+        let network = generate(seed, &NetworkParams::JOURNEY);
+        let far: Vec<_> = (network.stations.iter())
+            .map(|station| station.distance)
+            .collect();
+        let is_next = |next: &f32| far[0] < far[1] && far[1] < *next;
+        assert!(far[2..].iter().all(is_next), "{seed}: {far:?}");
+    }
+}
+
+#[test]
 fn a_few_zombies_are_left_in_a_station_with_a_wall_behind_them_and_room_to_get_up() {
     for (kind, seed) in stations().flat_map(|kind| (0..60).map(move |seed| (kind, seed))) {
         let mut map = station(kind, seed);

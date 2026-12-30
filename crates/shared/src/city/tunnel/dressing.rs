@@ -24,6 +24,7 @@ use crate::doors::DoorStyle;
 use crate::introduction::Site;
 use crate::items::ItemKind;
 use crate::map::{Map, Placement};
+use crate::npc::NpcKind;
 use crate::paint::Paint;
 use crate::pickups::PickupKind;
 use crate::pose::Pose;
@@ -104,11 +105,26 @@ pub fn finds(map: &Map) -> Vec<Placement> {
 }
 
 /// A zombie left in a station: its feet, on the platform, which way it faces, and whether it sits slumped there, its
-/// back to the wall, or wanders.
+/// back to the wall, or wanders. A Crawler lies on the track.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Left {
+    pub kind: NpcKind,
     pub at: Pose,
     pub slumped: bool,
+}
+
+/// The kinds left in a station besides zombies, by its place along the line: none in the first, another in each of the
+/// next three, for a crew to learn them one by one, then two of them.
+fn strangers(index: usize) -> &'static [NpcKind] {
+    use NpcKind::{Crawler, Leech, Porter};
+    static LATER: [[NpcKind; 2]; 3] = [[Leech, Crawler], [Porter, Leech], [Crawler, Porter]];
+    match index {
+        0 => &[],
+        1 => &[Crawler],
+        2 => &[Leech],
+        3 => &[Porter],
+        _ => &LATER[index % 3],
+    }
 }
 
 /// The zombies left in the stations of `map`, but those under its towns, which have their own, and those at its gate.
@@ -117,23 +133,35 @@ pub fn left(map: &Map) -> Vec<Left> {
     let is_a_town = map.terrain.is_some() && map.patches.is_empty();
     let is_under_a_town =
         |station: &Module| is_a_town || (map.patches.iter()).any(|town| town.covers(station.at));
+    // The stations come first, as they are along the line.
     dressed(map)
         .filter(|(module, _)| module.kind.course() == Course::Station && !is_under_a_town(module))
-        .flat_map(|(station, dressing)| {
-            dressing.left.into_iter().map(move |(x, slumped)| {
-                let flat = turn_by(Vec2::new(x, BACK - SLUMPED), station.yaw);
-                let on = Vec3::new(flat.x, PLATFORM_HEIGHT, flat.y) + station.pivot();
+        .enumerate()
+        .flat_map(|(index, (station, dressing))| {
+            let last = dressing.left.len().saturating_sub(1);
+            (dressing.left.into_iter().enumerate()).map(move |(place, (x, slumped))| {
+                // In the place of the last ones, who sit slumped.
+                let kind = (strangers(index).get(last - place).copied()).unwrap_or(NpcKind::Zombie);
+                let (across, up) = match kind {
+                    NpcKind::Crawler => (0.0, 0.0),
+                    _ => (BACK - SLUMPED, PLATFORM_HEIGHT),
+                };
+                let flat = turn_by(Vec2::new(x, across), station.yaw);
                 Left {
-                    at: Pose::at(on).facing(station.yaw),
+                    kind,
+                    at: Pose::at(Vec3::new(flat.x, up, flat.y) + station.pivot())
+                        .facing(station.yaw),
                     slumped,
                 }
             })
         })
-        .chain(
-            crate::gate::Site::of(map)
-                .into_iter()
-                .flat_map(|site| site.slumped().map(|at| Left { at, slumped: true })),
-        )
+        .chain(crate::gate::Site::of(map).into_iter().flat_map(|site| {
+            site.slumped().map(|at| Left {
+                kind: NpcKind::Zombie,
+                at,
+                slumped: true,
+            })
+        }))
         .collect()
 }
 

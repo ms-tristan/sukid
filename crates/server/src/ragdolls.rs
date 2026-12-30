@@ -13,10 +13,9 @@ use bevy::prelude::*;
 use std::collections::BTreeSet;
 use sukid_shared::items::Salvage;
 use sukid_shared::life::Life;
-use sukid_shared::npc::NpcKind;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{PlayerId, Position};
-use sukid_shared::ragdoll::{BodyJoint, BodyPart, Corpse, Remains};
+use sukid_shared::ragdoll::{BodyJoint, BodyPart, Corpse};
 
 /// The part of a body that takes a hit gets this much of its push on its own: the body folds
 /// around the blow instead of flying off in one piece.
@@ -202,9 +201,9 @@ impl Fallen {
     /// Spawns the parts of the body, standing where the dead stood, and their joints.
     pub fn spawn(self, commands: &mut Commands) {
         let skeleton = self.corpse.of.skeleton();
-        let parts = skeleton.parts();
+        let parts: Vec<BodyPart> = self.corpse.of.body().collect();
         let size = self.corpse.of.size();
-        let body = Isometry3d::new(self.feet, self.facing);
+        let body = Isometry3d::new(self.feet, self.facing) * self.corpse.of.stance();
         let poses: Vec<Isometry3d> = parts
             .iter()
             .map(|part| body * sized(part.fallen(), size))
@@ -239,14 +238,14 @@ impl Fallen {
                     commands.spawn((spawn.bundle(), self.corpse, BODY_PARTS, inertia(part, size)));
                 if part == skeleton.root() {
                     entity.insert(Settling::default());
-                    if matches!(self.corpse.of, Remains::Npc(npc) if npc.kind == NpcKind::Zombie) {
+                    if self.corpse.of.parts() > 0 {
                         entity.insert(Salvage::default());
                     }
                 }
                 entity.id()
             })
             .collect();
-        for &part in parts {
+        for &part in &parts {
             let Some((parent, anchor, joint)) = part.parent() else {
                 continue;
             };
@@ -320,7 +319,9 @@ mod tests {
     use sukid_shared::config::TICK_DURATION;
     use sukid_shared::map::{LoadMap, Map};
     use sukid_shared::npc::Npc;
+    use sukid_shared::npc::NpcKind;
     use sukid_shared::props::PropPlugin;
+    use sukid_shared::ragdoll::Remains;
     use sukid_shared::ragdoll::{HumanPart, Skeleton};
 
     fn simulation() -> App {

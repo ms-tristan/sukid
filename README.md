@@ -132,6 +132,7 @@ cats and zombies live in the city.
 - **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
   close; cats stroll, sit and nap, run from running players, and can be petted; zombies wander, or sit slumped in the stations until a train wakes them, then
   run after the player who comes too near and hit it as soon as they touch it. They're hurt like players, and leave a ragdoll too.
+  Further down the line, other machines of their series wait: the Porter, the Leech and the Crawler. See [The zombies' kin](#the-zombies-kin).
 - **Seen through the eyes.** The camera is in the head of the player's own body, the one the others
   see: looking down shows its chest, arms, legs and feet, playing the same clips. It moves on a
   small sphere around the head (forward over the chest when looking down), so it never enters the
@@ -440,7 +441,7 @@ back with a full one. A map without any train, thus any charger, runs nobody dow
 
 ## Robots' parts and the merchant
 
-A zombie leaves one thing: a **part** of its works. Holding the pick-up button on its body for three seconds strips it (`server/salvage.rs`), which
+A zombie leaves one thing: a **part** of its works (its kin more: two for a Leech, three for a Porter, in one pile). Holding the pick-up button on its body for three seconds strips it (`server/salvage.rs`), which
 the others nearby hear, and the part falls out, for whoever takes it. Parts stack in a slot, as many as there are; dropping them lets go
 of one, dropping them crouched of the whole pile, and who dies leaves them with its body. Each player has its own: a crew that wants
 something dear puts its parts together in one player's hands.
@@ -483,10 +484,26 @@ back. A zombie that hears one goes and looks around there, half a minute at most
 - **In the stations** no town is over (`dressing::left`), three to six zombies were left: one or two wander, the others sit
   slumped against the back wall, their eyes out, until something wakes them (`Zombie::sit`): a train that rolls by, a shot,
   who runs within 10 m or walks within 3 m of them. They take two seconds to get up. A train pushed in by hand, and who
-  crouches, wake none. Nothing replaces them.
+  crouches, wake none. Nothing replaces them. From the second station on, some are of [their kin](#the-zombies-kin).
 - **The strongbox** of the shop's back office opens to whoever beats it long enough, or blows it up.
 
 On a server without zombies (`--npcs zombie=0`), there are neither alarms, nor radio, nor blackouts.
+
+### The zombies' kin
+
+Three machines of the zombies' series, each made for a work of the metro. They have a zombie's mind (`server/npcs/zombie.rs`) and what a
+table says of each (`server/npcs/kin.rs`). The first station a crew stops at has none; the second has a Crawler, the third a Leech, the fourth a
+Porter, the next ones two kinds each (`dressing::strangers`). A town's station has its own zombies, and doesn't count.
+
+- **The Porter** (400) is slower than who walks, and hits for 25. From 3 to 11 m away with nothing in between, it whistles, lets out its steam for 0.9 s,
+  then rushes straight on at 10.5 m/s: who it meets is hurt for 10 and thrown several meters, off the platform if it is behind them. It doesn't turn:
+  who steps aside sees it go by, and if a wall stops it, it stands dazed for 2.6 s, when shots hurt three times as much.
+- **The Leech** (95) hurts nobody: it clamps itself on a robot and drinks its battery, the whole of it in 12 s, which the HUD outlines in red, until
+  who runs tears itself off. It leaves a fifth. Once its robot is that low, it goes for the crew's charger, a battery a minute, and leaves
+  a fifth there too: it stops no train. Killed, what it drank goes back to the robots within 12 m, then to the charger.
+- **The Crawler** (60) has no legs and lies on the track, its lamp out until something wakes it. It goes under trains, never up onto the platform, but
+  it catches by the ankles whoever stands at the edge, and pulls them down to it. A train that rolls over it doesn't kill it: it holds
+  on, hauls itself to the end of the car and onto a handcar's deck, and lets go when it stands.
 
 ## The introduction
 
@@ -1096,7 +1113,7 @@ palette of its own for every zone.
   water and rapids, clouds, fur, feathers, the lit windows, and the effects' sprites (glow,
   smoke, flash, fire, blood and oil, scorch, the hand).
 - **Models** are low-poly: about 5,000 triangles for the players' robot (`tools/blender/robot.py`),
-  the zombies (`tools/blender/zombie.py`) and the Listener (`tools/blender/listener.py`), 7,000 for Grandfather Frost
+  the zombies (`tools/blender/zombie.py`), their kin (`tools/blender/kin.py`) and the Listener (`tools/blender/listener.py`), 7,000 for Grandfather Frost
   (`tools/blender/frost.py`), the only one of its kind, all
   modelled on the skeleton of the original character, which is only drawn from for its clips. Their materials
   are zones, which `game/outfits.rs` colours; how deep a fold is, is in their vertices. What is worn out has
@@ -1120,7 +1137,8 @@ palette of its own for every zone.
   the client hears it from how they move (`game/impact_sounds.rs`), the server sends nothing more;
   one grabbed and dragged over the ground scrapes on it, louder and higher the faster it slides.
   Creatures are heard the same way, from what they do: pigeons coo and clatter off, cats meow,
-  hiss and purr under pats, zombies groan, drag their feet, snarl as they strike and beat on trains' windows.
+  hiss and purr under pats, zombies groan, drag their feet, snarl as they strike and beat on trains' windows, a Porter whistles as a
+  locomotive before it rushes, a Leech crackles as it drinks and a Crawler's castors rattle over the sleepers.
   Zombies and the Listener are machines whose voices fail: recordings crushed to a few bits, spoken on a single
   one, stuttering out of a torn loudspeaker (`crushed`, `one_bit`, `glitched` and `torn_speaker` in the script).
 - **Gunfire and explosions.** Effects of the time, in `game/effects.rs`: sprites turned to the
@@ -1176,8 +1194,9 @@ blender -b --factory-startup --python tools/blender/wake_clips.py -- \
     crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
 # Then the players' robot, on its skeleton:
 blender -b --factory-startup --python tools/blender/robot.py
-# And the zombies, the Listener and Grandfather Frost, on it too:
+# And the zombies, their kin (all or some: `-- crawler`), the Listener and Grandfather Frost, on it too:
 blender -b --factory-startup --python tools/blender/zombie.py
+blender -b --factory-startup --python tools/blender/kin.py
 blender -b --factory-startup --python tools/blender/listener.py
 blender -b --factory-startup --python tools/blender/frost.py
 # What players hold and take (weapons, the camera, the ammunition tin, the first aid case), the trains' engine, battery and horn, all or some:
@@ -1562,11 +1581,11 @@ crates/
 │   ├── paint.rs      the splats of spray cans, in the frame of what they land on, paint in the eyes
 │   ├── combat.rs     hits (lag-compensated), falls, impacts, creatures' blows, blasts, drowning,
 │   │                 first aid, deaths and respawns, with combat/: reviving the downed, or losing them
-│   ├── npcs/         creatures: senses, noises, behaviors (pigeon, cat, zombie, listener, frost, and how
-│   │                 the last three hunt, and the siege of a train), locomotion, the ways inside a hall
+│   ├── npcs/         creatures: senses, noises, behaviors (pigeon, cat, zombie and what tells its kin
+│   │                 apart (kin), listener, frost, and how the last three hunt, and the siege of a train), locomotion, the ways inside a hall
 │   │                 (paths), population, petting
 │   ├── ragdolls.rs   the bodies of the dead: jointed props, put to sleep once still
-│   ├── salvage.rs    stripping a zombie's body of its part
+│   ├── salvage.rs    stripping a zombie's body of its parts
 │   ├── level.rs      spawns the props the map lists, and what lies in its stations (`dressing::finds`)
 │   ├── mission.rs    the engine to find in the town, and the pack it draws midway
 │   ├── surprises.rs  car alarms, a radio calling, blackouts, what a strongbox keeps
@@ -1621,7 +1640,7 @@ crates/
     │                 creatures, thumbnails of them
     ├── game/         the main menu's scene (title) and the light that passes it (beam), city (and the fixtures' materials), doors, their handles, rain and snow, the spray of
     │                 waterfalls, glass, what it reflects (reflections), mirrors, swings, vehicles, trains, what drives them (driving), their couplings and gears, the crew's charger, the air, the light and the moon of a hall (hall), its breaker and trolleys (store), the merchant and its telephones, the sealed gate and what its fuses light (gate), the flashlight, the blackout, the streets' surprises, the map of the lines (line_map), players, creatures
-    │                 (npcs/: looks, posed parts, zombies, sounds, petting), props and held items
+    │                 (npcs/: looks, posed parts, zombies, what their kin show, sounds, petting), props and held items
     │                 (posed arms, reloads), bodies of the dead,
     │                 wounds, hitmarker, effects (gunfire, explosions, pieces of glass), marks (bullet holes, blood and oil on walls), flames, blows (melee), decals, paint (splats,
     │                 paint in the eyes), death screen, camera, own body
@@ -1641,7 +1660,7 @@ crates/
         │               its crouching clips made by tools/blender/crouch_clips.py, its slide and
         │               climb clips by tools/blender/traversal_clips.py, its waking clips by
         │               tools/blender/wake_clips.py; the players' robot, on its skeleton, by
-        │               tools/blender/robot.py, zombies by tools/blender/zombie.py, the Listener by
+        │               tools/blender/robot.py, zombies by tools/blender/zombie.py, their kin by tools/blender/kin.py, the Listener by
         │               tools/blender/listener.py, and Grandfather Frost by tools/blender/frost.py; weapons, supplies, the flashlight, the engine, the battery and the horn, in items/, by tools/blender/items.py)
         ├── shaders/    the world's material (retro.wesl) and the screen pass (screen.wesl)
         └── fonts/      the interface's fonts (SIL Open Font License, see the OFL files), and the

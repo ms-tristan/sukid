@@ -22,6 +22,8 @@ pub(super) enum Outfit {
     Listener,
     /// Grandfather Frost, as it was made.
     Frost,
+    /// Another kind of zombie, as its work wanted it.
+    Kin(NpcKind),
 }
 
 /// What a zone is made of: a color, over a texture if it has one. Dark textures need a color over 1.
@@ -71,6 +73,7 @@ impl Outfit {
         match npc.kind {
             NpcKind::Listener => Self::Listener,
             NpcKind::Frost => Self::Frost,
+            NpcKind::Porter | NpcKind::Leech | NpcKind::Crawler => Self::Kin(npc.kind),
             _ => Self::Zombie(npc.variant),
         }
     }
@@ -82,6 +85,7 @@ impl Outfit {
             Self::Zombie(variant) => (1, [variant, 0, 0, 0]),
             Self::Listener => (2, [0; 4]),
             Self::Frost => (3, [0; 4]),
+            Self::Kin(kind) => (4, [kind as u8, 0, 0, 0]),
         }
     }
 
@@ -92,6 +96,7 @@ impl Outfit {
             Self::Zombie(variant) => zombie(zone, variant),
             Self::Listener => Some(listener(zone)),
             Self::Frost => Some(frost(zone)),
+            Self::Kin(kind) => Some(kin(kind, zone)),
         }
     }
 }
@@ -144,6 +149,37 @@ fn zombie(zone: &str, variant: u8) -> Option<Surface> {
         "gaze" => shining(EYE),
         _ => of(Texture::Paint, enamel),
     })
+}
+
+/// The zombies' kin: the metro's own colours, on what each had to work with. What a Leech drank shines in its jar, as
+/// no lamp does.
+fn kin(kind: NpcKind, zone: &str) -> Surface {
+    match zone {
+        "rust" => RUST,
+        "steel" => STEEL,
+        "dark" => HOLLOW,
+        "wire" => plain(Color::srgb(0.52, 0.37, 0.2)),
+        "gaze" => shining(EYE),
+        "cloth" => of(Texture::Canvas, Color::linear_rgb(0.1, 0.14, 0.3)),
+        "band" => of(Texture::Paint, Color::srgb(0.78, 0.56, 0.2)),
+        "brass" => of(Texture::Iron, Color::linear_rgb(2.6, 1.7, 0.6)),
+        "copper" => of(Texture::Iron, Color::linear_rgb(2.5, 1.05, 0.5)),
+        "hide" => of(Texture::Canvas, Color::linear_rgb(0.42, 0.2, 0.09)),
+        "board" => of(Texture::Wood, Color::linear_rgb(1.2, 0.95, 0.7)),
+        // The glass of the lamp on its brow, where the Leech has its dial.
+        "dial" if kind == NpcKind::Crawler => shining(Color::srgb(1.0, 0.86, 0.6)),
+        "dial" => plain(Color::srgb(0.84, 0.8, 0.68)),
+        "rubber" => plain(Color::srgb(0.13, 0.13, 0.135)),
+        "glass" => shining(Color::linear_rgb(0.16, 0.75, 0.52)),
+        _ => of(
+            Texture::Paint,
+            match kind {
+                NpcKind::Porter => Color::srgb(0.28, 0.4, 0.42),
+                NpcKind::Leech => Color::srgb(0.72, 0.6, 0.3),
+                _ => Color::srgb(0.4, 0.47, 0.37),
+            },
+        ),
+    }
 }
 
 /// The Listener: a station's announcer, its casing blackened, its horns still brass.

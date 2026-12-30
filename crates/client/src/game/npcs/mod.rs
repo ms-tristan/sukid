@@ -5,13 +5,15 @@
 //! - Animals (pigeons, cats) are low-poly models cut along their skeleton ([`looks`]), posed by
 //!   code from what they do ([`motion`]): their body, once dead, is made of the same parts.
 //! - Zombies are worn-out robots on the players' skeleton, shambling with its clips, and the Listener
-//!   is another one ([`zombies`]). So is Grandfather Frost, with a staff ([`frost`]).
+//!   is another one ([`zombies`]). So are the zombies' kin, which work as they were made to ([`kin`]), and
+//!   Grandfather Frost, with a staff ([`frost`]).
 //! - They call, take off, hiss and groan ([`sounds`]), and cats squish when petted ([`petting`]).
 //!
 //! Adding a kind is giving it a look here: shapes in [`looks`] and a posture in [`motion`] for
 //! an animal, or an outfit for a character.
 
 mod frost;
+mod kin;
 mod looks;
 mod motion;
 mod petting;
@@ -45,6 +47,7 @@ pub(super) fn plugin(app: &mut App) {
         motion::plugin,
         zombies::plugin,
         frost::plugin,
+        kin::plugin,
         sounds::plugin,
         petting::plugin,
     ));
@@ -93,8 +96,10 @@ fn spawn_visuals(
                 },
                 WorldAssetRoot(character.scene(Outfit::of_creature(*npc))),
                 // The model faces +Z, characters face -Z.
-                Transform::from_rotation(Quat::from_rotation_y(PI))
-                    .with_scale(Vec3::splat(player::SIZE * definition.size)),
+                Transform::from_isometry(
+                    npc.kind.stance() * Isometry3d::from_rotation(Quat::from_rotation_y(PI)),
+                )
+                .with_scale(Vec3::splat(player::SIZE * definition.size)),
             ));
             continue;
         }

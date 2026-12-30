@@ -5,8 +5,11 @@
 //! until somebody comes too near, or a noise, or the light. Those left in the stations (see
 //! [`sukid_shared::city::tunnel::dressing::left`]) sit slumped against a wall, their power down, until something
 //! wakes them: a train that runs by, a shot, somebody who doesn't crouch.
+//!
+//! Every kind of them thinks alike: what is a kind's own is in [`super::kin`].
 
-use super::hunting::{Assault, Detour, Style};
+use super::hunting::{Assault, Detour};
+use super::kin::{Hold, Kin, Rush, clamps};
 use super::locomotion::{Locomotion, ground_near};
 use super::paths::Route;
 use super::senses::{Creature, Crowd, What};
@@ -21,19 +24,6 @@ use sukid_shared::city::{self, rng::Rng};
 use sukid_shared::npc::{Activity, NpcKind, RISE};
 use sukid_shared::train::rail::{self, RailPlace};
 
-/// How fast a zombie goes after somebody, in meters per second: faster than a player walks, not than one runs.
-const SPEED: f32 = 5.5;
-/// How close it gets before it strikes, from its feet to the target's, in meters.
-const STRIKE_RANGE: f32 = 1.1;
-/// It hurts as soon as it touches, then every 0.8 s.
-const BLOW: Style = Style {
-    time: 0.6,
-    lands: 0.0,
-    cooldown: 0.2,
-    reach: 1.6,
-    damage: 15.0,
-    impulse: 150.0,
-};
 /// With nobody to go after, it wanders this far, now and then.
 const WANDER: (f32, f32) = (3.0, 10.0);
 const WANDER_SPEED: f32 = 1.2;
@@ -90,10 +80,22 @@ pub(crate) struct Zombie {
     /// Whether it sits slumped against a wall; and how long it still takes to be up from there, in seconds.
     pub(crate) slumped: bool,
     rising: f32,
+    /// A Porter's rush.
+    rush: Rush,
+    /// Whom a Leech drinks from, and what it has in it, in a charger's full batteries.
+    pub(super) drinks: Option<Entity>,
+    pub(crate) swallowed: f32,
+    /// What a Crawler holds on to.
+    hold: Option<Hold>,
 }
 
 impl Behavior for Zombie {
-    const KIND: NpcKind = NpcKind::Zombie;
+    const KINDS: &'static [NpcKind] = &[
+        NpcKind::Zombie,
+        NpcKind::Porter,
+        NpcKind::Leech,
+        NpcKind::Crawler,
+    ];
     const DAZZLED: f32 = 4.0;
 
     fn locomotion(feet: Vec3) -> Locomotion {
@@ -119,6 +121,9 @@ impl Behavior for Zombie {
 
     fn startle(&mut self) {
         self.assault = Assault::default();
+        self.rush = Rush::default();
+        self.drinks = None;
+        self.hold = None;
     }
 
     fn think(&mut self, me: &Me<'_>, crowd: &Crowd, rng: &mut Rng) -> Intent {
@@ -128,28 +133,72 @@ impl Behavior for Zombie {
         if let Some(flight) = self.flee(me, crowd, rng) {
             return flight;
         }
-        let prey = crowd.closest(me.entity, me.feet, |creature| {
-            creature.what == What::Player && self.notices(me, creature.feet)
-        });
+        let kin = Kin::of(me.kind);
+        let is_a_leech = me.kind == NpcKind::Leech;
+        // A Leech has no use for who is flat: then it is the crew's charger it is after.
+        let is_worth_it =
+            |creature: &Creature| !(is_a_leech && creature.flat) && self.notices(me, creature.feet);
+        let prey = crowd
+            .closest(me.entity, me.feet, |creature| {
+                creature.what == What::Player && is_worth_it(creature)
+            })
+            .or_else(|| crowd.charger(me.feet, |charger| is_a_leech && is_worth_it(charger)));
         self.chasing = prey.is_some();
-        if let Some(blow) = self.assault.go_on(&BLOW, me, crowd) {
+        if me.kind == NpcKind::Crawler {
+            self.hold = Hold::go_on(self.hold, me, crowd, prey.map(|prey| prey.feet));
+        }
+        if let Some(mut blow) = self.assault.go_on(&kin.blow, me, crowd) {
+            blow.goal = self.hold.map_or(blow.goal, Hold::goal);
+            // A Crawler pulls down who is over it: on a level with it, that would drag them behind its back.
+            let is_level = prey.is_none_or(|prey| prey.feet.y - me.feet.y < PLATFORM_HEIGHT / 2.0);
+            if let Some(landed) = blow.blow.as_mut().filter(|_| is_level) {
+                landed.throw = landed.throw.max(0.0);
+            }
             return blow;
         }
-        let Some(prey) = prey else {
-            return self.investigate(me, crowd, rng);
+        if me.kind == NpcKind::Porter
+            && let Some(rush) = self.rush.go_on(me, crowd, prey)
+        {
+            return rush;
+        }
+        let drank = self.drinks.take();
+        let prey = match (prey, self.hold) {
+            (Some(prey), _) => prey,
+            (None, Some(hold)) => return Intent::new(Activity::Cling, hold.goal()),
+            (None, None) => return self.investigate(me, crowd, rng),
         };
         self.wander = None;
         self.heard = None;
         self.follow_trail(me.feet, prey);
-        if reaches(me.feet, prey) {
+        if is_a_leech {
+            if clamps(me.feet, prey, drank == Some(prey.entity)) {
+                self.drinks = Some(prey.entity);
+                let (to, speed) = (prey.feet, kin.speed);
+                let goal = match me.feet.distance(to) > kin.range {
+                    true => Goal::Walk { to, speed },
+                    false => Goal::Face(to),
+                };
+                return Intent::new(Activity::Drain, goal);
+            }
+        } else if reaches(&kin, me, crowd, prey) {
             // Each in its turn: a pack doesn't kill at once whoever it catches.
-            return match prey.spared {
+            let mut blow = match prey.spared {
                 true => Intent::new(Activity::Idle, Goal::Face(prey.feet)),
                 false => self.assault.strike(prey),
             };
+            blow.goal = self.hold.map_or(blow.goal, Hold::goal);
+            return blow;
+        }
+        if me.kind == NpcKind::Crawler {
+            // Straight at them, along the track: under who stands on the platform, it waits there.
+            let (to, speed) = (prey.feet, kin.speed);
+            return match self.hold {
+                Some(hold) => Intent::new(Activity::Cling, hold.goal()),
+                None => Intent::new(Activity::Run, Goal::Walk { to, speed }),
+            };
         }
         let window = way_in(me, crowd, prey.feet);
-        let gait = (SPEED, STRIKE_RANGE);
+        let gait = (kin.speed, kin.range);
         if window.is_none()
             && let Some(siege) = self.siege.go_on(me, crowd, prey.feet, gait, rng)
         {
@@ -197,14 +246,21 @@ impl Zombie {
             };
             if noise.is_some() || me.hurt || crowd.closest(me.entity, me.feet, brushed).is_some() {
                 self.slumped = false;
-                self.rising = RISE + rng.range(0.0, LATE);
+                // It has no legs to get up on.
+                let rise = if me.kind == NpcKind::Crawler {
+                    0.0
+                } else {
+                    RISE
+                };
+                self.rising = rise + rng.range(0.0, LATE);
                 self.heard = noise.map(|at| (at, CURIOSITY));
             }
         } else if self.rising <= 0.0 {
             return None;
         }
         self.rising = (self.rising - me.dt).max(0.0);
-        let activity = match self.slumped || self.rising > RISE {
+        let is_down = self.slumped || self.rising > RISE || me.kind == NpcKind::Crawler;
+        let activity = match is_down {
             true => Activity::Slumped,
             false => Activity::Rising,
         };
@@ -251,7 +307,7 @@ impl Zombie {
         let next = self.route.towards(me, target);
         Goal::Walk {
             to: self.detour.towards(me, next, rng),
-            speed: SPEED,
+            speed: Kin::of(me.kind).speed,
         }
     }
 
@@ -260,6 +316,7 @@ impl Zombie {
         if let Some(scream) = crowd.frightened(me) {
             *self = Self {
                 hunter: self.hunter,
+                swallowed: self.swallowed,
                 fled: Some((scream, FRIGHT)),
                 ..default()
             };
@@ -291,6 +348,9 @@ impl Zombie {
         }
         if me.asleep {
             return Intent::new(Activity::Sleep, Goal::Stay);
+        }
+        if me.kind == NpcKind::Crawler {
+            return Intent::default();
         }
         self.wander(me, rng)
     }
@@ -381,10 +441,12 @@ fn stairs(arena: &Arena, stop: Vec3, out: Vec3, right: Vec3) -> Option<(Vec3, [V
     })
 }
 
-/// Whether the zombie at `feet` is close enough to strike `prey`.
-fn reaches(feet: Vec3, prey: &Creature) -> bool {
-    let offset = prey.feet - feet;
-    ops::abs(offset.y) < 1.0 && offset.xz().length() < STRIKE_RANGE
+/// Whether it is close enough to strike `prey`, not through the floor of a car.
+fn reaches(kin: &Kin, me: &Me, crowd: &Crowd, prey: &Creature) -> bool {
+    let offset = prey.feet - me.feet;
+    (-1.0..kin.up).contains(&offset.y)
+        && offset.xz().length() < kin.range
+        && !(offset.y > 1.0 && crowd.is_indoors(prey.feet))
 }
 
 #[cfg(test)]
@@ -399,6 +461,7 @@ mod tests {
     use sukid_shared::train::{self, CarDoors, CarKind, CarPlace};
 
     const AVENUE: Vec3 = Vec3::new(2.0, 0.0, 110.0);
+    const KIN: Kin = Kin::of(NpcKind::Zombie);
 
     fn me(feet: Vec3) -> Me<'static> {
         Me::at(crate::town_square(), feet)
@@ -412,6 +475,7 @@ mod tests {
             what: What::Player,
             low: false,
             spared: false,
+            flat: false,
         }
     }
 
@@ -426,12 +490,12 @@ mod tests {
         let Goal::Walk { to, speed } = intent.goal else {
             panic!("{intent:?}");
         };
-        assert!(to.x > AVENUE.x && speed == SPEED, "{to}");
+        assert!(to.x > AVENUE.x && speed == KIN.speed, "{to}");
 
         // Within reach: one blow, landing once, a moment after it starts.
         let at = near.feet - Vec3::X * 0.8;
         let mut blows = 0;
-        for _ in 0..(BLOW.time * 64.0) as usize + 2 {
+        for _ in 0..(KIN.blow.time * 64.0) as usize + 2 {
             let intent = zombie.think(&me(at), &crowd, &mut rng);
             if let Some(blow) = intent.blow {
                 assert_eq!(blow.target, near.entity);
@@ -596,7 +660,7 @@ mod tests {
         let goes = |zombie: &mut Zombie, feet: Vec3, crowd: &Crowd, rng: &mut Rng| {
             matches!(
                 zombie.think(&me(feet), crowd, rng).goal,
-                Goal::Walk { to, speed } if to == shot && speed == SPEED
+                Goal::Walk { to, speed } if to == shot && speed == KIN.speed
             )
         };
         let heard = Crowd::of([]).with_noise(noise);

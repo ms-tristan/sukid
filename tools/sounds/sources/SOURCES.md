@@ -111,3 +111,5 @@ the microphone he used; those that don't aren't clearly his.
 | `santa_laugh.wav` | [santa - ho ho ho #1.wav](https://freesound.org/people/canucklovingbrit/sounds/110641/) | canucklovingbrit | 0 s, 2.1 s |
 | `lake_ice.wav` | [ski_04.wav](https://freesound.org/people/blaukreuz/sounds/52151/) | blaukreuz | 0 s, 0.9 s |
 | `sleigh_bells.wav` | [Jingle-Bell.wav](https://freesound.org/people/romulofs/sounds/127553/) | romulofs | 0.9 s, 1.6 s |
+| `steam_whistle.wav` | [pheep.wav](https://freesound.org/people/wintermike/sounds/698578/) | wintermike | 0.36 s, 0.95 s |
+| `jacobs_ladder.wav` | [Jacob's ladder (electricity)](https://freesound.org/people/bethanyjodenton/sounds/466477/) | bethanyjodenton | 9.36 s, 4.4 s |

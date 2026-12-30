@@ -148,7 +148,7 @@ Tension needs calm around it. Write the visit as beats before placing a single e
 - **Things lie where they would be:** first aid at the café, a hammer on a workbench, a rifle at the hunter's.
 - **Every detour pays,** if only with a view or a joke.
 - **One great prize** that is heavy, visible early, and hard to bring home.
-- **Count what you add to the economy.** Say how many batteries, weapons, rounds and zombies the map holds. A journey has five or six batteries in all, and each zombie leaves a part, which is money. A full battery costs 24 parts, an engine 30.
+- **Count what you add to the economy.** Say how many batteries, weapons, rounds and zombies the map holds. A journey has five or six batteries in all, and each zombie leaves a part, which is money (a Crawler one, a Leech two, a Porter three). A full battery costs 24 parts, an engine 30.
 - **Nothing comes back.** What is taken, broken or used is gone, so place things as if for good.
 
 ## Light and camera
@@ -274,6 +274,7 @@ The technical rules are in the repository's `CLAUDE.md` and `README.md` (Extendi
 | A fall that starts to hurt | about 4.7 m |
 | A fall that kills | about 10 m |
 | A zombie chasing, and what it climbs | 5.5 m/s, 1.4 m |
+| A Porter's rush | 3 to 11 m of run-up, straight on, 10.5 m/s for 1.2 s |
 | Grandfather Frost charging | 6.5 m/s |
 | Scale of the buildings' scripts | built 1.15 times bigger than written |
 

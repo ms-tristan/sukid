@@ -54,6 +54,7 @@ const BLOW: Style = Style {
     reach: 3.1,
     damage: 45.0,
     impulse: 520.0,
+    throw: 0.0,
 };
 /// How far its cold is felt, in meters, on its floor alone; how long a full battery lasts in it, in seconds; and how
 /// often it bites.
@@ -87,7 +88,7 @@ pub(super) fn plugin(app: &mut App) {
 }
 
 impl Behavior for Frost {
-    const KIND: NpcKind = NpcKind::Frost;
+    const KINDS: &'static [NpcKind] = &[NpcKind::Frost];
     const DAZZLED: f32 = 5.0;
 
     fn locomotion(feet: Vec3) -> Locomotion {
@@ -282,6 +283,7 @@ mod tests {
             what: What::Player,
             low: false,
             spared: false,
+            flat: false,
         }])
     }
 

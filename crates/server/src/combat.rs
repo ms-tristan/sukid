@@ -63,7 +63,7 @@ use sukid_shared::protocol::{
     PlayerId, PlayerInput, Position, Stance, Traversal, VerticalVelocity,
 };
 use sukid_shared::ragdoll::{Corpse, Remains, Skeleton};
-use sukid_shared::train::{self, CarDoors, CarPlace, Crash, stall};
+use sukid_shared::train::{self, Car, CarDoors, CarPlace, Crash, stall};
 
 /// How far back the server looks for where a shooter saw its target, in ticks (250 ms). A client
 /// reports its own delay: this bounds what a modified one can claim.
@@ -119,6 +119,8 @@ pub(crate) struct Strike {
     pub damage: f32,
     /// How hard it pushes, in newton-seconds.
     pub impulse: f32,
+    /// How fast it throws a player away, or towards itself, in meters per second.
+    pub throw: f32,
 }
 
 /// A blast at `at`, hurting whoever it reaches (see [`crate::explosions`]).
@@ -518,13 +520,22 @@ fn hit_with_items(
 fn hit_by_creatures(
     mut strikes: MessageReader<Strike>,
     attackers: Query<(&Npc, &Position, &Life)>,
-    mut victims: Query<(&Position, Option<&Stance>, &Life, &mut Health, &mut Vitals)>,
+    mut victims: Query<(
+        &Position,
+        Option<&Stance>,
+        &Life,
+        &mut Health,
+        &mut Vitals,
+        Option<(&FramePosition, &mut Momentum)>,
+    )>,
+    cars: Query<(&Car, &CarPlace)>,
 ) {
     for strike in strikes.read() {
         let Ok((npc, from, attacker_life)) = attackers.get(strike.attacker) else {
             continue;
         };
-        let Ok((feet, stance, life, mut health, mut vitals)) = victims.get_mut(strike.target)
+        let Ok((feet, stance, life, mut health, mut vitals, thrown)) =
+            victims.get_mut(strike.target)
         else {
             continue;
         };
@@ -543,6 +554,12 @@ fn hit_by_creatures(
         let height = stance.map_or(player::HEIGHT, |stance| player::body_height(*stance));
         let chest = feet.0 + Vec3::Y * height * 0.7;
         let direction = (feet.0 - from.0).with_y(0.0).normalize_or_zero();
+        if let Some((frame, mut momentum)) = thrown.filter(|_| strike.throw != 0.0) {
+            // What a passenger carries on with is in its car's frame.
+            let ridden = cars.iter().find(|(car, _)| frame.car == Some(**car));
+            let turn = ridden.map_or(Quat::IDENTITY, |(_, place)| place.rotation().inverse());
+            momentum.velocity = (turn * direction).xz() * strike.throw;
+        }
         vitals.last_hit = Some(Hit {
             cause: DeathCause::Attacked(npc.kind),
             push: Some((chest, (direction + Vec3::Y * 0.2) * strike.impulse)),
@@ -687,12 +704,15 @@ fn run_over(
         &mut Health,
         &mut Vitals,
         Option<&mut Momentum>,
+        Option<&Npc>,
     )>,
     mut crashes: MessageWriter<Crash>,
 ) {
     for place in &cars {
-        for (feet, life, mut health, mut vitals, momentum) in &mut bodies {
-            if !life.is_alive() || !rams(place, feet.0) {
+        for (feet, life, mut health, mut vitals, momentum, npc) in &mut bodies {
+            // It passes over who lies between the rails.
+            let is_low = npc.is_some_and(|npc| npc.kind == NpcKind::Crawler);
+            if !life.is_alive() || is_low || !rams(place, feet.0) {
                 continue;
             }
             let at = feet.0 + Vec3::Y;

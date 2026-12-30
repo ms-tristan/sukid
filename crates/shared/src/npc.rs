@@ -1,4 +1,4 @@
-//! The creatures of the city: pigeons, cats, zombies, the Listener and Grandfather Frost.
+//! The creatures of the city: pigeons, cats, zombies and their kin, the Listener and Grandfather Frost.
 //!
 //! Only the server decides what they do (`sukid_server::npcs`); clients see them interpolated,
 //! like the props. What both sides must agree on is here: what each kind is ([`NpcDefinition`]),
@@ -19,6 +19,7 @@ use crate::ragdoll::{CAT_SCALE, Skeleton};
 use avian3d::prelude::Collider;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use core::f32::consts::FRAC_PI_2;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
@@ -34,6 +35,8 @@ const FROST_SIZE: f32 = 1.5;
 /// when the server says so.
 pub const FROST_BLOW: f32 = 1.7;
 pub const FROST_LANDS: f32 = 0.95;
+/// How much bigger than another zombie the Porter is: it still goes through a door.
+const PORTER_SIZE: f32 = 1.2;
 /// How long a zombie that sat slumped takes to get up, in seconds: its clip lasts as long.
 pub const RISE: f32 = 2.0;
 /// How many times more shots and blows hurt a dazzled creature (see [`Activity::Dazzled`]).
@@ -49,6 +52,13 @@ pub enum NpcKind {
     Listener,
     /// A department store's Grandfather Frost: an automaton that wakes with the store's power.
     Frost,
+    /// A zombie that carried luggage: slow, hard to put down, it rushes at who it is after and throws them off their
+    /// feet.
+    Porter,
+    /// A zombie that charged the others: it drinks robots' batteries, and the crew's.
+    Leech,
+    /// A zombie without legs, which lies between the rails.
+    Crawler,
 }
 
 /// What every creature of a kind has in common.
@@ -73,6 +83,8 @@ pub struct NpcDefinition {
     pub population: usize,
     /// What it leaves when it dies, besides its body.
     pub drops: Option<PropKind>,
+    /// How many robots' parts its body has in it.
+    pub parts: u16,
 }
 
 /// A body standing on its feet, as an upright capsule.
@@ -94,12 +106,15 @@ impl BodyShape {
 }
 
 impl NpcKind {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::Pigeon,
         Self::Cat,
         Self::Zombie,
         Self::Listener,
         Self::Frost,
+        Self::Porter,
+        Self::Leech,
+        Self::Crawler,
     ];
 
     pub const fn definition(self) -> NpcDefinition {
@@ -119,6 +134,7 @@ impl NpcKind {
                 pettable: false,
                 population: 18,
                 drops: None,
+                parts: 0,
             },
             Self::Cat => NpcDefinition {
                 label: "Cat",
@@ -134,6 +150,7 @@ impl NpcKind {
                 pettable: true,
                 population: 6,
                 drops: None,
+                parts: 0,
             },
             Self::Zombie => NpcDefinition {
                 label: "Zombie",
@@ -150,6 +167,7 @@ impl NpcKind {
                 pettable: false,
                 population: 30,
                 drops: None,
+                parts: 1,
             },
             Self::Listener => NpcDefinition {
                 label: "Listener",
@@ -166,6 +184,7 @@ impl NpcKind {
                 // One of a kind: only where a map puts it.
                 population: 0,
                 drops: Some(PropKind::Item(ItemKind::Throat)),
+                parts: 0,
             },
             Self::Frost => NpcDefinition {
                 label: "Grandfather Frost",
@@ -182,7 +201,64 @@ impl NpcKind {
                 population: 0,
                 // What it ran on, all these years.
                 drops: Some(PropKind::Battery),
+                parts: 0,
             },
+            Self::Porter => NpcDefinition {
+                label: "Porter",
+                size: PORTER_SIZE,
+                body: BodyShape {
+                    radius: player::RADIUS * PORTER_SIZE,
+                    height: player::HEIGHT * PORTER_SIZE,
+                },
+                // Twenty shots of a pistol, but seven once it has run into a wall.
+                toughness: 4.0,
+                parts: 3,
+                ..Self::left_somewhere()
+            },
+            Self::Leech => NpcDefinition {
+                label: "Leech",
+                toughness: 0.95,
+                parts: 2,
+                ..Self::left_somewhere()
+            },
+            Self::Crawler => NpcDefinition {
+                label: "Crawler",
+                body: BodyShape {
+                    radius: 0.32,
+                    height: 0.64,
+                },
+                toughness: 0.6,
+                ..Self::left_somewhere()
+            },
+        }
+    }
+
+    /// A zombie of a kind that comes in one look, and only where it was left.
+    const fn left_somewhere() -> NpcDefinition {
+        NpcDefinition {
+            variants: 1,
+            population: 0,
+            ..Self::Zombie.definition()
+        }
+    }
+
+    /// Whether it is a zombie, of any kind.
+    pub const fn is_zombie(self) -> bool {
+        matches!(
+            self,
+            Self::Zombie | Self::Porter | Self::Leech | Self::Crawler
+        )
+    }
+
+    /// How its skeleton, which stands along `y` and faces `-z`, is about its feet: upright, but for a Crawler, flat on
+    /// its front around them.
+    pub fn stance(self) -> Isometry3d {
+        match self {
+            Self::Crawler => Isometry3d::new(
+                Vec3::new(0.0, 0.26, 1.45) * player::SIZE,
+                Quat::from_rotation_x(-FRAC_PI_2),
+            ),
+            _ => Isometry3d::IDENTITY,
         }
     }
 
@@ -194,6 +270,9 @@ impl NpcKind {
             Self::Zombie => "zombie",
             Self::Listener => "listener",
             Self::Frost => "frost",
+            Self::Porter => "porter",
+            Self::Leech => "leech",
+            Self::Crawler => "crawler",
         }
     }
 
@@ -260,6 +339,13 @@ pub enum Activity {
     Slumped,
     /// Its power back, getting up from there, over [`RISE`] seconds.
     Rising,
+    /// A Porter about to rush at who it faces, and rushing.
+    Brace,
+    Rush,
+    /// A Leech drinking the battery of a robot, or of a charger.
+    Drain,
+    /// A Crawler holding on to a car that runs.
+    Cling,
 }
 
 impl Activity {
@@ -361,7 +447,7 @@ mod tests {
                 .skeleton
                 .parts()
                 .iter()
-                .map(|part: &BodyPart| part.rest().translation.y)
+                .map(|part: &BodyPart| (kind.stance() * part.rest()).translation.y)
                 .fold(0.0_f32, f32::max)
                 * definition.size;
             assert!(size < definition.body.height * 1.2, "{kind:?}");

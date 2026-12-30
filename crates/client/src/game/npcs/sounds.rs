@@ -1,6 +1,6 @@
 //! What creatures sound like: pigeons coo and clatter off, cats meow and hiss, zombies groan,
 //! drag their feet and snarl as they strike, the Listener clicks and shrieks once it hears someone, Grandfather Frost
-//! laughs, and the bells of its sleigh ring at each of its steps. Like props' knocks, they're heard from what the
+//! laughs, a Porter whistles before it rushes, and the bells of its sleigh ring at each of its steps. Like props' knocks, they're heard from what the
 //! client sees them do: the server sends nothing more.
 //!
 //! Calls come now and then, at random: each client hears its own, which is all ambience needs.
@@ -23,6 +23,8 @@ const LISTENER_CALLS: (f32, f32) = (1.5, 4.5);
 /// A zombie's feet scrape the ground this often, in meters, and the Listener's claws.
 const ZOMBIE_STRIDE: f32 = 0.9;
 const LISTENER_STRIDE: f32 = 1.6;
+/// A Porter's, which shake the ground.
+const PORTER_STRIDE: f32 = 1.1;
 /// Grandfather Frost's strides, whose bells are heard as often, and between two peals of them while it stands.
 const FROST_STRIDE: f32 = 1.25;
 const FROST_CALLS: (f32, f32) = (3.0, 7.0);
@@ -89,7 +91,7 @@ fn speak(
                 );
             }
         };
-        let pitch = voice.rng.range(0.92, 1.08);
+        let pitch = voice.rng.range(0.92, 1.08) * voice_of(npc.kind);
         if voice.alive && !life.is_alive() {
             voice.alive = false;
             let (effect, speed) = death_cry(npc.kind);
@@ -109,7 +111,9 @@ fn speak(
             let (min, max) = match npc.kind {
                 NpcKind::Pigeon => PIGEON_CALLS,
                 NpcKind::Cat => CAT_CALLS,
-                NpcKind::Zombie => ZOMBIE_CALLS,
+                NpcKind::Zombie | NpcKind::Porter | NpcKind::Leech | NpcKind::Crawler => {
+                    ZOMBIE_CALLS
+                }
                 NpcKind::Listener => LISTENER_CALLS,
                 NpcKind::Frost => FROST_CALLS,
             };
@@ -119,10 +123,12 @@ fn speak(
             }
         }
         let stride = match npc.kind {
-            NpcKind::Zombie => Some((ZOMBIE_STRIDE, 0.5)),
+            NpcKind::Zombie | NpcKind::Leech => Some((ZOMBIE_STRIDE, 0.5)),
+            NpcKind::Porter => Some((PORTER_STRIDE, 1.0)),
             NpcKind::Listener => Some((LISTENER_STRIDE, 0.9)),
             NpcKind::Frost => Some((FROST_STRIDE, 1.0)),
-            NpcKind::Pigeon | NpcKind::Cat => None,
+            // It rolls.
+            NpcKind::Pigeon | NpcKind::Cat | NpcKind::Crawler => None,
         };
         if let Some((stride, loudness)) = stride {
             voice.walked += (at - voice.last).xz().length().min(1.0);
@@ -130,6 +136,9 @@ fn speak(
                 voice.walked = 0.0;
                 let speed = if npc.kind == NpcKind::Frost { 0.6 } else { 0.8 };
                 play(SoundEffect::Footstep, loudness, speed * pitch);
+                if npc.kind == NpcKind::Porter {
+                    play(SoundEffect::ImpactMetal, 0.5, 0.6);
+                }
                 if npc.kind == NpcKind::Frost {
                     play(SoundEffect::FrostBells, 0.6, pitch);
                 }
@@ -148,9 +157,15 @@ fn reaction(kind: NpcKind, before: Activity, activity: Activity) -> Option<Sound
         (NpcKind::Frost, _) if before == Activity::Sleep => Some(SoundEffect::FrostLaugh),
         (NpcKind::Pigeon, Activity::Fly) => Some(SoundEffect::PigeonWings),
         (NpcKind::Cat, Activity::Run) => Some(SoundEffect::CatHiss),
-        (NpcKind::Zombie | NpcKind::Listener, Activity::Strike) => Some(SoundEffect::ZombieStrike),
+        (NpcKind::Porter, Activity::Brace) => Some(SoundEffect::PorterWhistle),
+        // Into a wall.
+        (NpcKind::Porter, Activity::Dazzled) if before == Activity::Rush => {
+            Some(SoundEffect::GateSlam)
+        }
+        (_, Activity::Strike) if kind != NpcKind::Frost => Some(SoundEffect::ZombieStrike),
         (NpcKind::Listener, Activity::Run) => Some(SoundEffect::ListenerScream),
-        (NpcKind::Zombie, Activity::Rising) => Some(SoundEffect::ZombieGroan),
+        (_, Activity::Rising) => Some(SoundEffect::ZombieGroan),
+        (NpcKind::Crawler, _) if before == Activity::Slumped => Some(SoundEffect::ZombieGroan),
         _ => None,
     }
 }
@@ -164,9 +179,21 @@ fn call(kind: NpcKind, activity: Activity) -> Option<SoundEffect> {
         | (_, Activity::Sleep | Activity::Slumped) => None,
         (NpcKind::Pigeon, _) => Some(SoundEffect::PigeonCoo),
         (NpcKind::Cat, _) => Some(SoundEffect::CatMeow),
-        (NpcKind::Zombie, _) => Some(SoundEffect::ZombieGroan),
+        (NpcKind::Zombie | NpcKind::Porter | NpcKind::Leech | NpcKind::Crawler, _) => {
+            Some(SoundEffect::ZombieGroan)
+        }
         (NpcKind::Listener, _) => Some(SoundEffect::ListenerClick),
         (NpcKind::Frost, _) => Some(SoundEffect::FrostBells),
+    }
+}
+
+/// How high its voice is, compared to a zombie's: the Porter's is as deep as it is big.
+fn voice_of(kind: NpcKind) -> f32 {
+    match kind {
+        NpcKind::Porter => 0.68,
+        NpcKind::Leech => 1.4,
+        NpcKind::Crawler => 1.2,
+        _ => 1.0,
     }
 }
 
@@ -176,6 +203,9 @@ fn death_cry(kind: NpcKind) -> (SoundEffect, f32) {
         NpcKind::Pigeon => (SoundEffect::PigeonWings, 1.4),
         NpcKind::Cat => (SoundEffect::CatMeow, 0.75),
         NpcKind::Zombie => (SoundEffect::ZombieGroan, 0.7),
+        // What it drank goes out of it.
+        NpcKind::Leech => (SoundEffect::PowerDown, 1.5),
+        NpcKind::Porter | NpcKind::Crawler => (SoundEffect::ZombieGroan, 0.7 * voice_of(kind)),
         NpcKind::Listener => (SoundEffect::ListenerScream, 0.6),
         NpcKind::Frost => (SoundEffect::FrostLaugh, 0.5),
     }

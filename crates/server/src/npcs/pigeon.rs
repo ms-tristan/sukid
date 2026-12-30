@@ -66,7 +66,7 @@ impl Default for Pigeon {
 }
 
 impl Behavior for Pigeon {
-    const KIND: NpcKind = NpcKind::Pigeon;
+    const KINDS: &'static [NpcKind] = &[NpcKind::Pigeon];
 
     fn locomotion(_feet: Vec3) -> Locomotion {
         Locomotion::Wings(None)
@@ -218,6 +218,7 @@ mod tests {
             what: What::Player,
             low: false,
             spared: false,
+            flat: false,
         }
     }
 

@@ -17,7 +17,7 @@ use sukid_shared::city::{self, rng::Rng, tunnel::PLATFORM_HEIGHT};
 use sukid_shared::climb;
 use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::life::Life;
-use sukid_shared::npc::{Npc, NpcKind};
+use sukid_shared::npc::{Activity, Npc, NpcKind};
 use sukid_shared::obstacles;
 use sukid_shared::player::{self, PlayerState};
 use sukid_shared::props::{Grabbed, PropKind};
@@ -138,7 +138,7 @@ fn move_creatures(
         Without<Npc>,
     >,
     doors: Query<(&Door, &DoorSwing)>,
-    cars: Query<(&CarPlace, &CarDoors)>,
+    cars: Query<(Entity, &CarPlace, &CarDoors)>,
 ) {
     let dt = time.delta_secs();
     for (npc, intent, life, mut locomotion, mut position, mut heading, mut footing) in
@@ -148,10 +148,23 @@ fn move_creatures(
             continue;
         }
         let feet = position.0;
+        if let Goal::Cling { car, at } = intent.goal {
+            if let Ok((_, place, _)) = cars.get(car) {
+                let in_it = place.rotation() * Vec3::NEG_X * at.x;
+                position.set_if_neq(Position(place.to_world(at)));
+                heading.set_if_neq(turn(*heading, in_it.xz(), dt));
+            }
+            continue;
+        }
+        // One without legs goes under a train as if there was none.
+        let is_low = npc.kind == NpcKind::Crawler;
         // Gathered once, as for players (see `player::move_players`).
         let obstacles: Vec<obstacles::Obstacle> = player::blocking_props(props.iter(), feet, None)
             .chain(doors::blocking_doors(doors.iter(), arena.doors(), feet))
-            .chain(train::blocking_cars(cars.iter(), feet))
+            .chain(
+                train::blocking_cars((cars.iter()).map(|(_, place, doors)| (place, doors)), feet)
+                    .filter(|_| !is_low),
+            )
             .collect();
         let obstacles = obstacles.iter().copied();
         let mut climbing = false;
@@ -170,9 +183,10 @@ fn move_creatures(
                 state.position = *position;
                 state.heading = *heading;
                 // Not onto a train that runs: it would be gone from under it.
-                let climbs = npc.kind == NpcKind::Zombie
+                let climbs = (npc.kind.is_zombie() && !is_low)
+                    && intent.activity != Activity::Rush
                     && !(cars.iter())
-                        .any(|(car, _)| car.is_near(feet) && car.speed.abs() >= STANDING);
+                        .any(|(_, car, _)| car.is_near(feet) && car.speed.abs() >= STANDING);
                 let blocked;
                 (*state, blocked) = shamble(*state, goal, climbs, &arena, obstacles, dt);
                 climbing = matches!(state.traversal, Traversal::Climb(_));
@@ -189,7 +203,7 @@ fn move_creatures(
 /// A step of a creature on legs towards the goal, and whether it was blocked. What stops or slows one
 /// that `climbs`, it climbs onto at once, if it's low enough: before it looks for a way round.
 pub(super) fn shamble<'a>(
-    state: PlayerState,
+    mut state: PlayerState,
     goal: Goal,
     climbs: bool,
     arena: &Arena,
@@ -198,6 +212,12 @@ pub(super) fn shamble<'a>(
 ) -> (PlayerState, bool) {
     let feet = state.position.0;
     let input = stride(feet, state.heading, goal, dt);
+    // Faster than legs run: the rest is what it carries on with.
+    if let Goal::Walk { speed, .. } = goal
+        && speed > player::RUN_SPEED
+    {
+        state.momentum.velocity = input.direction() * (speed - player::RUN_SPEED);
+    }
     let next = player::step(input, state, arena, obstacles.clone(), dt);
     let Goal::Walk { to, speed } = goal else {
         return (next, false);
@@ -245,7 +265,9 @@ fn stride(feet: Vec3, heading: Heading, goal: Goal, dt: f32) -> PlayerInput {
             let eye = player::eye_position(feet, Stance::Standing);
             PlayerInput::new(Vec2::ZERO, Actions::AIM).with_aim(Aim::from_direction(point - eye))
         }
-        Goal::Stay | Goal::Fly(_) => PlayerInput::default().with_aim(facing(heading)),
+        Goal::Stay | Goal::Fly(_) | Goal::Cling { .. } => {
+            PlayerInput::default().with_aim(facing(heading))
+        }
     }
 }
 
@@ -266,7 +288,7 @@ fn walk<'a>(
             let towards = (point - feet).xz();
             return (feet, turn(heading, towards, dt), false);
         }
-        Goal::Stay | Goal::Fly(_) => return (feet, heading, false),
+        Goal::Stay | Goal::Fly(_) | Goal::Cling { .. } => return (feet, heading, false),
     };
     let towards = (to - feet).xz();
     let distance = towards.length();

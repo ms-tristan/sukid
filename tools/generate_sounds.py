@@ -368,6 +368,13 @@ def main():
         offsets=[0.0, 0.05, 0.03],
     )
     write("zombie_pound.wav", reverb(blow, 0.14), peak=0.55)
+    # A Porter, before it rushes: the whistle of a small engine, lower and hoarser, its steam behind it.
+    whistle = resampled(recorded("steam_whistle"), 0.88)
+    whistle = mix(torn_speaker(faded(whistle, 0.0, 0.2), drive=1.8), normalize(faded(recorded("train_air")[: int(0.9 * SAMPLE_RATE)], 0.05, 0.5), 0.3))
+    write("porter_whistle.wav", reverb(whistle, 0.2, seconds=0.9), peak=0.6)
+    # A Leech drinking a battery: arcs climbing between two rods, over a transformer's hum. A loop.
+    drinking = mix(normalize(recorded("jacobs_ladder"), 0.8), normalize(recorded("transformer")[: len(recorded("jacobs_ladder"))], 0.35))
+    write_one("leech_drinks.wav", seamless(drinking, len(recorded("jacobs_ladder"))), peak=0.5)
     # A blow landing on an animal: a dull, wet thud, with a short squelch. On a robot, the same weight on
     # sheet metal, which rings low and short, and the parts loose inside it.
     write("hit_flesh.wav", reverb(faded(recorded("punch"), 0.0, 0.15), 0.08), peak=0.55)

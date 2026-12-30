@@ -26,6 +26,7 @@ use std::collections::VecDeque;
 use sukid_shared::arena::Arena;
 use sukid_shared::config::TICK_DURATION;
 use sukid_shared::life::Life;
+use sukid_shared::npc::NpcKind;
 use sukid_shared::player::{self, GET_UP_TICKS, UNDOCK_TICKS};
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{
@@ -40,6 +41,11 @@ const CHARACTER_MODEL: &str = "models/characters/character.glb";
 const ROBOT_MODEL: &str = "models/characters/robot.glb";
 /// The zombies, on the character's skeleton too (`tools/blender/zombie.py`).
 const ZOMBIE_MODEL: &str = "models/characters/zombie.glb";
+const KIN_MODELS: [(NpcKind, &str); 3] = [
+    (NpcKind::Porter, "models/characters/porter.glb"),
+    (NpcKind::Leech, "models/characters/leech.glb"),
+    (NpcKind::Crawler, "models/characters/crawler.glb"),
+];
 /// The Listener, on it too (`tools/blender/listener.py`).
 const LISTENER_MODEL: &str = "models/characters/listener.glb";
 /// Grandfather Frost, on it too (`tools/blender/frost.py`).
@@ -344,6 +350,8 @@ pub(super) fn plugin(app: &mut App) {
 #[derive(Resource)]
 pub(super) struct CharacterAssets {
     zombie: Handle<WorldAsset>,
+    /// The other kinds of zombies.
+    kin: [(NpcKind, Handle<WorldAsset>); 3],
     /// The players' robot.
     robot: Handle<WorldAsset>,
     listener: Handle<WorldAsset>,
@@ -364,6 +372,10 @@ impl CharacterAssets {
             Outfit::Zombie(_) => self.zombie.clone(),
             Outfit::Listener => self.listener.clone(),
             Outfit::Frost => self.frost.clone(),
+            Outfit::Kin(kind) => {
+                let kin = self.kin.iter().find(|(other, _)| *other == kind);
+                kin.map_or_else(|| self.zombie.clone(), |(_, model)| model.clone())
+            }
         }
     }
 
@@ -381,6 +393,12 @@ impl CharacterAssets {
 fn load_character(mut commands: Commands, assets: Res<AssetServer>) {
     commands.insert_resource(CharacterAssets {
         zombie: assets.load(GltfAssetLabel::Scene(0).from_asset(ZOMBIE_MODEL)),
+        kin: KIN_MODELS.map(|(kind, model)| {
+            (
+                kind,
+                assets.load(GltfAssetLabel::Scene(0).from_asset(model)),
+            )
+        }),
         robot: assets.load(GltfAssetLabel::Scene(0).from_asset(ROBOT_MODEL)),
         listener: assets.load(GltfAssetLabel::Scene(0).from_asset(LISTENER_MODEL)),
         frost: assets.load(GltfAssetLabel::Scene(0).from_asset(FROST_MODEL)),
