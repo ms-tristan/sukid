@@ -176,6 +176,7 @@ mod tests {
             low: false,
             spared: false,
             flat: false,
+            quiet: false,
         };
         let crowd = Crowd::of([prey]).with_car(place, doors);
         let mut me = standing(&arena, place.to_world(from));
@@ -244,6 +245,7 @@ mod tests {
             low: false,
             spared: false,
             flat: false,
+            quiet: false,
         };
         // On the platform, before the window at the charger's end.
         let me = standing(&arena, place.to_world(Vec3::new(8.3, car::FLOOR, 2.5)));

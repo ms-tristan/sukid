@@ -178,6 +178,7 @@ pub(crate) fn pick_up_items(
         }
         if let Some(usage) = hit.kind.usage() {
             uses.write(Used {
+                by: player,
                 prop: hit.entity,
                 usage,
                 at: eye + direction * hit.distance,

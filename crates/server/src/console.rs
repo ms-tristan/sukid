@@ -316,6 +316,7 @@ fn call_merchant(world: &mut World, player: Entity) -> Result<String, String> {
         .ok_or("There is no telephone on this map")?;
     world.resource_mut::<Merchant>().busy = 0.0;
     world.write_message(Used {
+        by: player,
         prop,
         usage: Usage::Call,
         at,

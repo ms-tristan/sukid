@@ -680,7 +680,7 @@ impl Show {
                     .with_rotation(Quat::from_rotation_z(turn))
             }
             Part::Jarred => {
-                let eye = Vec3::new(2.69, 2.17 + 0.12, 0.62);
+                let eye = Vec3::new(2.46, 2.17 + 0.12, 0.62);
                 let look = (self.gaze - eye).normalize_or(Vec3::Z);
                 let turn = Quat::from_rotation_y(look.x.atan2(look.z))
                     * Quat::from_rotation_x(-look.y.clamp(-1.0, 1.0).asin());

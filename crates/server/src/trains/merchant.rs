@@ -34,6 +34,7 @@ use sukid_shared::protocol::{Actions, Orientation, PlayerId, PlayerInput, Positi
 use sukid_shared::train::rail::{self, RailPlace, Track};
 use sukid_shared::train::stall::{Good, HANDOVER, Stage, Stall, Tone, price};
 use sukid_shared::train::{Car, CarDoors, CarKind, CarPlace, Crash, Side};
+use sukid_shared::upgrades::Upgrade;
 use sukid_shared::uses::Usage;
 
 /// Its car, which no train of the map is named as.
@@ -174,10 +175,13 @@ fn berth(
 /// How often the merchant has a battery left.
 const HAS_A_BATTERY: f32 = 0.5;
 
-/// What the merchant brings: what a crew runs out of, and something of each other sort, never the same. A battery, not
-/// each time: its place is empty then.
+/// What the merchant brings: what a crew runs out of, two of the kits robots are improved with, and something of each
+/// other sort, never the same. A battery, not each time: its place is empty then.
 fn stock(rng: &mut Rng) -> Vec<Option<Good>> {
     let has_a_battery = rng.chance(HAS_A_BATTERY);
+    let kits = Upgrade::ALL.map(PropKind::Upgrade);
+    let kit = rng.pick(kits.len());
+    let other = (kit + 1 + rng.pick(kits.len() - 1)) % kits.len();
     let mut one_of = |kinds: &[PropKind]| kinds[rng.pick(kinds.len())];
     let paints = Paint::ALL.map(|paint| PropKind::Item(ItemKind::Spray(paint)));
     [
@@ -186,11 +190,14 @@ fn stock(rng: &mut Rng) -> Vec<Option<Good>> {
         one_of(&[ItemKind::Pistol, ItemKind::Rifle].map(PropKind::Item)),
         PropKind::Item(ItemKind::Hammer),
         PropKind::Pickup(PickupKind::FirstAid),
-        one_of(&paints),
+        // Before the eyes.
+        kits[kit],
+        kits[other],
         PropKind::Pickup(PickupKind::FirstAid),
         PropKind::Pickup(PickupKind::Ammo),
-        one_of(&[PropKind::Headlamp, PropKind::Horn]),
+        one_of(&paints),
         PropKind::Pickup(PickupKind::Ammo),
+        one_of(&[PropKind::Headlamp, PropKind::Horn]),
     ]
     .map(|kind| {
         if kind == PropKind::Battery && !has_a_battery {
@@ -650,6 +657,10 @@ mod tests {
             let goods = stock(&mut rng);
             assert_eq!(goods.len(), layout.stands.len());
             assert!(goods[1..].iter().all(Option::is_some), "{goods:?}");
+            let kits: Vec<_> = (goods.iter().flatten())
+                .filter(|good| matches!(good.kind, PropKind::Upgrade(_)))
+                .collect();
+            assert!(kits.len() == 2 && kits[0].kind != kits[1].kind, "{kits:?}");
             batteries += usize::from(goods[0].is_some());
         }
         assert!((35..65).contains(&batteries), "{batteries}");

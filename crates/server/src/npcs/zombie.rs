@@ -236,7 +236,7 @@ impl Zombie {
             let noise = crowd.heard(me, 1.0);
             let brushed = |creature: &Creature| {
                 let near = if creature.is_running() {
-                    ROUSED
+                    creature.heard_within(ROUSED)
                 } else {
                     BRUSHED
                 };
@@ -476,6 +476,7 @@ mod tests {
             low: false,
             spared: false,
             flat: false,
+            quiet: false,
         }
     }
 
@@ -690,7 +691,13 @@ mod tests {
             intent.activity
         };
         let mut zombie = Zombie::left(true);
+        let felt = Crowd::of([Creature {
+            velocity: Vec3::X * 7.5,
+            quiet: true,
+            ..player(2, AVENUE + Vec3::NEG_Z * (ROUSED / 2.0 + 0.5))
+        }]);
         for quiet in [
+            felt,
             beside(true, 0.8, 0.0),
             beside(false, BRUSHED + 0.5, 4.5),
             beside(false, ROUSED + 0.5, 7.5),

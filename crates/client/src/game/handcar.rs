@@ -7,6 +7,7 @@ use super::PresentationSystems;
 use super::players::PlayerVisuals;
 use super::store;
 use super::trains::{Dressed, TrainModels, draw_parts};
+use super::upgrades;
 use crate::AppState;
 use crate::audio::{PlaySound, SoundEffect, distance_volume};
 use bevy::prelude::*;
@@ -74,10 +75,17 @@ pub(super) enum Piece {
     Winch,
     Cable,
     Beacon,
+    /// What robots are improved with (see [`super::upgrades`]).
+    Sole,
+    Toe,
+    Ram,
+    Pack,
+    Cuirass,
+    Pauldron,
 }
 
 impl Piece {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 38] = [
         Self::Pallet,
         Self::Axle,
         Self::Blocks,
@@ -110,6 +118,12 @@ impl Piece {
         Self::Winch,
         Self::Cable,
         Self::Beacon,
+        Self::Sole,
+        Self::Toe,
+        Self::Ram,
+        Self::Pack,
+        Self::Cuirass,
+        Self::Pauldron,
     ];
 
     pub const fn file(self) -> &'static str {
@@ -146,6 +160,12 @@ impl Piece {
             Self::Winch => "winch",
             Self::Cable => "cable",
             Self::Beacon => "beacon",
+            Self::Sole => "sole",
+            Self::Toe => "toe",
+            Self::Ram => "ram",
+            Self::Pack => "pack",
+            Self::Cuirass => "cuirass",
+            Self::Pauldron => "pauldron",
         }
     }
 }
@@ -224,11 +244,11 @@ fn fit_props(
 /// Whether a prop of `kind` is drawn here, as the trains are (see [`draw_prop`]).
 pub(super) fn is_fitted(kind: PropKind) -> bool {
     use PropKind::{Axle, Breaker, Headlamp, Pallet, Pump, Shutter, Side, Trolley};
-    use PropKind::{Fuse, FuseBoard, GateLeaf};
+    use PropKind::{Fuse, FuseBoard, GateLeaf, Upgrade};
     matches!(
         kind,
         Pallet | Axle | Pump | Headlamp | Side | Breaker | Shutter | Trolley
-    ) || matches!(kind, Fuse | FuseBoard | GateLeaf)
+    ) || matches!(kind, Fuse | FuseBoard | GateLeaf | Upgrade(_))
 }
 
 /// Draws the prop `on` is given to, if it [`is_fitted`].
@@ -256,6 +276,7 @@ pub(super) fn draw_prop(on: &mut ChildSpawnerCommands, models: &TrainModels, kin
         PropKind::FuseBoard => draw_parts(on, models.piece(Piece::FuseBoard)),
         PropKind::GateLeaf => piece(on, models, Piece::GateLeaf, Transform::IDENTITY),
         PropKind::Breaker | PropKind::Shutter | PropKind::Trolley => store::draw(on, models, kind),
+        PropKind::Upgrade(kit) => upgrades::draw(on, models, kit),
         _ => {}
     }
 }

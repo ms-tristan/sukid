@@ -96,6 +96,8 @@ pub(super) enum Use {
     Call,
     /// One off it.
     Listen,
+    /// A kit, if the player has none of its sort.
+    PutOn,
 }
 
 pub(super) fn plugin(app: &mut App) {
@@ -327,6 +329,7 @@ impl Aiming<'_, '_> {
             Usage::Throw => is_off.then_some(Use::Throw),
             Usage::Call if self.tones.contains(prop.entity) => Some(Use::Listen),
             Usage::Call => Some(Use::Call),
+            Usage::PutOn => Some(Use::PutOn),
         }
     }
 

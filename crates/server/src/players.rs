@@ -192,6 +192,7 @@ fn spawn_player(
     });
     let health = record.as_ref().map_or(Health::full(), Record::health);
     let power = record.as_ref().map(Record::power).unwrap_or_default();
+    let upgrades = record.map(|record| record.upgrades).unwrap_or_default();
     let player = commands
         .spawn((
             Name::new(format!("Player {peer} ({name})")),
@@ -221,6 +222,7 @@ fn spawn_player(
                 Emote::default(),
                 Giving::default(),
                 Latency::default(),
+                upgrades,
             ),
             (
                 JustPressed::default(),

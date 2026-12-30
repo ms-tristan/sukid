@@ -56,7 +56,7 @@ use sukid_shared::life::{
 };
 use sukid_shared::npc::{Activity, DAZZLED_HURT, Npc, NpcKind};
 use sukid_shared::obstacles::{self, BodyContact, Obstacle};
-use sukid_shared::player::{self, DAZED_TICKS, GRAVITY, STRENGTH};
+use sukid_shared::player::{self, DAZED_TICKS, GRAVITY};
 use sukid_shared::props::{Grabbed, PropCaster, PropKind, collider_radius};
 use sukid_shared::protocol::{
     Actions, FramePosition, Heading, Health, HorizontalVelocity, JumpTiming, Momentum, Orientation,
@@ -64,6 +64,7 @@ use sukid_shared::protocol::{
 };
 use sukid_shared::ragdoll::{Corpse, Remains, Skeleton};
 use sukid_shared::train::{self, Car, CarDoors, CarPlace, Crash, stall};
+use sukid_shared::upgrades::Upgrades;
 
 /// How far back the server looks for where a shooter saw its target, in ticks (250 ms). A client
 /// reports its own delay: this bounds what a modified one can claim.
@@ -153,6 +154,8 @@ pub(crate) struct Vitals {
     dazed: u32,
     /// How hard the last blow of a creature hurt, and for how many ticks no other that isn't harder does.
     struck: (f32, u32),
+    /// The share of what hurts it that its armour stops.
+    armour: f32,
 }
 
 impl Vitals {
@@ -164,12 +167,18 @@ impl Vitals {
     pub fn is_spared(&self) -> bool {
         self.struck.1 > 0
     }
+
+    /// Hurts whoever has this, less if it is armoured. What kills outright goes to [`Health::damage`] itself.
+    fn hurt(&self, health: &mut Health, damage: f32) {
+        health.damage(damage * (1.0 - self.armour));
+    }
 }
 
 /// Counts how long players who wake are left alone, until the world is out of the black for them, and those just
-/// struck.
-pub(crate) fn daze(mut players: Query<(&Traversal, &mut Vitals)>) {
-    for (traversal, mut vitals) in &mut players {
+/// struck; and notes who is armoured.
+pub(crate) fn daze(mut players: Query<(&Traversal, &Upgrades, &mut Vitals)>) {
+    for (traversal, upgrades, mut vitals) in &mut players {
+        vitals.armour = upgrades.armour();
         vitals.struck.1 = vitals.struck.1.saturating_sub(1);
         vitals.dazed = match traversal.waking() {
             Some(ticks) => DAZED_TICKS.saturating_sub(u32::from(ticks)),
@@ -471,7 +480,7 @@ fn hit_with_items(
                 if let Ok((mut health, mut vitals, activity)) = victims.get_mut(target) {
                     let dazzled = activity == Some(&Activity::Dazzled);
                     let damage = hitbox.shot_damage(usage.damage, headshot, dazzled);
-                    health.damage(damage);
+                    vitals.hurt(&mut health, damage);
                     vitals.last_hit = Some(Hit {
                         cause: DeathCause::Killed {
                             by: id.0,
@@ -547,7 +556,7 @@ fn hit_by_creatures(
         {
             continue;
         }
-        health.damage(strike.damage);
+        vitals.hurt(&mut health, strike.damage);
         if stance.is_some() {
             vitals.struck = (strike.damage, SPARED_TICKS);
         }
@@ -604,7 +613,7 @@ fn hurt_by_blasts(
             if !life.is_alive() || damage <= 0.0 || !in_the_open(&arena, blast.at, center) {
                 continue;
             }
-            health.damage(damage);
+            vitals.hurt(&mut health, damage);
             let away = (center - blast.at).normalize_or(Vec3::Y) + Vec3::Y * 0.5;
             vitals.last_hit = Some(Hit {
                 cause: DeathCause::Exploded,
@@ -668,7 +677,7 @@ fn hurt_by_falls(mut players: Query<(&VerticalVelocity, &Life, &mut Health, &mut
         if landed {
             let damage = fall_damage(-vitals.fall_speed);
             if damage > 0.0 {
-                health.damage(damage);
+                vitals.hurt(&mut health, damage);
                 vitals.last_hit = Some(Hit {
                     cause: DeathCause::Fall,
                     push: None,
@@ -684,7 +693,7 @@ fn hurt_by_smashes(mut players: Query<(&Momentum, &Life, &mut Health, &mut Vital
     for (momentum, life, mut health, mut vitals) in &mut players {
         let damage = smash_damage(momentum.struck);
         if life.is_alive() && damage > 0.0 {
-            health.damage(damage);
+            vitals.hurt(&mut health, damage);
             vitals.last_hit = Some(Hit {
                 cause: DeathCause::Smashed,
                 push: None,
@@ -723,7 +732,7 @@ fn run_over(
                     continue;
                 }
                 momentum.velocity = speed.xz() * THROWN;
-                health.damage(smash_damage(place.speed.abs()));
+                vitals.hurt(&mut health, smash_damage(place.speed.abs()));
             } else {
                 health.damage(player::MAX_HEALTH);
             }
@@ -793,6 +802,7 @@ fn hurt_by_props(
         &Life,
         &mut Health,
         &mut Vitals,
+        Option<&Upgrades>,
     )>,
     props: Query<
         (
@@ -811,7 +821,7 @@ fn hurt_by_props(
     cars: Query<(&CarPlace, &LinearVelocity, &AngularVelocity)>,
 ) {
     let now = timeline.tick();
-    for (id, feet, stance, npc, life, mut health, mut vitals) in &mut bodies {
+    for (id, feet, stance, npc, life, mut health, mut vitals, upgrades) in &mut bodies {
         let Some(hitbox) = Hitbox::of(stance, npc, None) else {
             continue;
         };
@@ -827,7 +837,8 @@ fn hurt_by_props(
                 continue;
             }
             // What a player holds up is under its control; what it only drags can fall on it.
-            let liftable = mass.value() * GRAVITY < STRENGTH;
+            let strength = upgrades.copied().unwrap_or_default().strength();
+            let liftable = mass.value() * GRAVITY < strength;
             let held = grabbed.is_some_and(|grabbed| id.is_some_and(|id| grabbed.by == id.0));
             if (held && liftable) || vitals.impacts.iter().any(|(hit, _)| *hit == entity) {
                 continue;
@@ -851,7 +862,7 @@ fn hurt_by_props(
             let speed = over_ground.min((velocity.0 - carried).dot(contact.normal));
             let damage = impact_damage(mass.value(), speed);
             if damage > 0.0 {
-                health.damage(damage);
+                vitals.hurt(&mut health, damage);
                 vitals.impacts.push((entity, now));
                 vitals.last_hit = Some(Hit {
                     cause: DeathCause::Crushed(*kind),

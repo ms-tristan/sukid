@@ -110,7 +110,7 @@ impl Listener {
 fn hears(feet: Vec3, player: &Creature) -> bool {
     let speed = player.velocity.xz().length();
     let reach = if player.is_running() {
-        RUNNING
+        player.heard_within(RUNNING)
     } else if speed > SILENT {
         WALKING
     } else {
@@ -148,6 +148,7 @@ mod tests {
             low: false,
             spared: false,
             flat: false,
+            quiet: false,
         }])
     }
 
@@ -163,6 +164,10 @@ mod tests {
         assert!(charges(player(5.0, player::WALK_SPEED)));
         assert!(!charges(player(2.0, player::CROUCH_SPEED)));
         assert!(!charges(player(2.0, 0.0)));
+        // On felt, who runs is heard half as far.
+        let mut felt = player(15.0, player::RUN_SPEED);
+        felt.muffle();
+        assert!(!charges(felt));
     }
 
     #[test]

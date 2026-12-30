@@ -8,11 +8,13 @@ use bevy::prelude::*;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Orientation, Position};
 use sukid_shared::train::{self, CarPlace, Control, Lever};
+use sukid_shared::upgrades::Upgrades;
 use sukid_shared::uses::{SwitchedOff, Usage};
 
 /// A player uses `prop`, aiming at the point `at` of it.
 #[derive(Message, Clone, Copy, Debug)]
 pub(crate) struct Used {
+    pub by: Entity,
     pub prop: Entity,
     pub usage: Usage,
     pub at: Vec3,
@@ -22,7 +24,7 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_message::<Used>();
     app.add_systems(
         FixedUpdate,
-        (move_levers, flip_switches, sound_horns)
+        (move_levers, flip_switches, sound_horns, put_on)
             .in_set(PlayerActionSystems)
             .after(pick_up_items),
     );
@@ -66,6 +68,28 @@ fn sound_horns(
             car,
             control: Control::Button(1),
         }));
+    }
+}
+
+/// Who puts a kit on has it for good; one it has already stays for another.
+fn put_on(
+    mut uses: MessageReader<Used>,
+    kits: Query<&PropKind>,
+    mut players: Query<&mut Upgrades>,
+    mut commands: Commands,
+) {
+    // Despawning is deferred: two players don't put the same kit on.
+    let mut gone = Vec::new();
+    for used in uses.read().filter(|used| used.usage == Usage::PutOn) {
+        if let Ok(&PropKind::Upgrade(upgrade)) = kits.get(used.prop)
+            && let Ok(mut upgrades) = players.get_mut(used.by)
+            && !upgrades.has(upgrade)
+            && !gone.contains(&used.prop)
+        {
+            upgrades.add(upgrade);
+            gone.push(used.prop);
+            commands.entity(used.prop).despawn();
+        }
     }
 }
 

@@ -22,12 +22,13 @@ use sukid_shared::inventory::{Inventory, SelectedSlot};
 use sukid_shared::life::Life;
 use sukid_shared::npc::{NpcCaster, petted};
 use sukid_shared::obstacles::{self, Obstacle};
-use sukid_shared::player::{self, GRAVITY, REACH, STRENGTH};
+use sukid_shared::player::{self, GRAVITY, REACH};
 use sukid_shared::props::{Grabbed, PropCaster, PropKind};
 use sukid_shared::protocol::{
     Actions, FramePosition, Orientation, PlayerId, PlayerInput, Position, Stance,
 };
 use sukid_shared::train::{self, Bolted, Car, CarDoors, CarPlace, pump};
+use sukid_shared::upgrades::Upgrades;
 
 /// How far from the player's eyes props are held: not against its face, and within reach.
 const HOLD_DISTANCE_RANGE: (f32, f32) = (1.6, REACH);
@@ -39,9 +40,9 @@ const MAX_FOLLOW_SPEED: f32 = 9.0;
 /// How long props take to reach that speed, if the player is strong enough, in seconds.
 const RESPONSE_TIME: f32 = 0.06;
 /// The share of its weight a player heaves up of a prop too heavy to be lifted, and the most it can,
-/// in newtons: enough to raise the end it holds over a curb, never the whole.
+/// in its strength: enough to raise the end it holds over a curb, never the whole.
 const HEAVED: f32 = 0.55;
-const MAX_HEAVE: f32 = 1.5 * STRENGTH;
+const MAX_HEAVE: f32 = 1.5;
 /// How long held props keep swinging about the point they're held by, in seconds.
 const SPIN_TIME: f32 = 0.5;
 
@@ -165,6 +166,7 @@ pub(crate) type Holders<'w, 's> = Query<
         &'static Inventory,
         &'static SelectedSlot,
         &'static Life,
+        &'static Upgrades,
     ),
 >;
 
@@ -188,7 +190,8 @@ fn pull_grabbed_props(
         let arm = turn * grabbed.grip;
         let point = forces.position() + arm;
         let holder = held_by(grabbed.by, &players);
-        let Some((eye, direction)) = holder.filter(|(eye, _)| eye.distance(point) <= SLIP_DISTANCE)
+        let Some((eye, direction, strength)) =
+            holder.filter(|(eye, ..)| eye.distance(point) <= SLIP_DISTANCE)
         else {
             commands.entity(entity).try_remove::<Grabbed>();
             continue;
@@ -199,17 +202,18 @@ fn pull_grabbed_props(
             inertia.rotated(turn).inverse().to_mat3(),
             arm,
         );
-        let force = pull_force(mass.value(), moved, offset, forces.velocity_at_point(point));
+        let velocity = forces.velocity_at_point(point);
+        let force = pull_force(mass.value(), moved, offset, velocity, strength);
         forces.apply_force_at_point(force, point);
         let slowdown = -forces.angular_velocity() / SPIN_TIME;
         forces.apply_angular_acceleration(slowdown);
     }
 }
 
-/// Where the holder of a prop pulls it, as a line from its eyes; or `None` if it let the prop go: it
+/// Where the holder of a prop pulls it, as a line from its eyes, and how hard at most; or `None` if it let the prop go: it
 /// released the button, has something in its hands, died or left the game.
-pub(crate) fn held_by(holder: PeerId, players: &Holders) -> Option<(Vec3, Vec3)> {
-    let (_, input, feet, stance, inventory, selected, life) =
+pub(crate) fn held_by(holder: PeerId, players: &Holders) -> Option<(Vec3, Vec3, f32)> {
+    let (_, input, feet, stance, inventory, selected, life, upgrades) =
         players.iter().find(|(id, ..)| id.0 == holder)?;
     let pulls = input.0.actions().contains(Actions::USE)
         && inventory.get(selected.0).is_none()
@@ -218,6 +222,7 @@ pub(crate) fn held_by(holder: PeerId, players: &Holders) -> Option<(Vec3, Vec3)>
         (
             player::eye_position(feet.0, *stance),
             input.0.aim().direction(),
+            upgrades.strength(),
         )
     })
 }
@@ -235,34 +240,43 @@ fn point_mass(inverse_mass: f32, inverse_inertia: Mat3, arm: Vec3) -> Mat3 {
     (Mat3::IDENTITY * inverse_mass - cross * inverse_inertia * cross).inverse()
 }
 
-/// The force that moves the held point of a prop of `mass` by `offset`, within the strength of a
+/// The force that moves the held point of a prop of `mass` by `offset`, within the `strength` of a
 /// player, the point resisting as `moved` says (see [`point_mass`]).
-fn pull_force(mass: f32, moved: Mat3, offset: Vec3, velocity: Vec3) -> Vec3 {
+fn pull_force(mass: f32, moved: Mat3, offset: Vec3, velocity: Vec3, strength: f32) -> Vec3 {
     let weight = mass * GRAVITY;
     let acceleration =
         ((offset * FOLLOW_RATE).clamp_length_max(MAX_FOLLOW_SPEED) - velocity) / RESPONSE_TIME;
     let mut force = moved * acceleration;
-    if weight < STRENGTH {
+    if weight < strength {
         force.y += weight;
-        return force.clamp_length_max(STRENGTH);
+        return force.clamp_length_max(strength);
     }
     // Too heavy to be lifted: dragged with all its strength, and heaved up by the end it holds if it
     // aims higher.
     let heave = match offset.y > 0.0 {
-        true => force.y.clamp(0.0, (HEAVED * weight).min(MAX_HEAVE)),
+        true => force
+            .y
+            .clamp(0.0, (HEAVED * weight).min(MAX_HEAVE * strength)),
         false => 0.0,
     };
-    force.with_y(0.0).clamp_length_max(STRENGTH) + Vec3::Y * heave
+    force.with_y(0.0).clamp_length_max(strength) + Vec3::Y * heave
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sukid_shared::player::STRENGTH;
+    use sukid_shared::upgrades::Upgrade;
 
     const DT: f32 = 1.0 / 64.0;
 
     /// Height of a prop pulled 2 m up for a while, starting on the floor.
     fn lifted_height(mass: f32, seconds: f32) -> f32 {
+        lifted_by(STRENGTH, mass, seconds)
+    }
+
+    /// The same, by who pulls with `strength`.
+    fn lifted_by(strength: f32, mass: f32, seconds: f32) -> f32 {
         let (mut height, mut speed) = (0.0_f32, 0.0_f32);
         for _ in 0..(seconds / DT) as usize {
             let force = pull_force(
@@ -270,6 +284,7 @@ mod tests {
                 Mat3::IDENTITY * mass,
                 Vec3::Y * (2.0 - height),
                 Vec3::Y * speed,
+                strength,
             );
             speed += (force.y / mass - GRAVITY) * DT;
             // The floor.
@@ -286,12 +301,18 @@ mod tests {
         for mass in [1.0, 20.0, 49.0, 90.0, 400.0] {
             let pull = |up: f32| {
                 let offset = Vec3::new(50.0, up, 3.0);
-                pull_force(mass, Mat3::IDENTITY * mass, offset, Vec3::X * -30.0)
+                pull_force(
+                    mass,
+                    Mat3::IDENTITY * mass,
+                    offset,
+                    Vec3::X * -30.0,
+                    STRENGTH,
+                )
             };
             assert!(pull(-20.0).length() <= STRENGTH * 1.001, "{mass} kg");
             let heaved = pull(20.0);
             assert!(heaved.xz().length() <= STRENGTH * 1.001, "{mass} kg");
-            assert!(heaved.y <= MAX_HEAVE, "{mass} kg");
+            assert!(heaved.y <= MAX_HEAVE * STRENGTH, "{mass} kg");
         }
     }
 
@@ -316,16 +337,32 @@ mod tests {
             Mat3::IDENTITY * 90.0,
             Vec3::new(1.0, 0.0, 0.0),
             Vec3::ZERO,
+            STRENGTH,
         );
         assert_eq!(force.y, 0.0);
         assert!((force.x - STRENGTH).abs() < 1.0);
         // Aimed up, more than half its weight: the end held comes up, not the whole.
         let heave = |mass: f32| {
             let up = Vec3::new(1.0, 2.0, 0.0);
-            pull_force(mass, Mat3::IDENTITY * mass, up, Vec3::ZERO).y / (mass * GRAVITY)
+            pull_force(mass, Mat3::IDENTITY * mass, up, Vec3::ZERO, STRENGTH).y / (mass * GRAVITY)
         };
         assert!(heave(90.0) > 0.5 && heave(90.0) < 1.0);
         assert!(heave(400.0) < 0.5);
+    }
+
+    #[test]
+    fn strong_arms_lift_and_drag_more() {
+        let mut upgrades = Upgrades::default();
+        assert_eq!(upgrades.strength(), STRENGTH);
+        upgrades.add(Upgrade::StrongArms);
+        let strong = upgrades.strength();
+        assert!(lifted_height(65.0, 1.0) <= 0.0);
+        assert!(lifted_by(strong, 65.0, 1.0) > 0.3);
+        let drags = |strength| {
+            let mass = Mat3::IDENTITY * 400.0;
+            pull_force(400.0, mass, Vec3::X, Vec3::ZERO, strength).x
+        };
+        assert!((drags(strong) / drags(STRENGTH) - 1.5).abs() < 1e-3);
     }
 
     #[test]
@@ -341,7 +378,13 @@ mod tests {
 
     #[test]
     fn held_props_at_rest_only_have_their_weight_compensated() {
-        let force = pull_force(10.0, Mat3::IDENTITY * 10.0, Vec3::ZERO, Vec3::ZERO);
+        let force = pull_force(
+            10.0,
+            Mat3::IDENTITY * 10.0,
+            Vec3::ZERO,
+            Vec3::ZERO,
+            STRENGTH,
+        );
         assert!(force.distance(Vec3::Y * 10.0 * GRAVITY) < 1e-3);
     }
 }
