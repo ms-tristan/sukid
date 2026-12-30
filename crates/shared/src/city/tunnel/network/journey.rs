@@ -243,6 +243,36 @@ mod tests {
     }
 
     #[test]
+    fn every_other_station_has_a_battery_and_one_drives_a_train_to_the_next() {
+        use crate::battery::DRIVE;
+        use crate::train::motion::FULL_SPEED;
+        for seed in 0..60 {
+            let network = generate(seed, &NetworkParams::JOURNEY);
+            let finds = dressing::finds(&network.map_with(&[]).map);
+            let has_one = |module: usize| {
+                let module = &network.modules[module];
+                (finds.iter())
+                    .filter(|find| find.kind == PropKind::Battery)
+                    .any(|find| module.contains(find.pose.position))
+            };
+            let (before, distances) = (network.before(), network.distances());
+            // The depot players come from has one.
+            assert!(!has_one(0), "seed {seed}");
+            for station in network.stations.iter().skip(1) {
+                let way: Vec<usize> =
+                    core::iter::successors(before[station.module], |&module| before[module])
+                        .filter(|&module| network.modules[module].kind.course() == Course::Station)
+                        .collect();
+                assert_ne!(has_one(station.module), has_one(way[0]), "seed {seed}");
+                // From the last one that had it, or from the depot.
+                let from = way.iter().find(|&&module| has_one(module));
+                let far = station.distance - from.map_or(0.0, |&module| distances[module]);
+                assert!(far < DRIVE * FULL_SPEED, "seed {seed}: {far} m");
+            }
+        }
+    }
+
+    #[test]
     fn what_others_left_on_the_rails_is_within_reach_in_every_journey() {
         for seed in 0..60 {
             let network = generate(seed, &NetworkParams::JOURNEY);

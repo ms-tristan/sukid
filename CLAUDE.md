@@ -215,7 +215,8 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   from its first step, which drains wherever the map has a car, thus a charger). A flat train is `SwitchedOff` on its cars: whatever a
   car does with power asks that. What its cars have left (`Supply`) is told by their lamps faltering, never by a figure on
   the HUD; the station's lamps falter for the horde. `Stranded` keeps its dead dead, and all of them stranded is the end of the game. Every
-  station needs a battery to be found: its technical room. What drains stops while nobody is alive. Nothing about
+  other station along the track has a battery to be found, in its technical room (`dressing::emptied`): never at random, a full one
+  (`battery::DRIVE`) must drive a train to the next, which a test of `network/journey.rs` checks. What drains stops while nobody is alive. Nothing about
   power holds a player in place: it charges, gives and is given (`server/giving.rs`) as it walks.
 - **The horde finds a train that stays** (`server/npcs/horde.rs`): its waves are timed by `HordeClock` alone
   (a test sets it, rather than wait), and players only know what `Horde` says, by lamps

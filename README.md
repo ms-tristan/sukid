@@ -114,7 +114,7 @@ cats and zombies live in the city.
 - **The charger, and its batteries.** A crew carries one charger along from the first depot, from train to train: its robots
   wake in it, come back in it, and charge against it, and whatever train it stands on goes on the batteries clipped to its
   back, which drain. Without power, a train is dark, drives nowhere and nobody comes back: players look for another
-  battery in the stations. A teammate can give some of its own. See [Batteries](#batteries).
+  battery in the stations, where every other one has it. A teammate can give some of its own. See [Batteries](#batteries).
 - **The horde.** It finds a train that stays: the lamps falter, groans come down the stairs, then waves of
   zombies from the surface. Going on loses it. See [The horde](#the-horde).
 - **Noise.** Shots, broken glass, blasts, trains, what falls and who talks draw the dead: hands and bats
@@ -400,7 +400,8 @@ Everything runs on batteries (`shared/battery.rs`, `server/trains/battery.rs`), 
   (`Charger::clips`, `take_out`). It is where the crew lives: set on another car, that one's train is theirs
   (`trains::Home`).
 - **The train's power** is that of the chargers on its cars. A full battery
-  lights a car for 40 minutes, and drives an engine at full speed for 12; coupled trains share theirs. The gauge on
+  lights a car for 40 minutes, and drives an engine at full speed for two and a half: 1,200 m, some three stations
+  (two engines, half as far); coupled trains share theirs. The gauge on
   its front says what is left, and so does looking at the charger. From half a battery down (all those of its cars together), its
   lamps falter: now and then, then more and more often, all the time on the last of it, under three flashes a second
   (`client/game/carried_lamps.rs`, from the `Supply` of each car).
@@ -417,7 +418,8 @@ Everything runs on batteries (`shared/battery.rs`, `server/trains/battery.rs`), 
   charger too (`client/game/giving.rs`).
 - **Flat**, a charger brings nobody back: the dead stay dead (`battery::Stranded`), and its train is dark, its engine stopped.
   It can still be pushed by hand, or pumped.
-- **Another** lies in the technical room of every station, to drag down to the charger and clip on it,
+- **Another** lies in the technical room of every other station along the track (`dressing::emptied`; the introduction's
+  depot has the first, so the station after it has none), to drag down to the charger and clip on it,
   and now and then in a [camp](#a-journeys-lines) at the end of a branch. There are no others.
 - **Game over.** Once nobody is alive and the charger is flat, players have 12 seconds to read it, and it all starts over:
   a new game, from the introduction, on new tunnels (see [Saves](#saves)).
@@ -694,11 +696,11 @@ follows them down.
 `city/tunnel/dressing.rs`, which furnishes each station a map places from the map's seed and where
 it stands, so that no two look alike and both sides build the same one. Between the benches,
 against the back wall, up to three **rooms**: a restroom, a technical room (humming cabinets, a train's
-battery and horn, a barrel, and an engine if the map places none, see [The mission](#the-mission)), the staff's (a table at the window, a bunk, a radio or a television left on), each behind
+horn, its battery in every other station, a barrel, and an engine if the map places none, see [The mission](#the-mission)), the staff's (a table at the window, a bunk, a radio or a television left on), each behind
 a door that opens, or a newspaper kiosk; their walls' materials, side and furniture change. Around
 the benches, bins, line maps, posters, stopped clocks and fire cabinets. Few things are to be
 found there: one bin in three holds a can of paint, rounds or a first aid kit, and there may be a
-kit on the staff's table. Every station has a technical room, for its battery and its barrel. The furniture is
+kit on the staff's table. Every station has a technical room, for its barrel. The furniture is
 taken out of Kedrovy's fixtures, group by group (`Dressing::furniture`). A new kind of room is a
 `Room` and the method that builds it: tests check that it stays clear of the track and of the
 modules, opens, and has room inside.

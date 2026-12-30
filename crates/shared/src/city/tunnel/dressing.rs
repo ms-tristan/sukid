@@ -12,7 +12,7 @@
 mod camp;
 mod hall;
 
-use super::{Course, ModuleKind, PLATFORM_HEIGHT};
+use super::{Course, ModuleKind, PLATFORM_HEIGHT, Portal};
 use crate::city::rng::Rng;
 use crate::city::{
     AmbientSound, Element, Face, Faces, FixtureKind, LampKind, Material, Module, Part, PartShape,
@@ -40,6 +40,8 @@ const ROOM: Vec3 = Vec3::new(6.4, 2.9, 2.9);
 const WALL: f32 = 0.12;
 /// Where a room's front is, along `z`.
 const FRONT: f32 = BACK - ROOM.z;
+/// How near each other the portals of two modules that meet are, in meters.
+const JOINT: f32 = 0.1;
 
 /// What a bay may hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,14 +65,19 @@ pub fn parts(map: &Map) -> Vec<Part> {
 }
 
 /// The props lying in the stations of `map`, for the server to spawn: now and then something in a bin
-/// or on a table, and a battery, a barrel and an engine in each technical room, unless the map places its own
-/// engine: those are gone then, taken up there. And what is left in its dead ends.
+/// or on a table, and a barrel and an engine in each technical room, unless the map places its own
+/// engine: those are gone then, taken up there. A battery in every other one (see [`emptied`]). And what is left
+/// in its dead ends.
 pub fn finds(map: &Map) -> Vec<Placement> {
     let introduction = Site::of(map).into_iter().flat_map(Site::props);
     let taken = (map.props.iter()).any(|prop| prop.kind == PropKind::Engine);
+    let emptied = emptied(map);
     dressed(map)
         .flat_map(|(station, dressing)| {
-            dressing.finds.into_iter().map(move |mut find| {
+            let is_emptied = emptied.contains(&station);
+            let left = (dressing.finds.into_iter())
+                .filter(move |find| !(is_emptied && find.kind == PropKind::Battery));
+            left.map(move |mut find| {
                 let at = find.pose.position;
                 let flat = turn_by(at.xz(), station.yaw);
                 find.pose.position = Vec3::new(flat.x, at.y, flat.y) + station.pivot();
@@ -81,6 +88,48 @@ pub fn finds(map: &Map) -> Vec<Placement> {
         .filter(|find| !(taken && find.kind == PropKind::Engine))
         .chain(introduction)
         .collect()
+}
+
+/// The stations of `map` whose battery is gone: every other one along the track, rather than at random, for a
+/// crew never to be more than a station away from one that has it. The first station has its own, unless it comes
+/// after the introduction, whose depot has one.
+fn emptied(map: &Map) -> Vec<Module> {
+    let modules: Vec<Module> = (map.elements.iter())
+        .filter_map(|element| match element {
+            Element::Module(module) => Some(*module),
+            _ => None,
+        })
+        .collect();
+    let portals: Vec<Vec<Portal>> = modules.iter().map(Module::portals).collect();
+    let meet = |a: usize, b: usize| {
+        let meets =
+            |portal: &Portal| (portals[b].iter()).any(|other| other.at.distance(portal.at) < JOINT);
+        portals[a].iter().any(meets)
+    };
+    let depot = (modules.iter()).position(|module| module.kind.course() == Course::Introduction);
+    let mut seen = vec![false; modules.len()];
+    let mut emptied = Vec::new();
+    // Tunnels that nothing joins to the others each have a first station.
+    for start in depot.into_iter().chain(0..modules.len()) {
+        // Each with whether the last station before it has a battery.
+        let mut ahead = vec![(start, false)];
+        while let Some((index, had_one)) = ahead.pop() {
+            if core::mem::replace(&mut seen[index], true) {
+                continue;
+            }
+            let has_one = match modules[index].kind.course() {
+                Course::Introduction => true,
+                Course::Station => !had_one,
+                _ => had_one,
+            };
+            if modules[index].kind.course() == Course::Station && !has_one {
+                emptied.push(modules[index]);
+            }
+            let next = (0..modules.len()).filter(|&other| !seen[other] && meet(index, other));
+            ahead.extend(next.map(|other| (other, has_one)));
+        }
+    }
+    emptied
 }
 
 fn dressed(map: &Map) -> impl Iterator<Item = (Module, Dressing)> {
@@ -147,8 +196,8 @@ impl Dressing {
         }
     }
 
-    /// Fills the `bays` with rooms. One is technical in every station: a train that stops there needs a
-    /// battery.
+    /// Fills the `bays` with rooms. One is technical in every station: the barrel for what blocks the track
+    /// further on is in it.
     fn rooms(&mut self, mut bays: Vec<f32>) {
         let mut rooms = vec![Room::Restroom, Room::Staff, Room::Kiosk, Room::Technical];
         let mut must = true;

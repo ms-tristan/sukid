@@ -22,8 +22,9 @@ use serde::{Deserialize, Serialize};
 
 /// How long a full battery lights a car, in seconds.
 pub const LIGHTS: f32 = 40.0 * 60.0;
-/// How long it drives an engine at full speed, in seconds, were it alone to draw on it.
-pub const DRIVE: f32 = 12.0 * 60.0;
+/// How long it drives an engine at full speed, in seconds, were it alone to draw on it: some 1,200 m, three
+/// stations further, for a crew to have to stop on its way (see [`crate::city::tunnel::dressing::finds`]).
+pub const DRIVE: f32 = 150.0;
 /// How long a robot goes on its own battery, full, in seconds.
 pub const ROBOT: f32 = 12.0 * 60.0;
 /// How long a robot takes to charge, flat, in seconds, and the share of a train's battery it takes.

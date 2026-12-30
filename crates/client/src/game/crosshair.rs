@@ -294,7 +294,7 @@ fn purpose(kind: PropKind, turn: Quat, charge: Option<&Charge>) -> Option<String
                     (100.0 * left).ceil()
                 )
             }
-            _ => "Flat: there are others in the stations' technical rooms".to_owned(),
+            _ => "Flat: some of the stations' technical rooms have another".to_owned(),
         }),
         PropKind::Rockfall => Some(
             "A barrel going off beside it would clear it: the stations' technical rooms have one"
