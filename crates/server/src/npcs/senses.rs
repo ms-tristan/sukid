@@ -22,7 +22,7 @@ use sukid_shared::train::{self, CarDoors, CarPlace, Side};
 const MOVING_PROP_SPEED: f32 = 2.0;
 /// A player moving faster than this on the ground runs, in meters per second: halfway between
 /// walking and running.
-const RUNNING_SPEED: f32 = (player::WALK_SPEED + player::RUN_SPEED) / 2.0;
+pub(crate) const RUNNING_SPEED: f32 = (player::WALK_SPEED + player::RUN_SPEED) / 2.0;
 
 /// How near a scream a creature must be to flee it, in meters.
 const FRIGHTENING: f32 = 18.0;
@@ -56,6 +56,8 @@ pub(crate) struct Creature {
     pub what: What,
     /// Whether it is a player who crouches.
     pub low: bool,
+    /// Whether another zombie's blow would do nothing yet (see [`Vitals::is_spared`]).
+    pub spared: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -192,12 +194,13 @@ pub(super) fn sense(
         .iter()
         // Who wakes can't defend itself yet.
         .filter(|(.., life, vitals)| life.is_alive() && !vitals.is_dazed())
-        .map(|(entity, feet, motion, stance, ..)| Creature {
+        .map(|(entity, feet, motion, stance, _, vitals)| Creature {
             entity,
             feet: feet.0,
             velocity: motion.velocity,
             what: What::Player,
             low: *stance != Stance::Standing,
+            spared: vitals.is_spared(),
         });
     let creatures = creatures.iter().filter(|(.., life)| life.is_alive()).map(
         |(entity, npc, feet, motion, _)| Creature {
@@ -206,6 +209,7 @@ pub(super) fn sense(
             velocity: motion.velocity,
             what: What::Npc(npc.kind),
             low: false,
+            spared: false,
         },
     );
     // Props at rest sleep, and aren't worth a look.
@@ -218,6 +222,7 @@ pub(super) fn sense(
             velocity: velocity.0,
             what: What::Prop,
             low: false,
+            spared: false,
         });
     let everyone = players.chain(creatures).chain(props);
     crowd.creatures.extend(everyone);

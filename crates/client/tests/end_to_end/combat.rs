@@ -51,13 +51,13 @@ fn players_are_hurt_die_and_come_back() {
     });
     assert_eq!(harness.server_health(peer_a), Some(MAX_HEALTH));
 
-    // A shoots B in the head: it hurts two and a half times as much.
+    // A shoots B in the head: it hurts twice as much.
     harness.run_for(Duration::from_millis(500));
     let head = target.with_y(harness.arena().ground(target) + player::HEIGHT - 0.1);
     let aim = harness.aiming_at(a, peer_a, head);
     harness.press(a, aim, Actions::USE);
     harness.run_until("everyone to see B shot in the head", |h| {
-        let hurt = Some(MAX_HEALTH - damage - damage * 2.5);
+        let hurt = Some(MAX_HEALTH - damage - damage * 2.0);
         h.server_health(peer_b) == hurt
             && h.client_health(b, peer_b) == hurt
             && h.client_health(a, peer_b) == hurt

@@ -217,6 +217,7 @@ mod tests {
             velocity: Vec3::ZERO,
             what: What::Player,
             low: false,
+            spared: false,
         }
     }
 

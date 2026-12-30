@@ -13,10 +13,8 @@ const HAUL: f32 = 6.3;
 const SUPPLY: f32 = 7.2;
 const CRATES: f32 = 8.6;
 
-/// What is worth the trip, one of these a camp.
-const HAULS: [PropKind; 7] = [
-    PropKind::Battery,
-    PropKind::Battery,
+/// What is worth the trip, one of these a camp: never a battery, which are where a crew can count on them.
+const HAULS: [PropKind; 5] = [
     PropKind::Barrel,
     PropKind::Item(ItemKind::Pistol),
     PropKind::Item(ItemKind::Rifle),

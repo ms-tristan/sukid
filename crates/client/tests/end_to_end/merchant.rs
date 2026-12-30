@@ -13,13 +13,13 @@ use sukid_shared::map::Map;
 use sukid_shared::pickups::PickupKind;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, Health, PlayerInput};
-use sukid_shared::train::stall::{HANDOVER, Stage, Stall, Tone};
+use sukid_shared::train::stall::{Good, HANDOVER, Stage, Stall, Tone, price};
 use sukid_shared::train::{CarDoors, CarKind, CarPlace, Side};
 
 use crate::harness::{Harness, folder, slot};
 use crate::train::long_line;
 
-/// A shelf's first aid kit, and the freight bay's battery: always there.
+/// A shelf's first aid kit, always there, and the freight bay's battery, which is only now and then.
 const KIT: usize = 4;
 const BATTERY: usize = 0;
 
@@ -135,14 +135,19 @@ fn called_the_merchant_docks_and_hands_over_what_is_bought() {
     let left = stall(&mut harness, Some(b)).unwrap().2;
     assert_eq!((left.goods[KIT], left.handing), (None, None));
 
-    // A battery costs one part more than A has left: it is refused.
+    // A battery, if it hasn't one this time, costs more than A has left: it is refused.
+    let kind = PropKind::Battery;
+    let price = price(kind).unwrap();
+    let world = harness.server.world_mut();
+    let mut stall_of = world.query::<&mut Stall>().single_mut(world).unwrap();
+    stall_of.goods[BATTERY] = Some(Good { kind, price });
     buy(&mut harness, a, ada, BATTERY);
     harness.run_until("B to see A refused", |h| {
         stall(h, Some(b)).is_some_and(|(.., stall)| stall.refused == 1)
     });
     assert_eq!(parts(&mut harness, None, ada), 11);
     // With enough, it is set on the platform, once A is out of its way.
-    with_parts(&mut harness, a, ada, 12);
+    with_parts(&mut harness, a, ada, price);
     buy(&mut harness, a, ada, BATTERY);
     let before = place.to_world(layout.stands[BATTERY].with_z(layout.apron));
     harness.run_for(Duration::from_secs_f32(HANDOVER + 0.5));

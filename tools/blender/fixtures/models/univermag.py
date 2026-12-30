@@ -3,7 +3,8 @@ nave, under a glass vault, after Moscow's GUM.
 
 The nave runs along x. The metro's stairs come up at its west end (a hole of the ground floor: the station is a
 module the map places under it), looking down the whole of it: the fountain under the hole of the vault, the two
-escalators, the New Year's tree against the great east window, and over it, on the top floor, the control booth.
+escalators, the New Year's tree against the great east window, and over it, on the top floor, the control booth. The
+main breaker is by the stairs, on a pillar.
 Going up crosses the nave on each floor: escalator A lands on the south gallery, escalator B leaves from the north
 one. The back stair, in the south-east corner, has lost its first flights: down it is a drop, never a way up.
 
@@ -39,6 +40,8 @@ SECTION = 3.0
 HOLE = (-15.0, -9.0)
 ARC = 12
 TREE = 14.0
+# Where the main breaker's back is (the map's script says the same), on a pillar's side.
+SWITCHBOARD = (-15.43, 5.3)
 
 
 def bay(f, x, floor, side):
@@ -376,8 +379,8 @@ def back_stair(f):
 
 
 def booth(f):
-    """The control booth, over the lobby, level with the tree's star: glass on three sides, the breaker on its back
-    wall, the loudspeakers' amplifier, and the red lamp that has waited for someone since that night."""
+    """The control booth, over the lobby, level with the tree's star: glass on three sides, the loudspeakers' amplifier
+    on its back wall."""
     y = FLOORS[2]
     x0, x1, z = 24.6, 29.8, 3.0
     pane = Opening(0.3, 2 * z - 0.3, y + 1.0, y + 3.2)
@@ -390,9 +393,8 @@ def booth(f):
     wall(f, (x1, -z), (x0, -z), y, y + 3.6, 0.15, [way], outer="rosewood", ends=True, top=True)
     hang(f, (x1, -z), (x0, -z), way, "Glazed", frame="rosewood")
     slab(f, x0 - 0.2, x1, -z - 0.2, z + 0.2, y + 3.85, 0.25, top="lacquer", bottom="whitewash", sides="gilt")
-    # The back wall: the breaker is a prop the map hangs between the two cabinets.
     f.block("metal_grey", (x1 - 0.1, y + 1.8, 0), (0.1, 3.6, 2 * z))
-    for cz in (-2.1, 2.1):
+    for cz in (-2.1, 0.0, 2.1):
         with f.at(x1 - 0.45, y, cz, -math.pi / 2):
             f.block("metal_grey", (0, 1.0, 0), (1.1, 2.0, 0.5))
             for k in range(3):
@@ -410,10 +412,22 @@ def booth(f):
         f.tube("metal_grey", (0.4, 0.9, 0.1), (0.4, 1.25, 0.0), 0.012, sides=5)
         f.box("metal_dark", (0.4, 1.28, -0.02), (0.07, 0.07, 0.14))
     fur.chair(f, x0 + 1.4, 0.6, -math.pi / 2)
-    f.lamp((x1 - 0.9, y + 2.7, 0), "Signal", 330_000.0, 8.0)
-    f.box("red_light", (x1 - 0.2, y + 2.85, 0), (0.12, 0.2, 0.2))
     f.lamp((27.2, y + 3.1, 0.0), "Bulb", 130_000.0, 6.0)
     f.box("bulb", (27.2, y + 3.5, 0.0), (0.2, 0.12, 0.2))
+
+
+def switchboard(f):
+    """What the main breaker hangs on (a prop of the map), on the first pillar who comes up from the metro sees ahead of
+    them: a steel panel, its conduits up to the ceiling, and the red lamp that has waited for someone since that night."""
+    x, high = SWITCHBOARD[0], 2.3
+    with f.at(x, FLOORS[0], SWITCHBOARD[1], -math.pi / 2):
+        f.block("metal_grey", (0, high / 2.0, -0.09), (1.16, high, 0.18), hide=("bottom",))
+        for side in (-1, 1):
+            f.box("metal_dark", (side * 0.55, high / 2.0, 0.01), (0.06, high, 0.03))
+            f.tube("metal_dark", (side * 0.36, high, -0.09), (side * 0.36, CEILING, -0.09), 0.035, sides=6)
+        f.box("metal_dark", (0, high + 0.05, -0.02), (0.34, 0.1, 0.24))
+        f.box("red_light", (0, high + 0.2, 0.0), (0.2, 0.2, 0.14))
+        f.lamp((0, high + 0.2, 0.55), "Signal", 330_000.0, 8.0)
 
 
 # --- What hangs and stands in the nave --------------------------------------------------------------------------------
@@ -1331,6 +1345,7 @@ def univermag():
     great_window(f, -LENGTH, False)
     back_stair(f)
     booth(f)
+    switchboard(f)
     chandeliers(f)
     under_the_hole(f)
     stage(f)

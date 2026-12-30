@@ -34,6 +34,7 @@ mod zombie;
 pub(crate) use noise::Noise;
 pub(crate) use population::{Pack, Placed, somewhere_open};
 pub use population::{Population, PopulationError};
+pub(crate) use senses::RUNNING_SPEED;
 pub(crate) use zombie::Zombie;
 
 use crate::combat::{PoseHistory, Strike, Vitals};
@@ -107,6 +108,11 @@ pub(crate) trait Behavior: Component<Mutability = Mutable> + Default {
     /// Somewhere it could appear: the population checks the place is free and out of players'
     /// sight before spawning it there.
     fn habitat(arena: &Arena, rng: &mut Rng) -> Vec3;
+
+    /// Whether its eyes are open, for a flash to dazzle it.
+    fn sees(&self) -> bool {
+        true
+    }
 
     /// Dazzled, it loses what it was doing.
     fn startle(&mut self) {}
@@ -292,7 +298,7 @@ fn think<B: Behavior>(
             hurt: health.current() < B::KIND.definition().health,
             dt: time.delta_secs(),
         };
-        if B::DAZZLED > 0.0 && crowd.dazzles(&me, B::KIND) {
+        if B::DAZZLED > 0.0 && behavior.sees() && crowd.dazzles(&me, B::KIND) {
             mind.dazzled = B::DAZZLED;
             behavior.startle();
         }

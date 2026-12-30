@@ -69,7 +69,7 @@ cats and zombies live in the city.
   whose current takes whoever wades in too deep. Whoever is hurt bleeds, or sheds oil and sparks if it is a robot, with a thud: a hit never goes unnoticed. The dead leave a ragdoll that stays in the world as a prop (the 24 latest), see their
   death on a fading screen, and after three seconds come back in their train, or at a spawn point, when they press
   Jump (on its release, so that it doesn't also jump there). A shot in the head
-  hurts a player two and a half times as much, and puts a zombie down at once. A shot that hurts
+  hurts anybody twice as much. A shot that hurts
   someone shows a hitmarker round the crosshair (red for the shot that kills).
 - **Slides and climbs.** Crouching while running slides on, feet first, with a low hitbox; steep
   ramps slide players down on their own. Jumping towards a wall within reach climbs onto it, also
@@ -89,7 +89,7 @@ cats and zombies live in the city.
   tunnel to be entered, climbed and crossed by the roofs, a forgotten shelter, and a river fed by a
   waterfall. See [Kedrovy](#kedrovy).
 - **The Zarya, a department store.** A third map, whose metro stairs come up inside it: three floors of arcades round a
-  nave under a broken glass vault, shut on a New Year's Eve and dark since. Its breaker is at the top: thrown, it
+  nave under a broken glass vault, shut on a New Year's Eve and dark since. Its breaker is by the stairs: thrown, it
   lights everything, opens the strongroom and wakes whoever stood before the tree. See [The Zarya](#the-zarya).
 - **Metro tunnels.** Hand-made modules of a metro's tunnels (straights, gentle and tight bends,
   junctions, dead ends, a station with no way up), each in variants, which meet at their portals
@@ -127,8 +127,8 @@ cats and zombies live in the city.
 - **The introduction.** On a network, who never played wakes without a train, under an old depot, and leaves it
   on a bare handcar, once they have set a pump and a charger on it. Nothing is explained. See [The introduction](#the-introduction).
 - **Creatures.** Pigeons peck around the square and fly up to high edges as soon as anything comes
-  close; cats stroll, sit and nap, run from running players, and can be petted; zombies wander, then shamble
-  after the player who comes too near and hit it. They're hurt like players, and leave a ragdoll too.
+  close; cats stroll, sit and nap, run from running players, and can be petted; zombies wander, or sit slumped in the stations until a train wakes them, then
+  run after the player who comes too near and hit it as soon as they touch it. They're hurt like players, and leave a ragdoll too.
 - **Seen through the eyes.** The camera is in the head of the player's own body, the one the others
   see: looking down shows its chest, arms, legs and feet, playing the same clips. It moves on a
   small sphere around the head (forward over the chest when looking down), so it never enters the
@@ -289,11 +289,11 @@ Creatures live in the streets. **Pigeons** (5 health points) forage on the squar
 soon as anyone or anything comes within 5 m (3 m when perched): they land on the lamps, the
 fountains' rims, the drop tower and the training walls. **Cats** (20) stroll near where they live, sit
 and nap; a running player within 7 m, or a zombie, sends them running. Walk up to one with empty
-hands and click it to pet it: each click is a pat, which everyone sees. **Zombies** (80) come from the
-ends of the avenues and walk after the player who comes near; within reach, they
-strike (15 health points). They go and see what makes a noise near them, too. What stops them they climb onto, up to 1.4 m
-(`npcs/locomotion.rs`): a platform from its track, a crate, the sill of a broken window, not two crates. They walk at 3 m/s: a walking player outpaces them, a player who stops
-doesn't. Who is shut in a train standing at a platform sees them spread along it and beat on its windows
+hands and click it to pet it: each click is a pat, which everyone sees. **Zombies** (100, tougher than a player's: six pistol shots, or three in the head) come from the
+ends of the avenues and run after the player who comes near; as soon as they touch one, they
+strike (15 health points), then every 0.8 s. A pack strikes in turn: for 0.3 s after a blow, no other that isn't harder
+hurts the same player. They go and see what makes a noise near them, too. What stops them they climb onto, up to 1.4 m
+(`npcs/locomotion.rs`): a platform from its track, a crate, the sill of a broken window, not two crates. They go at 5.5 m/s, faster than a player walks: only who runs outpaces them. Who is shut in a train standing at a platform sees them spread along it and beat on its windows
 (`server/npcs/siege.rs`); the glass holds, and they come in if the doors open, or climb in by a window that
 players or a blast broke. Items, falls of props and falls hurt creatures like players; the dead
 leave a ragdoll, and a creature appears again, out of sight, half a minute later.
@@ -406,17 +406,18 @@ Everything runs on batteries (`shared/battery.rs`, `server/trains/battery.rs`), 
   most: let go of against its back or its sides, one goes in its place, and the pick-up press takes the emptier out
   (`Charger::clips`, `take_out`). It is where the crew lives: set on another car, that one's train is theirs
   (`trains::Home`).
-- **The train's power** is that of the chargers on its cars. A full battery
-  lights a car for 40 minutes, and drives an engine at full speed for 12; coupled trains share theirs. The gauge on
+- **The train's power** is that of all the chargers on its cars, whichever they are on, and it drains with the weight of
+  all of them (`battery::load`). A full battery lights a train of one metro car for 20 minutes, and lights and drives it
+  at full speed for six; two cars drain it twice as fast. The gauge on
   its front says what is left, and so does looking at the charger. From half a battery down (all those of its cars together), its
   lamps falter: now and then, then more and more often, all the time on the last of it, under three flashes a second
   (`client/game/carried_lamps.rs`, from the `Supply` of each car).
-- **The robot's** lasts 12 minutes, shown in cells under the health bar, outlined
+- **The robot's** lasts 12 minutes, twice less running or pumping (`battery::EFFORT`), shown in cells under the health bar, outlined
   while they fill (the charger, or a teammate's gift). It charges by standing against the **charger**, its harness coming down
   on its shoulders and its hands on the bar, one robot at a time: 20 seconds from flat to full, for 6 % of a battery, walking
   off whenever it wants. Coils turn and glow behind it, and arcs run round it (`client/game/charger.rs`). Flat,
   the robot goes down where it is. Back from the dead, it has a fifth of its power at least, enough to go on charging,
-  which takes 1.2 % of a battery each time (`battery::REBIRTH`).
+  which takes 10 % of a battery each time (`battery::REBIRTH`).
 - **Given.** A robot gives another its own power by holding the use button on it (`server/giving.rs`): from full to flat in
   ten seconds, to the last of it if it holds on, and then goes down itself. Both walk meanwhile, within an arm's length
   or so of each other. Nobody can give to who is full. A robot down for lack of power can't be revived until it is given a fifth,
@@ -424,8 +425,9 @@ Everything runs on batteries (`shared/battery.rs`, `server/trains/battery.rs`), 
   charger too (`client/game/giving.rs`).
 - **Flat**, a charger brings nobody back: the dead stay dead (`battery::Stranded`), and its train is dark, its engine stopped.
   It can still be pushed by hand, or pumped.
-- **Another** lies in the technical room of every station, to drag down to the charger and clip on it,
-  and now and then in a [camp](#a-journeys-lines) at the end of a branch. There are no others.
+- **Another** lies in the technical room of every other station, the first one to begin with, to drag down to the charger
+  and clip on it. The merchant has one to sell one time in two. The towns have theirs, and there are no others: five or
+  six a journey.
 - **Game over.** Once nobody is alive and the charger is flat, players have 12 seconds to read it, and it all starts over:
   a new game, from the introduction, on new tunnels (see [Saves](#saves)).
 
@@ -447,7 +449,7 @@ that the government runs on the line, in an old street tram made over into a sho
   the track from the dark, one headlamp lit and its bells ringing, pumping its tram along by a lever, to the end of the players' train that stands there, or to the middle of the
   platform. A busy line is one it can't come by: it is out already, or its way is taken.
 - **It sells what is behind its windows**, each thing with its price on a ticket (`stall::price`): ammunition, first aid, spray cans, a hammer, guns on its
-  shelves; a battery always, and a pump, an engine or a piece for the train in its bay. Aim at one and press the pick-up button. It takes it off its shelf,
+  shelves; one time in two a battery, dear, and always a pump, an engine or a piece for the train in its bay. Aim at one and press the pick-up button. It takes it off its shelf,
   stamps the sale, and puts it down in the tray under its counter; what is heavy is rolled out onto the platform, once nobody stands
   there. It only sells, one thing at a time, and honks at who can't pay. Nobody gets in.
 - **It leaves** when nobody has been near it for half a minute, when the players' train goes, or after seven minutes, and answers again a minute later.
@@ -464,7 +466,7 @@ back. A zombie that hears one goes and looks around there, half a minute at most
 
 - **The Listener** (`server/npcs/listener.rs`) waits in Kedrovy's boiler house. Blind, it hears who runs 18 m
   away and who walks 6 m away, not who crouches or stands still, and every noise half as far again as zombies.
-  It charges there at 6 m/s, slower than who runs, strikes for 45, listens a while, and goes back. It takes five times what a zombie does.
+  It charges there at 7 m/s, slower than who runs, strikes for 45, listens a while, and goes back. It takes five times what a zombie does.
   Killed, it leaves its **throat** (`NpcDefinition::drops`), a loudspeaker's horn on its hose, an item that still screams: every zombie within 18 m,
   the hunters of a pack too, runs away for 6 s, and those further off, up to 70 m, come and see.
   It screams with all its breath, which it takes 25 s to catch again while someone carries it.
@@ -475,6 +477,10 @@ back. A zombie that hears one goes and looks around there, half a minute at most
 - **In the streets** (`server/surprises.rs`): a parked car pushed or hit sounds its alarm for 20 s, heard 80 m
   away; a field radio left somewhere calls in Morse beside its owner's supplies, until someone moves it; every
   four to seven minutes that players are up there, the power is cut for half a minute, and a few zombies come.
+- **In the stations** no town is over (`dressing::left`), three to six zombies were left: one or two wander, the others sit
+  slumped against the back wall, their eyes out, until something wakes them (`Zombie::sit`): a train that rolls by, a shot,
+  who runs within 10 m or walks within 3 m of them. They take two seconds to get up. A train pushed in by hand, and who
+  crouches, wake none. Nothing replaces them.
 - **The strongbox** of the shop's back office opens to whoever beats it long enough, or blows it up.
 
 On a server without zombies (`--npcs zombie=0`), there are neither alarms, nor radio, nor blackouts.
@@ -564,18 +570,18 @@ cargo run -p sukid_server -- --map crates/shared/maps/mall.sukmap
 The *Univermag "Zarya"*, a department store after Moscow's GUM: 69 m of arcades on three floors, footbridges and two
 dead escalators round a nave, under a glass vault. It shut on a New Year's Eve, its tree up, and nobody opened it
 again. The metro's stairs come up inside, at one end of the nave; part of the vault fell in, and the moon and the snow
-come down through it on a dry fountain. High at the other end, behind the tree, one red lamp: the control booth.
+come down through it on a dry fountain. By the stairs, on the first pillar ahead, one red lamp: the main breaker.
 
 - **In the dark**, zombies stand among the dummies of the shop windows, their eyes out. They sleep until
   somebody brushes past them or a noise calls them. The big figure one walks past on the way in, on its plinth, candles at
-  its feet, sleeps deeper: a blow or power alone wakes it.
+  its feet, sleeps deeper: a blow or power alone wakes it, and a blow brings the power.
 - **The way up** is on foot: the first escalator to the first floor, a footbridge across the nave, the second one
-  to the top floor and round it to the booth; or the service stairs in the corner. The shops on the way have what they sold:
+  to the top floor and round it to the control booth. The service stairs in the corner have lost their first flights: a way down alone. The shops on the way have what they sold:
   a rifle and rounds at the hunter's, a hammer, first aid at the café, the camera at the photographer's.
-- **The breaker** (`PropKind::Breaker`, the pick-up press) gives the store its power, for good: the lamps come on from the booth to the
-  far end, the loudspeakers play the tree's song off a forty-year-old tape, the shutter of the *Beryozka* rolls up on two batteries, a rifle, rounds and
+- **The breaker** (`PropKind::Breaker`, the pick-up press, or the first blow Grandfather Frost takes) gives the store its power, for good: the lamps come on from the stairs to the
+  far end, the loudspeakers play the tree's song off a forty-year-old tape, the shutter of the *Beryozka* rolls up on a battery, a rifle, rounds and
   first aid, and everybody wakes.
-- **Grandfather Frost** (`server/npcs/frost.rs`) goes round the three floors, and charges at 5.4 m/s, slower than who runs, at
+- **Grandfather Frost** (`server/npcs/frost.rs`) goes round the three floors, and charges at 6.5 m/s, slower than who runs, at
   whoever it sees within 26 m or hears. Its staff takes 1 s to come down, hits for 45 and throws. The cold round it
   empties a full battery in 40 s within 6 m, on its floor. It takes twelve times what a zombie does, shut doors open before it, and it finds its
   way by the escalators, the stairs and the bridges (`server/npcs/paths.rs`). It leaves the battery it ran on.
@@ -670,12 +676,13 @@ it as any map.
 
 #### A journey's lines
 
-A new game's network (`NetworkParams::JOURNEY`: a little longer than the default, six junctions) has more to it than
+A new game's network (`NetworkParams::JOURNEY`: longer than the default, six junctions, and a kilometre between stations, a quarter more
+or less: over a minute by train, nearly four on foot) has more to it than
 its lines and stations (`network/journey.rs`). Another network only has the camps:
 
 - **Side branches.** Three of its junctions have a **spur** on their second way: a module or two, no station, a dead
   end. Every dead end is a **camp** (`dressing/camp.rs`): a bunk, crates, a lantern left on, a box of rounds or a first aid
-  kit, and one find: a battery, a barrel, a gun, or something for the train.
+  kit, and one find: a barrel, a gun, or something for the train.
 - **Rockfalls.** Two at most (`PropKind::Rockfall`), each in a straight module on the way to a station. It is a prop that
   nothing moves, saved with the others: trains stop at it (hard, if they were fast), players and creatures
   too. A barrel going off within 2.5 m of its rocks clears it (`explosions::clears`), for good. Every
@@ -745,11 +752,11 @@ follows them down.
 `city/tunnel/dressing.rs`, which furnishes each station a map places from the map's seed and where
 it stands, so that no two look alike and both sides build the same one. Between the benches,
 against the back wall, up to three **rooms**: a restroom, a technical room (humming cabinets, a train's
-battery and horn, a barrel, and an engine if the map places none, see [The mission](#the-mission)), the staff's (a table at the window, a bunk, a radio or a television left on), each behind
+horn, a battery in every other station, a barrel, and an engine if the map places none, see [The mission](#the-mission)), the staff's (a table at the window, a bunk, a radio or a television left on), each behind
 a door that opens, or a newspaper kiosk; their walls' materials, side and furniture change. Around
 the benches, bins, line maps, posters, stopped clocks and fire cabinets. Few things are to be
 found there: one bin in three holds a can of paint, rounds or a first aid kit, and there may be a
-kit on the staff's table. Every station has a technical room, for its battery and its barrel. The furniture is
+kit on the staff's table. Every station has a technical room, for its barrel. The furniture is
 taken out of Kedrovy's fixtures, group by group (`Dressing::furniture`). A new kind of room is a
 `Room` and the method that builds it: tests check that it stays clear of the track and of the
 modules, opens, and has room inside.
@@ -808,8 +815,8 @@ platform; a test checks it.
 The metro's is the one above; the other is the first train, which waits in the introduction: a pallet on two axles,
 3.2 m long, open to everything, which players can already push by hand. A **pump**
 (46 kg) set on its deck, as an engine on its mount, drives it (`train/pump.rs`): whoever stands at an end of it holds
-the use button on its handle, and pushes the car the way they face, at 2.2 m/s, or 3.5 with a second one across from
-them. Set in a metro car, it drives that, twelve times as heavy, as fast once it is going. An engine set there instead does without
+the use button on its handle, and pushes the car the way they face, at 6.5 m/s, or 9 with a second one across from
+them: harder work than walking, for a robot's battery. Set in a metro car, it drives that, twelve times as heavy, as fast once it is going. An engine set there instead does without
 them. The crew's charger stands beside it. In front of the slot where either goes, on both cars, **gears** take it to
 the wheels (`client/game/gears.rs`, `models/gears.py`): a pinion on its shaft, one half out of the floor, down to the one keyed on an axle,
 all meshed, turning as the car rolls whatever moves it. Its parts are drawn by `client/game/handcar.rs`, from `tools/blender/fixtures/models/handcar.py`:
@@ -919,10 +926,10 @@ standing where the ways part is brushed by those that pass on the other.
 stations. Players drag it as they drag a heavy crate, into a car through its doors (pulled by an end, it goes in end first).
 Set down on the car's engine mount (`train::is_seated`), the server holds it there,
 turned as the car and riding it (`trains::seat_props`), one a car. Its `Lever` stands at reverse, stop, slow or full ahead
-(-3, 0, 3 or 8 m/s): the pick-up press on the engine moves it a notch towards the end of it aimed
+(-5, 0, 5 or 13 m/s): the pick-up press on the engine moves it a notch towards the end of it aimed
 at, front or rear, and clients lean it and clunk. While a lever is off stop, the block is driven
-(`motion::driven`): pulled towards the average of its engines' levers, 0.6 m/s² a car alone and
-the slower the more cars, braked at 1.2 m/s² however long it is, never easing onto a platform (its
+(`motion::driven`): pulled towards the average of its engines' levers, 1 m/s² a car alone and
+the slower the more cars, braked at 2 m/s² however long it is, never easing onto a platform (its
 driver stops it there). At stop, the engines hold the block still, unless players push it by
 hand. Grabbed, an engine comes off its mount in the hands
 of who grabs it, its lever back at stop; a train faster than a hand that loses its last engine
@@ -931,7 +938,7 @@ to stop, and stays there.
 
 **Brake and horn.** At each end of a car, right of the gangway, a driver finds a red lever and a green button, worked
 with the pick-up press (`train::used_control`, for both sides). The **brake** locks the wheels of the whole
-block (`CarControls::brake`), whatever its engines do: it stops at 2.6 m/s², twice as hard as an engine lets
+block (`CarControls::brake`), whatever its engines do: it stops at 4 m/s², twice as hard as an engine lets
 it, and holds until a lever is pulled again, so nobody pulls it by hand meanwhile. A red lamp says it is on.
 Its wheels squeal and throw sparks behind them, away from where the train goes, which light the tunnel. The
 **horn** (`PropKind::Horn`, 8 kg) is a prop: one lies in every technical room.
@@ -1152,7 +1159,7 @@ blender -b --factory-startup --python tools/blender/crouch_clips.py -- \
 # Then its slide and climb clips, key poses made from its idle one:
 blender -b --factory-startup --python tools/blender/traversal_clips.py -- \
     crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
-# Then its waking clips, from the floor and out of a charger, the same way:
+# Then its waking clips, from the floor, out of a charger, and a zombie off its wall, the same way:
 blender -b --factory-startup --python tools/blender/wake_clips.py -- \
     crates/client/assets/models/characters/character.glb crates/client/assets/models/characters/character.glb
 # Then the players' robot, on its skeleton:

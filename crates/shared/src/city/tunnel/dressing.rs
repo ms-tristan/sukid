@@ -24,6 +24,7 @@ use crate::items::ItemKind;
 use crate::map::{Map, Placement};
 use crate::paint::Paint;
 use crate::pickups::PickupKind;
+use crate::pose::Pose;
 use crate::props::PropKind;
 use bevy::math::{Quat, Vec2, Vec3, Vec3Swizzles};
 use core::f32::consts::{FRAC_PI_2, PI};
@@ -40,6 +41,9 @@ const ROOM: Vec3 = Vec3::new(6.4, 2.9, 2.9);
 const WALL: f32 = 0.12;
 /// Where a room's front is, along `z`.
 const FRONT: f32 = BACK - ROOM.z;
+
+/// How far from the back wall the feet of who sits against it are, in meters.
+const SLUMPED: f32 = 0.36;
 
 /// What a bay may hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,8 +67,8 @@ pub fn parts(map: &Map) -> Vec<Part> {
 }
 
 /// The props lying in the stations of `map`, for the server to spawn: now and then something in a bin
-/// or on a table, and a battery, a barrel and an engine in each technical room, unless the map places its own
-/// engine: those are gone then, taken up there. And what is left in its dead ends.
+/// or on a table, and a barrel and an engine in each technical room, a battery in every other one, unless the map
+/// places its own engine: those are gone then, taken up there. And what is left in its dead ends.
 pub fn finds(map: &Map) -> Vec<Placement> {
     let introduction = Site::of(map).into_iter().flat_map(Site::props);
     let taken = (map.props.iter()).any(|prop| prop.kind == PropKind::Engine);
@@ -91,11 +95,45 @@ pub fn finds(map: &Map) -> Vec<Placement> {
         .collect()
 }
 
+/// A zombie left in a station: its feet, on the platform, which way it faces, and whether it sits slumped there, its
+/// back to the wall, or wanders.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Left {
+    pub at: Pose,
+    pub slumped: bool,
+}
+
+/// The zombies left in the stations of `map`, but those under its towns, which have their own.
+pub fn left(map: &Map) -> Vec<Left> {
+    // A town by itself is a surface with no other in it.
+    let is_a_town = map.terrain.is_some() && map.patches.is_empty();
+    let is_under_a_town =
+        |station: &Module| is_a_town || (map.patches.iter()).any(|town| town.covers(station.at));
+    dressed(map)
+        .filter(|(module, _)| module.kind.course() == Course::Station && !is_under_a_town(module))
+        .flat_map(|(station, dressing)| {
+            dressing.left.into_iter().map(move |(x, slumped)| {
+                let flat = turn_by(Vec2::new(x, BACK - SLUMPED), station.yaw);
+                let on = Vec3::new(flat.x, PLATFORM_HEIGHT, flat.y) + station.pivot();
+                Left {
+                    at: Pose::at(on).facing(station.yaw),
+                    slumped,
+                }
+            })
+        })
+        .collect()
+}
+
 fn dressed(map: &Map) -> impl Iterator<Item = (Module, Dressing)> {
     let seed = |module: &Module| (map.seed ^ place(module)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    let stations = stations(map).map(move |station| {
+    let stations = stations(map).enumerate().map(move |(index, station)| {
         let line = Line::of(map, &station);
-        (station, Dressing::of(station.kind, line, seed(&station)))
+        let mut dressing = Dressing::of(station.kind, line, seed(&station));
+        // Every other station has a battery left, the first one to begin with.
+        if index % 2 == 1 {
+            (dressing.finds).retain(|find| find.kind != PropKind::Battery);
+        }
+        (station, dressing)
     });
     let dead_ends = modules(map, Course::DeadEnd);
     stations.chain(dead_ends.map(move |end| (end, Dressing::of_a_dead_end(seed(&end)))))
@@ -127,6 +165,8 @@ struct Dressing {
     worn: bool,
     parts: Vec<Part>,
     finds: Vec<Placement>,
+    /// Where zombies were left along the back wall, and whether each sits slumped.
+    left: Vec<(f32, bool)>,
 }
 
 impl Dressing {
@@ -140,7 +180,36 @@ impl Dressing {
         dressing.rooms(bays.collect());
         dressing.walls(kind);
         dressing.hall(kind, line);
+        dressing.leave(kind);
         dressing
+    }
+
+    /// Leaves a few zombies against the back wall, where nothing stands: most of them slumped.
+    fn leave(&mut self, kind: ModuleKind) {
+        let is_free = |x: f32| {
+            let foot = Vec3::new(x, PLATFORM_HEIGHT, BACK);
+            let low = Vec3::new(x - 0.5, PLATFORM_HEIGHT + 0.1, BACK - 1.1);
+            let high = Vec3::new(x + 0.5, PLATFORM_HEIGHT + 1.2, BACK - 0.1);
+            is_free(kind, foot, Vec3::new(0.5, 1.2, 1.1))
+                && (self.parts.iter()).all(|part| {
+                    let (a, b) = around(core::slice::from_ref(part));
+                    !(a.cmplt(high).all() && b.cmpgt(low).all())
+                })
+        };
+        let telephone = telephone(kind).map_or(f32::MAX, |foot| foot.x);
+        let along = (0..116).map(|i| 12.0 + 0.5 * i as f32);
+        let mut places: Vec<f32> = along
+            .filter(|&x| (x - telephone).abs() > 1.0 && is_free(x))
+            .collect();
+        let count = 3 + self.rng.pick(4);
+        for i in 0..count {
+            if places.is_empty() {
+                break;
+            }
+            let x = places[self.rng.pick(places.len())];
+            places.retain(|other| (other - x).abs() > 1.4);
+            self.left.push((x, i >= count / 3));
+        }
     }
 
     fn bare(worn: bool, seed: u64) -> Self {
@@ -152,11 +221,11 @@ impl Dressing {
             worn,
             parts: Vec::new(),
             finds: Vec::new(),
+            left: Vec::new(),
         }
     }
 
-    /// Fills the `bays` with rooms. One is technical in every station: a train that stops there needs a
-    /// battery.
+    /// Fills the `bays` with rooms. One is technical in every station: it is what a train stops there for.
     fn rooms(&mut self, mut bays: Vec<f32>) {
         let mut rooms = vec![Room::Restroom, Room::Staff, Room::Kiosk, Room::Technical];
         let mut must = true;

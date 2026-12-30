@@ -15,7 +15,7 @@ use sukid_shared::player;
 
 /// How fast it runs at what it hears, in meters per second: faster than a walking player, not than a
 /// running one, whom it hears; and how fast it goes back.
-const CHARGE: f32 = 6.0;
+const CHARGE: f32 = 7.0;
 const RETURN: f32 = 2.0;
 /// How much further than other creatures it hears.
 const EARS: f32 = 1.5;
@@ -145,6 +145,7 @@ mod tests {
             velocity: Vec3::X * speed,
             what: What::Player,
             low: false,
+            spared: false,
         }])
     }
 

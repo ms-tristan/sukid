@@ -16,24 +16,30 @@ use crate::obstacles;
 use crate::player;
 use crate::props::PropKind;
 use crate::protocol::Stance;
+use crate::train::motion::CAR_MASS;
 use bevy::prelude::*;
 use lightyear::prelude::PeerId;
 use serde::{Deserialize, Serialize};
 
-/// How long a full battery lights a car, in seconds.
-pub const LIGHTS: f32 = 40.0 * 60.0;
-/// How long it drives an engine at full speed, in seconds, were it alone to draw on it.
-pub const DRIVE: f32 = 12.0 * 60.0;
-/// How long a robot goes on its own battery, full, in seconds.
+/// How long a full battery lights a train as heavy as a metro car, in seconds. All of a train's batteries give to
+/// all of it, and what it draws goes with the weight of all its cars (see [`load`]): one of two lasts half as long,
+/// whichever car they are in.
+pub const LIGHTS: f32 = 20.0 * 60.0;
+/// How long it drives the same at full speed, in seconds, were it to do that alone: with the lights, six minutes.
+pub const DRIVE: f32 = 8.5 * 60.0;
+/// How long a robot goes on its own battery, full, in seconds, and how many times faster it drains as it runs or
+/// pumps.
 pub const ROBOT: f32 = 12.0 * 60.0;
+pub const EFFORT: f32 = 2.0;
 /// How long a robot takes to charge, flat, in seconds, and the share of a train's battery it takes.
 pub const RECHARGE: f32 = 20.0;
 pub const COST: f32 = 0.06;
 /// What a robot its train brings back has at least, and what one that ran out must be given before it is
 /// revived: enough to walk to a charger.
 pub const REVIVED: f32 = 0.2;
-/// The share of a battery its charger spends to bring a robot back from the dead: what it wakes with.
-pub const REBIRTH: f32 = REVIVED * COST;
+/// The share of a battery its charger spends to bring a robot back from the dead: much more than what it wakes with,
+/// for dying to cost.
+pub const REBIRTH: f32 = 0.1;
 /// How long a robot would take to give another a whole battery, in seconds.
 pub const GIFT: f32 = 10.0;
 /// From there on, nobody gives a robot more: it drains all the time, and would never quite be full.
@@ -52,6 +58,11 @@ const CLIPS: f32 = 1.25;
 /// What is left in a battery that lies by itself, from 0 to 1.
 #[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Reflect)]
 pub struct Charge(pub f32);
+
+/// How many times what a metro car does a train of `mass` kilograms draws: nothing lighter draws less.
+pub fn load(mass: f32) -> f32 {
+    (mass / CAR_MASS).max(1.0)
+}
 
 impl Default for Charge {
     fn default() -> Self {
@@ -211,6 +222,8 @@ pub fn recharge(charger: &mut Charger, power: &mut Power, dt: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::train::CarKind;
+    use crate::train::motion::mass;
 
     #[test]
     fn a_robot_takes_what_it_lacks_and_what_there_is() {
@@ -228,6 +241,18 @@ mod tests {
             recharge(&mut charger, &mut power, 1.0);
             assert!((power.0 - 0.51).abs() < 1e-4 && charger.left() < 1e-6);
         }
+    }
+
+    #[test]
+    fn a_battery_lasts_twenty_minutes_six_at_full_speed_and_half_of_it_with_twice_the_weight() {
+        let lasts = |cars: &[CarKind], drive: f32| {
+            1.0 / (load(mass(cars)) * (1.0 / LIGHTS + drive / DRIVE)) / 60.0
+        };
+        assert!((lasts(&[CarKind::Metro], 0.0) - 20.0).abs() < 1e-3);
+        assert!((lasts(&[CarKind::Metro], 1.0) - 6.0).abs() < 0.1);
+        assert!((lasts(&[CarKind::Metro; 2], 0.0) - 10.0).abs() < 1e-3);
+        // Light as it is, a handcar's lamp takes as much.
+        assert!((lasts(&[CarKind::Handcar], 0.0) - 20.0).abs() < 1e-3);
     }
 
     #[test]

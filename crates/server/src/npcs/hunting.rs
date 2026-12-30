@@ -12,7 +12,7 @@ const DETOUR_TIME: f32 = 1.0;
 
 /// How a kind strikes. Times are in seconds.
 pub(super) struct Style {
-    /// How long a blow lasts, when it lands, and how long before the next.
+    /// How long a blow lasts, when it lands (0: at once), and how long before the next.
     pub time: f32,
     pub lands: f32,
     pub cooldown: f32,
@@ -42,7 +42,7 @@ impl Assault {
         let victim = crowd.closest(me.entity, me.feet, |creature| creature.entity == target);
         let goal = victim.map_or(Goal::Stay, |victim| Goal::Face(victim.feet));
         let mut intent = Intent::new(Activity::Strike, goal);
-        if before < style.lands && *elapsed >= style.lands {
+        if before <= style.lands && *elapsed > style.lands {
             intent.blow = Some(Blow {
                 target,
                 reach: style.reach,

@@ -44,6 +44,7 @@ use lightyear::prelude::{
 use std::collections::VecDeque;
 use sukid_shared::arena::Arena;
 use sukid_shared::battery::{Power, REBIRTH, REVIVED, Stranded};
+use sukid_shared::config::TICK_RATE_HZ;
 use sukid_shared::doors::{self, Door, DoorSwing};
 use sukid_shared::explosions::{BLAST_IMPULSE, EventChannel, blast_damage, blast_falloff};
 use sukid_shared::glass::{BEHIND_SURFACE, BrokenPanes};
@@ -148,17 +149,26 @@ pub(crate) struct Vitals {
     last_hit: Option<Hit>,
     /// For how many ticks creatures still leave the player be, as it wakes.
     dazed: u32,
+    /// How hard the last blow of a creature hurt, and for how many ticks no other that isn't harder does.
+    struck: (f32, u32),
 }
 
 impl Vitals {
     pub fn is_dazed(&self) -> bool {
         self.dazed > 0
     }
+
+    /// Whether a blow as hard as the last one does nothing: a pack would kill at once whoever it catches.
+    pub fn is_spared(&self) -> bool {
+        self.struck.1 > 0
+    }
 }
 
-/// Counts how long players who wake are left alone: until the world is out of the black for them.
+/// Counts how long players who wake are left alone, until the world is out of the black for them, and those just
+/// struck.
 pub(crate) fn daze(mut players: Query<(&Traversal, &mut Vitals)>) {
     for (traversal, mut vitals) in &mut players {
+        vitals.struck.1 = vitals.struck.1.saturating_sub(1);
         vitals.dazed = match traversal.waking() {
             Some(ticks) => DAZED_TICKS.saturating_sub(u32::from(ticks)),
             None => vitals.dazed.saturating_sub(1),
@@ -175,8 +185,10 @@ struct Hit {
 
 /// How much of a body is its head, from the top, in meters.
 const HEAD: f32 = 0.3 * player::SIZE;
-/// How much more a shot in the head hurts a player than one in the body: two pistol shots kill.
-const HEADSHOT_DAMAGE: f32 = 2.5;
+/// How much more a shot in the head hurts anybody than one in the body.
+const HEADSHOT_DAMAGE: f32 = 2.0;
+/// How long after a creature's blow no other hurts the same player, but a harder one, in ticks: 0.3 s.
+const SPARED_TICKS: u32 = 3 * TICK_RATE_HZ as u32 / 10;
 
 /// The shape of a player's or a creature's body, which hits and props meet.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -186,9 +198,13 @@ enum Hitbox {
 }
 
 impl Hitbox {
-    fn of(stance: Option<&Stance>, npc: Option<&Npc>) -> Option<Self> {
+    fn of(stance: Option<&Stance>, npc: Option<&Npc>, activity: Option<&Activity>) -> Option<Self> {
         match (stance, npc) {
             (Some(stance), _) => Some(Self::Player(*stance)),
+            // Sitting against its wall, a zombie is as high as a player who crouches, and built the same.
+            (None, Some(_)) if activity == Some(&Activity::Slumped) => {
+                Some(Self::Player(Stance::Crouching))
+            }
             (None, Some(npc)) => Some(Self::Npc(npc.kind)),
             (None, None) => None,
         }
@@ -221,10 +237,9 @@ impl Hitbox {
         human && point.y - feet.y >= self.height() - HEAD
     }
 
-    /// How much a shot doing `damage` in the body hurts this body, with `health` left, where it
-    /// lands. A shot in the head hurts a player more, and puts a creature down at once, but the
-    /// toughest. A creature is hurt more while it is `dazzled`.
-    fn shot_damage(self, damage: f32, health: f32, headshot: bool, dazzled: bool) -> f32 {
+    /// How much a shot doing `damage` in the body hurts this body, where it lands. A shot in the head hurts more, and
+    /// so does any while a creature is `dazzled`.
+    fn shot_damage(self, damage: f32, headshot: bool, dazzled: bool) -> f32 {
         let toughness = match self {
             Self::Player(_) => 1.0,
             Self::Npc(kind) => kind.definition().toughness,
@@ -234,10 +249,9 @@ impl Hitbox {
         } else {
             damage
         };
-        match (headshot, self) {
-            (false, _) => damage / toughness,
-            (true, Self::Npc(_)) if toughness <= 1.0 => health,
-            (true, _) => damage * HEADSHOT_DAMAGE / toughness,
+        match headshot {
+            true => damage * HEADSHOT_DAMAGE / toughness,
+            false => damage / toughness,
         }
     }
 
@@ -289,11 +303,17 @@ impl PoseHistory {
 
 fn record_poses(
     timeline: Res<LocalTimeline>,
-    mut bodies: Query<(&Position, Option<&Stance>, Option<&Npc>, &mut PoseHistory)>,
+    mut bodies: Query<(
+        &Position,
+        Option<&Stance>,
+        Option<&Npc>,
+        Option<&Activity>,
+        &mut PoseHistory,
+    )>,
 ) {
     let tick = timeline.tick();
-    for (feet, stance, npc, mut history) in &mut bodies {
-        let Some(hitbox) = Hitbox::of(stance, npc) else {
+    for (feet, stance, npc, activity, mut history) in &mut bodies {
+        let Some(hitbox) = Hitbox::of(stance, npc, activity) else {
             continue;
         };
         history.0.push_back((tick, feet.0, hitbox));
@@ -444,8 +464,7 @@ fn hit_with_items(
             {
                 if let Ok((mut health, mut vitals, activity)) = victims.get_mut(target) {
                     let dazzled = activity == Some(&Activity::Dazzled);
-                    let damage =
-                        hitbox.shot_damage(usage.damage, health.current(), headshot, dazzled);
+                    let damage = hitbox.shot_damage(usage.damage, headshot, dazzled);
                     health.damage(damage);
                     vitals.last_hit = Some(Hit {
                         cause: DeathCause::Killed {
@@ -509,10 +528,14 @@ fn hit_by_creatures(
             || !life.is_alive()
             || vitals.is_dazed()
             || from.distance(feet.0) > strike.reach
+            || (vitals.is_spared() && strike.damage <= vitals.struck.0)
         {
             continue;
         }
         health.damage(strike.damage);
+        if stance.is_some() {
+            vitals.struck = (strike.damage, SPARED_TICKS);
+        }
         let height = stance.map_or(player::HEIGHT, |stance| player::body_height(*stance));
         let chest = feet.0 + Vec3::Y * height * 0.7;
         let direction = (feet.0 - from.0).with_y(0.0).normalize_or_zero();
@@ -551,7 +574,7 @@ fn hurt_by_blasts(
             }
         }
         for (feet, stance, npc, life, mut health, mut vitals) in &mut bodies {
-            let Some(hitbox) = Hitbox::of(stance, npc) else {
+            let Some(hitbox) = Hitbox::of(stance, npc, None) else {
                 continue;
             };
             let center = hitbox.center(feet.0);
@@ -765,7 +788,7 @@ fn hurt_by_props(
 ) {
     let now = timeline.tick();
     for (id, feet, stance, npc, life, mut health, mut vitals) in &mut bodies {
-        let Some(hitbox) = Hitbox::of(stance, npc) else {
+        let Some(hitbox) = Hitbox::of(stance, npc, None) else {
             continue;
         };
         if !life.is_alive() {
@@ -1016,11 +1039,22 @@ mod tests {
     #[test]
     fn headshots_hurt_players_more_and_put_creatures_down() {
         let player = Hitbox::Player(Stance::Standing);
-        assert_eq!(player.shot_damage(20.0, 100.0, false, false), 20.0);
-        assert_eq!(player.shot_damage(20.0, 100.0, true, false), 50.0);
+        assert_eq!(player.shot_damage(20.0, false, false), 20.0);
+        assert_eq!(player.shot_damage(20.0, true, false), 40.0);
         let zombie = Hitbox::Npc(NpcKind::Zombie);
-        assert_eq!(zombie.shot_damage(20.0, 80.0, false, false), 20.0);
-        assert_eq!(zombie.shot_damage(20.0, 80.0, true, false), 80.0);
+        // Six shots of a pistol, or three in the head.
+        let shots = |headshot| player::MAX_HEALTH / zombie.shot_damage(20.0, headshot, false);
+        assert!(shots(false) > 5.0 && shots(false) < 6.0);
+        assert!(shots(true) > 2.0 && shots(true) < 3.0);
+        // One that sits has its head lower.
+        let npc = Npc {
+            kind: NpcKind::Zombie,
+            variant: 0,
+        };
+        let head = Vec3::Y * 0.75;
+        let hit = |activity| Hitbox::of(None, Some(&npc), Some(&activity)).unwrap();
+        assert!(hit(Activity::Slumped).is_head(Vec3::ZERO, head));
+        assert!(!hit(Activity::Rising).is_head(Vec3::ZERO, head));
     }
 
     #[test]

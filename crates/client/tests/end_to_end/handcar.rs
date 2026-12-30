@@ -4,12 +4,13 @@ use avian3d::prelude::{AngularVelocity, LinearVelocity, Position as BodyPosition
 use bevy::prelude::*;
 use core::time::Duration;
 use lightyear::prelude::PeerId;
+use sukid_shared::aim::Aim;
 use sukid_shared::battery::Charger;
 use sukid_shared::city::{Element, ParkedTrain};
 use sukid_shared::map::{Map, Placement};
 use sukid_shared::player;
 use sukid_shared::props::{Grabbed, PropKind};
-use sukid_shared::protocol::{Actions, FramePosition, PlayerInput, Position};
+use sukid_shared::protocol::{Actions, FramePosition, PlayerInput, Position, Stance};
 use sukid_shared::train::motion::PUMPED;
 use sukid_shared::train::{self, Car, CarKind, CarPlace};
 
@@ -53,9 +54,11 @@ pub(crate) fn pumping(harness: &mut Harness, (client, peer): (usize, PeerId), ca
         h.player::<FramePosition>(Some(client), peer)
             .is_some_and(|frame| frame.car == Some(car) && frame.feet.distance(feet) < 0.1)
     });
-    let handle = pivot - Vec3::X * 0.8 * way;
-    let handle = place_of(harness, None, car).to_world(handle);
-    let input = harness.aiming_at(client, peer, handle);
+    // Both as the server has them: rolling, it isn't where the player sees it.
+    let place = place_of(harness, None, car);
+    let eye = player::eye_position(place.to_world(feet), Stance::Standing);
+    let handle = place.to_world(pivot - Vec3::X * 0.8 * way);
+    let input = PlayerInput::default().with_aim(Aim::from_direction(handle - eye));
     harness.send(client, input.holding(Actions::USE));
 }
 

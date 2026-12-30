@@ -34,6 +34,8 @@ const FROST_SIZE: f32 = 1.5;
 /// when the server says so.
 pub const FROST_BLOW: f32 = 1.7;
 pub const FROST_LANDS: f32 = 0.95;
+/// How long a zombie that sat slumped takes to get up, in seconds: its clip lasts as long.
+pub const RISE: f32 = 2.0;
 /// How many times more shots and blows hurt a dazzled creature (see [`Activity::Dazzled`]).
 pub const DAZZLED_HURT: f32 = 3.0;
 
@@ -59,10 +61,9 @@ pub struct NpcDefinition {
     pub size: f32,
     /// The shape hits and props meet.
     pub body: BodyShape,
-    /// The health points it spawns with.
+    /// The health points it spawns with, at most [`player::MAX_HEALTH`].
     pub health: f32,
-    /// How many times less shots and blows hurt it than they would another. Above 1, a shot in the
-    /// head doesn't kill it at once.
+    /// How many times less shots and blows hurt it than they would another.
     pub toughness: f32,
     /// How many looks it comes in (see [`Npc::variant`]).
     pub variants: u8,
@@ -142,8 +143,9 @@ impl NpcKind {
                     radius: player::RADIUS,
                     height: player::HEIGHT,
                 },
-                health: 80.0,
-                toughness: 1.0,
+                health: player::MAX_HEALTH,
+                // A little under a fifth more than a player: the sixth shot of a pistol puts it down.
+                toughness: 1.19,
                 variants: 3,
                 pettable: false,
                 population: 30,
@@ -254,6 +256,10 @@ pub enum Activity {
     Climb,
     /// Dazzled by a camera's flash: it sees nothing, and stands there.
     Dazzled,
+    /// Sitting against a wall, its power down, as machines left there for years do.
+    Slumped,
+    /// Its power back, getting up from there, over [`RISE`] seconds.
+    Rising,
 }
 
 impl Activity {
@@ -346,7 +352,7 @@ mod tests {
     fn definitions_are_consistent() {
         for kind in NpcKind::ALL {
             let definition = kind.definition();
-            assert!(definition.health > 0.0, "{kind:?}");
+            assert!(definition.health > 0.0 && definition.health <= player::MAX_HEALTH);
             assert!(definition.variants > 0, "{kind:?}");
             assert!(definition.body.height >= 2.0 * definition.body.radius);
             assert_eq!(NpcKind::ALL[kind as usize], kind);

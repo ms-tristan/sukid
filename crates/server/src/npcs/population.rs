@@ -12,10 +12,11 @@ use core::str::FromStr;
 use lightyear::prelude::{LocalTimeline, Tick};
 use sukid_shared::arena::Arena;
 use sukid_shared::city::rng::Rng;
+use sukid_shared::city::tunnel::dressing;
 use sukid_shared::config::TICK_RATE_HZ;
 use sukid_shared::life::Life;
 use sukid_shared::map::Map;
-use sukid_shared::npc::{Npc, NpcKind};
+use sukid_shared::npc::{Activity, Npc, NpcKind};
 use sukid_shared::protocol::{Heading, PlayerId, Position};
 use sukid_shared::relief::Patch;
 
@@ -32,7 +33,7 @@ const TRIES: usize = 24;
 const HANDOVER_TICKS: i32 = TICK_RATE_HZ as i32;
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(Startup, spawn_placed);
+    app.add_systems(Startup, (spawn_placed, spawn_left));
     app.add_message::<Pack>();
     app.add_systems(FixedUpdate, (take_census, call_packs, despawn_the_dead));
 }
@@ -190,6 +191,39 @@ impl FromStr for Population {
             population = population.with(kind, count);
         }
         Ok(population)
+    }
+}
+
+/// Puts the zombies left in the stations of the map there (see [`dressing::left`]), besides the population: none on
+/// a server without zombies. Nothing replaces them.
+fn spawn_left(
+    map: Res<Map>,
+    settings: Res<ServerSettings>,
+    brains: Res<Brains>,
+    mut commands: Commands,
+) {
+    let kind = NpcKind::Zombie;
+    if settings.npcs.of(kind) == 0 {
+        return;
+    }
+    let variants = kind.definition().variants.max(1);
+    for (index, left) in dressing::left(&map).into_iter().enumerate() {
+        let spawn = NpcSpawn {
+            npc: Npc {
+                kind,
+                variant: (index % usize::from(variants)) as u8,
+            },
+            feet: left.at.position,
+            heading: Heading::new(left.at.yaw),
+            seed: (index as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15),
+        };
+        if let Some(entity) = spawn.spawn(&brains, &mut commands) {
+            let mut zombie = commands.entity(entity);
+            zombie.insert((Placed, Zombie::left(left.slumped)));
+            if left.slumped {
+                zombie.insert(Activity::Slumped);
+            }
+        }
     }
 }
 

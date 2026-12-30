@@ -171,8 +171,13 @@ fn berth(
     })
 }
 
-/// What the merchant brings: what a crew runs out of, and something of each other sort, never the same.
+/// How often the merchant has a battery left.
+const HAS_A_BATTERY: f32 = 0.5;
+
+/// What the merchant brings: what a crew runs out of, and something of each other sort, never the same. A battery, not
+/// each time: its place is empty then.
 fn stock(rng: &mut Rng) -> Vec<Option<Good>> {
+    let has_a_battery = rng.chance(HAS_A_BATTERY);
     let mut one_of = |kinds: &[PropKind]| kinds[rng.pick(kinds.len())];
     let paints = Paint::ALL.map(|paint| PropKind::Item(ItemKind::Spray(paint)));
     [
@@ -188,6 +193,9 @@ fn stock(rng: &mut Rng) -> Vec<Option<Good>> {
         PropKind::Pickup(PickupKind::Ammo),
     ]
     .map(|kind| {
+        if kind == PropKind::Battery && !has_a_battery {
+            return None;
+        }
         Some(Good {
             kind,
             price: price(kind)?,
@@ -636,12 +644,18 @@ mod tests {
     }
 
     #[test]
-    fn it_always_has_what_a_crew_runs_out_of_and_every_good_has_a_price() {
+    fn every_good_has_a_price_and_batteries_alone_are_sometimes_missing() {
         let layout = CarKind::Merchant.layout().stall.as_ref().unwrap();
-        for seed in 0..50 {
-            let goods = stock(&mut Rng::new(seed));
+        let mut batteries = 0;
+        for seed in 0..100 {
+            let mut rng = Rng::new(seed);
+            // The first numbers of seeds close together are close too.
+            rng.unit();
+            let goods = stock(&mut rng);
             assert_eq!(goods.len(), layout.stands.len());
-            assert!(goods.iter().all(Option::is_some), "{goods:?}");
+            assert!(goods[1..].iter().all(Option::is_some), "{goods:?}");
+            batteries += usize::from(goods[0].is_some());
         }
+        assert!((35..65).contains(&batteries), "{batteries}");
     }
 }

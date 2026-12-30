@@ -57,14 +57,15 @@ pub struct NetworkParams {
 }
 
 impl NetworkParams {
-    /// Those of a journey, which begins with the introduction.
+    /// Those of a journey, which begins with the introduction. Its stations are too far apart to go on foot: a
+    /// minute and more by train, and there and back takes most of a robot's battery.
     pub const JOURNEY: Self = Self {
-        length: 2200.0,
+        length: 4800.0,
         junctions: 6,
         spurs: 3,
-        station_spacing: 350.0,
+        station_spacing: 1000.0,
         surface_share: 0.5,
-        half_extent: 500.0,
+        half_extent: 1200.0,
         introduction: true,
     };
 }
