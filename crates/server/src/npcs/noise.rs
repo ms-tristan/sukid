@@ -47,7 +47,7 @@ pub(crate) struct Noise {
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub(super) struct Scream(pub Vec3);
 
-/// A camera's flash, from the eyes of who holds it, the way they aim: what sees it is dazzled (see
+/// A camera's flash, from the eyes of who holds it, the way they aim, or from where it lies: what sees it is dazzled (see
 /// [`Crowd::dazzles`](super::senses::Crowd::dazzles)).
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub(super) struct Flash {
@@ -67,14 +67,14 @@ pub(super) fn plugin(app: &mut App) {
     );
 }
 
-/// Shots, a throat's screams, and a camera's flash, which nobody hears.
+/// Shots, a throat's screams, and a camera's flash, which nobody hears: a player's, or those of an item that was hit.
 fn uses(
-    uses: Query<(&LastUse, &Position), Changed<LastUse>>,
+    uses: Query<(&LastUse, &Position, Has<PropKind>), Changed<LastUse>>,
     mut noises: MessageWriter<Noise>,
     mut screams: MessageWriter<Scream>,
     mut flashes: MessageWriter<Flash>,
 ) {
-    for (last, at) in &uses {
+    for (last, at, lies_there) in &uses {
         let Some(used) = last.0.filter(|last| last.kind != UseKind::Reload) else {
             continue;
         };
@@ -86,7 +86,10 @@ fn uses(
             }
             UseStyle::Flash => {
                 flashes.write(Flash {
-                    eye: player::eye_position(at.0, Stance::Standing),
+                    eye: match lies_there {
+                        true => at.0,
+                        false => player::eye_position(at.0, Stance::Standing),
+                    },
                     ahead: used.aim.direction(),
                 });
                 continue;

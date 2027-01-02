@@ -224,23 +224,28 @@ fn dim_shades(
     }
 }
 
-/// A switch clicks, on or off.
+/// A switch clicks, on or off: a flashlight's too, as a blow on it turns it.
 fn click(
     listener: Option<Single<&GlobalTransform, With<SpatialListener>>>,
     off: Query<Entity, Added<SwitchedOff>>,
     mut on: RemovedComponents<SwitchedOff>,
+    turned: Query<Entity, (Changed<Loaded>, With<Carries>)>,
     // Not those of the props that come into sight.
     props: Query<(&GlobalTransform, Ref<Carries>, &PropKind)>,
     mut commands: Commands,
 ) {
-    for prop in off.iter().chain(on.read()) {
+    for prop in off.iter().chain(on.read()).chain(&turned) {
         if let Ok((at, lamps, kind)) = props.get(prop)
             && !lamps.is_added()
             // Its fuse is heard instead.
             && *kind != PropKind::FuseBoard
         {
             let at = at.translation();
-            play(&mut commands, &listener, SoundEffect::Lever, at, 1.8);
+            let (click, speed) = match kind {
+                PropKind::Item(_) => (SoundEffect::TorchClick, 1.0),
+                _ => (SoundEffect::Lever, 1.8),
+            };
+            play(&mut commands, &listener, click, at, speed);
         }
     }
 }
@@ -288,6 +293,15 @@ mod tests {
         assert_eq!(lit(&mut app), [false, false]);
         app.world_mut().entity_mut(lamp).remove::<SwitchedOff>();
         assert_eq!(lit(&mut app), [true, false]);
+        // A flashlight put down is as it was in the hand.
+        app.world_mut().despawn(lamp);
+        let kind = PropKind::Item(ItemKind::Flashlight);
+        let flashlight = (kind, of_prop(kind).unwrap(), Transform::default());
+        let flashlight = app.world_mut().spawn(flashlight).id();
+        for left in [1, 0, 1] {
+            app.world_mut().entity_mut(flashlight).insert(Loaded(left));
+            assert_eq!(lit(&mut app), [left > 0, false]);
+        }
     }
 
     #[test]

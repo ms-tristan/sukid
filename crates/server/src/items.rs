@@ -1,5 +1,6 @@
 //! What players do with items: picking them up and throwing them back, and taking the supplies
-//! they aim at. What using items does is in [`crate::combat`].
+//! they aim at. What using items does is in [`crate::combat`], and what hits one lying there sets it
+//! off ([`set_off`]).
 //!
 //! Picking up is also how players use what they aim at: a door nearer than any prop opens or
 //! closes instead (see [`crate::doors`]), a junction's lever sets its switch the other way, a train's
@@ -19,17 +20,21 @@ use bevy::math::ops;
 use bevy::prelude::*;
 use core::f32::consts::TAU;
 use lightyear::prelude::input::native::ActionState;
+use lightyear::prelude::{LocalTimeline, PeerId};
+use sukid_shared::aim::Aim;
 use sukid_shared::arena::Arena;
 use sukid_shared::battery::Giving;
 use sukid_shared::doors::{self, Door, DoorSwing, DoorTries};
 use sukid_shared::introduction::{Levers, used_lever};
 use sukid_shared::inventory::{Carried, Inventory, SelectedSlot};
-use sukid_shared::items::Loaded;
+use sukid_shared::items::{LastUse, Loaded};
 use sukid_shared::life::Life;
 use sukid_shared::pickups::Supply;
 use sukid_shared::player;
 use sukid_shared::props::{Grabbed, PropCaster, PropHit, PropKind};
-use sukid_shared::protocol::{Actions, Health, PlayerId, PlayerInput, Position, Stance};
+use sukid_shared::protocol::{
+    Actions, Health, Orientation, PlayerId, PlayerInput, Position, Stance,
+};
 use sukid_shared::train::{self, CarControls, CarDoors, CarPlace, Control};
 
 /// How fast items are thrown, in meters per second, besides the player's own speed.
@@ -46,7 +51,19 @@ const SCATTER_SPEED: f32 = 1.5;
 /// A hit never changes the speed of a prop by more than this, in meters per second, however light.
 const MAX_HIT_SPEED: f32 = 14.0;
 
+/// Something hit `item`, which lies in the world: a blow or a shot of `by`.
+#[derive(Message, Clone, Copy, Debug)]
+pub(crate) struct Struck {
+    pub item: Entity,
+    pub by: PeerId,
+}
+
+/// Whose blow set an item lying in the world off the last time: whoever it hurts then, they did.
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct SetOffBy(pub PeerId);
+
 pub(crate) fn plugin(app: &mut App) {
+    app.add_message::<Struck>();
     app.add_systems(
         FixedUpdate,
         (pick_up_items, throw_items)
@@ -188,8 +205,7 @@ pub(crate) fn pick_up_items(
         // A full inventory isn't accessed mutably: it would count as changed, and be re-sent.
         let picked = match (hit.kind.item(), hit.kind.pickup()) {
             (Some(item), _) => {
-                let carried = (loaded.get(hit.entity))
-                    .map_or(item.into(), |loaded| Carried::new(item, loaded.0));
+                let carried = Carried::lying(item, loaded.get(hit.entity).ok());
                 inventory.slot_for(item, selected.0).is_some()
                     && inventory.insert(carried, selected.0)
             }
@@ -266,6 +282,31 @@ fn throw_items(
             .bundle(),
             Loaded(carried.loaded),
         ));
+    }
+}
+
+/// What was hit goes off as in a hand, the way it lay: a gun fires, a flashlight turns off or on. On the next
+/// tick, for [`crate::combat`] to apply it with the others: a gun shot may shoot another in turn.
+pub(crate) fn set_off(
+    timeline: Res<LocalTimeline>,
+    mut struck: MessageReader<Struck>,
+    items: Query<(&PropKind, &Orientation, Option<&Loaded>, Option<&LastUse>)>,
+    mut commands: Commands,
+) {
+    for &Struck { item, by } in struck.read() {
+        let Ok((kind, turned, loaded, last)) = items.get(item) else {
+            continue;
+        };
+        let Some(carried) = kind.item().map(|item| Carried::lying(item, loaded)) else {
+            continue;
+        };
+        let aim = Aim::from_direction(turned.0 * Vec3::NEG_Z);
+        let last = last.copied().unwrap_or_default();
+        if let Some(used) = last.set_off(carried, aim, timeline.tick() + 1) {
+            let left = Loaded(carried.used().loaded);
+            // Someone may be picking it up on this very tick.
+            (commands.entity(item)).try_insert((LastUse(Some(used)), left, SetOffBy(by)));
+        }
     }
 }
 

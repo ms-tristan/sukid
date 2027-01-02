@@ -3,7 +3,8 @@
 //! - Items: the uses that start on a tick hit the first prop or player in the aimed direction. A
 //!   player is judged where its shooter saw it (lag compensation): the shooter's client shows the
 //!   others in the past, by an interpolation delay it reports with its inputs. A can of paint hurts
-//!   nobody: where it lands goes to [`crate::paint`].
+//!   nobody: where it lands goes to [`crate::paint`]. An item lying there that one hits goes off in turn
+//!   (see [`crate::items::set_off`]), and is applied here as a player's.
 //! - Falls: landing too fast.
 //! - Smashes: running into something, carried on at a train's speed (a tunnel's mouth knocking a
 //!   player off a roof, see [`Momentum`]).
@@ -25,7 +26,7 @@ mod downed;
 use crate::explosions::{self, Detonate, Wear, in_the_open};
 use crate::glass::{CarBreaks, SHATTERING};
 use crate::introduction::Introduction;
-use crate::items::{hit_impulse, prop_spawn, scatter_items};
+use crate::items::{SetOffBy, Struck, hit_impulse, prop_spawn, scatter_items};
 use crate::paint::{Painted, Sprayed};
 use crate::players::{Motion, PlayerActionSystems, spawn_point};
 use crate::ragdolls::Fallen;
@@ -85,7 +86,7 @@ pub(crate) fn plugin(app: &mut App) {
         (
             record_poses,
             heal,
-            hit_with_items,
+            (hit_with_items, crate::items::set_off).chain(),
             crate::paint::spray,
             // The barrels shot go off at once.
             explosions::detonate,
@@ -338,15 +339,18 @@ fn record_poses(
 fn hit_with_items(
     timeline: Res<LocalTimeline>,
     arena: Res<Arena>,
-    shooters: Query<(
-        Entity,
-        &PlayerId,
-        &LastUse,
-        &Position,
-        &Stance,
-        &Life,
-        &ControlledBy,
-    )>,
+    (players, items): (
+        Query<(
+            Entity,
+            &PlayerId,
+            &LastUse,
+            &Position,
+            &Stance,
+            &Life,
+            &ControlledBy,
+        )>,
+        Query<(Entity, &SetOffBy, &LastUse, &Position)>,
+    ),
     delays: Query<&InterpolationDelay>,
     targets: Query<(Entity, &PoseHistory, &Life)>,
     mut victims: Query<(&mut Health, &mut Vitals, Option<&Activity>)>,
@@ -358,20 +362,29 @@ fn hit_with_items(
     mut car_breaks: MessageWriter<CarBreaks>,
     mut wear: ResMut<Wear>,
     mut detonations: MessageWriter<Detonate>,
-    (mut sprays, mut shots): (MessageWriter<Sprayed>, MessageWriter<merchant::Shot>),
+    (mut sprays, mut shots, mut struck_items): (
+        MessageWriter<Sprayed>,
+        MessageWriter<merchant::Shot>,
+        MessageWriter<Struck>,
+    ),
     mut confirmations: Query<&mut MessageSender<HitConfirmed>, (With<ClientOf>, With<Connected>)>,
 ) {
     let now = timeline.tick();
-    for (shooter, id, last_use, feet, stance, life, controller) in &shooters {
+    let players = (players.iter())
+        .filter(|(.., life, _)| life.is_alive())
+        .map(|(player, id, last_use, feet, stance, _, controller)| {
+            let eye = player::eye_position(feet.0, *stance);
+            (player, id.0, last_use, eye, Some(controller.owner))
+        });
+    // Nobody aims what a blow sets off: it hits who is there now, and no client is told.
+    let items = (items.iter()).map(|(item, by, last_use, at)| (item, by.0, last_use, at.0, None));
+    for (shooter, id, last_use, eye, client) in players.chain(items) {
         let Some(item_use) = last_use
             .0
             .filter(|last| last.tick == now && last.kind != UseKind::Reload)
         else {
             continue;
         };
-        if !life.is_alive() {
-            continue;
-        }
         let usage = item_use.usage();
         let hits_nothing = matches!(
             usage.style,
@@ -380,11 +393,9 @@ fn hit_with_items(
         if hits_nothing {
             continue; // Only heard, or seen: see `npcs::noise`.
         }
-        let eye = player::eye_position(feet.0, *stance);
         let direction = item_use.aim.direction();
         // Where the shooter saw the others: never further back than allowed.
-        let (seen, overstep) = delays
-            .get(controller.owner)
+        let (seen, overstep) = (client.and_then(|client| delays.get(client).ok()))
             .map_or((now, 0.0), |delay| delay.tick_and_overstep(now));
         let (seen, overstep) = if now - seen > MAX_REWIND as i32 {
             (now - MAX_REWIND, 0.0)
@@ -419,7 +430,7 @@ fn hit_with_items(
                 Some((target, distance, hitbox, headshot, feet))
             })
             .min_by(|(_, a, ..), (_, b, ..)| a.total_cmp(b));
-        let prop_hit = caster.cast_through(eye, direction, range, usage.radius);
+        let prop_hit = caster.cast_through(eye, direction, range, usage.radius, Some(shooter));
         if let (Some(ItemKind::Spray(paint)), UseKind::Use) = (item_use.item, item_use.kind) {
             // The nearest of what it reaches; a door stops it unpainted (its leaf swings).
             let surface = match (car, wall) {
@@ -483,13 +494,15 @@ fn hit_with_items(
                     vitals.hurt(&mut health, damage);
                     vitals.last_hit = Some(Hit {
                         cause: DeathCause::Killed {
-                            by: id.0,
+                            by: id,
                             item: item_use.item,
                         },
                         push: Some((eye + direction * distance, direction * usage.impulse)),
                     });
                     // Only the shooter is told: they are the one who needs to see it landed.
-                    if let Ok(mut sender) = confirmations.get_mut(controller.owner) {
+                    if let Some(mut sender) =
+                        client.and_then(|client| confirmations.get_mut(client).ok())
+                    {
                         let outcome = if health.is_dead() {
                             Outcome::Killed
                         } else {
@@ -514,6 +527,12 @@ fn hit_with_items(
                 }
             }
             (_, Some(hit)) => {
+                if hit.kind.item().is_some() {
+                    struck_items.write(Struck {
+                        item: hit.entity,
+                        by: id,
+                    });
+                }
                 if let Ok((mut forces, mass)) = bodies.get_mut(hit.entity) {
                     let impulse = hit_impulse(usage.impulse, mass.value());
                     let point = eye + direction * hit.distance;

@@ -13,7 +13,7 @@
 //! A can of spray paint holds [`paint::CAN`] splats (see [`crate::paint`]), and is never refilled.
 
 use crate::aim::Aim;
-use crate::inventory::{Inventory, SelectedSlot, select_slots};
+use crate::inventory::{Carried, Inventory, SelectedSlot, select_slots};
 use crate::life::Life;
 use crate::paint::{self, Paint};
 use crate::player::PlayerMovementSystems;
@@ -454,7 +454,8 @@ pub fn blow(item: Option<ItemKind>) -> ItemUsage {
     }
 }
 
-/// The last time a player used an item, if it ever did.
+/// The last time a player used an item, if it ever did. On an item lying in the world, the last time a blow set it
+/// off (see [`LastUse::set_off`]): what it does then, it does from its middle, the way it lies.
 ///
 /// It's enough to enforce cooldowns and to show the use to everyone, and it only changes (and so is
 /// only sent) when an item is used.
@@ -526,6 +527,14 @@ impl LastUse {
     /// the interpolated position of the player.
     pub(crate) fn interpolate(start: Self, end: Self, t: f32) -> Self {
         if t < 1.0 { start } else { end }
+    }
+
+    /// The use that a blow on `item`, which lies in the world, sets off on `tick`, if it does anything without a hand
+    /// to swing it, has what that takes, and isn't at it already.
+    pub fn set_off(&self, item: Carried, aim: Aim, tick: Tick) -> Option<ItemUse> {
+        let Carried { item, loaded } = item;
+        let works = item.definition().usage.style != UseStyle::Swing && loaded >= item.spends();
+        (works.then(|| self.next(Some(item), aim, tick, UseKind::Use))).flatten()
     }
 
     /// Whether `item` can be used on `tick`: the last use is over. A reload doesn't hold up another
@@ -896,6 +905,24 @@ mod tests {
             inventory.fire(slot);
         }
         assert!(!inventory.is_out_of_breath(), "it isn't a flash");
+    }
+
+    #[test]
+    fn a_blow_sets_off_what_works_by_itself_while_it_can() {
+        let (aim, now) = (Aim::default(), Tick(100));
+        let set_off = |last: LastUse, item: Carried| last.set_off(item, aim, now).is_some();
+        for item in ItemKind::ALL {
+            let works = item.definition().usage.style != UseStyle::Swing;
+            assert_eq!(set_off(LastUse::default(), item.into()), works, "{item:?}");
+        }
+        let empty = Carried::new(ItemKind::Pistol, 0);
+        assert!(!set_off(LastUse::default(), empty));
+        // Off, it is turned on.
+        let off = Carried::new(ItemKind::Flashlight, 0);
+        assert!(set_off(LastUse::default(), off) && off.used().loaded == 1);
+        // Not twice at once.
+        let just = LastUse(LastUse::default().set_off(ItemKind::Pistol.into(), aim, now - 1));
+        assert!(!set_off(just, ItemKind::Pistol.into()));
     }
 
     #[test]

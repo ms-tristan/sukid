@@ -4,7 +4,7 @@
 //! It shows a frame after the shot: the arm has then brought the gun up (see [`super::pose_arms`]), which
 //! hangs at the hip until it fires.
 
-use super::{Gun, ShownUse, handle};
+use super::{Gun, ShownUse, held_by};
 use crate::game::effects::{Blink, Effects, Glare};
 use crate::game::marks::Marks;
 use crate::game::players::Hand;
@@ -33,20 +33,21 @@ const GLARE: Glare = Glare {
 
 /// Shows the shots of the last frame.
 pub(super) fn fire(
-    mut players: Query<(&mut ShownUse, &Hand)>,
-    hands: Query<&GlobalTransform>,
+    mut shooters: Query<(Entity, &mut ShownUse, Option<&Hand>)>,
+    places: Query<&GlobalTransform>,
     mut lights: Query<(&mut Blink, &mut Transform)>,
     mut effects: Effects,
     mut marks: Marks,
 ) {
-    for (mut shown, hand) in &mut players {
+    for (shooter, mut shown, hand) in &mut shooters {
         let Some(shot) = shown.fired.take() else {
             continue;
         };
-        let Ok(place) = hands.get(hand.0) else {
+        let (holder, middle) = held_by(shooter, hand, shot.item);
+        let Ok(place) = places.get(holder) else {
             continue;
         };
-        let muzzle = handle(shot.item) + shot.gun.muzzle;
+        let muzzle = middle + shot.gun.muzzle;
         let from = place.transform_point(muzzle);
         let direction = (shot.to - shot.eye).normalize_or(Vec3::NEG_Z);
         effects.tracer(from, shot.to);
@@ -54,7 +55,7 @@ pub(super) fn fire(
         let ahead = from + direction * 0.25;
         let lit = lights
             .iter_mut()
-            .find(|(light, _)| light.hand == Some(hand.0));
+            .find(|(light, _)| light.hand == Some(holder));
         if let Some((mut light, mut place)) = lit {
             light.renew();
             place.translation = ahead;
@@ -66,12 +67,12 @@ pub(super) fn fire(
                     brightness,
                     ..GLARE
                 },
-                Some(hand.0),
+                Some(holder),
             );
         }
-        effects.gun_smoke(from, direction, hand.0, muzzle);
+        effects.gun_smoke(from, direction, holder, muzzle);
         effects.spent_case(
-            place.transform_point(handle(shot.item) + shot.gun.port),
+            place.transform_point(middle + shot.gun.port),
             place.right().into(),
         );
         if shot.marks {
