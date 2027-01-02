@@ -273,7 +273,9 @@ counter in the top right corner shows those in the magazine and those carried. <
 reloads, and so does pulling the trigger of an empty gun; the rounds go in at the end of the reload
 (1.1 s for the pistol, 1.6 s for the rifle), if the gun is still in hand. An empty gun with nothing
 to reload it clicks. A gun keeps the rounds left in it when it's thrown or dropped, and a new one
-comes loaded. **Ammunition** boxes (24 pistol and 60 rifle rounds) and **first aid** kits (50
+comes loaded. An item lying there goes off when a blow or a shot hits it, the way it lies: a gun fires a round of its own (at
+whoever is before it, and it may set off another gun), a flashlight turns off or on, a camera flashes, a throat screams, a can
+sprays. **Ammunition** boxes (24 pistol and 60 rifle rounds) and **first aid** kits (50
 health points) are picked up like items, but only by who needs them. None comes back: they are looked for further on.
 
 Red **barrels** go off when shot. A blast reaches 6 m: it kills within about a meter, hurts less
@@ -1579,7 +1581,7 @@ crates/
 │   ├── props.rs      spawns props, players pushing them
 │   ├── grabs.rs      players dragging props
 │   ├── giving.rs     players giving each other their battery
-│   ├── items.rs      picking up and throwing items, taking supplies
+│   ├── items.rs      picking up and throwing items, what sets them off as they lie, taking supplies
 │   ├── explosions.rs barrels and worn-out vehicles going off, one setting off the next, props
 │   │                 blown away
 │   ├── console.rs    the commands typed in the server's terminal: players, gifts, the sky, a new game

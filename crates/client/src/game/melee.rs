@@ -253,7 +253,7 @@ impl Meeting<'_, '_> {
         let solid = [wall.map(|wall| (wall, Met::Wall)), door, car];
         let solid = nearest(solid);
         let range = solid.map_or(range, |(distance, _)| distance);
-        let prop = (self.props).cast_through(eye, direction, range, usage.radius);
+        let prop = (self.props).cast_through(eye, direction, range, usage.radius, None);
         let prop = prop.map(|hit| {
             let (effect, speed) = sound_of(hit.kind);
             (hit.distance, Met::Thing(effect, speed))

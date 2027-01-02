@@ -9,6 +9,8 @@
 //! gun. The arms are posed after the clips, before the transforms are propagated, so the item and
 //! the hands never lag behind each other.
 //!
+//! An item lying in the world that a blow sets off shows its use the same way, without a hand.
+//!
 //! Shots are seen (see [`shots`]) and heard. A can of paint is held out like a pistol, in one hand, and
 //! hisses a mist of its colour at each splat. Blows are in [`super::melee`].
 
@@ -31,9 +33,9 @@ use bevy::math::ops;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use core::f32::consts::FRAC_PI_2;
-use lightyear::prelude::{Controlled, Tick};
+use lightyear::prelude::{Controlled, LocalTimeline, Tick};
 use sukid_shared::aim::Aiming;
-use sukid_shared::config::TICK_DURATION;
+use sukid_shared::config::{TICK_DURATION, TICK_RATE_HZ};
 use sukid_shared::inventory::{Inventory, SelectedSlot};
 use sukid_shared::items::{AmmoKind, ItemKind, LastUse, UseKind, UseStyle};
 use sukid_shared::player;
@@ -97,7 +99,7 @@ const RELOAD_SOUND: f32 = 1.125;
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        (show_held_items, shots::fire, show_uses)
+        (show_held_items, watch_items, shots::fire, show_uses)
             .chain()
             .run_if(in_state(AppState::InGame)),
     );
@@ -140,6 +142,21 @@ pub(super) struct ShownUse {
     struck: u32,
     /// A shot whose fire is still to be shown.
     fired: Option<Shot>,
+}
+
+impl ShownUse {
+    /// `before`: what happened before we could see it isn't shown.
+    fn new(before: Option<Tick>) -> Self {
+        Self {
+            tick: before,
+            animation: None,
+            weight: 0.0,
+            direction: Vec3::NEG_Z,
+            pose: None,
+            struck: 0,
+            fired: None,
+        }
+    }
 }
 
 struct UseAnimation {
@@ -286,6 +303,24 @@ fn handle(item: ItemKind) -> Vec3 {
     }
 }
 
+/// What `item` is fixed to, and where its middle is from there: a hand, or itself as it lies in the world.
+fn held_by(entity: Entity, hand: Option<&Hand>, item: ItemKind) -> (Entity, Vec3) {
+    hand.map_or((entity, Vec3::ZERO), |hand| (hand.0, handle(item)))
+}
+
+/// An item lying in the world has a use to show once a blow set it off: lately, or it was before we came.
+fn watch_items(
+    timeline: Res<LocalTimeline>,
+    items: Query<(Entity, &LastUse), (With<PropKind>, Without<ShownUse>)>,
+    mut commands: Commands,
+) {
+    for (item, last_use) in &items {
+        let before = (last_use.map(|last| last.tick))
+            .filter(|&tick| timeline.tick() - tick > TICK_RATE_HZ as i32);
+        commands.entity(item).insert(ShownUse::new(before));
+    }
+}
+
 /// Puts the model of the held item in the hand of each player.
 fn show_held_items(
     players: Query<
@@ -305,16 +340,8 @@ fn show_held_items(
 ) {
     for (entity, inventory, selected, hand, shown_use, last_use) in &players {
         if shown_use.is_none() {
-            // What happened before we could see the player isn't shown.
-            commands.entity(entity).insert(ShownUse {
-                tick: last_use.map(|last| last.tick),
-                animation: None,
-                weight: 0.0,
-                direction: Vec3::NEG_Z,
-                pose: None,
-                struck: 0,
-                fired: None,
-            });
+            let before = last_use.map(|last| last.tick);
+            commands.entity(entity).insert(ShownUse::new(before));
             commands.entity(hand.0).insert(ShownItem::default());
         }
         let Ok(mut shown) = hands.get_mut(hand.0) else {
@@ -346,11 +373,11 @@ pub(super) fn show_uses(
         &LastUse,
         &mut ShownUse,
         &Position,
-        &Stance,
-        &Hand,
+        Option<&Stance>,
+        Option<&Hand>,
         Has<Controlled>,
     )>,
-    hands: Query<&GlobalTransform>,
+    places: Query<&GlobalTransform>,
     camera: Single<&Transform, With<PlayerCamera>>,
     props: PropCaster,
     bodies: Bodies,
@@ -369,7 +396,7 @@ pub(super) fn show_uses(
         shown.tick = Some(item_use.tick);
         let usage = item_use.usage();
         let direction = item_use.aim.direction();
-        let eye = player::eye_position(feet.0, *stance);
+        let eye = stance.map_or(feet.0, |stance| player::eye_position(feet.0, *stance));
         let volume = if is_local {
             1.0
         } else {
@@ -385,10 +412,8 @@ pub(super) fn show_uses(
         if let (Some(item @ ItemKind::Spray(paint)), UseKind::Use) = (item_use.item, item_use.kind)
         {
             // The arm keeps pointing it: a splat isn't a motion of its own.
-            let nozzle = handle(item) + NOZZLE;
-            let from = hands
-                .get(hand.0)
-                .map_or(eye, |hand| hand.transform_point(nozzle));
+            let (holder, middle) = held_by(entity, hand, item);
+            let from = (places.get(holder)).map_or(eye, |at| at.transform_point(middle + NOZZLE));
             effects.spray(from, direction, paint);
             play(&mut commands, PlaySound::new(SoundEffect::Spray));
             continue;
@@ -434,7 +459,7 @@ pub(super) fn show_uses(
             }
             (UseMotion::Recoil { .. }, Some((item, gun))) => {
                 // As far as the server would judge it: the first prop, player or wall.
-                let length = props.shot_length(eye, direction, usage.range);
+                let length = props.shot_length(entity, eye, direction, usage.range);
                 let body = first_body(&bodies, entity, eye, direction, length);
                 shown.fired = Some(Shot {
                     item,

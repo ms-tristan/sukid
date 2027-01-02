@@ -6,8 +6,10 @@ use core::time::Duration;
 use sukid_client::connection::LeaveServer;
 use sukid_shared::aim::Aim;
 use sukid_shared::inventory::{Inventory, SLOT_COUNT};
-use sukid_shared::items::{AmmoKind, ItemKind, LastUse, UseKind};
+use sukid_shared::items::{AmmoKind, ItemKind, LastUse, Loaded, UseKind};
+use sukid_shared::map::{Map, Placement};
 use sukid_shared::pickups::PickupKind;
+use sukid_shared::player::MAX_HEALTH;
 use sukid_shared::props::PropKind;
 use sukid_shared::protocol::{Actions, Health, Latency, PlayerInput};
 
@@ -261,4 +263,79 @@ fn players_fire_reload_and_take_supplies() {
     harness.run_until("B to know A's latency", |h| {
         h.player::<Latency>(Some(b), peer_a).is_some()
     });
+}
+
+/// What is left in the only item of a kind lying in the world, as seen by the server, or by a client.
+fn lying(h: &mut Harness, client: Option<usize>, item: ItemKind) -> Option<u16> {
+    let world = h.world_mut(client);
+    let mut items = world.query::<(&PropKind, &Loaded)>();
+    (items.iter(world))
+        .find(|(kind, _)| **kind == PropKind::Item(item))
+        .map(|(_, loaded)| loaded.0)
+}
+
+#[test]
+fn a_flashlight_dropped_on_stays_on_and_a_blow_turns_it_off_or_on() {
+    let item = ItemKind::Flashlight;
+    let mut harness = Harness::with_map(Map::empty(Vec2::splat(40.0)));
+    let (a, ada) = harness.join();
+    let (b, bob) = harness.join();
+    // Out of the way of the blows.
+    harness.teleport(b, bob, Vec3::Z * 9.0);
+    let mut inventory = Inventory::default();
+    inventory.insert(item, slot(0));
+    harness.equip(a, ada, inventory);
+    let down = PlayerInput::default().with_aim(Aim::from_direction(Vec3::new(0.0, -1.0, -0.6)));
+    harness.press(a, down, Actions::THROW);
+    for left in [1, 0, 1] {
+        harness.run_until(&format!("everyone to see it left at {left}"), |h| {
+            [None, Some(a), Some(b)]
+                .into_iter()
+                .all(|world| lying(h, world, item) == Some(left))
+        });
+        // It stays so, until A strikes it where it stopped: a blow sends it far.
+        let mut at = Vec3::INFINITY;
+        harness.run_until("it to lie still", |h| {
+            h.run_for(Duration::from_millis(200));
+            let before = core::mem::replace(&mut at, h.props(None, PropKind::Item(item))[0].1);
+            at.distance(before) < 1e-3
+        });
+        assert_eq!(lying(&mut harness, Some(b), item), Some(left));
+        harness.teleport(a, ada, at + Vec3::Z * 0.8);
+        let input = harness.aiming_at(a, ada, at);
+        harness.press(a, input, Actions::STRIKE);
+    }
+}
+
+#[test]
+fn a_gun_struck_on_the_ground_fires_the_way_it_lies() {
+    let item = ItemKind::Pistol;
+    let at = Vec3::new(3.0, 0.1, 0.0);
+    let mut map = Map::empty(Vec2::splat(40.0));
+    // Its barrel towards -Z.
+    map.props = vec![Placement::new(PropKind::Item(item), at, 0.0)];
+    let mut harness = Harness::with_map(map);
+    let (a, ada) = harness.join();
+    let (b, bob) = harness.join();
+    harness.teleport(b, bob, at - Vec3::Z * 2.0);
+    harness.teleport(a, ada, at + Vec3::X * 0.9);
+    let (_, lies) = harness.props(None, PropKind::Item(item))[0];
+    let input = harness.aiming_at(a, ada, lies);
+    harness.press(a, input, Actions::STRIKE);
+    let capacity = item.capacity();
+    harness.run_until("everyone to see it fire, and B hurt", |h| {
+        [a, b].into_iter().all(|client| {
+            let world = h.world_mut(Some(client));
+            let mut items = world.query::<(&PropKind, &LastUse)>();
+            let fired = (items.iter(world)).any(|(_, last)| {
+                last.is_some_and(|last| last.item == Some(item) && last.kind == UseKind::Use)
+            });
+            fired
+                && lying(h, Some(client), item) == Some(capacity - 1)
+                && h.client_health(client, bob) == Some(MAX_HEALTH - item.definition().usage.damage)
+        })
+    });
+    assert_eq!(harness.server_health(ada), Some(MAX_HEALTH));
+    // Nobody aimed it: A isn't told of a hit.
+    assert!(harness.hit_confirmations(a).is_empty());
 }

@@ -227,6 +227,9 @@ on its own track (`trains::Line`), never on `Arena::rails()`, whose switches are
   to car. Players wake and come back in it wherever it is (`Berths::free`), as long as it has power, and charge against it;
   let go of on another car's mount, it takes `Home` there. The way out of it is `Traversal::Undocking` (its clip in
   `wake_clips.py`, its eyes in `game/trains.rs`, its harness in `game/charger.rs`: three timings of one movement, changed together).
+- **An item that is hit goes off where it lies** (`server/items.rs`, `set_off`): it gets a `LastUse` of its own, as a player who uses one
+  has, which `combat.rs`, `noise.rs` and the client's `held_items.rs` read alike, from its middle, along its `-Z`. So a new `UseStyle` works
+  from the ground too: nothing that reads a `LastUse` may count on a hand, a `Stance` or a client behind it. What it does is its striker's (`SetOffBy`).
 - **Everything runs on batteries** (`shared/src/battery.rs`: how long; `server/trains/battery.rs`: once a second). They're
   props, never items, clipped on the charger (`Charger::batteries`, two at most), which powers the train it is on: no car has a mount for one. All of a train's give to all of
   it, and what it draws goes with the weight of all its cars (`battery::load`, the user's choice): a longer train drains them faster.

@@ -1,7 +1,7 @@
 //! What players carry: a hotbar of a few slots, one of which is in their hands, and the rounds
 //! for their guns.
 
-use crate::items::{AmmoKind, ItemKind};
+use crate::items::{AmmoKind, ItemKind, Loaded};
 use crate::protocol::PlayerInput;
 use bevy::prelude::*;
 use lightyear::prelude::input::native::ActionState;
@@ -94,6 +94,21 @@ impl Carried {
             item,
             loaded: loaded.min(item.capacity()),
         }
+    }
+
+    /// An item lying in the world, with what is left in it.
+    pub fn lying(item: ItemKind, loaded: Option<&Loaded>) -> Self {
+        loaded.map_or(item.into(), |loaded| Self::new(item, loaded.0))
+    }
+
+    /// The same once it was used: it spent what that takes, a round, a splat, all of its breath. Or it is turned on or
+    /// off.
+    pub fn used(self) -> Self {
+        let loaded = match self.item.toggles() {
+            true => 1 - self.loaded.min(1),
+            false => self.loaded.saturating_sub(self.item.spends()),
+        };
+        Self { loaded, ..self }
     }
 }
 
@@ -207,13 +222,10 @@ impl Inventory {
         added
     }
 
-    /// Spends what a use of the item in a slot takes: a round, a splat, all of its breath. Or turns it on or off.
+    /// Uses the item in a slot (see [`Carried::used`]).
     pub(crate) fn fire(&mut self, slot: HotbarSlot) {
         if let Some(Some(carried)) = self.slots.get_mut(slot.index()) {
-            carried.loaded = match carried.item.toggles() {
-                true => 1 - carried.loaded.min(1),
-                false => carried.loaded.saturating_sub(carried.item.spends()),
-            };
+            *carried = carried.used();
         }
     }
 
